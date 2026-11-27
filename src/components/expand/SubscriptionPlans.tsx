@@ -47,6 +47,7 @@ import {
   planButtonLabel,
   planDate,
   planMoney,
+  usedOf,
   type PlanAction,
   type PlanPreview,
   type PlanView,
@@ -144,8 +145,10 @@ function SubscriptionPlansView() {
   const currentTierId: SubscriptionTierId = (view?.tier ?? organization?.subscription?.tier ?? "suprah_go") as SubscriptionTierId;
   const currentTier = getTierDefinition(currentTierId);
   const isOnOrigin = currentTierId === "suprah_origin";
-  const seatsUsed = organization?.members?.length ?? 0;
-  const seatLimit = view ? view.seatLimit : organization?.subscription?.seatLimit ?? currentTier.seatLimit;
+  // Seats are counted by the server, one per person (2026-11-27).
+  const limits = view?.limits ?? null;
+  const seatsUsed = limits ? limits.seats.used : organization?.members?.length ?? 0;
+  const seatLimit = limits ? limits.seats.limit : view ? view.seatLimit : organization?.subscription?.seatLimit ?? currentTier.seatLimit;
   const priceOf = (id: SubscriptionTierId) => view?.plans.find((p) => p.id === id)?.price ?? getTierDefinition(id).price;
   const nameOf = (id: SubscriptionTierId) => getTierDefinition(id).name;
 
@@ -479,6 +482,32 @@ function SubscriptionPlansView() {
                     </div>
                   )}
                 </div>
+                {limits && (
+                  <div className="grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Seats used</p>
+                      <p className="text-base font-bold">{usedOf(limits.seats.used, limits.seats.limit)}</p>
+                      <p className="text-xs text-muted-foreground wrap-break-word">
+                        Staff, the owner and invites still waiting. Someone with both a website and a CRM account counts once; drivers and customers never count.
+                      </p>
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Locations</p>
+                      <p className="text-base font-bold">{usedOf(limits.locations.used, limits.locations.limit)}</p>
+                    </div>
+                    {((limits.seats.limit !== null && limits.seats.used > limits.seats.limit) ||
+                      (limits.locations.limit !== null && limits.locations.used > limits.locations.limit)) && (
+                      <p className="text-sm text-amber-800 dark:text-amber-300 wrap-break-word sm:col-span-2">
+                        Your dealership has more than this plan allows. Everyone keeps working, but no one new (and no new location) can be added until you remove some or upgrade.
+                      </p>
+                    )}
+                    {limits.lockedFeatures.length > 0 && (
+                      <p className="text-sm text-muted-foreground wrap-break-word sm:col-span-2">
+                        Not on your plan: {limits.lockedFeatures.map((f) => f.label).join(", ")}.
+                      </p>
+                    )}
+                  </div>
+                )}
                 {view.paymentFailedAt && (
                   <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
                     <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -502,8 +531,12 @@ function SubscriptionPlansView() {
               <p className="text-sm font-black uppercase tracking-widest text-primary">How plans are paid</p>
               <p className="text-xs sm:text-sm text-muted-foreground font-medium">
                 Pick a plan to pay by card, Apple Pay or Google Pay on Stripe&apos;s secure page; it renews every month until
-                you cancel. Upgrades start right away; smaller plans start when your paid month ends. Seat and feature limits
-                aren&apos;t applied yet, and Suprah will tell you before they start.
+                you cancel. Upgrades start right away; smaller plans start when your paid month ends.{" "}
+                {limits?.active
+                  ? "Plan limits are on: features your plan doesn't include are locked, and no one new can be added beyond your seats."
+                  : limits?.startsAt
+                    ? `Plan limits start on ${planDate(limits.startsAt)}: features your plan doesn't include will be locked, and no one new can be added beyond your seats. Everyone already on your team keeps working.`
+                    : "Seat and feature limits aren't applied yet, and Suprah will tell you before they start."}
               </p>
             </div>
           </CardContent>

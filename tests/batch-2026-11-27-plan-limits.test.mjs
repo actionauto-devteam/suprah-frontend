@@ -1,0 +1,61 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { isLockablePage, lockedFeatureForPath, planLockFromError, PLAN_LOCKED_PAGES } from '../src/lib/plan-features.ts';
+import { usedOf } from '../src/lib/plan-billing.ts';
+
+// Phase 2a (2026-11-27): plan limits. The website shows "Not on your plan"
+// for whole pages a plan doesn't include, the Subscription page shows seats
+// and locations, and super admins set the day limits start.
+const read = (rel) =>
+  fs.readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
+
+test('only pages the plan locks show "Not on your plan", and only once limits are on', () => {
+  const goOn = { active: true, startsAt: '2027-01-15T07:00:00.000Z', tier: 'suprah_go', locked: ['transportation', 'driver_tracker', 'autrix_ai', 'suprah_mail', 'security_module', 'driver_payouts'] };
+  assert.equal(lockedFeatureForPath('/transportation', goOn), 'transportation');
+  assert.equal(lockedFeatureForPath('/transportation/load/abc', goOn), 'transportation');
+  assert.equal(lockedFeatureForPath('/crm/supra-leo', goOn), 'autrix_ai');
+  assert.equal(lockedFeatureForPath('/billing/driver-payouts/x', goOn), 'driver_payouts');
+  // Conversations and other pages stay open; a look-alike path isn't matched.
+  for (const page of ['/crm/conversations', '/crm/leads', '/billing', '/transportationx', '/subscription']) assert.equal(lockedFeatureForPath(page, goOn), null);
+  assert.equal(lockedFeatureForPath('/transportation', { ...goOn, active: false }), null);
+  assert.equal(lockedFeatureForPath('/transportation', { ...goOn, locked: [] }), null);
+  assert.equal(lockedFeatureForPath('/transportation', null), null);
+  assert.equal(isLockablePage('/driver-tracker'), true);
+  assert.equal(isLockablePage('/crm/leads'), false);
+  assert.ok(PLAN_LOCKED_PAGES.every((p) => p.prefix.startsWith('/')));
+  // The server's "not on your plan" answer is recognised.
+  assert.deepEqual(planLockFromError({ response: { data: { errors: [{ code: 'PLAN_LOCKED', feature: 'calling' }] } } }), { feature: 'calling' });
+  assert.equal(planLockFromError({ response: { data: { errors: [{ code: 'PLAN_LOCKED', feature: 'made-up' }] } } }), null);
+  assert.equal(usedOf(3, 5), '3 of 5');
+  assert.equal(usedOf(40, null), '40 (unlimited)');
+});
+
+test('the lock screen and guard: plain words, a way to upgrade, and the page as usual while the plan loads', () => {
+  const screen = read('components/billing/PlanLockedScreen.tsx');
+  assert.match(screen, /Your dealership&apos;s plan doesn&apos;t include \{PLAN_FEATURE_LABELS\[feature\]\}\. It starts with \{PLAN_FEATURE_MIN_PLAN\[feature\]\}\./);
+  assert.match(screen, /<Link href="\/subscription">See plans<\/Link>/);
+  // Asks the server only on pages a plan can lock; shows the page until it knows.
+  assert.match(screen, /const access = usePlanAccess\(lockable\)/);
+  assert.match(screen, /if \(feature\) return <PlanLockedScreen feature=\{feature\} \/>\n\s+return <>\{children\}<\/>/);
+  assert.doesNotMatch(screen, /text-\[(?:[0-9]|10)px\]|\btruncate\b/);
+});
+
+test('the Subscription page shows seats (one per person) and locations, and when limits start', () => {
+  const page = read('components/expand/SubscriptionPlans.tsx');
+  assert.match(page, /const seatsUsed = limits \? limits\.seats\.used : organization\?\.members\?\.length \?\? 0;/);
+  assert.match(page, /Someone with both a website and a CRM account counts once; drivers and customers never count\./);
+  assert.match(page, /Everyone keeps working, but no one new \(and no new location\) can be added/);
+  assert.match(page, /Plan limits start on \$\{planDate\(limits\.startsAt\)\}/);
+  assert.match(page, /Not on your plan: \{limits\.lockedFeatures\.map\(\(f\) => f\.label\)\.join\(", "\)\}/);
+});
+
+test('super admins set or clear the day limits start, after confirming', () => {
+  const card = read('components/admin/PlanLimitsStartCard.tsx');
+  assert.match(card, /await apiClient\.put\("\/api\/admin\/plan-limits", \{ day: next \}\)/);
+  assert.match(card, /\(\) => save\(day\),/);
+  assert.match(card, /\(\) => save\(null\),/);
+  assert.match(card, /Set each dealership&apos;s plan in Admin, Organizations first\.|Set each dealership's plan in Admin, Organizations first\./);
+  assert.match(read('app/(admin)/admin/suprahpay/page.tsx'), /<PlanLimitsStartCard \/>/);
+});

@@ -21,7 +21,20 @@ export interface PlanView {
   card: { brand: string; last4: string } | null
   canManage: boolean
   plans: Array<{ id: PlanTierId; name: string; price: number; seatLimit: number | null; purchasable: boolean }>
+  /** Seats and locations in use, and what the plan locks (2026-11-27, Phase 2a). Null if they couldn't be counted. */
+  limits?: PlanLimits | null
 }
+
+export interface PlanLimits {
+  active: boolean
+  startsAt: string | null
+  seats: { used: number; limit: number | null }
+  locations: { used: number; limit: number | null }
+  lockedFeatures: Array<{ feature: string; label: string }>
+}
+
+/** "3 of 5", or "3 (unlimited)". */
+export const usedOf = (used: number, limit: number | null) => (limit === null ? `${used} (unlimited)` : `${used} of ${limit}`)
 
 export interface PlanPreview {
   tier: PlanTierId

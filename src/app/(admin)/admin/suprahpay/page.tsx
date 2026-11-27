@@ -21,6 +21,7 @@ import { PageHeader } from "@/components/admin/PageHeader"
 import { useAlert } from "@/components/AlertDialog"
 import { formatCurrency } from "@/utils/format"
 import { fmtDateMDT } from "@/lib/timezone"
+import { PlanLimitsStartCard } from "@/components/admin/PlanLimitsStartCard"
 
 interface PlatformSettings {
     feePercent: number
@@ -348,6 +349,9 @@ export default function AdminSuprahPayPage() {
                     </ul>
                 )}
             </Card>
+
+            {/* The day plan limits start (2026-11-27) */}
+            <PlanLimitsStartCard />
 
             {/* Suprah's fee and payment limit */}
             <Card className="space-y-4 p-4 sm:p-5">
