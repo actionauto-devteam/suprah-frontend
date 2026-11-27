@@ -99,6 +99,23 @@ export function planButtonLabel(action: PlanAction, shortName: string): string {
   }
 }
 
+const CARD_BRANDS: Record<string, string> = {
+  visa: "Visa",
+  mastercard: "Mastercard",
+  amex: "American Express",
+  discover: "Discover",
+  diners: "Diners Club",
+  jcb: "JCB",
+  unionpay: "UnionPay",
+}
+
+/** "your Visa ending in 4242" (Stripe sends brands in small letters). */
+export function cardText(card: { brand: string; last4: string } | null | undefined): string {
+  if (!card?.last4) return "your card on file"
+  const brand = CARD_BRANDS[String(card.brand).toLowerCase()] ?? "card"
+  return `your ${brand} ending in ${card.last4}`
+}
+
 /** Dollars with cents: $1,250.00. */
 export const planMoney = (value: number) =>
   `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`

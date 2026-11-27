@@ -41,6 +41,7 @@ import {
 } from "@/data/subscriptionTiers";
 import {
   PLAN_MANAGERS_ONLY,
+  cardText,
   checkoutSessionIdFrom,
   planActionFor,
   planButtonLabel,
@@ -321,15 +322,14 @@ function SubscriptionPlansView() {
     }
     if (pending.kind === "upgrade") {
       const monthly = planMoney(priceOf(pending.tier));
-      const card = preview?.data?.card ?? view?.card;
-      const cardText = card ? `your ${card.brand} ending in ${card.last4}` : "your card on file";
+      const onCard = cardText(preview?.data?.card ?? view?.card);
       return {
         title: `Upgrade to ${nameOf(pending.tier)}?`,
         body: preview?.loading
           ? "Working out today's charge with Stripe."
           : preview?.error
             ? preview.error
-            : `You'll pay ${planMoney(preview?.data?.dueNow ?? 0)} today on ${cardText} for the rest of this month, then ${monthly} a month from ${planDate(preview?.data?.renewsAt ?? view?.renewsAt)}. ${nameOf(pending.tier)} starts right away.`,
+            : `You'll pay ${planMoney(preview?.data?.dueNow ?? 0)} today on ${onCard} for the rest of this month, then ${monthly} a month from ${planDate(preview?.data?.renewsAt ?? view?.renewsAt)}. ${nameOf(pending.tier)} starts right away.`,
         confirmLabel: preview?.data ? `Upgrade and pay ${planMoney(preview.data.dueNow)}` : "Upgrade",
       };
     }
@@ -366,8 +366,7 @@ function SubscriptionPlansView() {
     if (!view.billedByCard) return view.tier === "suprah_go" ? "Free plan." : "Set by Suprah.";
     if (view.endsAt) return `Cancelled. You keep it until ${planDate(view.endsAt)}, then move to Suprah Go (free).`;
     if (view.scheduledTier) return `Switches to ${nameOf(view.scheduledTier)} on ${planDate(view.scheduledAt)}.`;
-    const card = view.card ? ` on your ${view.card.brand} ending in ${view.card.last4}` : "";
-    return `Renews on ${planDate(view.renewsAt)}${card}.`;
+    return `Renews on ${planDate(view.renewsAt)}${view.card ? ` on ${cardText(view.card)}` : ""}.`;
   })();
 
   if (!isLoaded) {

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { checkoutSessionIdFrom, planActionFor, planButtonLabel, planDate, planMoney } from '../src/lib/plan-billing.ts';
+import { cardText, checkoutSessionIdFrom, planActionFor, planButtonLabel, planDate, planMoney } from '../src/lib/plan-billing.ts';
 
 // Phase 1 (2026-11-27): the dealership's plan, paid monthly by card on
 // Stripe's page. Picking a plan asks first; after Stripe's page a result
@@ -36,6 +36,8 @@ test('what picking a plan does matches the server: subscribe, upgrade now, small
   assert.equal(planButtonLabel({ kind: 'upgrade', tier: 'suprah_premium_ultra' }, 'Premium Ultra'), 'Upgrade to Premium Ultra');
   assert.equal(planButtonLabel({ kind: 'blocked', reason: 'x' }, 'Premium'), 'Ask your owner or admin');
   assert.equal(planMoney(1250), '$1,250.00');
+  assert.equal(cardText({ brand: 'visa', last4: '4242' }), 'your Visa ending in 4242');
+  assert.equal(cardText(null), 'your card on file');
   assert.equal(planDate('2026-12-27T12:00:00.000Z'), 'December 27, 2026');
   // Only a real Stripe page id from the return link is ever sent on.
   assert.equal(checkoutSessionIdFrom('cs_test_a1B2'), 'cs_test_a1B2');
