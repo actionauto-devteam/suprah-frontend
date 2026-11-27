@@ -37,6 +37,8 @@ test('the lock screen and guard: plain words, a way to upgrade, and the page as 
   const screen = read('components/billing/PlanLockedScreen.tsx');
   assert.match(screen, /Your dealership&apos;s plan doesn&apos;t include \{PLAN_FEATURE_LABELS\[feature\]\}\. It starts with \{PLAN_FEATURE_MIN_PLAN\[feature\]\}\./);
   assert.match(screen, /<Link href="\/subscription">See plans<\/Link>/);
+  assert.match(screen, /Your dealership owner or an admin can upgrade on the Subscription page\./);
+  assert.doesNotMatch(screen, /Your owner or an admin/);
   // Asks the server only on pages a plan can lock; shows the page until it knows.
   assert.match(screen, /const access = usePlanAccess\(lockable\)/);
   assert.match(screen, /if \(feature\) return <PlanLockedScreen feature=\{feature\} \/>\n\s+return <>\{children\}<\/>/);
