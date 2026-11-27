@@ -59,3 +59,9 @@ test('super admins set or clear the day limits start, after confirming', () => {
   assert.match(card, /Set each dealership&apos;s plan in Admin, Organizations first\.|Set each dealership's plan in Admin, Organizations first\./);
   assert.match(read('app/(admin)/admin/suprahpay/page.tsx'), /<PlanLimitsStartCard \/>/);
 });
+
+test('the staff layout wraps every page in the plan guard (shared file: needs sir RJ OK before release)', () => {
+  const layout = read('app/(dashboard)/layout.tsx');
+  assert.match(layout, /<PlanGuard>\{children\}<\/PlanGuard>/);
+  assert.match(layout, /import \{ PlanGuard \} from "@\/components\/billing\/PlanLockedScreen";/);
+});

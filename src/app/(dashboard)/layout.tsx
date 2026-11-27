@@ -72,6 +72,7 @@ import { ExtensionAutoSignIn } from "@/components/crm/ExtensionAutoSignIn";
 import { MeetSessionProvider } from "@/components/suprah-meet/MeetSessionProvider"; // ← ADDED
 import { MeetAlerts } from "@/components/suprah-meet/MeetAlerts";
 import { StaffOnly } from "@/components/auth/StaffOnly";
+import { PlanGuard } from "@/components/billing/PlanLockedScreen";
 // 🎄 Holiday layer — snowfall + per-user toggle. Self-gated by season and the
 // user's preference (singleton store, no provider needed).
 import { ChristmasSnow, ChristmasToggle } from "@/components/seasonal";
@@ -485,7 +486,8 @@ function DashboardLayoutContent({
               <SidebarTrigger className="h-8 w-8 rounded-lg border border-border/50 bg-card/95 p-0 shadow-sm backdrop-blur hover:bg-card" />
             </div>
           )}
-          {children}
+          {/* Plan limits (2026-11-27): "Not on your plan" for pages the dealership's plan doesn't include; every other page as before. */}
+          <PlanGuard>{children}</PlanGuard>
         </main>
           {!isMeetRoomRoute && (
           <MobileBottomNav items={bottomNavItems} allItems={bottomNavModules} />
