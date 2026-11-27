@@ -19,6 +19,9 @@ test('what picking a plan does matches the server: subscribe, upgrade now, small
   // On Suprah Go (no card plan): a paid plan opens Stripe's page.
   assert.deepEqual(planActionFor(base, 'suprah_premium'), { kind: 'subscribe', tier: 'suprah_premium' });
   assert.equal(planActionFor(base, 'suprah_go').kind, 'none');
+  // A plan Suprah set by hand (a trial): the owner or an admin can pay for that same plan by card.
+  assert.deepEqual(planActionFor({ ...base, tier: 'suprah_premium' }, 'suprah_premium'), { kind: 'subscribe', tier: 'suprah_premium', samePlan: true });
+  assert.equal(planButtonLabel({ kind: 'subscribe', tier: 'suprah_premium', samePlan: true }, 'Premium'), 'Pay by card');
   // Paying by card.
   const card = { ...base, tier: 'suprah_premium_pro', billedByCard: true, renewsAt: '2026-12-27T00:00:00.000Z' };
   assert.deepEqual(planActionFor(card, 'suprah_premium_ultra'), { kind: 'upgrade', tier: 'suprah_premium_ultra' });

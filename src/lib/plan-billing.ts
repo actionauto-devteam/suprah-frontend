@@ -35,7 +35,8 @@ export interface PlanPreview {
 export type PlanAction =
   | { kind: "none"; note: string }
   | { kind: "blocked"; reason: string }
-  | { kind: "subscribe"; tier: PlanTierId }
+  /** samePlan: a plan Suprah set by hand, now paid for by card (2026-11-27). */
+  | { kind: "subscribe"; tier: PlanTierId; samePlan?: boolean }
   | { kind: "upgrade"; tier: PlanTierId }
   | { kind: "downgrade"; tier: PlanTierId }
   | { kind: "cancel" }
@@ -63,7 +64,10 @@ export function planActionFor(view: PlanView, target: PlanTierId): PlanAction {
   if (target === "suprah_origin") return { kind: "blocked", reason: "Suprah Origin is set by Suprah only." }
 
   if (!view.billedByCard) {
-    if (target === view.tier) return { kind: "none", note: "Your current plan" }
+    if (target === view.tier) {
+      // A paid plan Suprah set by hand (for example a trial) can be paid for by card.
+      return isPaidPlan(target) ? { kind: "subscribe", tier: target, samePlan: true } : { kind: "none", note: "Your current plan" }
+    }
     if (target === "suprah_go") {
       return { kind: "blocked", reason: "Your plan was set by Suprah. Contact Suprah AI support to change it." }
     }
@@ -83,7 +87,7 @@ export function planActionFor(view: PlanView, target: PlanTierId): PlanAction {
 export function planButtonLabel(action: PlanAction, shortName: string): string {
   switch (action.kind) {
     case "subscribe":
-      return `Choose ${shortName}`
+      return action.samePlan ? "Pay by card" : `Choose ${shortName}`
     case "upgrade":
       return `Upgrade to ${shortName}`
     case "downgrade":

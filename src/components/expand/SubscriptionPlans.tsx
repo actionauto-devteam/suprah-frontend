@@ -312,6 +312,14 @@ function SubscriptionPlansView() {
   // ── What the confirm window says ─────────────────────────────────────────
   const confirmCopy = (() => {
     if (!pending) return null;
+    if (pending.kind === "subscribe" && pending.samePlan) {
+      const price = planMoney(priceOf(pending.tier));
+      return {
+        title: `Pay for ${nameOf(pending.tier)} by card?`,
+        body: `Suprah set this plan for your dealership. To pay for it yourself, it's ${price} a month: you'll go to Stripe's secure page to pay by card, Apple Pay or Google Pay, and it renews every month until you cancel. If you go back without paying, nothing is charged and nothing changes.`,
+        confirmLabel: "Proceed to payment",
+      };
+    }
     if (pending.kind === "subscribe") {
       const price = planMoney(priceOf(pending.tier));
       return {
@@ -363,7 +371,9 @@ function SubscriptionPlansView() {
   const statusLine = (() => {
     if (!view) return null;
     if (view.tier === "suprah_origin") return "Set by Suprah for its own dealership.";
-    if (!view.billedByCard) return view.tier === "suprah_go" ? "Free plan." : "Set by Suprah.";
+    if (!view.billedByCard) {
+      return view.tier === "suprah_go" ? "Free plan." : "Set by Suprah. To pay for it yourself, pick it below and choose Pay by card.";
+    }
     if (view.endsAt) return `Cancelled. You keep it until ${planDate(view.endsAt)}, then move to Suprah Go (free).`;
     if (view.scheduledTier) return `Switches to ${nameOf(view.scheduledTier)} on ${planDate(view.scheduledAt)}.`;
     return `Renews on ${planDate(view.renewsAt)}${view.card ? ` on ${cardText(view.card)}` : ""}.`;
