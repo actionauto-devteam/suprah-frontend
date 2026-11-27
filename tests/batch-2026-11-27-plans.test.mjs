@@ -37,7 +37,7 @@ test('what picking a plan does matches the server: subscribe, upgrade now, small
   assert.match(planActionFor({ ...base, tier: 'suprah_origin' }, 'suprah_premium').reason, /Suprah Origin/);
   assert.match(planActionFor({ ...base, tier: 'suprah_premium' }, 'suprah_go').reason, /set by Suprah/);
   assert.equal(planButtonLabel({ kind: 'upgrade', tier: 'suprah_premium_ultra' }, 'Premium Ultra'), 'Upgrade to Premium Ultra');
-  assert.equal(planButtonLabel({ kind: 'blocked', reason: 'x' }, 'Premium'), 'Ask your owner or admin');
+  assert.equal(planButtonLabel({ kind: 'blocked', reason: 'x' }, 'Premium'), 'Ask your dealership owner or an admin');
   assert.equal(planMoney(1250), '$1,250.00');
   assert.equal(cardText({ brand: 'visa', last4: '4242' }), 'your Visa ending in 4242');
   assert.equal(cardText(null), 'your card on file');
