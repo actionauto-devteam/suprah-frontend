@@ -53,7 +53,7 @@ const RANK: Record<PlanTierId, number> = {
 export const isPaidPlan = (tier: PlanTierId) =>
   tier === "suprah_premium" || tier === "suprah_premium_pro" || tier === "suprah_premium_ultra"
 
-export const PLAN_MANAGERS_ONLY = "Only your dealership's owner and admins can change its plan."
+export const PLAN_MANAGERS_ONLY = "Only your dealership owner and admins can change its plan."
 
 /** Same rules as the server. */
 export function planActionFor(view: PlanView, target: PlanTierId): PlanAction {
@@ -99,7 +99,7 @@ export function planButtonLabel(action: PlanAction, shortName: string): string {
     case "none":
       return action.note
     case "blocked":
-      return "Ask your owner or admin"
+      return "Ask your dealership owner or an admin"
   }
 }
 
