@@ -13,8 +13,6 @@ export type PlanFeature =
   | "team_pulse_leaderboard"
   | "team_pulse_pro"
   | "transportation"
-  | "driver_tracker"
-  | "driver_payouts"
   | "security_module"
 
 export const PLAN_FEATURE_LABELS: Record<PlanFeature, string> = {
@@ -24,9 +22,7 @@ export const PLAN_FEATURE_LABELS: Record<PlanFeature, string> = {
   suprah_mail: "Suprah Mail",
   team_pulse_leaderboard: "the Team Pulse leaderboard",
   team_pulse_pro: "Team Pulse Performance, the Deals Board and the Shift Scheduler",
-  transportation: "Transportation",
-  driver_tracker: "Driver Tracker",
-  driver_payouts: "SuprahPay driver payouts",
+  transportation: "creating new loads",
   security_module: "the Security module",
 }
 
@@ -39,16 +35,16 @@ export const PLAN_FEATURE_MIN_PLAN: Record<PlanFeature, string> = {
   team_pulse_leaderboard: "Suprah Premium",
   team_pulse_pro: "Suprah Premium Pro",
   transportation: "Suprah Premium Pro",
-  driver_tracker: "Suprah Premium Pro",
-  driver_payouts: "Suprah Premium Pro",
   security_module: "Suprah Premium Pro",
 }
 
-/** Whole staff pages each feature locks. */
+/**
+ * Whole staff pages each feature locks. Below Premium Pro only Create Load is
+ * locked (2026-11-28): Transportation, Driver Tracker and driver payouts keep
+ * working for loads already made.
+ */
 export const PLAN_LOCKED_PAGES: Array<{ prefix: string; feature: PlanFeature }> = [
-  { prefix: "/transportation", feature: "transportation" },
-  { prefix: "/driver-tracker", feature: "driver_tracker" },
-  { prefix: "/billing/driver-payouts", feature: "driver_payouts" },
+  { prefix: "/transportation/create-load", feature: "transportation" },
   { prefix: "/crm/suprah-mail", feature: "suprah_mail" },
   { prefix: "/crm/supra-leo", feature: "autrix_ai" },
   { prefix: "/crm/ai-tasks", feature: "autrix_ai" },

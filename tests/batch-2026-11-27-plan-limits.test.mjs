@@ -12,17 +12,18 @@ const read = (rel) =>
   fs.readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
 test('only pages the plan locks show "Not on your plan", and only once limits are on', () => {
-  const goOn = { active: true, startsAt: '2027-01-15T07:00:00.000Z', tier: 'suprah_go', locked: ['transportation', 'driver_tracker', 'autrix_ai', 'suprah_mail', 'security_module', 'driver_payouts'] };
-  assert.equal(lockedFeatureForPath('/transportation', goOn), 'transportation');
-  assert.equal(lockedFeatureForPath('/transportation/load/abc', goOn), 'transportation');
+  const goOn = { active: true, startsAt: '2027-01-15T07:00:00.000Z', tier: 'suprah_go', locked: ['transportation', 'autrix_ai', 'suprah_mail', 'security_module'] };
+  // Only Create Load closes; loads already made stay open (2026-11-28).
+  assert.equal(lockedFeatureForPath('/transportation/create-load', goOn), 'transportation');
+  for (const page of ['/transportation', '/transportation/load/abc', '/driver-tracker', '/billing/driver-payouts/x']) assert.equal(lockedFeatureForPath(page, goOn), null);
   assert.equal(lockedFeatureForPath('/crm/supra-leo', goOn), 'autrix_ai');
-  assert.equal(lockedFeatureForPath('/billing/driver-payouts/x', goOn), 'driver_payouts');
   // Conversations and other pages stay open; a look-alike path isn't matched.
-  for (const page of ['/crm/conversations', '/crm/leads', '/billing', '/transportationx', '/subscription']) assert.equal(lockedFeatureForPath(page, goOn), null);
-  assert.equal(lockedFeatureForPath('/transportation', { ...goOn, active: false }), null);
-  assert.equal(lockedFeatureForPath('/transportation', { ...goOn, locked: [] }), null);
-  assert.equal(lockedFeatureForPath('/transportation', null), null);
-  assert.equal(isLockablePage('/driver-tracker'), true);
+  for (const page of ['/crm/conversations', '/crm/leads', '/billing', '/crm/supra-leox', '/subscription']) assert.equal(lockedFeatureForPath(page, goOn), null);
+  assert.equal(lockedFeatureForPath('/transportation/create-load', { ...goOn, active: false }), null);
+  assert.equal(lockedFeatureForPath('/transportation/create-load', { ...goOn, locked: [] }), null);
+  assert.equal(lockedFeatureForPath('/transportation/create-load', null), null);
+  assert.equal(isLockablePage('/driver-tracker'), false);
+  assert.equal(isLockablePage('/crm/suprah-mail'), true);
   assert.equal(isLockablePage('/crm/leads'), false);
   assert.ok(PLAN_LOCKED_PAGES.every((p) => p.prefix.startsWith('/')));
   // The server's "not on your plan" answer is recognised.
