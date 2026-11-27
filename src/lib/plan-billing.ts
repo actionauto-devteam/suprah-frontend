@@ -1,0 +1,117 @@
+/**
+ * The dealership's plan, paid by card (Phase 1, decisions of 2026-11-27), for
+ * the Subscription page. The server decides and checks everything again:
+ * only the owner and admins can buy, change or cancel; upgrades are charged
+ * now; smaller plans and Suprah Go start when the paid month ends.
+ */
+
+export type PlanTierId = "suprah_go" | "suprah_premium" | "suprah_premium_pro" | "suprah_premium_ultra" | "suprah_origin"
+
+export interface PlanView {
+  tier: PlanTierId
+  tierName: string
+  status: string
+  seatLimit: number | null
+  billedByCard: boolean
+  renewsAt: string | null
+  endsAt: string | null
+  scheduledTier: PlanTierId | null
+  scheduledAt: string | null
+  paymentFailedAt: string | null
+  card: { brand: string; last4: string } | null
+  canManage: boolean
+  plans: Array<{ id: PlanTierId; name: string; price: number; seatLimit: number | null; purchasable: boolean }>
+}
+
+export interface PlanPreview {
+  tier: PlanTierId
+  dueNow: number
+  monthly: number
+  renewsAt: string | null
+  card: { brand: string; last4: string } | null
+}
+
+/** What picking a plan card does. */
+export type PlanAction =
+  | { kind: "none"; note: string }
+  | { kind: "blocked"; reason: string }
+  | { kind: "subscribe"; tier: PlanTierId }
+  | { kind: "upgrade"; tier: PlanTierId }
+  | { kind: "downgrade"; tier: PlanTierId }
+  | { kind: "cancel" }
+  | { kind: "keep"; tier: PlanTierId }
+
+const RANK: Record<PlanTierId, number> = {
+  suprah_go: 0,
+  suprah_premium: 1,
+  suprah_premium_pro: 2,
+  suprah_premium_ultra: 3,
+  suprah_origin: 4,
+}
+
+export const isPaidPlan = (tier: PlanTierId) =>
+  tier === "suprah_premium" || tier === "suprah_premium_pro" || tier === "suprah_premium_ultra"
+
+export const PLAN_MANAGERS_ONLY = "Only your dealership's owner and admins can change its plan."
+
+/** Same rules as the server. */
+export function planActionFor(view: PlanView, target: PlanTierId): PlanAction {
+  if (!view.canManage) return { kind: "blocked", reason: PLAN_MANAGERS_ONLY }
+  if (view.tier === "suprah_origin") {
+    return { kind: "blocked", reason: "Your dealership is on Suprah Origin, which Suprah sets. Contact Suprah AI support to change it." }
+  }
+  if (target === "suprah_origin") return { kind: "blocked", reason: "Suprah Origin is set by Suprah only." }
+
+  if (!view.billedByCard) {
+    if (target === view.tier) return { kind: "none", note: "Your current plan" }
+    if (target === "suprah_go") {
+      return { kind: "blocked", reason: "Your plan was set by Suprah. Contact Suprah AI support to change it." }
+    }
+    return { kind: "subscribe", tier: target }
+  }
+
+  const pending = !!view.endsAt || !!view.scheduledTier
+  if (target === view.tier) return pending ? { kind: "keep", tier: target } : { kind: "none", note: "Your current plan" }
+  if (target === "suprah_go") {
+    return view.endsAt ? { kind: "none", note: "Starts when your plan ends" } : { kind: "cancel" }
+  }
+  if (view.scheduledTier === target) return { kind: "none", note: "Starts when your paid month ends" }
+  return RANK[target] > RANK[view.tier] ? { kind: "upgrade", tier: target } : { kind: "downgrade", tier: target }
+}
+
+/** The plan card's button text. */
+export function planButtonLabel(action: PlanAction, shortName: string): string {
+  switch (action.kind) {
+    case "subscribe":
+      return `Choose ${shortName}`
+    case "upgrade":
+      return `Upgrade to ${shortName}`
+    case "downgrade":
+      return `Switch to ${shortName}`
+    case "cancel":
+      return "Switch to Go"
+    case "keep":
+      return `Keep ${shortName}`
+    case "none":
+      return action.note
+    case "blocked":
+      return "Ask your owner or admin"
+  }
+}
+
+/** Dollars with cents: $1,250.00. */
+export const planMoney = (value: number) =>
+  `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+/** A date as "December 27, 2026" (Utah time, like Suprah's notices). */
+export function planDate(iso: string | null | undefined): string {
+  if (!iso) return "the end of your paid month"
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return "the end of your paid month"
+  return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/Denver" })
+}
+
+/** A Stripe payment page id from the return link, or null (never sent on if it doesn't look like one). */
+export function checkoutSessionIdFrom(value: string | null): string | null {
+  return value && /^cs_[A-Za-z0-9_]{1,200}$/.test(value) ? value : null
+}

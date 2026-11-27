@@ -25,6 +25,8 @@ import { userErrorMessage } from "@/lib/user-error";
 import { isPartlyRefunded, refundedSoFar } from "@/lib/payment-refunds";
 import { invoiceMoney, isDiscountLine, savedLineDetail } from "@/lib/invoice-lines";
 import { paymentPurposeLabel } from "@/lib/payment-purpose";
+import { checkoutSessionIdFrom } from "@/lib/plan-billing";
+import { PaymentResultDialog, type PaymentResultState } from "@/components/billing/PaymentResultDialog";
 
 // --- Types --------------------------------------------------------------------
 
@@ -237,6 +239,8 @@ function PaymentsView() {
   const [payingId, setPayingId] = React.useState<string | null>(null);
   const [cancellingId, setCancellingId] = React.useState<string | null>(null);
   const [banner, setBanner] = React.useState<{ kind: "success" | "info" | "error"; text: string } | null>(null);
+  // After Stripe's page (2026-11-27): processing, paid or not paid, with a button back.
+  const [result, setResult] = React.useState<{ state: PaymentResultState; message: string; title?: string } | null>(null);
   const { confirm, AlertComponent } = useAlert();
 
   const { data, isLoading, refetch } = useQuery({
@@ -316,27 +320,56 @@ function PaymentsView() {
     const sessionId = params.get("session_id");
     const pay = params.get("pay");
 
+    let stopped = false;
     if (status === "success" && sessionId) {
-      (async () => {
-        try {
-          await apiClient.get(`/api/payments/checkout-session/${sessionId}`);
-        } catch { /* webhook will reconcile */ }
-        setBanner({ kind: "success", text: "Payment successful — thank you!" });
-        refetch();
-        router.replace("/customer/payments");
+      // Paid, still processing, or not paid: asked of Stripe by Suprah's server,
+      // never taken from the link (2026-11-27; it used to say "successful" either way).
+      const stripePage = checkoutSessionIdFrom(sessionId);
+      setResult({ state: "processing", message: "Stripe is confirming your payment. This takes a few seconds." });
+      void (async () => {
+        for (let attempt = 0; stripePage && attempt < 15 && !stopped; attempt += 1) {
+          try {
+            const res = await apiClient.get(`/api/payments/checkout-session/${encodeURIComponent(stripePage)}`);
+            const now = (res.data as { data?: { status?: string } })?.data?.status;
+            if (stopped) return;
+            if (now === "succeeded") {
+              setResult({ state: "succeeded", message: "Your payment went through. Your receipt is under History." });
+              return;
+            }
+            if (now && now !== "processing") {
+              setResult({ state: "not_paid", message: "The payment didn't go through, so nothing was charged. Your invoice is still under To pay." });
+              return;
+            }
+          } catch {
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+        if (!stopped) {
+          setResult({
+            state: "still_processing",
+            message: "Stripe is still confirming your payment. It shows as paid here as soon as it's confirmed.",
+          });
+        }
       })();
     } else if (status === "cancelled") {
       // Left Stripe's page without paying: close it and put the invoice back under "To pay".
       const invoiceId = params.get("invoice");
-      (async () => {
+      setResult({ state: "processing", message: "Checking with Stripe." });
+      void (async () => {
+        let paidMeanwhile = false;
         if (invoiceId) {
           try {
-            await apiClient.post(`/api/payments/${encodeURIComponent(invoiceId)}/left-checkout`);
+            const res = await apiClient.post(`/api/payments/${encodeURIComponent(invoiceId)}/left-checkout`);
+            paidMeanwhile = (res.data as { data?: { status?: string } })?.data?.status === "succeeded";
           } catch { /* Stripe's page expires on its own, and Pay checks it again */ }
         }
-        setBanner({ kind: "info", text: "Payment cancelled. Your invoice is back under To pay whenever you're ready." });
-        refetch();
-        router.replace("/customer/payments");
+        if (stopped) return;
+        setResult(
+          paidMeanwhile
+            ? { state: "succeeded", message: "Your payment went through a moment ago. Your receipt is under History." }
+            : { state: "not_paid", message: "You left Stripe's page without paying, so nothing was charged. Your invoice is back under To pay whenever you're ready." },
+        );
       })();
     } else if (pay) {
       // Buy Now created an invoice and sent us here — launch Checkout for it.
@@ -354,8 +387,17 @@ function PaymentsView() {
         }
       })();
     }
+    return () => {
+      stopped = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
+
+  const backToPayments = () => {
+    setResult(null);
+    refetch();
+    router.replace("/customer/payments");
+  };
 
   const payments = data?.payments || [];
   const stats = data?.stats || { totalOwed: 0, totalPaid: 0, pendingCount: 0 };
@@ -461,6 +503,13 @@ function PaymentsView() {
         </div>
       )}
       <AlertComponent />
+      <PaymentResultDialog
+        state={result?.state ?? null}
+        title={result?.title}
+        message={result?.message ?? ""}
+        backLabel="Back to Payments"
+        onBack={backToPayments}
+      />
     </div>
   );
 }
