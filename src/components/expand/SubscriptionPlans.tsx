@@ -140,6 +140,7 @@ function SubscriptionPlansView() {
     void queryClient.invalidateQueries({ queryKey: PLAN_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ["org-context"] });
     void queryClient.invalidateQueries({ queryKey: ["organization"] });
+    void queryClient.invalidateQueries({ queryKey: ["plan-access"] });
   }, [queryClient]);
 
   const currentTierId: SubscriptionTierId = (view?.tier ?? organization?.subscription?.tier ?? "suprah_go") as SubscriptionTierId;

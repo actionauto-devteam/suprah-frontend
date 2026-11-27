@@ -71,7 +71,7 @@ export const SUBSCRIPTION_TIERS: TierDefinition[] = [
             "15 team seats",
             "Autrix AI assistant (chat + voice)",
             "Unlimited leads & inventory listings",
-            "Inbound/outbound calling & SMS",
+            "Calling & SMS campaigns",
             "Suprah Mail unified inbox",
             "Team Pulse leaderboard",
             "Priority email support",
@@ -92,7 +92,7 @@ export const SUBSCRIPTION_TIERS: TierDefinition[] = [
             "30 team seats (+15 over Premium), 3 locations",
             "Autrix AI Pro — priority speed & higher usage cap",
             "Project Management suite unlocked",
-            "Transportation & Driver Tracker (Beacon GPS)",
+            "Creating new loads (Transportation)",
             "Security module — biometrics & SSH key vault",
             "Team Pulse Performance, Deals Board & Scheduler",
             "Live chat support",
@@ -261,7 +261,7 @@ export const FEATURE_MATRIX: FeatureCategory[] = [
             },
             {
                 id: "calling",
-                label: "Inbound/outbound calling & SMS",
+                label: "Calling and SMS campaigns (texting customers is on every plan)",
                 values: {
                     suprah_go: false,
                     suprah_premium: true,
@@ -374,7 +374,7 @@ export const FEATURE_MATRIX: FeatureCategory[] = [
             },
             {
                 id: "transportation",
-                label: "Transportation / load management",
+                label: "Creating new loads (Transportation; loads already made keep working on every plan)",
                 values: {
                     suprah_go: false,
                     suprah_premium: false,
@@ -387,8 +387,8 @@ export const FEATURE_MATRIX: FeatureCategory[] = [
                 id: "beacon",
                 label: "Driver Tracker (\"Beacon\" GPS, geofencing, SOS)",
                 values: {
-                    suprah_go: false,
-                    suprah_premium: false,
+                    suprah_go: "For loads already made",
+                    suprah_premium: "For loads already made",
                     suprah_premium_pro: true,
                     suprah_premium_ultra: true,
                     suprah_origin: true,
@@ -467,8 +467,8 @@ export const FEATURE_MATRIX: FeatureCategory[] = [
                 id: "suprahpay",
                 label: "SuprahPay driver payouts",
                 values: {
-                    suprah_go: false,
-                    suprah_premium: false,
+                    suprah_go: "For loads already made",
+                    suprah_premium: "For loads already made",
                     suprah_premium_pro: true,
                     suprah_premium_ultra: true,
                     suprah_origin: true,

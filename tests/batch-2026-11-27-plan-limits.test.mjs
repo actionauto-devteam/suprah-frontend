@@ -54,6 +54,16 @@ test('the Subscription page shows seats (one per person) and locations, and when
   assert.match(page, /Not on your plan: \{limits\.lockedFeatures\.map\(\(f\) => f\.label\)\.join\(", "\)\}/);
 });
 
+test('deep check (2026-11-28): the lock clears straight after a plan change, and the Plans page says what is locked', () => {
+  assert.ok(read('components/expand/SubscriptionPlans.tsx').includes('invalidateQueries({ queryKey: ["plan-access"] })'));
+  const plans = read('data/subscriptionTiers.ts');
+  assert.ok(plans.includes('label: "Calling and SMS campaigns (texting customers is on every plan)"'));
+  assert.ok(plans.includes('label: "Creating new loads (Transportation; loads already made keep working on every plan)"'));
+  assert.equal(plans.split('suprah_go: "For loads already made"').length - 1, 2);
+  assert.ok(!plans.includes('Inbound/outbound calling & SMS'));
+  assert.ok(!plans.includes('Transportation & Driver Tracker (Beacon GPS)'));
+});
+
 test('super admins set or clear the day limits start, after confirming', () => {
   const card = read('components/admin/PlanLimitsStartCard.tsx');
   assert.match(card, /await apiClient\.put\("\/api\/admin\/plan-limits", \{ day: next \}\)/);
