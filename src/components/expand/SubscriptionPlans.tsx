@@ -1,20 +1,37 @@
 "use client";
 
+/**
+ * The Subscription page. Since 2026-11-27 the dealership's owner and admins
+ * buy, upgrade, downgrade or cancel its plan here, paid monthly by card on
+ * Stripe's secure page. Picking a plan card asks first; after Stripe's page a
+ * result screen says whether it was paid, with a button back here. The plan
+ * only changes on what Suprah's server hears from Stripe. Until a super admin
+ * turns on online plan buying (2026-11-28), the page says it isn't open yet.
+ */
 import React from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
+  AlertTriangle,
   CreditCard,
   Check,
+  Info,
   Loader2,
+  Lock,
+  RefreshCw,
   Users,
   ShieldCheck,
   Sparkles,
-  Lock,
-  FlaskConical,
 } from "lucide-react";
 import { useOrg } from "@/hooks/useOrg";
+import { apiClient } from "@/lib/api-client";
+import { toast } from "@/lib/readable-toast";
+import { userErrorMessage } from "@/lib/user-error";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PaymentResultDialog, type PaymentResultState } from "@/components/billing/PaymentResultDialog";
 import { cn } from "@/lib/utils";
 import {
   SUBSCRIPTION_TIERS,
@@ -23,6 +40,19 @@ import {
   SubscriptionTierId,
   FeatureValue,
 } from "@/data/subscriptionTiers";
+import {
+  PLAN_BUYING_CLOSED,
+  PLAN_MANAGERS_ONLY,
+  cardText,
+  checkoutSessionIdFrom,
+  planActionFor,
+  planButtonLabel,
+  planDate,
+  planMoney,
+  type PlanAction,
+  type PlanPreview,
+  type PlanView,
+} from "@/lib/plan-billing";
 
 const ACCENT_STYLES: Record<string, { icon: string; ring: string; badge: string; bar: string }> = {
   zinc: {
@@ -57,6 +87,9 @@ const ACCENT_STYLES: Record<string, { icon: string; ring: string; badge: string;
   },
 };
 
+const ACTIONABLE = new Set<PlanAction["kind"]>(["subscribe", "upgrade", "downgrade", "cancel", "keep"]);
+const PLAN_QUERY_KEY = ["subscription-plan"] as const;
+
 /** A plan's value for one feature: a tick, a dash, or a short text. Screen readers hear "Included" / "Not included". */
 function renderFeatureValue(value: FeatureValue, centered: boolean) {
   if (typeof value === "boolean") {
@@ -77,20 +110,278 @@ function renderFeatureValue(value: FeatureValue, centered: boolean) {
   return <span className="text-xs font-semibold text-foreground/80 wrap-break-word">{value}</span>;
 }
 
-export default function SubscriptionPlans() {
-  const { organization, isLoaded } = useOrg();
+/** The address Stripe gave, only if it's a secure web address. */
+function stripeUrlFrom(data: unknown): string | null {
+  const url = (data as { data?: { url?: unknown } })?.data?.url;
+  return typeof url === "string" && url.startsWith("https://") ? url : null;
+}
 
-  const currentTierId: SubscriptionTierId = organization?.subscription?.tier || "suprah_go";
+function SubscriptionPlansView() {
+  const { organization, isLoaded } = useOrg();
+  const router = useRouter();
+  const params = useSearchParams();
+  const queryClient = useQueryClient();
+
+  const plan = useQuery({
+    queryKey: [...PLAN_QUERY_KEY, organization?._id],
+    queryFn: async () => (await apiClient.get("/api/payments/plan")).data?.data as PlanView,
+    enabled: isLoaded && !!organization,
+    staleTime: 30_000,
+    retry: 1,
+  });
+  const view = plan.data ?? null;
+
+  const [pending, setPending] = React.useState<PlanAction | null>(null);
+  const [working, setWorking] = React.useState(false);
+  const [preview, setPreview] = React.useState<{ loading: boolean; data?: PlanPreview; error?: string } | null>(null);
+  const [result, setResult] = React.useState<{ state: PaymentResultState; message: string; title?: string } | null>(null);
+  const [cardBusy, setCardBusy] = React.useState(false);
+
+  const refresh = React.useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: PLAN_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: ["org-context"] });
+    void queryClient.invalidateQueries({ queryKey: ["organization"] });
+  }, [queryClient]);
+
+  const currentTierId: SubscriptionTierId = (view?.tier ?? organization?.subscription?.tier ?? "suprah_go") as SubscriptionTierId;
   const currentTier = getTierDefinition(currentTierId);
   const isOnOrigin = currentTierId === "suprah_origin";
-
   const seatsUsed = organization?.members?.length ?? 0;
-  const seatLimit = organization?.subscription?.seatLimit ?? currentTier.seatLimit;
+  const seatLimit = view ? view.seatLimit : organization?.subscription?.seatLimit ?? currentTier.seatLimit;
+  const priceOf = (id: SubscriptionTierId) => view?.plans.find((p) => p.id === id)?.price ?? getTierDefinition(id).price;
+  const nameOf = (id: SubscriptionTierId) => getTierDefinition(id).name;
 
   const purchasableTiers = SUBSCRIPTION_TIERS.filter((t) => t.purchasable);
   const comparisonTiers = isOnOrigin
     ? [...purchasableTiers, getTierDefinition("suprah_origin")]
     : purchasableTiers;
+
+  // ── Back from Stripe's page ──────────────────────────────────────────────
+  React.useEffect(() => {
+    const raw = params.get("plan_checkout");
+    if (params.get("card") === "updated") {
+      toast.success("Card saved", { description: "Stripe uses this card for your next monthly payment." });
+      refresh();
+      router.replace("/subscription");
+      return;
+    }
+    if (!raw) return;
+    let stopped = false;
+    const notChecked = "We couldn't check the payment right now. If it went through, your plan changes on its own and your admins get a notice.";
+
+    if (raw === "left") {
+      setResult({ state: "processing", message: "Checking with Stripe." });
+      void (async () => {
+        try {
+          const res = await apiClient.post("/api/payments/plan/checkout-leave");
+          const outcome = (res.data as { data?: { result?: string } })?.data?.result;
+          if (stopped) return;
+          setResult(
+            outcome === "succeeded"
+              ? { state: "succeeded", message: "Your plan was paid a moment ago, so it's active now." }
+              : { state: "not_paid", message: "You left Stripe's page without paying, so nothing was charged and your plan didn't change." },
+          );
+        } catch {
+          if (!stopped) setResult({ state: "not_paid", message: "Nothing was charged and your plan didn't change." });
+        }
+      })();
+      return () => {
+        stopped = true;
+      };
+    }
+
+    const sessionId = checkoutSessionIdFrom(raw);
+    if (!sessionId) {
+      router.replace("/subscription");
+      return;
+    }
+    setResult({ state: "processing", message: "Stripe is confirming your payment. This takes a few seconds." });
+    void (async () => {
+      for (let attempt = 0; attempt < 15 && !stopped; attempt += 1) {
+        try {
+          const res = await apiClient.get(`/api/payments/plan/checkout/${encodeURIComponent(sessionId)}`);
+          const data = (res.data as { data?: { result?: string; plan?: PlanView } })?.data;
+          if (stopped) return;
+          if (data?.result === "succeeded") {
+            setResult({
+              state: "succeeded",
+              message: `Your dealership is now on ${data.plan?.tierName ?? "its new plan"}. It renews every month until you cancel.`,
+            });
+            return;
+          }
+          if (data?.result === "not_paid") {
+            setResult({ state: "not_paid", message: "The payment didn't go through, so nothing was charged and your plan didn't change." });
+            return;
+          }
+        } catch {
+          if (!stopped) setResult({ state: "still_processing", title: "Couldn't check the payment", message: notChecked });
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+      if (!stopped) {
+        setResult({
+          state: "still_processing",
+          message: "Stripe is still confirming your payment. Your plan changes as soon as it's confirmed, and your admins get a notice.",
+        });
+      }
+    })();
+    return () => {
+      stopped = true;
+    };
+    // Runs when the page opens with Stripe's return link.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
+
+  const backToSubscription = () => {
+    setResult(null);
+    refresh();
+    router.replace("/subscription");
+  };
+
+  // ── Picking a plan ───────────────────────────────────────────────────────
+  const choose = (action: PlanAction) => {
+    if (!ACTIONABLE.has(action.kind)) return;
+    setPending(action);
+    setPreview(null);
+    if (action.kind === "upgrade") {
+      setPreview({ loading: true });
+      void apiClient
+        .get("/api/payments/plan/preview", { params: { tier: action.tier } })
+        .then((res) => setPreview({ loading: false, data: (res.data as { data?: PlanPreview })?.data }))
+        .catch((error: unknown) => setPreview({ loading: false, error: userErrorMessage(error, "work out today's charge") }));
+    }
+  };
+
+  const confirm = async () => {
+    if (!pending) return;
+    setWorking(true);
+    try {
+      if (pending.kind === "subscribe") {
+        const res = await apiClient.post("/api/payments/plan/checkout", { tier: pending.tier });
+        const url = stripeUrlFrom(res.data);
+        if (!url) throw new Error("Stripe's payment page couldn't be opened. Please try again.");
+        window.location.assign(url); // Stripe's own secure page
+        return;
+      }
+      if (pending.kind === "upgrade") {
+        const tierName = nameOf(pending.tier);
+        setPending(null);
+        setResult({ state: "processing", message: "Charging your card through Stripe." });
+        try {
+          await apiClient.post("/api/payments/plan/change", { tier: pending.tier });
+          setResult({ state: "succeeded", message: `Your dealership is now on ${tierName}. You paid the difference for the rest of this month.` });
+        } catch (error) {
+          setResult({ state: "not_paid", message: userErrorMessage(error, "upgrade your plan") });
+        }
+        return;
+      }
+      if (pending.kind === "cancel") {
+        await apiClient.post("/api/payments/plan/cancel");
+        toast.success("Plan cancelled", { description: `You keep ${currentTier.name} until ${planDate(view?.renewsAt)}, then Suprah Go.` });
+      } else if (pending.kind === "keep" || pending.kind === "downgrade") {
+        // Keep the current plan, or a smaller one from the end of the paid month.
+        await apiClient.post("/api/payments/plan/change", { tier: pending.tier });
+        toast.success(pending.kind === "keep" ? "Plan kept" : "Plan change scheduled", {
+          description:
+            pending.kind === "keep"
+              ? `Your dealership stays on ${currentTier.name}.`
+              : `${nameOf(pending.tier)} starts on ${planDate(view?.renewsAt ?? view?.scheduledAt)}.`,
+        });
+      }
+      setPending(null);
+      refresh();
+    } catch (error) {
+      toast.error("Plan not changed", { description: userErrorMessage(error, "change your plan") });
+      refresh();
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const updateCard = async () => {
+    setCardBusy(true);
+    try {
+      const url = stripeUrlFrom((await apiClient.post("/api/payments/plan/card")).data);
+      if (!url) throw new Error("Stripe's card page couldn't be opened. Please try again.");
+      window.location.assign(url);
+    } catch (error) {
+      toast.error("Card page not opened", { description: userErrorMessage(error, "open the card page") });
+      setCardBusy(false);
+    }
+  };
+
+  // ── What the confirm window says ─────────────────────────────────────────
+  const confirmCopy = (() => {
+    if (!pending) return null;
+    if (pending.kind === "subscribe" && pending.samePlan) {
+      const price = planMoney(priceOf(pending.tier));
+      return {
+        title: `Pay for ${nameOf(pending.tier)} by card?`,
+        body: `Suprah set this plan for your dealership. To pay for it yourself, it's ${price} a month: you'll go to Stripe's secure page to pay by card, Apple Pay or Google Pay, and it renews every month until you cancel. If you go back without paying, nothing is charged and nothing changes.`,
+        confirmLabel: "Proceed to payment",
+      };
+    }
+    if (pending.kind === "subscribe") {
+      const price = planMoney(priceOf(pending.tier));
+      return {
+        title: `Subscribe to ${nameOf(pending.tier)}?`,
+        body: `${nameOf(pending.tier)} is ${price} a month. You'll go to Stripe's secure page to pay by card, Apple Pay or Google Pay, and it renews every month until you cancel. If you go back without paying, nothing is charged and your plan stays the same.`,
+        confirmLabel: "Proceed to payment",
+      };
+    }
+    if (pending.kind === "upgrade") {
+      const monthly = planMoney(priceOf(pending.tier));
+      const onCard = cardText(preview?.data?.card ?? view?.card);
+      return {
+        title: `Upgrade to ${nameOf(pending.tier)}?`,
+        body: preview?.loading
+          ? "Working out today's charge with Stripe."
+          : preview?.error
+            ? preview.error
+            : `You'll pay ${planMoney(preview?.data?.dueNow ?? 0)} today on ${onCard} for the rest of this month, then ${monthly} a month from ${planDate(preview?.data?.renewsAt ?? view?.renewsAt)}. ${nameOf(pending.tier)} starts right away.`,
+        confirmLabel: preview?.data ? `Upgrade and pay ${planMoney(preview.data.dueNow)}` : "Upgrade",
+      };
+    }
+    if (pending.kind === "downgrade") {
+      const starts = planDate(view?.renewsAt);
+      return {
+        title: `Switch to ${nameOf(pending.tier)}?`,
+        body: `You keep ${currentTier.name} until ${starts}, since it's already paid. From then on you pay ${planMoney(priceOf(pending.tier))} a month. Nothing is charged today.`,
+        confirmLabel: `Switch on ${starts}`,
+      };
+    }
+    if (pending.kind === "cancel") {
+      return {
+        title: "Cancel your plan?",
+        body: `You keep ${currentTier.name} until ${planDate(view?.renewsAt)}. After that your dealership moves to Suprah Go (free) and isn't charged again.`,
+        confirmLabel: "Cancel plan",
+      };
+    }
+    if (pending.kind === "keep") {
+      return {
+        title: `Keep ${nameOf(pending.tier)}?`,
+        body: `This undoes the change waiting for ${planDate(view?.endsAt ?? view?.scheduledAt)}. Your plan keeps renewing at ${planMoney(priceOf(pending.tier))} a month.`,
+        confirmLabel: `Keep ${nameOf(pending.tier)}`,
+      };
+    }
+    return null;
+  })();
+  const confirmBlocked = pending?.kind === "upgrade" && (!!preview?.loading || !!preview?.error);
+
+  // ── The "Your plan" line ─────────────────────────────────────────────────
+  const statusLine = (() => {
+    if (!view) return null;
+    if (view.tier === "suprah_origin") return "Set by Suprah for its own dealership.";
+    if (!view.billedByCard) {
+      if (view.tier === "suprah_go") return "Free plan.";
+      // Paying by card is offered only once online plan buying is on (2026-11-28).
+      return view.buyingOpen === true ? "Set by Suprah. To pay for it yourself, pick it below and choose Pay by card." : "Set by Suprah.";
+    }
+    if (view.endsAt) return `Cancelled. You keep it until ${planDate(view.endsAt)}, then move to Suprah Go (free).`;
+    if (view.scheduledTier) return `Switches to ${nameOf(view.scheduledTier)} on ${planDate(view.scheduledAt)}.`;
+    return `Renews on ${planDate(view.renewsAt)}${view.card ? ` on ${cardText(view.card)}` : ""}.`;
+  })();
 
   if (!isLoaded) {
     return (
@@ -111,12 +402,7 @@ export default function SubscriptionPlans() {
             <CreditCard className="size-4" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <h1 className="flex flex-wrap items-center gap-2 text-base sm:text-lg font-extrabold tracking-tight uppercase">
-              Subscription
-              <Badge variant="outline" className="gap-1 text-[11px] font-black uppercase tracking-widest border-amber-500/30 bg-amber-500/10 text-amber-600 px-1.5 h-5">
-                <FlaskConical className="size-3" aria-hidden="true" /> Testing
-              </Badge>
-            </h1>
+            <h1 className="text-base sm:text-lg font-extrabold tracking-tight uppercase">Subscription</h1>
             <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
               Plans &amp; Billing
             </p>
@@ -154,18 +440,93 @@ export default function SubscriptionPlans() {
           </p>
         </div>
 
-        <Card className="border-amber-500/30 bg-amber-500/5 overflow-hidden">
-          <CardContent className="p-5 sm:p-6 flex items-start sm:items-center gap-4">
-            <div className="size-11 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0">
-              <FlaskConical className="size-5" aria-hidden="true" />
+        {/* Your plan: what it is, when it renews or ends, and the owner's and admins' buttons. */}
+        <Card className="overflow-hidden">
+          <CardContent className="p-5 sm:p-6 space-y-3">
+            {plan.isLoading ? (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Loading your plan
+              </p>
+            ) : plan.isError || !view ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-muted-foreground wrap-break-word">Your plan couldn&apos;t be loaded. Try again in a moment.</p>
+                <Button variant="outline" className="min-h-11" onClick={() => void plan.refetch()}>
+                  <RefreshCw className="size-4" aria-hidden="true" /> Try again
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Your plan</p>
+                    <p className="text-lg font-black tracking-tight wrap-break-word">
+                      {view.tierName}
+                      {view.tier !== "suprah_origin" ? ` · ${planMoney(priceOf(view.tier as SubscriptionTierId))} a month` : ""}
+                    </p>
+                    <p className="text-sm text-muted-foreground wrap-break-word">{statusLine}</p>
+                  </div>
+                  {view.canManage && view.billedByCard && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="outline" className="min-h-11" onClick={() => void updateCard()} disabled={cardBusy}>
+                        {cardBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <CreditCard className="size-4" aria-hidden="true" />}
+                        Update card
+                      </Button>
+                      {view.endsAt || view.scheduledTier ? (
+                        <Button className="min-h-11" onClick={() => choose({ kind: "keep", tier: view.tier })}>
+                          Keep {view.tierName}
+                        </Button>
+                      ) : (
+                        <Button variant="outline" className="min-h-11" onClick={() => choose({ kind: "cancel" })}>
+                          Cancel plan
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {view.paymentFailedAt && (
+                  <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 wrap-break-word">
+                      Your monthly payment didn&apos;t go through on {planDate(view.paymentFailedAt)}. Update your card; Stripe will try again. If it keeps failing for about two weeks, your dealership moves to Suprah Go.
+                    </span>
+                  </div>
+                )}
+                {!view.canManage && <p className="text-xs text-muted-foreground">{PLAN_MANAGERS_ONLY}</p>}
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        {view && view.buyingOpen !== true && (
+          <Card role="status" className="border-amber-500/30 bg-amber-500/5 overflow-hidden">
+            <CardContent className="p-5 sm:p-6 flex items-start gap-4">
+              <div className="size-11 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0">
+                <Lock className="size-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <p className="text-sm font-black uppercase tracking-widest text-amber-600 wrap-break-word">
+                  Buying plans online isn&apos;t open yet
+                </p>
+                <p className="text-xs sm:text-sm text-muted-foreground font-medium wrap-break-word">
+                  {PLAN_BUYING_CLOSED}
+                  {view.billedByCard ? " Your plan paid by card keeps renewing, and you can still cancel it or update your card." : ""}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        <Card className="border-primary/20 bg-primary/5 overflow-hidden">
+          <CardContent className="p-5 sm:p-6 flex items-start gap-4">
+            <div className="size-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Info className="size-5" aria-hidden="true" />
             </div>
             <div className="space-y-1 min-w-0">
-              <p className="text-sm font-black uppercase tracking-widest text-amber-600">
-                This page is in testing
-              </p>
+              <p className="text-sm font-black uppercase tracking-widest text-primary">{view?.buyingOpen === true ? "How plans are paid" : "How plans will be paid"}</p>
               <p className="text-xs sm:text-sm text-muted-foreground font-medium">
-                Plan details and pricing below are still being finalized. Switching plans isn&apos;t
-                live yet — reach out to your Suprah contact if you&apos;d like to change tiers early.
+                Pick a plan to pay by card, Apple Pay or Google Pay on Stripe&apos;s secure page; it renews every month until
+                you cancel. Upgrades start right away; smaller plans start when your paid month ends. Seat and feature limits
+                aren&apos;t applied yet, and Suprah will tell you before they start.
               </p>
             </div>
           </CardContent>
@@ -196,15 +557,22 @@ export default function SubscriptionPlans() {
             const isPopular = tier.id === "suprah_premium_pro";
             const accent = ACCENT_STYLES[tier.accent] ?? ACCENT_STYLES.zinc;
             const Icon = tier.icon;
+            const action = view ? planActionFor(view, tier.id) : null;
+            const actionable = !!action && ACTIONABLE.has(action.kind);
+            const blockedReason = action?.kind === "blocked" && action.reason !== PLAN_MANAGERS_ONLY ? action.reason : null;
+            const label = action ? planButtonLabel(action, tier.shortName) : isCurrent ? "Current Plan" : "Loading";
 
             return (
               <Card
                 key={tier.id}
+                // Picking the card asks first (the button below does the same from the keyboard).
+                onClick={actionable ? () => choose(action!) : undefined}
                 className={cn(
                   "relative flex flex-col h-full min-w-0 overflow-hidden pt-0 transition-all duration-300",
                   isCurrent
                     ? cn("ring-2 shadow-lg", accent.ring)
                     : "hover:shadow-xl hover:-translate-y-1",
+                  actionable && "cursor-pointer",
                   isPopular && !isCurrent && "border-primary/30",
                 )}
               >
@@ -238,7 +606,7 @@ export default function SubscriptionPlans() {
                     </CardDescription>
                   </div>
                   <div className="flex flex-wrap items-baseline gap-x-1.5">
-                    <span className="text-3xl font-black tracking-tight">${tier.price}</span>
+                    <span className="text-3xl font-black tracking-tight">${priceOf(tier.id)}</span>
                     <span className="text-xs font-bold text-muted-foreground uppercase tracking-wide">
                       / mo
                     </span>
@@ -256,19 +624,24 @@ export default function SubscriptionPlans() {
                   </ul>
 
                   <div className="mt-5 space-y-1.5">
-                    {isCurrent ? (
-                      <Button variant="outline" className="w-full h-auto min-h-11 py-2 whitespace-normal text-xs font-black uppercase tracking-widest" disabled>
-                        <Check className="size-4" aria-hidden="true" /> Current Plan
-                      </Button>
-                    ) : (
-                      <>
-                        <Button className="w-full h-auto min-h-11 py-2 whitespace-normal text-xs font-black uppercase tracking-widest" variant="outline" disabled>
-                          <Lock className="size-3.5" aria-hidden="true" /> Not Available Yet
-                        </Button>
-                        <p className="text-[11px] text-center text-muted-foreground font-medium">
-                          Plan switching is still in testing
-                        </p>
-                      </>
+                    <Button
+                      className="w-full h-auto min-h-11 py-2 whitespace-normal text-xs font-black uppercase tracking-widest"
+                      variant={actionable && (action!.kind === "subscribe" || action!.kind === "upgrade") ? "default" : "outline"}
+                      disabled={!actionable}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (actionable) choose(action!);
+                      }}
+                    >
+                      {isCurrent && !actionable ? (
+                        <Check className="size-4" aria-hidden="true" />
+                      ) : !actionable ? (
+                        <Lock className="size-3.5" aria-hidden="true" />
+                      ) : null}
+                      {label}
+                    </Button>
+                    {blockedReason && (
+                      <p className="text-[11px] text-center text-muted-foreground font-medium wrap-break-word">{blockedReason}</p>
                     )}
                   </div>
                 </CardContent>
@@ -375,11 +748,59 @@ export default function SubscriptionPlans() {
           </Card>
 
           <p className="text-[11px] text-muted-foreground font-medium px-1">
-            Pricing, limits, and feature availability shown here may change before this page
-            leaves testing. No card details are collected on this page.
+            Card details are entered on Stripe&apos;s secure page; Suprah never sees or stores them.
           </p>
         </div>
       </div>
+
+      {/* Asks before anything is charged or changed. "Not now" (or Esc) closes it with nothing changed. */}
+      <Dialog open={!!pending} onOpenChange={(open) => !open && !working && setPending(null)}>
+        <DialogContent showCloseButton={!working} className="max-w-[calc(100%-2rem)] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="leading-tight wrap-break-word">{confirmCopy?.title}</DialogTitle>
+            <DialogDescription className="text-sm leading-relaxed wrap-break-word" aria-live="polite">
+              {confirmCopy?.body}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" className="min-h-11" onClick={() => setPending(null)} disabled={working}>
+              {pending?.kind === "cancel" ? "Keep my plan" : "Not now"}
+            </Button>
+            <Button
+              className="min-h-11"
+              variant={pending?.kind === "cancel" ? "destructive" : "default"}
+              onClick={() => void confirm()}
+              disabled={working || confirmBlocked}
+            >
+              {working ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+              {confirmCopy?.confirmLabel}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <PaymentResultDialog
+        state={result?.state ?? null}
+        title={result?.title}
+        message={result?.message ?? ""}
+        backLabel="Back to Subscription"
+        onBack={backToSubscription}
+      />
     </div>
+  );
+}
+
+export default function SubscriptionPlans() {
+  // Reading Stripe's return link needs a loading boundary (Next.js).
+  return (
+    <React.Suspense
+      fallback={
+        <div className="flex min-h-full items-center justify-center bg-background py-16">
+          <Loader2 className="size-8 animate-spin text-primary" aria-label="Loading plans" />
+        </div>
+      }
+    >
+      <SubscriptionPlansView />
+    </React.Suspense>
   );
 }

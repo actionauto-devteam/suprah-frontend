@@ -16,6 +16,7 @@ import { apiClient } from "@/lib/api-client";
 import { userErrorMessage } from "@/lib/user-error";
 import { Card, FONT, PrimaryButton, StatusBadge, T, numeric } from "@/components/billing/ui";
 import { suprahPayToast } from "@/components/billing/SuprahPayToast";
+import { PaymentResultDialog, type PaymentResultState } from "@/components/billing/PaymentResultDialog";
 import { formatCurrency } from "@/utils/format";
 import { useSuprahPayScope } from "@/hooks/useSuprahPay";
 
@@ -36,6 +37,8 @@ export function SuprahBillsCard({ canPay }: { canPay: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
   const [payingId, setPayingId] = React.useState<string | null>(null);
+  // After Stripe's page (2026-11-27): processing, paid or not paid, with a button back.
+  const [result, setResult] = React.useState<{ state: PaymentResultState; message: string } | null>(null);
   // Per person and dealership, like the other SuprahPay data.
   const scope = useSuprahPayScope();
 
@@ -51,20 +54,29 @@ export function SuprahBillsCard({ canPay }: { canPay: boolean }) {
     const billId = params.get("bill");
     const status = params.get("billStatus");
     if (!billId || (status !== "paid" && status !== "left")) return;
+    setResult({ state: "processing", message: "Checking the payment with Stripe." });
     void (async () => {
       try {
         const res = await apiClient.post(`/api/payments/suprah-bills/${encodeURIComponent(billId)}/check`, { left: status === "left" });
         const now = (res.data as { data?: { status?: string } })?.data?.status;
-        if (now === "succeeded") suprahPayToast.success("Bill paid", "The driver can be paid once the load is delivered.");
-        else if (status === "left") suprahPayToast.error("Bill not paid", "Nothing was charged. Pay it whenever you're ready.");
-        else suprahPayToast.success("Payment received by Stripe", "It shows as paid here in a moment.");
+        if (now === "succeeded") setResult({ state: "succeeded", message: "The bill is paid. The driver can be paid once the load is delivered." });
+        else if (status === "left") setResult({ state: "not_paid", message: "You left Stripe's page without paying, so nothing was charged. Pay it whenever you're ready." });
+        else setResult({ state: "still_processing", message: "Stripe is still confirming the payment. It shows as paid here in a moment." });
       } catch {
         // The bill's status still updates from Stripe on its own.
+        setResult({ state: "still_processing", message: "We couldn't check the bill right now. Its status updates here on its own once Stripe confirms it." });
       }
       void refetch();
-      router.replace("/billing");
     })();
-  }, [params, refetch, router]);
+  }, [params, refetch]);
+
+  const backToSuprahPay = () => {
+    setResult(null);
+    router.replace("/billing");
+  };
+  const resultDialog = (
+    <PaymentResultDialog state={result?.state ?? null} message={result?.message ?? ""} backLabel="Back to SuprahPay" onBack={backToSuprahPay} />
+  );
 
   const pay = async (bill: SuprahBill) => {
     setPayingId(bill._id);
@@ -84,7 +96,7 @@ export function SuprahBillsCard({ canPay }: { canPay: boolean }) {
   };
 
   const list = bills.data ?? [];
-  if (bills.isLoading || (list.length === 0 && !bills.isError)) return null;
+  if (bills.isLoading || (list.length === 0 && !bills.isError)) return resultDialog;
   const unpaid = list.filter((bill) => AWAITING.has(bill.status));
 
   return (
@@ -141,6 +153,7 @@ export function SuprahBillsCard({ canPay }: { canPay: boolean }) {
       {!canPay && unpaid.length > 0 && (
         <p style={{ fontSize: 12, color: T.textMute, margin: 0 }}>Your dealership&apos;s admins and staff with Finance access can pay these.</p>
       )}
+      {resultDialog}
     </Card>
   );
 }

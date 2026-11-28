@@ -21,6 +21,7 @@ import { PageHeader } from "@/components/admin/PageHeader"
 import { useAlert } from "@/components/AlertDialog"
 import { formatCurrency } from "@/utils/format"
 import { fmtDateMDT } from "@/lib/timezone"
+import { PlanBuyingCard } from "@/components/admin/PlanBuyingCard"
 
 interface PlatformSettings {
     feePercent: number
@@ -348,6 +349,9 @@ export default function AdminSuprahPayPage() {
                     </ul>
                 )}
             </Card>
+
+            {/* Online plan buying (2026-11-28): off until a super admin turns it on */}
+            <PlanBuyingCard />
 
             {/* Suprah's fee and payment limit */}
             <Card className="space-y-4 p-4 sm:p-5">
