@@ -137,6 +137,7 @@ import {
 
 // External Components
 import { userErrorMessage } from "@/lib/user-error";
+import { readableOptions } from "@/lib/readable-toast";
 import { InboundCallsTab } from "@/components/inbound-calls/InboundCallsTab";
 import { WorkspaceEmptyState } from "@/components/conversation-workspace/WorkspaceEmptyState";
 import { resolveCustomerEmail, resolveReplyRecipientEmail } from "@/components/conversation-workspace/customer-email";
@@ -1057,6 +1058,8 @@ export function LeadsTab({
         setAiAgentStatus((previous) => ({ ...previous, [lead._id]: { paused } }));
       } catch (error) {
         console.error("Failed to toggle AI agent:", error);
+        const message = userErrorMessage(error, currentlyPaused ? "turn the AI back on for this lead" : "pause the AI for this lead");
+        toast.error(message, readableOptions("error", message));
       }
     },
     [aiAgentStatus],

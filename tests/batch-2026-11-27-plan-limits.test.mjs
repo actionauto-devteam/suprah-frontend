@@ -163,3 +163,18 @@ test("the top-bar messenger says what went wrong (a plan's channel limit include
   }
   assert.ok(messenger.includes("import { toast } from '@/lib/readable-toast';"));
 });
+
+test("Leads' AI tools say plainly when the plan doesn't include Autrix AI", () => {
+  // The AI reply draft keeps the server's plan message and doesn't offer to try again.
+  const draft = read('lib/api/aiAgentDraft.ts');
+  const setOf = (name) => draft.slice(draft.indexOf(`const ${name} = new Set([`), draft.indexOf(']);', draft.indexOf(`const ${name} = new Set([`)));
+  assert.ok(setOf('KEEP_SERVER_MESSAGE').includes('"PLAN_LOCKED",'));
+  assert.ok(setOf('NOT_RETRYABLE').includes('"PLAN_LOCKED",'));
+  assert.ok(draft.includes('message: keep ? serverMessage : AI_DRAFT_FAILED_MESSAGE,'));
+  const details = read('components/leads/LeadDetailsPanel.tsx');
+  assert.ok(details.includes('toast.error(userErrorMessage(error, "make a new AI summary"));'));
+  assert.ok(details.includes('import { toast } from "@/lib/readable-toast";'));
+  const leads = read('components/LeadsTab.tsx');
+  assert.ok(leads.includes('const message = userErrorMessage(error, currentlyPaused ? "turn the AI back on for this lead" : "pause the AI for this lead");'));
+  assert.ok(leads.includes('toast.error(message, readableOptions("error", message));'));
+});
