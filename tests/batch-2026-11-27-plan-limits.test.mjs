@@ -154,3 +154,12 @@ test('the Plans page shows customer features on every plan, and Premium Ultra on
   assert.ok(payouts.includes('suprah_go: "For loads already made",'));
   assert.ok(payouts.includes('suprah_premium_pro: true,'));
 });
+
+test("the top-bar messenger says what went wrong (a plan's channel limit included) instead of nothing", () => {
+  const messenger = read('components/supraspace/MessengerDropdown.tsx');
+  assert.ok(!/catch\s*\{\s*\}/.test(messenger), 'no silent catch is left');
+  for (const action of ['load your team', 'start this chat', 'create this group']) {
+    assert.ok(messenger.includes(`toast.error(userErrorMessage(error, '${action}'));`), action);
+  }
+  assert.ok(messenger.includes("import { toast } from '@/lib/readable-toast';"));
+});
