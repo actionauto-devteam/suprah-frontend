@@ -110,8 +110,8 @@ test('Inventory (staff only) says how many cars customers see and tags each wait
   const notice = read('components/inventory/PlanListingNotice.tsx');
   assert.ok(notice.includes('apiClient.get("/api/payments/plan/listings")'));
   assert.ok(notice.includes('retry: false,'));
-  assert.ok(notice.includes('Customers see {capped.limit} of your {capped.ready} cars ready for sale'));
-  assert.ok(notice.includes('the {capped.limit} listed longest'));
+  assert.ok(notice.includes('Customers see {capped.limit} of your {cars(capped.ready)} ready for sale'));
+  assert.ok(notice.includes('Your plan shows {cars(capped.limit)} in Shop: {capped.limit === 1 ? "the one" : `the ${capped.limit}`} listed longest.'));
   assert.ok(notice.includes('Waiting: not shown to customers yet (plan limit)'));
   assert.doesNotMatch(notice, /text-\[(?:[0-9]|10)px\]|\btruncate\b|line-clamp/);
 });

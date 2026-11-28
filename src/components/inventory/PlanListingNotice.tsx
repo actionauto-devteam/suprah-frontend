@@ -24,6 +24,8 @@ export function usePlanListings(enabled: boolean) {
   })
 }
 
+const cars = (n: number) => `${n} ${n === 1 ? "car" : "cars"}`
+
 export function PlanListingNotice({ capped }: { capped: PlanListings }) {
   const waiting = Math.max(0, capped.ready - capped.limit)
   return (
@@ -34,10 +36,10 @@ export function PlanListingNotice({ capped }: { capped: PlanListings }) {
       <EyeOff className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
       <div className="min-w-0 space-y-1">
         <p className="text-sm font-bold wrap-break-word">
-          Customers see {capped.limit} of your {capped.ready} cars ready for sale
+          Customers see {capped.limit} of your {cars(capped.ready)} ready for sale
         </p>
         <p className="text-sm wrap-break-word">
-          Your plan shows {capped.limit} cars in Shop: the {capped.limit} listed longest. The other {waiting}{" "}
+          Your plan shows {cars(capped.limit)} in Shop: {capped.limit === 1 ? "the one" : `the ${capped.limit}`} listed longest. The other {waiting}{" "}
           {waiting === 1 ? "waits" : "wait"} and {waiting === 1 ? "shows" : "show"} in that order as listed cars sell or are
           removed. Cars marked Waiting below aren&apos;t shown yet.{" "}
           <Link href="/subscription" className="font-semibold underline underline-offset-2">
