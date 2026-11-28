@@ -128,3 +128,29 @@ test('the Subscription page shows active leads, cars shown in Shop, projects and
   assert.ok(plans.includes(`suprah_go: "250 active leads (customers' inquiries always come in)",`));
   assert.ok(plans.includes('suprah_go: "50 cars shown in Shop (the rest wait)",'));
 });
+
+// Plan gaps (2026-11-29): the Plans page matches the decisions.
+test('the Plans page shows customer features on every plan, and Premium Ultra only claims what it adds', () => {
+  const plans = read('data/subscriptionTiers.ts');
+  const block = (from, to) => {
+    const at = plans.indexOf(from);
+    assert.ok(at >= 0, from);
+    return plans.slice(at, to ? plans.indexOf(to, at) : at + 420);
+  };
+  for (const id of ['saved-compare', 'booking', 'trade-in', 'drivers-club']) {
+    const row = block(`id: "${id}",`);
+    const values = row.slice(row.indexOf('values: {'), row.indexOf('},'));
+    for (const tier of ['suprah_go', 'suprah_premium', 'suprah_premium_pro', 'suprah_premium_ultra', 'suprah_origin']) {
+      assert.ok(values.includes(`${tier}: true,`), `${id} ${tier}`);
+    }
+    assert.ok(!values.includes('false'), id);
+  }
+  const ultra = block('id: "suprah_premium_ultra",', 'id: "suprah_origin",');
+  assert.ok(ultra.includes('tagline: "Unlimited seats and locations, unlimited Autrix AI and a dedicated account manager.",'));
+  assert.ok(ultra.includes('highlights: [\n            "Everything in Premium Pro",\n            "Unlimited seats & locations",\n            "Autrix AI Unlimited — first access to new skills",\n            "Multi-location roll-up reporting",\n            "Dedicated account manager & phone support",\n        ],'));
+  assert.ok(!/driver payouts|Drivers Club|Trade-In|storefront/i.test(ultra));
+  // Driver payouts still come with Premium Pro; below it, for loads already made.
+  const payouts = block('id: "suprahpay",');
+  assert.ok(payouts.includes('suprah_go: "For loads already made",'));
+  assert.ok(payouts.includes('suprah_premium_pro: true,'));
+});
