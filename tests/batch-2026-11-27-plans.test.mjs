@@ -112,6 +112,9 @@ test('online plan buying stays off until a super admin turns it on (2026-11-28);
   const page = read('components/expand/SubscriptionPlans.tsx');
   assert.match(page, /\{view && view\.buyingOpen !== true && \(/);
   assert.match(page, /Buying plans online isn&apos;t open yet/);
+  // "Pay by card" is only offered once buying is on; until then the box explains how plans will be paid.
+  assert.ok(page.includes('return view.buyingOpen === true ? "Set by Suprah. To pay for it yourself, pick it below and choose Pay by card." : "Set by Suprah.";'));
+  assert.ok(page.includes('{view?.buyingOpen === true ? "How plans are paid" : "How plans will be paid"}'));
 
   // Super admins switch it in Admin, SuprahPay, after confirming.
   const admin = read('components/admin/PlanBuyingCard.tsx');
