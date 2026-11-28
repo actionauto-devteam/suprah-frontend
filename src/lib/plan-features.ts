@@ -72,6 +72,22 @@ export function lockedFeatureForPath(pathname: string | null | undefined, access
   return page && access.locked.includes(page.feature) ? page.feature : null
 }
 
+/**
+ * On a plan with a listing cap, when some cars wait (Phase 2b, 2026-11-28):
+ * how many customers see, how many are ready for sale, and which show.
+ */
+export interface PlanListings {
+  limit: number
+  ready: number
+  shownIds: string[]
+}
+
+/** A car ready for sale that customers can't see yet: it waits for a spot on the plan. */
+export function waitingForPlan(vehicle: { id: string; status?: string }, capped: PlanListings | null | undefined): boolean {
+  if (!capped || vehicle.status !== "Ready for Sale") return false
+  return !capped.shownIds.includes(vehicle.id)
+}
+
 /** The server's "not on your plan" answer (any request), so screens can say so plainly. */
 export function planLockFromError(error: unknown): { feature: PlanFeature } | null {
   const errors = (error as { response?: { data?: { errors?: Array<{ code?: string; feature?: string }> } } })?.response?.data?.errors

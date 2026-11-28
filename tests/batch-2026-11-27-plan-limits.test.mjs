@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { isLockablePage, lockedFeatureForPath, planLockFromError, PLAN_LOCKED_PAGES } from '../src/lib/plan-features.ts';
-import { usedOf } from '../src/lib/plan-billing.ts';
+import { isLockablePage, lockedFeatureForPath, planLockFromError, PLAN_LOCKED_PAGES, waitingForPlan } from '../src/lib/plan-features.ts';
+import { overPlan, usedOf } from '../src/lib/plan-billing.ts';
 
 // Phase 2a (2026-11-27): plan limits. The website shows "Not on your plan"
 // for whole pages a plan doesn't include, the Subscription page shows seats
@@ -49,7 +49,7 @@ test('the Subscription page shows seats (one per person) and locations, and when
   const page = read('components/expand/SubscriptionPlans.tsx');
   assert.match(page, /const seatsUsed = limits \? limits\.seats\.used : organization\?\.members\?\.length \?\? 0;/);
   assert.match(page, /Someone with both a website and a CRM account counts once; drivers and customers never count\./);
-  assert.match(page, /Everyone keeps working, but no one new \(and no new location\) can be added/);
+  assert.match(page, /Everyone and everything already there keeps working, but no one new \(and no new location, lead added by hand, project or channel\) can be added past the limit/);
   assert.match(page, /Plan limits start on \$\{planDate\(limits\.startsAt\)\}/);
   assert.match(page, /Not on your plan: \{limits\.lockedFeatures\.map\(\(f\) => f\.label\)\.join\(", "\)\}/);
 });
@@ -77,4 +77,54 @@ test('the staff layout wraps every page in the plan guard (shared file: needs si
   const layout = read('app/(dashboard)/layout.tsx');
   assert.match(layout, /<PlanGuard>\{children\}<\/PlanGuard>/);
   assert.match(layout, /import \{ PlanGuard \} from "@\/components\/billing\/PlanLockedScreen";/);
+});
+
+// Phase 2b (2026-11-28): counted caps and car listings.
+test('a car ready for sale waits when the plan shows customers only some cars; nothing waits otherwise', () => {
+  const capped = { limit: 50, ready: 62, shownIds: ['a', 'b'] };
+  assert.equal(waitingForPlan({ id: 'a', status: 'Ready for Sale' }, capped), false);
+  assert.equal(waitingForPlan({ id: 'z', status: 'Ready for Sale' }, capped), true);
+  // Cars customers never see anyway (in recon, sold) aren't marked, and nothing is when no cars wait.
+  assert.equal(waitingForPlan({ id: 'z', status: 'In Recon' }, capped), false);
+  assert.equal(waitingForPlan({ id: 'z', status: 'Sold' }, capped), false);
+  assert.equal(waitingForPlan({ id: 'z', status: 'Ready for Sale' }, null), false);
+  const base = { active: true, startsAt: null, seats: { used: 3, limit: 5 }, locations: { used: 1, limit: 1 }, lockedFeatures: [] };
+  assert.equal(overPlan(base), false);
+  assert.equal(overPlan({ ...base, leads: { used: 300, limit: 250 } }), true);
+  assert.equal(overPlan({ ...base, channels: { used: 2, limit: 1 } }), true);
+  assert.equal(overPlan({ ...base, projects: { used: 9, limit: null } }), false);
+  // An older server without the new counts.
+  assert.equal(overPlan({ ...base, leads: undefined }), false);
+});
+
+test('Inventory (staff only) says how many cars customers see and tags each waiting car', () => {
+  const page = read('app/(dashboard)/inventory/page.tsx');
+  assert.ok(page.includes('const planListings = usePlanListings(!isCustomer);'));
+  assert.ok(page.includes('const cappedListings = isCustomer ? null : planListings.data ?? null;'));
+  assert.ok(page.includes('{cappedListings && inventoryView === "active" ? <PlanListingNotice capped={cappedListings} /> : null}'));
+  // The tag shows on phones, in the list and on computers' grid cards.
+  assert.ok(page.includes('{waiting ? <PlanWaitingTag /> : null}'));
+  assert.ok(page.includes('{waitingIds.has(vehicle.id) ? <PlanWaitingTag /> : null}'));
+  assert.ok(page.includes('inventoryView === "active"\n          ? visibleVehicles.filter((vehicle) => waitingForPlan(vehicle, cappedListings))'));
+
+  const notice = read('components/inventory/PlanListingNotice.tsx');
+  assert.ok(notice.includes('apiClient.get("/api/payments/plan/listings")'));
+  assert.ok(notice.includes('retry: false,'));
+  assert.ok(notice.includes('Customers see {capped.limit} of your {capped.ready} cars ready for sale'));
+  assert.ok(notice.includes('the {capped.limit} listed longest'));
+  assert.ok(notice.includes('Waiting: not shown to customers yet (plan limit)'));
+  assert.doesNotMatch(notice, /text-\[(?:[0-9]|10)px\]|\btruncate\b|line-clamp/);
+});
+
+test('the Subscription page shows active leads, cars shown in Shop, projects and channels', () => {
+  const page = read('components/expand/SubscriptionPlans.tsx');
+  assert.ok(page.includes('Leads still being worked. Customers&apos; inquiries always come in; only adding a lead by hand stops at the limit.'));
+  assert.ok(page.includes('{limits.listings.shown} of {limits.listings.ready} ready for sale'));
+  assert.ok(page.includes('Every car shows for now. Once plan limits start, your plan shows up to'));
+  assert.ok(page.includes('Project groups in Project Management.'));
+  assert.ok(page.includes('Group chats your staff made. Direct messages aren&apos;t limited.'));
+  assert.ok(page.includes('{overPlan(limits) && ('));
+  const plans = read('data/subscriptionTiers.ts');
+  assert.ok(plans.includes(`suprah_go: "250 active leads (customers' inquiries always come in)",`));
+  assert.ok(plans.includes('suprah_go: "50 cars shown in Shop (the rest wait)",'));
 });

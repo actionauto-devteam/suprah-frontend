@@ -48,6 +48,7 @@ import {
   planActionFor,
   planButtonLabel,
   planDate,
+  overPlan,
   planMoney,
   usedOf,
   type PlanAction,
@@ -500,10 +501,47 @@ function SubscriptionPlansView() {
                       <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Locations</p>
                       <p className="text-base font-bold">{usedOf(limits.locations.used, limits.locations.limit)}</p>
                     </div>
-                    {((limits.seats.limit !== null && limits.seats.used > limits.seats.limit) ||
-                      (limits.locations.limit !== null && limits.locations.used > limits.locations.limit)) && (
+                    {limits.leads && (
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Active leads</p>
+                        <p className="text-base font-bold">{usedOf(limits.leads.used, limits.leads.limit)}</p>
+                        <p className="text-xs text-muted-foreground wrap-break-word">
+                          Leads still being worked. Customers&apos; inquiries always come in; only adding a lead by hand stops at the limit.
+                        </p>
+                      </div>
+                    )}
+                    {limits.listings && (
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Cars shown in Shop</p>
+                        <p className="text-base font-bold">
+                          {limits.listings.shown} of {limits.listings.ready} ready for sale
+                        </p>
+                        <p className="text-xs text-muted-foreground wrap-break-word">
+                          {limits.listings.limit === null
+                            ? "Every car ready for sale shows to customers."
+                            : limits.active
+                              ? `Your plan shows up to ${limits.listings.limit}: the ones listed longest. The rest wait and show as listed cars sell or are removed.`
+                              : `Every car shows for now. Once plan limits start, your plan shows up to ${limits.listings.limit}: the ones listed longest, and the rest wait.`}
+                        </p>
+                      </div>
+                    )}
+                    {limits.projects && (
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Projects</p>
+                        <p className="text-base font-bold">{usedOf(limits.projects.used, limits.projects.limit)}</p>
+                        <p className="text-xs text-muted-foreground wrap-break-word">Project groups in Project Management.</p>
+                      </div>
+                    )}
+                    {limits.channels && (
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Suprah Space channels</p>
+                        <p className="text-base font-bold">{usedOf(limits.channels.used, limits.channels.limit)}</p>
+                        <p className="text-xs text-muted-foreground wrap-break-word">Group chats your staff made. Direct messages aren&apos;t limited.</p>
+                      </div>
+                    )}
+                    {overPlan(limits) && (
                       <p className="text-sm text-amber-800 dark:text-amber-300 wrap-break-word sm:col-span-2">
-                        Your dealership has more than this plan allows. Everyone keeps working, but no one new (and no new location) can be added until you remove some or upgrade.
+                        Your dealership has more than this plan allows. Everyone and everything already there keeps working, but no one new (and no new location, lead added by hand, project or channel) can be added past the limit until you remove some or upgrade.
                       </p>
                     )}
                     {limits.lockedFeatures.length > 0 && (
@@ -557,9 +595,9 @@ function SubscriptionPlansView() {
                 Pick a plan to pay by card, Apple Pay or Google Pay on Stripe&apos;s secure page; it renews every month until
                 you cancel. Upgrades start right away; smaller plans start when your paid month ends.{" "}
                 {limits?.active
-                  ? "Plan limits are on: features your plan doesn't include are locked, and no one new can be added beyond your seats."
+                  ? "Plan limits are on: features your plan doesn't include are locked, and seats, locations, leads added by hand, projects, channels and the cars shown in Shop stop at your plan's limits."
                   : limits?.startsAt
-                    ? `Plan limits start on ${planDate(limits.startsAt)}: features your plan doesn't include will be locked, and no one new can be added beyond your seats. Everyone already on your team keeps working.`
+                    ? `Plan limits start on ${planDate(limits.startsAt)}: features your plan doesn't include will be locked, and seats, locations, leads added by hand, projects, channels and the cars shown in Shop will stop at your plan's limits. Everyone already on your team keeps working.`
                     : "Seat and feature limits aren't applied yet, and Suprah will tell you before they start."}
               </p>
             </div>

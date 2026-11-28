@@ -252,7 +252,7 @@ export const FEATURE_MATRIX: FeatureCategory[] = [
                 id: "leads",
                 label: "Lead / deal pipeline",
                 values: {
-                    suprah_go: "Capped 250 active leads",
+                    suprah_go: "250 active leads (customers' inquiries always come in)",
                     suprah_premium: "Unlimited",
                     suprah_premium_pro: "Unlimited",
                     suprah_premium_ultra: "Unlimited",
@@ -365,7 +365,7 @@ export const FEATURE_MATRIX: FeatureCategory[] = [
                 id: "inventory",
                 label: "Vehicle inventory listings",
                 values: {
-                    suprah_go: "Capped 50",
+                    suprah_go: "50 cars shown in Shop (the rest wait)",
                     suprah_premium: "Unlimited",
                     suprah_premium_pro: "Unlimited",
                     suprah_premium_ultra: "Unlimited",

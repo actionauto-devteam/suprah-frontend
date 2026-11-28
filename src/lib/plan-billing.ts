@@ -34,7 +34,19 @@ export interface PlanLimits {
   startsAt: string | null
   seats: { used: number; limit: number | null }
   locations: { used: number; limit: number | null }
+  /** Counted caps (Phase 2b, 2026-11-28); missing on an older server. */
+  leads?: { used: number; limit: number | null }
+  projects?: { used: number; limit: number | null }
+  channels?: { used: number; limit: number | null }
+  /** Cars ready for sale and how many customers see in Shop. */
+  listings?: { ready: number; limit: number | null; shown: number }
   lockedFeatures: Array<{ feature: string; label: string }>
+}
+
+/** Whether the dealership has more of something than its plan allows. */
+export function overPlan(limits: PlanLimits): boolean {
+  const over = (count?: { used: number; limit: number | null }) => !!count && count.limit !== null && count.used > count.limit
+  return over(limits.seats) || over(limits.locations) || over(limits.leads) || over(limits.projects) || over(limits.channels)
 }
 
 /** "3 of 5", or "3 (unlimited)". */
