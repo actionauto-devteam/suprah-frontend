@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { cardText, checkoutSessionIdFrom, planActionFor, planButtonLabel, planDate, planMoney } from '../src/lib/plan-billing.ts';
+import { PLAN_BUYING_CLOSED, cardText, checkoutSessionIdFrom, planActionFor, planButtonLabel, planDate, planMoney } from '../src/lib/plan-billing.ts';
 
 // Phase 1 (2026-11-27): the dealership's plan, paid monthly by card on
 // Stripe's page. Picking a plan asks first; after Stripe's page a result
@@ -12,7 +12,7 @@ const read = (rel) =>
 
 const base = {
   tier: 'suprah_go', tierName: 'Suprah Go', status: 'active', seatLimit: 5, billedByCard: false, renewsAt: null, endsAt: null,
-  scheduledTier: null, scheduledAt: null, paymentFailedAt: null, card: null, canManage: true, plans: [],
+  scheduledTier: null, scheduledAt: null, paymentFailedAt: null, card: null, canManage: true, buyingOpen: true, plans: [],
 };
 
 test('what picking a plan does matches the server: subscribe, upgrade now, smaller plans later, cancel, keep', () => {
@@ -88,4 +88,36 @@ test("After Stripe's page: processing, paid or not paid, from Suprah's server, w
   const bills = read('components/billing/SuprahBillsCard.tsx');
   assert.match(bills, /backLabel="Back to SuprahPay"/);
   assert.match(bills, /return resultDialog;/);
+});
+
+test('online plan buying stays off until a super admin turns it on (2026-11-28); a card plan already paid can still be cancelled or kept', () => {
+  // Off, or not said (an older server): nothing can be bought.
+  for (const off of [{ ...base, buyingOpen: false }, { ...base, buyingOpen: undefined }]) {
+    assert.deepEqual(planActionFor(off, 'suprah_premium'), { kind: 'closed' });
+    assert.deepEqual(planActionFor(off, 'suprah_premium_ultra'), { kind: 'closed' });
+  }
+  assert.equal(planButtonLabel({ kind: 'closed' }, 'Premium'), 'Not open yet');
+  const off = { ...base, buyingOpen: false };
+  // A plan Suprah set by hand (like Premium Ultra today): no "Pay by card" while off; staff see the same.
+  assert.deepEqual(planActionFor({ ...off, tier: 'suprah_premium_ultra' }, 'suprah_premium_ultra'), { kind: 'none', note: 'Your current plan' });
+  assert.deepEqual(planActionFor({ ...off, canManage: false }, 'suprah_premium'), { kind: 'closed' });
+  // A plan already paid by card: no upgrade or smaller plan, but it can be cancelled or kept.
+  const card = { ...off, tier: 'suprah_premium_pro', billedByCard: true, renewsAt: '2026-12-27T00:00:00.000Z' };
+  assert.deepEqual(planActionFor(card, 'suprah_premium_ultra'), { kind: 'closed' });
+  assert.deepEqual(planActionFor(card, 'suprah_premium'), { kind: 'closed' });
+  assert.deepEqual(planActionFor(card, 'suprah_go'), { kind: 'cancel' });
+  assert.deepEqual(planActionFor({ ...card, endsAt: card.renewsAt, renewsAt: null }, 'suprah_premium_pro'), { kind: 'keep', tier: 'suprah_premium_pro' });
+  assert.match(PLAN_BUYING_CLOSED, /contact Suprah AI support at support@suprahai\.com/);
+
+  const page = read('components/expand/SubscriptionPlans.tsx');
+  assert.match(page, /\{view && view\.buyingOpen !== true && \(/);
+  assert.match(page, /Buying plans online isn&apos;t open yet/);
+
+  // Super admins switch it in Admin, SuprahPay, after confirming.
+  const admin = read('components/admin/PlanBuyingCard.tsx');
+  assert.match(admin, /await apiClient\.put\("\/api\/admin\/plan-buying", \{ open: next \}\)/);
+  assert.match(admin, /\(\) => save\(next\),/);
+  assert.match(admin, /Turn this on only after Stripe payments have been tested\./);
+  assert.doesNotMatch(admin, /text-\[(?:[0-9]|10)px\]|\btruncate\b/);
+  assert.match(read('app/(admin)/admin/suprahpay/page.tsx'), /<PlanBuyingCard \/>/);
 });
