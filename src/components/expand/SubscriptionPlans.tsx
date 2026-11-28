@@ -378,7 +378,9 @@ function SubscriptionPlansView() {
     if (!view) return null;
     if (view.tier === "suprah_origin") return "Set by Suprah for its own dealership.";
     if (!view.billedByCard) {
-      return view.tier === "suprah_go" ? "Free plan." : "Set by Suprah. To pay for it yourself, pick it below and choose Pay by card.";
+      if (view.tier === "suprah_go") return "Free plan.";
+      // Paying by card is offered only once online plan buying is on (2026-11-28).
+      return view.buyingOpen === true ? "Set by Suprah. To pay for it yourself, pick it below and choose Pay by card." : "Set by Suprah.";
     }
     if (view.endsAt) return `Cancelled. You keep it until ${planDate(view.endsAt)}, then move to Suprah Go (free).`;
     if (view.scheduledTier) return `Switches to ${nameOf(view.scheduledTier)} on ${planDate(view.scheduledAt)}.`;
@@ -550,7 +552,7 @@ function SubscriptionPlansView() {
               <Info className="size-5" aria-hidden="true" />
             </div>
             <div className="space-y-1 min-w-0">
-              <p className="text-sm font-black uppercase tracking-widest text-primary">How plans are paid</p>
+              <p className="text-sm font-black uppercase tracking-widest text-primary">{view?.buyingOpen === true ? "How plans are paid" : "How plans will be paid"}</p>
               <p className="text-xs sm:text-sm text-muted-foreground font-medium">
                 Pick a plan to pay by card, Apple Pay or Google Pay on Stripe&apos;s secure page; it renews every month until
                 you cancel. Upgrades start right away; smaller plans start when your paid month ends.{" "}
