@@ -33,7 +33,7 @@ export function PlanLockedScreen({ feature }: { feature: PlanFeature }) {
           <h1 className="text-lg font-bold tracking-tight">Not on your plan</h1>
           <p className="text-sm leading-relaxed text-muted-foreground break-words">
             Your dealership&apos;s plan doesn&apos;t include {PLAN_FEATURE_LABELS[feature]}. It starts with {PLAN_FEATURE_MIN_PLAN[feature]}.
-            Your dealership owner or an admin can upgrade on the Subscription page.
+            Your dealership owner or an admin can change the plan on the Subscription page.
           </p>
         </div>
         <Button asChild className="min-h-11 w-full sm:w-auto">

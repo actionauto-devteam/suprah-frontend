@@ -406,12 +406,14 @@ export default function AdminSuprahPayPage() {
                                 </div>
                                 <div className="flex items-center gap-2">
                                     <Badge variant={row.suprahPayOn ? "default" : "secondary"}>{row.suprahPayOn ? "On" : "Off"}</Badge>
-                                    <Switch
-                                        checked={row.suprahPayOn}
-                                        disabled={switchingId === row._id}
-                                        onCheckedChange={(checked) => setSuprahPay(row, checked)}
-                                        aria-label={`SuprahPay for ${row.name}`}
-                                    />
+                                    <label className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+                                        <Switch
+                                            checked={row.suprahPayOn}
+                                            disabled={switchingId === row._id}
+                                            onCheckedChange={(checked) => setSuprahPay(row, checked)}
+                                            aria-label={`SuprahPay for ${row.name}`}
+                                        />
+                                    </label>
                                 </div>
                             </li>
                         ))}

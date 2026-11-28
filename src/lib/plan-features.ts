@@ -49,6 +49,10 @@ export const PLAN_LOCKED_PAGES: Array<{ prefix: string; feature: PlanFeature }> 
   { prefix: "/crm/supra-leo", feature: "autrix_ai" },
   { prefix: "/crm/ai-tasks", feature: "autrix_ai" },
   { prefix: "/crm/biometrics", feature: "security_module" },
+  // Phone settings (numbers, phone menu, my calls, recordings) is all calling
+  // (2026-11-29); its old addresses redirect here. The AI agent settings page
+  // isn't listed: its Automation tab stays open on every plan.
+  { prefix: "/crm/settings/phone-system", feature: "calling" },
 ]
 
 export interface PlanAccess {

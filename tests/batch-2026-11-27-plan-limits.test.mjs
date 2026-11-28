@@ -33,11 +33,13 @@ test('only pages the plan locks show "Not on your plan", and only once limits ar
   assert.equal(usedOf(40, null), '40 (unlimited)');
 });
 
-test('the lock screen and guard: plain words, a way to upgrade, and the page as usual while the plan loads', () => {
+test('the lock screen and guard: plain words, a way to change the plan, and the page as usual while the plan loads', () => {
   const screen = read('components/billing/PlanLockedScreen.tsx');
   assert.match(screen, /Your dealership&apos;s plan doesn&apos;t include \{PLAN_FEATURE_LABELS\[feature\]\}\. It starts with \{PLAN_FEATURE_MIN_PLAN\[feature\]\}\./);
   assert.match(screen, /<Link href="\/subscription">See plans<\/Link>/);
-  assert.match(screen, /Your dealership owner or an admin can upgrade on the Subscription page\./);
+  assert.match(screen, /Your dealership owner or an admin can change the plan on the Subscription page\./);
+  // SupraLeo and Suprah Space show any message with these words as low AI credits.
+  assert.doesNotMatch(screen, /credit balance|plans? & billing|billing|upgrade|purchase credits/i);
   assert.doesNotMatch(screen, /Your owner or an admin/);
   // Asks the server only on pages a plan can lock; shows the page until it knows.
   assert.match(screen, /const access = usePlanAccess\(lockable\)/);
@@ -177,4 +179,21 @@ test("Leads' AI tools say plainly when the plan doesn't include Autrix AI", () =
   const leads = read('components/LeadsTab.tsx');
   assert.ok(leads.includes('const message = userErrorMessage(error, currentlyPaused ? "turn the AI back on for this lead" : "pause the AI for this lead");'));
   assert.ok(leads.includes('toast.error(message, readableOptions("error", message));'));
+});
+
+test('fixes of 2026-11-29: Phone settings shows "Not on your plan", AI agent settings stays open, switches are easy to tap', () => {
+  const noCalling = { active: true, startsAt: null, tier: 'suprah_go', locked: ['calling', 'autrix_ai'] };
+  assert.equal(lockedFeatureForPath('/crm/settings/phone-system', noCalling), 'calling');
+  assert.equal(isLockablePage('/crm/settings/phone-system'), true);
+  // The AI agent page holds Automation, which every plan keeps; other settings pages stay open too.
+  for (const page of ['/crm/settings/ai-agent', '/crm/settings/integrations', '/crm/settings/locations', '/crm/settings/phone-systemx']) {
+    assert.equal(lockedFeatureForPath(page, noCalling), null, page);
+  }
+  assert.equal(lockedFeatureForPath('/crm/settings/phone-system', { ...noCalling, locked: ['autrix_ai'] }), null);
+  const tap = 'className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center"';
+  for (const file of ['components/admin/PlanBuyingCard.tsx', 'app/(admin)/admin/suprahpay/page.tsx']) {
+    const source = read(file);
+    assert.ok(source.includes(`<label ${tap}>`), file);
+    assert.equal(source.split('<Switch').length - 1, source.split(`<label ${tap}>`).length - 1, `every switch in ${file} has the tap area`);
+  }
 });
