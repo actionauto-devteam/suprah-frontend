@@ -1523,9 +1523,9 @@ function InventoryContent() {
                         showInventoryMeta
                         imagePriority={vehicleIndex < 4}
                       />
-                      <div className="flex min-w-0 flex-col gap-1.5 pt-1.5 empty:hidden">
+                      <div className="min-w-0 pt-1.5 empty:hidden">
                         {shippingState ? <VehicleShippingTag state={shippingState} /> : null}
-                        {waitingIds.has(vehicle.id) ? <PlanWaitingTag /> : null}
+                        {waitingIds.has(vehicle.id) ? <PlanWaitingTag className={shippingState ? "mt-1.5" : undefined} /> : null}
                       </div>
                     </div>
                   );

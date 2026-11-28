@@ -104,7 +104,7 @@ test('Inventory (staff only) says how many cars customers see and tags each wait
   assert.ok(page.includes('{cappedListings && inventoryView === "active" ? <PlanListingNotice capped={cappedListings} /> : null}'));
   // The tag shows on phones, in the list and on computers' grid cards.
   assert.ok(page.includes('{waiting ? <PlanWaitingTag /> : null}'));
-  assert.ok(page.includes('{waitingIds.has(vehicle.id) ? <PlanWaitingTag /> : null}'));
+  assert.ok(page.includes('{waitingIds.has(vehicle.id) ? <PlanWaitingTag className={shippingState ? "mt-1.5" : undefined} /> : null}'));
   assert.ok(page.includes('inventoryView === "active"\n          ? visibleVehicles.filter((vehicle) => waitingForPlan(vehicle, cappedListings))'));
 
   const notice = read('components/inventory/PlanListingNotice.tsx');
