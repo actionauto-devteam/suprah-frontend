@@ -2,7 +2,9 @@
  * The dealership's plan, paid by card (Phase 1, decisions of 2026-11-27), for
  * the Subscription page. The server decides and checks everything again:
  * only the owner and admins can buy, change or cancel; upgrades are charged
- * now; smaller plans and Suprah Go start when the paid month ends.
+ * now; smaller plans and Suprah Go start when the paid month ends. Buying
+ * and changing plans online stays off until a super admin turns it on
+ * (2026-11-28).
  */
 
 export type PlanTierId = "suprah_go" | "suprah_premium" | "suprah_premium_pro" | "suprah_premium_ultra" | "suprah_origin"
@@ -20,6 +22,8 @@ export interface PlanView {
   paymentFailedAt: string | null
   card: { brand: string; last4: string } | null
   canManage: boolean
+  /** Online plan buying is on (a super admin's switch, 2026-11-28); missing counts as off. */
+  buyingOpen?: boolean
   plans: Array<{ id: PlanTierId; name: string; price: number; seatLimit: number | null; purchasable: boolean }>
   /** Seats and locations in use, and what the plan locks (2026-11-27, Phase 2a). Null if they couldn't be counted. */
   limits?: PlanLimits | null
@@ -54,6 +58,8 @@ export type PlanAction =
   | { kind: "downgrade"; tier: PlanTierId }
   | { kind: "cancel" }
   | { kind: "keep"; tier: PlanTierId }
+  /** Online plan buying is off (2026-11-28). */
+  | { kind: "closed" }
 
 const RANK: Record<PlanTierId, number> = {
   suprah_go: 0,
@@ -68,8 +74,24 @@ export const isPaidPlan = (tier: PlanTierId) =>
 
 export const PLAN_MANAGERS_ONLY = "Only your dealership owner and admins can change its plan."
 
-/** Same rules as the server. */
+export const PLAN_BUYING_CLOSED =
+  "For now, Suprah sets your dealership's plan. To change it, contact Suprah AI support at support@suprahai.com."
+
+/**
+ * Same rules as the server. While online plan buying is off, no plan can be
+ * bought, upgraded or made smaller by card; a plan already paid by card can
+ * still be cancelled or kept.
+ */
 export function planActionFor(view: PlanView, target: PlanTierId): PlanAction {
+  if (view.buyingOpen === true) return actionWhenOpen(view, target)
+  const asManager = actionWhenOpen({ ...view, canManage: true }, target)
+  if (asManager.kind === "subscribe" || asManager.kind === "upgrade" || asManager.kind === "downgrade") {
+    return target === view.tier ? { kind: "none", note: "Your current plan" } : { kind: "closed" }
+  }
+  return actionWhenOpen(view, target)
+}
+
+function actionWhenOpen(view: PlanView, target: PlanTierId): PlanAction {
   if (!view.canManage) return { kind: "blocked", reason: PLAN_MANAGERS_ONLY }
   if (view.tier === "suprah_origin") {
     return { kind: "blocked", reason: "Your dealership is on Suprah Origin, which Suprah sets. Contact Suprah AI support to change it." }
@@ -113,6 +135,8 @@ export function planButtonLabel(action: PlanAction, shortName: string): string {
       return action.note
     case "blocked":
       return "Ask your dealership owner or an admin"
+    case "closed":
+      return "Not open yet"
   }
 }
 

@@ -5,7 +5,8 @@
  * buy, upgrade, downgrade or cancel its plan here, paid monthly by card on
  * Stripe's secure page. Picking a plan card asks first; after Stripe's page a
  * result screen says whether it was paid, with a button back here. The plan
- * only changes on what Suprah's server hears from Stripe.
+ * only changes on what Suprah's server hears from Stripe. Until a super admin
+ * turns on online plan buying (2026-11-28), the page says it isn't open yet.
  */
 import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -40,6 +41,7 @@ import {
   FeatureValue,
 } from "@/data/subscriptionTiers";
 import {
+  PLAN_BUYING_CLOSED,
   PLAN_MANAGERS_ONLY,
   cardText,
   checkoutSessionIdFrom,
@@ -522,6 +524,25 @@ function SubscriptionPlansView() {
             )}
           </CardContent>
         </Card>
+
+        {view && view.buyingOpen !== true && (
+          <Card role="status" className="border-amber-500/30 bg-amber-500/5 overflow-hidden">
+            <CardContent className="p-5 sm:p-6 flex items-start gap-4">
+              <div className="size-11 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0">
+                <Lock className="size-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <p className="text-sm font-black uppercase tracking-widest text-amber-600 wrap-break-word">
+                  Buying plans online isn&apos;t open yet
+                </p>
+                <p className="text-xs sm:text-sm text-muted-foreground font-medium wrap-break-word">
+                  {PLAN_BUYING_CLOSED}
+                  {view.billedByCard ? " Your plan paid by card keeps renewing, and you can still cancel it or update your card." : ""}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         <Card className="border-primary/20 bg-primary/5 overflow-hidden">
           <CardContent className="p-5 sm:p-6 flex items-start gap-4">

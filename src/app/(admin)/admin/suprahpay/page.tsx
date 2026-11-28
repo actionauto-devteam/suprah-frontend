@@ -22,6 +22,7 @@ import { useAlert } from "@/components/AlertDialog"
 import { formatCurrency } from "@/utils/format"
 import { fmtDateMDT } from "@/lib/timezone"
 import { PlanLimitsStartCard } from "@/components/admin/PlanLimitsStartCard"
+import { PlanBuyingCard } from "@/components/admin/PlanBuyingCard"
 
 interface PlatformSettings {
     feePercent: number
@@ -349,6 +350,9 @@ export default function AdminSuprahPayPage() {
                     </ul>
                 )}
             </Card>
+
+            {/* Online plan buying (2026-11-28): off until a super admin turns it on */}
+            <PlanBuyingCard />
 
             {/* The day plan limits start (2026-11-27) */}
             <PlanLimitsStartCard />
