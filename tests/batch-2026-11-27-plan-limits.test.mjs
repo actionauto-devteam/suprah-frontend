@@ -197,3 +197,26 @@ test('fixes of 2026-11-29: Phone settings shows "Not on your plan", AI agent set
     assert.equal(source.split('<Switch').length - 1, source.split(`<label ${tap}>`).length - 1, `every switch in ${file} has the tap area`);
   }
 });
+
+test('Plans page lines say what the plans really do (2026-11-30)', () => {
+  const plans = read('data/subscriptionTiers.ts');
+  for (const line of [
+    `"250 active leads (customers' inquiries always come in)",`,
+    '"50 cars shown in Shop (the rest wait)",',
+    '"Unlimited projects (Project Management)",',
+    'suprah_premium: "Unlimited channels",',
+  ]) assert.ok(plans.includes(line), line);
+  for (const old of ['up to 250 active leads', 'up to 50 listings', 'Project Management suite unlocked', 'Unlimited channels + calling']) {
+    assert.ok(!plans.includes(old), old);
+  }
+  // Origin's description stays as it is (the user's choice).
+  assert.ok(plans.includes("Internal tier for the Suprah platform's creator, ActionAutoUtah."));
+});
+
+test('the Not on your plan panel inside a page says the same as the full screen', () => {
+  const screen = read('components/billing/PlanLockedScreen.tsx');
+  assert.ok(screen.includes('export function PlanLockedPanel({ feature, note }'));
+  assert.equal(screen.split('Your dealership owner or an admin can change the plan on the Subscription page.').length - 1, 2);
+  assert.equal(screen.split('<Link href="/subscription">See plans</Link>').length - 1, 2);
+  assert.doesNotMatch(screen, /text-\[(?:[0-9]|10)px\]|\btruncate\b|upgrade/);
+});

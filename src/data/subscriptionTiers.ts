@@ -49,9 +49,9 @@ export const SUBSCRIPTION_TIERS: TierDefinition[] = [
         purchasable: true,
         highlights: [
             "5 team seats, 1 location",
-            "CRM pipeline — up to 250 active leads",
+            "250 active leads (customers' inquiries always come in)",
             "Timeproof Clock & basic Team Engagement",
-            "Vehicle inventory — up to 50 listings",
+            "50 cars shown in Shop (the rest wait)",
             "Suprah Calendar, Feeds & Conversations",
             "Community & email support",
         ],
@@ -91,7 +91,7 @@ export const SUBSCRIPTION_TIERS: TierDefinition[] = [
         highlights: [
             "30 team seats (+15 over Premium), 3 locations",
             "Autrix AI Pro — priority speed & higher usage cap",
-            "Project Management suite unlocked",
+            "Unlimited projects (Project Management)",
             "Creating new loads (Transportation)",
             "Security module — biometrics & SSH key vault",
             "Team Pulse Performance, Deals Board & Scheduler",
@@ -324,7 +324,7 @@ export const FEATURE_MATRIX: FeatureCategory[] = [
                 label: "Suprah Space team chat",
                 values: {
                     suprah_go: "1 channel",
-                    suprah_premium: "Unlimited channels + calling",
+                    suprah_premium: "Unlimited channels",
                     suprah_premium_pro: "Unlimited",
                     suprah_premium_ultra: "Unlimited",
                     suprah_origin: "Unlimited",

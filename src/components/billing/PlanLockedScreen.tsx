@@ -44,6 +44,31 @@ export function PlanLockedScreen({ feature }: { feature: PlanFeature }) {
   )
 }
 
+/**
+ * The same message inside a page (2026-11-30), for one tab or part a plan
+ * doesn't include while the rest of the page stays open.
+ */
+export function PlanLockedPanel({ feature, note }: { feature: PlanFeature; note?: string }) {
+  return (
+    <div role="status" className="space-y-3 rounded-2xl border border-border bg-card p-5 text-center sm:p-6">
+      <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary" aria-hidden="true">
+        <Lock className="size-5" />
+      </div>
+      <div className="space-y-2">
+        <h2 className="text-base font-bold tracking-tight">Not on your plan</h2>
+        <p className="text-sm leading-relaxed text-muted-foreground break-words">
+          Your dealership&apos;s plan doesn&apos;t include {PLAN_FEATURE_LABELS[feature]}. It starts with {PLAN_FEATURE_MIN_PLAN[feature]}.
+          Your dealership owner or an admin can change the plan on the Subscription page.
+        </p>
+        {note ? <p className="text-sm text-muted-foreground break-words">{note}</p> : null}
+      </div>
+      <Button asChild className="min-h-11 w-full sm:w-auto">
+        <Link href="/subscription">See plans</Link>
+      </Button>
+    </div>
+  )
+}
+
 /** Which features the dealership's plan locks (asked only on pages a plan can lock). */
 export function usePlanAccess(enabled = true) {
   return useQuery({
