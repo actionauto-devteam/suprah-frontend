@@ -23,11 +23,12 @@ import {
   TrendingUp, Clock, Receipt, Banknote,
 } from "lucide-react";
 import { formatCurrency } from "@/utils/format";
+import { payoutDayLabel } from "@/lib/payout-schedule";
 import { toast } from "sonner";
 
 // 2026-11-21: the dealership business wallet (Wise, Send, Receive) is not part
 // of the launch (decision A1); its code stays in components/billing for later.
-// Suprah keeps card payments and pays each dealership weekly (decision A4).
+// Suprah keeps card payments and pays each dealership on its payout schedule (decision A4, Phase 3 2026-12-01).
 
 function TxRow({ payment, hidden }: { payment: Payment; hidden: boolean }) {
   const credit = payment.status === "succeeded";
@@ -179,13 +180,25 @@ function BillingDashboardInner() {
   }, []);
 
   const thisWeek = payouts?.thisWeek;
+  // The dealership's payout days (2026-12-01): weekly on Mondays unless Suprah set another schedule.
+  const payoutSchedule = payouts?.schedule;
+  const scheduleWords = payoutSchedule
+    ? `${payoutSchedule.label.charAt(0).toLowerCase()}${payoutSchedule.label.slice(1)}`
+    : "on your payout days";
   // Ready only once Suprah has confirmed a new or replaced account (2026-11-23).
   const accountReady = !!accountQuery.data?.ready && !accountQuery.data?.awaitingConfirmation;
   const balanceNote = !payouts
     ? undefined
     : payouts.payoutAccountConnected
-      ? "Card payments, less Suprah's fee and any refunds. Suprah sends it to your payout account every week once it's approved."
-      : "Card payments, less Suprah's fee and any refunds. Set up your payout account below so Suprah can send it to your bank each week.";
+      ? `Card payments, less Suprah's fee and any refunds. Suprah sends it to your payout account ${scheduleWords} once it's approved.`
+      : `Card payments, less Suprah's fee and any refunds. Set up your payout account below so Suprah can send it to your bank ${scheduleWords}.`;
+  const payoutLine = !thisWeek
+    ? null
+    : thisWeek.amount > 0
+      ? `Ready for your next payout: ${formatCurrency(thisWeek.amount)}${thisWeek.heldCount ? ` · ${thisWeek.heldCount} on hold for a card dispute` : ""}`
+      : payoutSchedule
+        ? `Next payout day: ${payoutDayLabel(payoutSchedule.nextPayoutDay)}${thisWeek.heldCount ? ` · ${thisWeek.heldCount} on hold for a card dispute` : ""}`
+        : `Next payout: ${formatCurrency(thisWeek.amount)}${thisWeek.heldCount ? ` · ${thisWeek.heldCount} on hold for a card dispute` : ""}`;
 
   const failed = stats?.byStatus?.failed;
   // Every invoice still waiting for payment (not paid, failed, or payment
@@ -253,11 +266,7 @@ function BillingDashboardInner() {
               isLoading={isLoading || payoutsQuery.isLoading}
               stats={stats}
               balanceNote={payoutsQuery.isError ? "The balance couldn't be loaded. Refresh to try again." : balanceNote}
-              footerLeft={
-                thisWeek
-                  ? `This week's payout: ${formatCurrency(thisWeek.amount)}${thisWeek.heldCount ? ` · ${thisWeek.heldCount} on hold for a card dispute` : ""}`
-                  : null
-              }
+              footerLeft={payoutLine}
               footerRight={
                 accountQuery.data
                   ? accountReady

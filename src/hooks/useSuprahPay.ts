@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/providers/AuthProvider";
 import { adminStore } from "@/store/admin-store";
+import type { PayoutScheduleView } from "@/lib/payout-schedule";
 
 export interface SuprahPaySettings {
   /** SuprahPay is turned on for the dealership (Action Auto Utah pilots it first). */
@@ -50,8 +51,10 @@ export interface DealershipPayouts {
   payoutsStartAt: string | null;
   /** Everything Suprah owes the dealership now. */
   balance: PayoutSummary;
-  /** Paid before this Monday (Utah time): this week's payout once approved. */
+  /** Paid before the latest payout day (Utah time): the next payout once approved. */
   thisWeek: PayoutSummary & { cutoff: string };
+  /** The dealership's payout schedule and payout days (2026-12-01); missing from an older server. */
+  schedule?: PayoutScheduleView;
   history: DealershipPayoutRecord[];
 }
 
