@@ -2,7 +2,15 @@
 
 import * as React from "react";
 import { Mic } from "lucide-react";
-import { listMicrophones, savedMicrophoneId, type MicrophoneOption } from "@/lib/callMicrophone";
+import {
+  MICROPHONE_PROBLEM_MESSAGES,
+  listMicrophones,
+  microphoneProblem,
+  openMicrophone,
+  savedMicrophoneId,
+  type MicrophoneOption,
+  type MicrophoneProblem,
+} from "@/lib/callMicrophone";
 import { switchCallMicrophone } from "@/hooks/useTelnyxRTC";
 
 const SILENT_LEVEL = 0.03;
@@ -23,7 +31,7 @@ export function CallMicrophoneControl({ variant, autoStart = false, muted = fals
   const [testing, setTesting] = React.useState(autoStart);
   const [level, setLevel] = React.useState(0);
   const [silent, setSilent] = React.useState(false);
-  const [blocked, setBlocked] = React.useState(false);
+  const [problem, setProblem] = React.useState<MicrophoneProblem | null>(null);
 
   const loadMicrophones = React.useCallback(async () => {
     const options = await listMicrophones().catch(() => [] as MicrophoneOption[]);
@@ -59,12 +67,22 @@ export function CallMicrophoneControl({ variant, autoStart = false, muted = fals
 
     const start = async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: selectedId ? { deviceId: { exact: selectedId } } : true,
-        });
-      } catch {
+        if (autoStart) {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: selectedId ? { deviceId: { exact: selectedId } } : true,
+          });
+        } else {
+          const opened = await openMicrophone(selectedId, true);
+          stream = opened.stream;
+          if (opened.fellBack && !stopped) {
+            setSelectedId(opened.deviceId);
+            void switchCallMicrophone(opened.deviceId);
+          }
+        }
+      } catch (error) {
         if (!stopped) {
-          setBlocked(true);
+          const found = microphoneProblem(error);
+          setProblem(autoStart && found === "busy" ? null : found);
           setTesting(false);
         }
         return;
@@ -73,7 +91,7 @@ export function CallMicrophoneControl({ variant, autoStart = false, muted = fals
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
-      setBlocked(false);
+      setProblem(null);
       void loadMicrophones();
       context = new AudioContext();
       await context.resume().catch(() => undefined);
@@ -105,12 +123,14 @@ export function CallMicrophoneControl({ variant, autoStart = false, muted = fals
 
   const choose = (id: string) => {
     setSelectedId(id);
+    setProblem(null);
+    if (autoStart) setTesting(true);
     void switchCallMicrophone(id);
   };
 
   const showMuted = dark && muted;
-  const note = blocked
-    ? "Allow microphone access for Suprah in your browser, then try again."
+  const note = problem
+    ? MICROPHONE_PROBLEM_MESSAGES[problem]
     : showMuted
       ? "You're muted, so the customer can't hear you."
       : testing && silent
@@ -167,7 +187,7 @@ export function CallMicrophoneControl({ variant, autoStart = false, muted = fals
           <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-100" style={{ width: `${Math.round(level * 100)}%` }} />
         </div>
       )}
-      {testing && !autoStart && !silent && !blocked && (
+      {testing && !autoStart && !silent && !problem && (
         <p className={`text-[11px] ${dark ? "text-slate-400" : "text-muted-foreground"}`}>Speak now. The bar should move when you talk.</p>
       )}
       {note && (

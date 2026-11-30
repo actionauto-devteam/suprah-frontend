@@ -20,6 +20,7 @@ import { MDT_TZ, isTodayMDT } from "@/lib/timezone";
 import type { ActiveLeadCall } from "@/hooks/useActiveCalls";
 import { campaignKindLabel } from "@/lib/leadType";
 import { notALeadReason } from "@/lib/leadStatus";
+import { NO_CONTACT_HINT, NO_CONTACT_LABEL, leadHasNoContact } from "@/lib/leadContact";
 
 interface LeadsListProps {
   leads: any[];
@@ -539,6 +540,15 @@ export const LeadsList = React.memo(
                               title="Contact details were typed in by the visitor and not verified"
                             >
                               Unverified
+                            </span>
+                          )}
+                          {leadHasNoContact(lead) && (
+                            <span
+                              className="rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-rose-700 dark:text-rose-300"
+                              title={NO_CONTACT_HINT}
+                              data-testid="lead-no-contact"
+                            >
+                              {NO_CONTACT_LABEL}
                             </span>
                           )}
                           {(lead?.inquiryCount || 0) > 1 && (

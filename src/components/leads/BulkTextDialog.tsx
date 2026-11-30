@@ -85,6 +85,7 @@ export function BulkTextDialog({ open, onOpenChange, onSent }: { open: boolean; 
           leadId: lead._id,
           customerName: leadName(lead),
           clientRequestId: newClientRequestId(),
+          bulk: true,
         });
         done.push({ lead, ok: true });
       } catch (err) {

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowLeftRight, ArrowUpDown, CalendarDays, Check, ChevronDown, Headset, MapPin, MapPinned, MessageSquareDot, SlidersHorizontal, Tag, UserRound } from "lucide-react";
+import { ArrowLeftRight, ArrowUpDown, CalendarDays, Check, ChevronDown, Hash, Headset, MapPin, MapPinned, MessageSquareDot, SlidersHorizontal, Tag, UserRound } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -61,6 +61,14 @@ export interface LeadCustomerAreaFilterControl {
   onChange: (value: string | null) => void;
 }
 
+export const UNASSIGNED_FILTER_VALUE = "unassigned";
+
+export interface LeadStockLetterFilterControl {
+  value: string | null;
+  counts: Record<string, number>;
+  onChange: (value: string | null) => void;
+}
+
 export interface LeadNeedsReplyFilterControl {
   value: boolean;
   onChange: (value: boolean) => void;
@@ -91,13 +99,14 @@ interface LeadsFiltersPopoverProps {
   assignee?: LeadAssigneeFilterControl;
   handledBy?: LeadAssigneeFilterControl;
   customerArea?: LeadCustomerAreaFilterControl;
+  stockLetter?: LeadStockLetterFilterControl;
   needsReply?: LeadNeedsReplyFilterControl;
   location?: LeadLocationFilterControl;
   leadType?: LeadTypeFilterControl;
   sort?: LeadSortFilterControl;
 }
 
-type FilterType = "sort" | "status" | "needsReply" | "assignee" | "handledBy" | "customerArea" | "leadType" | "source" | "location" | "date";
+type FilterType = "sort" | "status" | "needsReply" | "assignee" | "handledBy" | "customerArea" | "stockLetter" | "leadType" | "source" | "location" | "date";
 
 const optionClass =
   "flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium transition";
@@ -178,6 +187,7 @@ export function LeadsFiltersPopover({
   assignee,
   handledBy,
   customerArea,
+  stockLetter,
   needsReply,
   location,
   leadType,
@@ -193,6 +203,7 @@ export function LeadsFiltersPopover({
   const assigneeActive = Boolean(assignee?.value) && assignee?.value !== assignee?.currentUserId;
   const handledByActive = Boolean(handledBy?.value);
   const customerAreaActive = Boolean(customerArea?.value);
+  const stockLetterActive = Boolean(stockLetter?.value);
   const needsReplyActive = Boolean(needsReply?.value);
   const locationActive = Boolean(location?.value);
   const leadTypeActive = Boolean(leadType?.value);
@@ -206,6 +217,7 @@ export function LeadsFiltersPopover({
     (assigneeActive ? 1 : 0) +
     (handledByActive ? 1 : 0) +
     (customerAreaActive ? 1 : 0) +
+    (stockLetterActive ? 1 : 0) +
     (needsReplyActive ? 1 : 0) +
     (isMobile && locationActive ? 1 : 0) +
     (sortActive ? 1 : 0);
@@ -224,8 +236,13 @@ export function LeadsFiltersPopover({
   const assigneeName = assignee?.value
     ? assignee.value === assignee.currentUserId
       ? "Me"
-      : assignee.members.find((member) => member._id === assignee.value)?.name || "Team member"
+      : assignee.value === UNASSIGNED_FILTER_VALUE
+        ? "Not assigned"
+        : assignee.members.find((member) => member._id === assignee.value)?.name || "Team member"
     : null;
+  const stockLetterOptions = Object.entries(stockLetter?.counts || {})
+    .filter(([, count]) => count > 0)
+    .sort(([a], [b]) => a.localeCompare(b));
   const handledByName = handledBy?.value
     ? handledBy.value === handledBy.currentUserId
       ? "Me"
@@ -242,6 +259,7 @@ export function LeadsFiltersPopover({
     ...(assignee ? [{ key: "assignee" as const, label: "Assigned to", icon: <UserRound className="h-3.5 w-3.5" />, active: assigneeActive }] : []),
     ...(handledBy ? [{ key: "handledBy" as const, label: "Handled by", icon: <Headset className="h-3.5 w-3.5" />, active: handledByActive }] : []),
     ...(customerArea ? [{ key: "customerArea" as const, label: "Customer area", icon: <MapPinned className="h-3.5 w-3.5" />, active: customerAreaActive }] : []),
+    ...(stockLetter ? [{ key: "stockLetter" as const, label: "Stock number", icon: <Hash className="h-3.5 w-3.5" />, active: stockLetterActive }] : []),
     ...(leadType ? [{ key: "leadType" as const, label: "Lead type", icon: <ArrowLeftRight className="h-3.5 w-3.5" />, active: leadTypeActive }] : []),
     { key: "source", label: "Source", icon: <Tag className="h-3.5 w-3.5" />, active: Boolean(sourceFilter) },
     ...(showLocation ? [{ key: "location" as const, label: "Location", icon: <MapPin className="h-3.5 w-3.5" />, active: locationActive }] : []),
@@ -257,6 +275,7 @@ export function LeadsFiltersPopover({
     if (assigneeActive) assignee?.onChange(null);
     if (handledByActive) handledBy?.onChange(null);
     if (customerAreaActive) customerArea?.onChange(null);
+    if (stockLetterActive) stockLetter?.onChange(null);
     if (needsReplyActive) needsReply?.onChange(false);
     if (showLocation && location?.value) location.onChange(null);
     if (sortActive && sort) sort.onChange(sort.defaultValue);
@@ -265,9 +284,10 @@ export function LeadsFiltersPopover({
   const summary = [
     `Status: ${selectedLabel}`,
     needsReplyActive ? "Needs reply" : "",
-    assigneeName ? `Assigned: ${assigneeName}` : "",
+    assigneeName ? (assignee?.value === UNASSIGNED_FILTER_VALUE ? "Not assigned" : `Assigned: ${assigneeName}`) : "",
     handledByName ? `Handled by: ${handledByName}` : "",
     customerAreaActive ? `Area: ${customerAreaFilterLabel(customerArea?.value)}` : "",
+    stockLetterActive ? `Stock: ${stockLetter?.value}` : "",
     leadTypeActive ? `Type: ${leadTypeLabel(leadType?.value)}` : "",
     sourceFilter ? `Source: ${sourceFilter}` : "",
     showLocation && locationLabel ? `Location: ${locationLabel}` : "",
@@ -364,6 +384,12 @@ export function LeadsFiltersPopover({
                 Me
               </OptionButton>
             )}
+            <OptionButton selected={assignee.value === UNASSIGNED_FILTER_VALUE} onClick={() => assignee.onChange(UNASSIGNED_FILTER_VALUE)}>
+              <span className="block truncate">Not assigned</span>
+              <span className="mt-0.5 block whitespace-normal text-[11px] font-normal leading-snug" style={{ color: "var(--text-tertiary)" }}>
+                Leads nobody is assigned to yet.
+              </span>
+            </OptionButton>
             {filteredMembers
               .filter((member) => member._id !== assignee.currentUserId)
               .map((member) => (
@@ -435,6 +461,31 @@ export function LeadsFiltersPopover({
                 </span>
               </OptionButton>
             ))}
+          </div>
+        </>
+      )}
+
+      {currentType === "stockLetter" && stockLetter && (
+        <>
+          <SectionHeader title="Stock number" onClear={stockLetterActive ? () => stockLetter.onChange(null) : null} />
+          <p className="mb-2 px-1 text-[12px] leading-snug" style={{ color: "var(--text-tertiary)" }}>
+            Leads whose car has a stock number that starts with this letter.
+          </p>
+          <div className="space-y-1" data-testid="stock-letter-options">
+            <OptionButton selected={!stockLetter.value} onClick={() => stockLetter.onChange(null)}>All stock numbers</OptionButton>
+            {stockLetterOptions.map(([letter, count]) => (
+              <OptionButton
+                key={letter}
+                selected={stockLetter.value === letter}
+                onClick={() => stockLetter.onChange(stockLetter.value === letter ? null : letter)}
+                count={count}
+              >
+                Starts with {letter}
+              </OptionButton>
+            ))}
+            {stockLetterOptions.length === 0 && (
+              <p className="px-2.5 py-2 text-[12px]" style={{ color: "var(--text-tertiary)" }}>No leads have a stock number yet.</p>
+            )}
           </div>
         </>
       )}

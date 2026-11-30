@@ -32,6 +32,7 @@ import { NOT_A_LEAD_REASONS, NOT_A_LEAD_STATUS, REASON_REQUIRED_STATUSES } from 
 import { StatusReasonModal } from "./StatusReasonModal";
 import { CannedReplyPicker } from "./CannedReplyPicker";
 import { LeadNoteComposer } from "./LeadNoteComposer";
+import { isSendShortcut, usePrefersEnterToSend } from "@/lib/enterToSend";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -303,6 +304,8 @@ export const ReplySection = React.memo(
     const currentNote = draftSlot.note || null;
     const currentWarning = draftSlot.warning || null;
     const aiDrafted = Boolean(draftSlot.drafted) && replyMessage.trim().length > 0;
+    const enterSends = usePrefersEnterToSend();
+    const plainEnterSends = channelSelector?.value !== "email" && !aiDrafted;
     const replyBlocked = Boolean(replyUnavailableReason);
     const draftAvailable = Boolean(leadId && draftChannel && aiAgent);
     const showDraftChip =
@@ -852,13 +855,10 @@ export const ReplySection = React.memo(
                 if (!event.target.value.trim() && draftKey && draftSlot.drafted) updateAiDraft(draftKey, { drafted: false });
                 window.requestAnimationFrame(resizeTextarea);
               }}
-              placeholder="Write a reply…"
+              placeholder={enterSends && plainEnterSends ? "Write a reply… (Enter to send, Shift+Enter for a new line)" : "Write a reply…"}
               rows={2}
               onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  (event.metaKey || event.ctrlKey)
-                ) {
+                if (isSendShortcut(event, plainEnterSends)) {
                   event.preventDefault();
                   void handleSendReply();
                 }

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { fmtShortDateTimeMDT } from "@/lib/timezone";
 import { commActions, getCommState } from "@/lib/communicationStore";
-import { microphoneConstraint, rememberMicrophone, savedMicrophoneId } from "@/lib/callMicrophone";
+import { MICROPHONE_PROBLEM_MESSAGES, microphoneProblem, openMicrophone, rememberMicrophone, savedMicrophoneId } from "@/lib/callMicrophone";
 
 const READY_TIMEOUT_MS = 12_000;
 const ANSWER_WINDOW_MS = 60_000;
@@ -205,18 +205,23 @@ async function registerThisTab(): Promise<TelnyxRTC> {
   return ensureClient();
 }
 
-async function ensureMicrophone(outbound = false) {
+async function ensureMicrophone(outbound = false): Promise<string> {
   const stillRinging = outbound ? "" : " The call is still ringing for your teammates.";
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
     throw softphoneError("MIC_UNAVAILABLE", `This browser can't use a microphone for calls.${stillRinging}`);
   }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraint() });
-    stream.getTracks().forEach((track) => track.stop());
-  } catch {
+    const opened = await openMicrophone(savedMicrophoneId());
+    opened.stream.getTracks().forEach((track) => track.stop());
+    if (opened.fellBack && opened.deviceId && client) {
+      await client.setAudioSettings({ micId: opened.deviceId }).catch(() => undefined);
+    }
+    return opened.deviceId;
+  } catch (error) {
+    const problem = microphoneProblem(error);
     throw softphoneError(
-      "MIC_BLOCKED",
-      `Allow microphone access for Suprah in your browser, then try again.${stillRinging}`
+      problem === "blocked" ? "MIC_BLOCKED" : `MIC_${problem.toUpperCase()}`,
+      `${MICROPHONE_PROBLEM_MESSAGES[problem]}${stillRinging}`
     );
   }
 }
@@ -231,7 +236,7 @@ export function useTelnyxRTC() {
   const dial = useCallback(
     async (phoneNumber: string, opts?: { customerId?: string; leadId?: string; displayName?: string }) => {
       if (getCommState().activeCall) throw softphoneError("ALREADY_ON_CALL", "You're already on a call.");
-      await ensureMicrophone(true);
+      const workingMicId = await ensureMicrophone(true);
       const c = await ensureClient().catch(() => {
         throw softphoneError("SOFTPHONE_NOT_READY", "Your phone line couldn't connect. Check your internet connection and try again.");
       });
@@ -271,7 +276,7 @@ export function useTelnyxRTC() {
       if (logged?.call?._id) commActions.patchActiveCall({ callLogId: logged.call._id, fromNumber, lineLabel: logged.call.lineLabel });
 
       try {
-        const micId = savedMicrophoneId();
+        const micId = workingMicId || savedMicrophoneId();
         const call = c.newCall({
           destinationNumber: phoneNumber,
           callerNumber: fromNumber,
@@ -305,13 +310,16 @@ export function useTelnyxRTC() {
       lineLabel: meta.lineLabel,
     });
     try {
-      await ensureMicrophone();
-      await registerThisTab().catch(() => {
+      const workingMicId = await ensureMicrophone();
+      const registered = await registerThisTab().catch(() => {
         throw softphoneError(
           "SOFTPHONE_NOT_READY",
           "Your phone line couldn't connect. Check your internet connection and try again. The call is still ringing for your teammates."
         );
       });
+      if (workingMicId && workingMicId !== savedMicrophoneId()) {
+        await registered.setAudioSettings({ micId: workingMicId }).catch(() => undefined);
+      }
     } catch (err) {
       if (getCommState().activeCall?.callLogId === callLogId) commActions.setActiveCall(null);
       throw err;

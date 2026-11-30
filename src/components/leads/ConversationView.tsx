@@ -9,6 +9,7 @@ import {
   PanelRightOpen,
   Users,
   Phone,
+  PhoneOff,
   X,
   ChevronDown,
   ClipboardList,
@@ -34,6 +35,7 @@ import { CombineNotice, EarlierConversations } from "./EarlierConversations";
 import { CopyConversationLinkButton } from "./CopyConversationLinkButton";
 import { EmailAttachmentButton, TextMessageMedia, type MessageMediaItem } from "./MessageMedia";
 import type { LeadConversationMeta } from "@/lib/api/leadConversation";
+import { NO_CONTACT_HINT, NO_CONTACT_LABEL, leadHasNoContact } from "@/lib/leadContact";
 import { MDT_TZ, isTodayMDT, isYesterdayMDT, mdtDateKey } from "@/lib/timezone";
 
 interface ConversationViewProps {
@@ -892,8 +894,27 @@ export function ConversationView({
                   <span className="max-sm:sr-only">Unverified chat</span>
                 </span>
               )}
+              {leadHasNoContact(lead) && (
+                <span
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-rose-700 max-sm:hidden dark:text-rose-300"
+                  title={NO_CONTACT_HINT}
+                  data-testid="conversation-no-contact"
+                >
+                  <PhoneOff className="h-3 w-3" />
+                  {NO_CONTACT_LABEL}
+                </span>
+              )}
             </div>
             <p className="mt-0.5 flex min-w-0 items-center gap-1.5 truncate text-xs text-slate-400 dark:text-slate-500">
+              {leadHasNoContact(lead) && (
+                <>
+                  <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-rose-600 sm:hidden dark:text-rose-300" data-testid="conversation-no-contact-phone">
+                    <PhoneOff className="h-3 w-3" />
+                    {NO_CONTACT_LABEL}
+                  </span>
+                  <span className="shrink-0 sm:hidden">·</span>
+                </>
+              )}
               {lead?.phone && (
                 <>
                   <Phone className="h-3 w-3 shrink-0" />
