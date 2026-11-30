@@ -239,3 +239,10 @@ test('AI agent settings on a plan without Autrix AI: the AI tabs say so, Automat
   // The page itself isn't on the lock list: Automation is on every plan.
   assert.ok(!read('lib/plan-features.ts').includes('prefix: "/crm/settings/ai-agent"'));
 });
+
+test('AI agent settings fits any screen: header wraps, nothing under 11px, the tab bar wraps (for sir RJ review)', () => {
+  const ai = read('app/(dashboard)/crm/settings/ai-agent/page.tsx');
+  assert.doesNotMatch(ai, /\btruncate\b|text-\[(8|9|10)px\]|overflow-x-(auto|scroll)|min-w-\[\d{3,}px\]|style=\{\{/);
+  assert.ok(ai.includes('<TabsList className="h-auto w-full flex-wrap justify-start gap-1">'));
+  assert.ok(ai.includes('className="h-auto min-h-11 flex-none px-3 text-xs"'));
+});

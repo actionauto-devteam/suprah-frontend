@@ -175,10 +175,10 @@ function AiAgentHubContent() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">AI Agent &amp; Automation</h1>
-            <p className="text-xs text-muted-foreground/70 mt-0.5 truncate">Status, operating modes, and Shadow Training for {agentLabel}</p>
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight break-words">AI Agent &amp; Automation</h1>
+            <p className="text-xs text-muted-foreground/70 mt-0.5 break-words">Status, operating modes, and Shadow Training for {agentLabel}</p>
           </div>
-          <Badge variant="outline" className="text-[10px] h-5 px-2 rounded-full capitalize font-semibold ml-auto hidden sm:inline-flex shrink-0">
+          <Badge variant="outline" className="text-[11px] h-5 px-2 rounded-full capitalize font-semibold ml-auto hidden sm:inline-flex shrink-0">
             {user.role}
           </Badge>
         </div>
@@ -200,10 +200,10 @@ function AiAgentHubContent() {
               </div>
             )}
             <Tabs value={tab} onValueChange={setTab} className="gap-4">
-              <div className="-mx-1 overflow-x-auto px-1 pb-1">
-                <TabsList className="w-max">
+              <div className="pb-1">
+                <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
                   {visibleTabs.map((item) => (
-                    <TabsTrigger key={item.value} value={item.value} className="px-3 text-xs">{item.label}</TabsTrigger>
+                    <TabsTrigger key={item.value} value={item.value} className="h-auto min-h-11 flex-none px-3 text-xs">{item.label}</TabsTrigger>
                   ))}
                 </TabsList>
               </div>
