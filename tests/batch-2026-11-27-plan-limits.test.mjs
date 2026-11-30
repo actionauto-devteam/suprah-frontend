@@ -220,3 +220,22 @@ test('the Not on your plan panel inside a page says the same as the full screen'
   assert.equal(screen.split('<Link href="/subscription">See plans</Link>').length - 1, 2);
   assert.doesNotMatch(screen, /text-\[(?:[0-9]|10)px\]|\btruncate\b|upgrade/);
 });
+
+test('AI agent settings on a plan without Autrix AI: the AI tabs say so, Automation stays open (for sir RJ review)', () => {
+  const ai = read('app/(dashboard)/crm/settings/ai-agent/page.tsx');
+  assert.ok(ai.includes('const aiLocked = Boolean(planAccess.data?.active && planAccess.data.locked?.includes("autrix_ai"))'));
+  assert.ok(ai.includes('{aiLocked && tab !== "automation" && ('));
+  assert.ok(ai.includes('note={allowed ? "Automation is on every plan: open the Automation tab." : undefined}'));
+  // Every AI tab sits inside a !aiLocked block; Automation never does.
+  assert.equal(ai.split('{!aiLocked && (').length - 1, 3);
+  const automation = ai.indexOf('<TabsContent value="automation">');
+  const before = ai.slice(0, automation);
+  assert.equal(before.split('{!aiLocked && (').length - 1, before.split('</>\n                )}').length - 1 + before.split('</>\n              )}').length - 1, 'every block before Automation is closed before it');
+  for (const value of ['training', 'knowledge', 'lab', 'overview', 'modes', 'drafts', 'usage', 'history']) {
+    assert.ok(ai.includes(`<TabsContent value="${value}"`), value);
+  }
+  assert.ok(ai.includes('{allowed && settingsReady && !settings.agentName && !aiLocked && ('));
+  assert.ok(ai.includes('{allowed && !aiLocked && <ShadowDraftDrawer'));
+  // The page itself isn't on the lock list: Automation is on every plan.
+  assert.ok(!read('lib/plan-features.ts').includes('prefix: "/crm/settings/ai-agent"'));
+});

@@ -29,6 +29,7 @@ import { canViewAiHub, SHADOW_DRAFT_STATUSES } from "@/lib/aiShadowDrafts"
 import { AI_CHANNELS } from "@/lib/aiOperatingModes"
 import type { ShadowDraftFilters } from "@/hooks/useAiShadowDrafts"
 import { AI_AGENT_NAME_REQUIRED_MESSAGE, aiAgentDisplayName, configuredAiAgentName } from "@/lib/aiAgentIdentity"
+import { PlanLockedPanel, usePlanAccess } from "@/components/billing/PlanLockedScreen"
 
 const HUB_TABS = [
   { value: "overview", label: "Overview" },
@@ -119,6 +120,9 @@ function AiAgentHubContent() {
   }, [router])
 
   const allowed = canViewAiHub(user?.role)
+  // A plan without Autrix AI (2026-11-30): the AI tabs say so; Automation stays open on every plan.
+  const planAccess = usePlanAccess(Boolean(user))
+  const aiLocked = Boolean(planAccess.data?.active && planAccess.data.locked?.includes("autrix_ai"))
   const isAdmin = user?.role === "admin"
   const modes = useAiOperatingModes(getHubToken)
   const requestedTab = readTab(searchParams.get("tab"))
@@ -185,7 +189,7 @@ function AiAgentHubContent() {
           </div>
 
           <div className="lg:col-span-9 min-w-0 space-y-4">
-            {allowed && settingsReady && !settings.agentName && (
+            {allowed && settingsReady && !settings.agentName && !aiLocked && (
               <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-200">
                 <span className="min-w-0 flex-1">{AI_AGENT_NAME_REQUIRED_MESSAGE} AI replies, follow-ups, and drafts stay off until a name is saved. Manual sending still works.</span>
                 {tab !== "modes" && (
@@ -204,6 +208,15 @@ function AiAgentHubContent() {
                 </TabsList>
               </div>
 
+              {aiLocked && tab !== "automation" && (
+                <PlanLockedPanel
+                  feature="autrix_ai"
+                  note={allowed ? "Automation is on every plan: open the Automation tab." : undefined}
+                />
+              )}
+
+              {!aiLocked && (
+                <>
               <TabsContent value="training">
                 <TrainingRulesPanel getToken={getHubToken} />
               </TabsContent>
@@ -215,8 +228,12 @@ function AiAgentHubContent() {
               <TabsContent value="lab">
                 <TestingLabPanel getToken={getHubToken} />
               </TabsContent>
+                </>
+              )}
 
               {allowed && (
+                <>
+                {!aiLocked && (
                 <>
                 <TabsContent value="overview">
                   {modes.data ? (
@@ -261,11 +278,15 @@ function AiAgentHubContent() {
                     }}
                   />
                 </TabsContent>
+                </>
+                )}
 
                 <TabsContent value="automation">
                   <AutomationPanel getToken={getHubToken} />
                 </TabsContent>
 
+                {!aiLocked && (
+                <>
                 <TabsContent value="drafts">
                   <ShadowDraftsPanel getToken={getHubToken} filters={filters} onFiltersChange={setFilters} onOpen={openDraft} />
                 </TabsContent>
@@ -278,12 +299,14 @@ function AiAgentHubContent() {
                   <AiHistoryPanel getToken={getHubToken} />
                 </TabsContent>
                 </>
+                )}
+                </>
               )}
             </Tabs>
           </div>
         </div>
       </main>
-      {allowed && <ShadowDraftDrawer draftId={draftId} getToken={getHubToken} onClose={closeDraft} canEvaluate={Boolean(training.data?.enabled && training.data?.canReview)} />}
+      {allowed && !aiLocked && <ShadowDraftDrawer draftId={draftId} getToken={getHubToken} onClose={closeDraft} canEvaluate={Boolean(training.data?.enabled && training.data?.canReview)} />}
     </div>
   )
 }
