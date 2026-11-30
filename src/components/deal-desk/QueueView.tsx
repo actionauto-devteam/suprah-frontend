@@ -121,7 +121,7 @@ export function QueueView() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
-                <className="size-3" /> AI Deal Builder
+                AI Deal Builder
               </span>
               <span
                 className={cn(
