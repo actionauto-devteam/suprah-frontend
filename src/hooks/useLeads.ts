@@ -70,6 +70,7 @@ export interface Lead {
   }[];
   assignedTo?: string | null;
   assignedAt?: string | null;
+  identityEmailExcluded?: boolean | null;
   assignmentUnseenBy?: string | null;
   openedBy?: Array<{ userId: string; name?: string; at: string }> | null;
   firstContactBy?: "customer" | "team" | null;
@@ -118,6 +119,7 @@ interface UseLeadsOptions {
   assignedTo?: string | null
   handledBy?: string | null
   customerArea?: string | null
+  stockLetter?: string | null
   needsReply?: boolean
   location?: string | null
   source?: string | null
@@ -145,6 +147,7 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
   assignedTo = null,
   handledBy = null,
   customerArea = null,
+  stockLetter = null,
   needsReply = false,
   location = null,
   source = null,
@@ -193,6 +196,7 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
       dateFrom,
       dateTo,
       customerArea,
+      stockLetter,
       needsReply,
     ],
 
@@ -229,6 +233,10 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
 
       if (customerArea) {
         params.append("customerArea", customerArea);
+      }
+
+      if (stockLetter) {
+        params.append("stockLetter", stockLetter);
       }
 
       if (needsReply) {
@@ -603,6 +611,32 @@ export const useLeadTypeCounts = (liveRefreshMs = 0) => {
       const token = await getToken();
 
       const response = await apiClient.get("/api/leads/lead-type-counts", {
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+      });
+
+      const resData = response.data?.data || response.data;
+      return (resData?.counts || {}) as Record<string, number>;
+    },
+
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    refetchInterval: liveRefreshMs > 0 ? liveRefreshMs : false,
+  });
+
+  return { counts: data || {}, isLoading };
+};
+
+export const useLeadStockCounts = (liveRefreshMs = 0) => {
+  const { getToken } = useAuth();
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["leads", "stock-counts"],
+
+    queryFn: async ({ signal }) => {
+      const token = await getToken();
+
+      const response = await apiClient.get("/api/leads/stock-counts", {
         headers: { Authorization: `Bearer ${token}` },
         signal,
       });

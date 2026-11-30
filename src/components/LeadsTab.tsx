@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { useLeads, useLeadStatusCounts, useLeadLocationCounts, useLeadTypeCounts, useAssignedNewCount, useNeedsReplyCount, useLeadMentionCount, useCompleteLeadMentions, Lead, type LeadMentionItem, type LeadMentionStatus } from "@/hooks/useLeads"
+import { useLeads, useLeadStatusCounts, useLeadLocationCounts, useLeadTypeCounts, useLeadStockCounts, useAssignedNewCount, useNeedsReplyCount, useLeadMentionCount, useCompleteLeadMentions, Lead, type LeadMentionItem, type LeadMentionStatus } from "@/hooks/useLeads"
 import { isCampaignLeadType, leadTypeLabel } from "@/lib/leadType"
 import { customerAreaFilterLabel } from "@/lib/customerArea"
 import { needsReplyCountLabel } from "@/lib/needsReply"
@@ -87,6 +87,7 @@ import { MentionsList } from "./leads/MentionsList";
 import {
   LEAD_DATE_PRESET_OPTIONS,
   LeadsFiltersPopover,
+  UNASSIGNED_FILTER_VALUE,
   type LeadDateFilterValue,
   type LeadDatePreset,
 } from "./leads/LeadsFiltersPopover";
@@ -444,6 +445,7 @@ export function LeadsTab({
   const [assigneeFilterId, setAssigneeFilterId] = React.useState<string | null>(null);
   const [handledByFilterId, setHandledByFilterId] = React.useState<string | null>(null);
   const [customerAreaFilter, setCustomerAreaFilter] = React.useState<string | null>(null);
+  const [stockLetterFilter, setStockLetterFilter] = React.useState<string | null>(null);
   const [needsReplyFilter, setNeedsReplyFilter] = React.useState(false);
   const [noReplyBusyId, setNoReplyBusyId] = React.useState<string | null>(null);
   const isMobile = useIsMobile();
@@ -488,6 +490,7 @@ export function LeadsTab({
     assignedTo: othersView ? null : assignmentFilter === "mine" ? currentUserId : assigneeFilterId,
     handledBy: othersView ? null : handledByFilterId,
     customerArea: othersView ? null : customerAreaFilter,
+    stockLetter: othersView ? null : stockLetterFilter,
     needsReply: othersView ? false : needsReplyFilter,
     location: othersView ? null : locationFilter,
     source: othersView ? null : sourceFilter,
@@ -500,6 +503,7 @@ export function LeadsTab({
   const { counts: leadStatusCounts, isLoading: leadStatusCountsLoading } = useLeadStatusCounts(LEADS_LIVE_REFRESH_MS);
   const { counts: leadLocationCounts } = useLeadLocationCounts(LEADS_LIVE_REFRESH_MS);
   const { counts: leadTypeCounts } = useLeadTypeCounts(LEADS_LIVE_REFRESH_MS);
+  const { counts: leadStockCounts } = useLeadStockCounts(LEADS_LIVE_REFRESH_MS);
   const assignedLeads = useAssignedNewCount(Boolean(currentUserId), LEADS_LIVE_REFRESH_MS);
   const assignedNewCount = assignedLeads.count;
   const needsReplyCount = useNeedsReplyCount(Boolean(currentUserId), LEADS_LIVE_REFRESH_MS);
@@ -2262,6 +2266,24 @@ export function LeadsTab({
     void queryClient.invalidateQueries({ queryKey: ["leads", "needs-reply"] });
   };
 
+  const showAutoAssignment = (leadId: string, assignment: { assignedTo?: unknown; assignedAt?: unknown } | null | undefined) => {
+    const assignedTo = assignment?.assignedTo ? String(assignment.assignedTo) : "";
+    if (!assignedTo) return;
+    const assignedAt = assignment?.assignedAt ? String(assignment.assignedAt) : new Date().toISOString();
+    queryClient.setQueriesData({ queryKey: ["leads"] }, (data: unknown) => {
+      const listed = data as { leads?: Lead[] } | null | undefined;
+      if (!listed || !Array.isArray(listed.leads)) return data;
+      if (!listed.leads.some((lead) => lead._id === leadId && !lead.assignedTo)) return data;
+      return {
+        ...listed,
+        leads: listed.leads.map((lead) => (lead._id === leadId && !lead.assignedTo ? { ...lead, assignedTo, assignedAt } : lead)),
+      };
+    });
+    _setSelectedLead((current) =>
+      current && current._id === leadId && !current.assignedTo ? { ...current, assignedTo, assignedAt } : current,
+    );
+  };
+
   const handleNoReplyNeeded = async () => {
     const leadId = selectedLead?._id;
     if (!leadId || noReplyBusyId === leadId) return;
@@ -2422,6 +2444,7 @@ export function LeadsTab({
           smsResponse.data?.data?.duplicate ? "This text was already sent" : "Text message sent",
         );
         showLeadAnswered(sendingLeadId);
+        showAutoAssignment(sendingLeadId, smsResponse.data?.data?.assignment);
 
         await updateLeadStatus({
           id: selectedLead._id,
@@ -2483,6 +2506,7 @@ export function LeadsTab({
       void loadReplyOptions(sendingLeadId);
       addToast("success", emailResponse.data?.duplicate ? "This email was already sent" : "Reply sent");
       showLeadAnswered(sendingLeadId);
+      showAutoAssignment(sendingLeadId, emailResponse.data?.data);
 
       await updateLeadStatus({
         id: selectedLead._id,
@@ -2960,6 +2984,12 @@ export function LeadsTab({
     setSelectedLead(null);
   };
 
+  const handleStockLetterFilter = (letter: string | null) => {
+    setStockLetterFilter(letter);
+    setCurrentPage(1);
+    setSelectedLead(null);
+  };
+
   const handleNeedsReplyFilter = (value: boolean) => {
     setNeedsReplyFilter(value);
     setCurrentPage(1);
@@ -2975,6 +3005,7 @@ export function LeadsTab({
     setLeadTypeFilter(null);
     setHandledByFilterId(null);
     setCustomerAreaFilter(null);
+    setStockLetterFilter(null);
     setSearchQuery("");
     setAssignmentFilter("mine");
     setAssigneeFilterId(null);
@@ -2982,9 +3013,11 @@ export function LeadsTab({
   };
 
   const dateFilterActive = dateFilter.preset !== "all" || Boolean(dateFilter.from) || Boolean(dateFilter.to);
-  const assigneeFilterName = assigneeFilterId
-    ? teamMembers.find((member: { _id: string; name: string }) => member._id === assigneeFilterId)?.name || "Team member"
-    : null;
+  const assigneeFilterName = assigneeFilterId === UNASSIGNED_FILTER_VALUE
+    ? "Not assigned"
+    : assigneeFilterId
+      ? teamMembers.find((member: { _id: string; name: string }) => member._id === assigneeFilterId)?.name || "Team member"
+      : null;
   const handledByFilterName = handledByFilterId
     ? handledByFilterId === currentUserId
       ? "Me"
@@ -3013,9 +3046,16 @@ export function LeadsTab({
             },
           }]
         : []),
-    ...(assigneeFilterName ? [{ key: "assignee", label: `Assigned: ${assigneeFilterName}`, onRemove: () => handleAssigneeFilter(null) }] : []),
+    ...(assigneeFilterName
+      ? [{
+          key: "assignee",
+          label: assigneeFilterId === UNASSIGNED_FILTER_VALUE ? "Not assigned" : `Assigned: ${assigneeFilterName}`,
+          onRemove: () => handleAssigneeFilter(null),
+        }]
+      : []),
     ...(handledByFilterName ? [{ key: "handled-by", label: `Handled by: ${handledByFilterName}`, onRemove: () => handleHandledByFilter(null) }] : []),
     ...(customerAreaFilter ? [{ key: "customer-area", label: `Area: ${customerAreaFilterLabel(customerAreaFilter)}`, onRemove: () => handleCustomerAreaFilter(null) }] : []),
+    ...(stockLetterFilter ? [{ key: "stock-letter", label: `Stock: ${stockLetterFilter}`, onRemove: () => handleStockLetterFilter(null) }] : []),
     ...(needsReplyFilter ? [{ key: "needs-reply", label: "Needs reply", onRemove: () => handleNeedsReplyFilter(false) }] : []),
     ...(leadTypeFilter
       ? [{
@@ -3081,6 +3121,7 @@ export function LeadsTab({
     setAssigneeFilterId(null);
     setHandledByFilterId(null);
     setCustomerAreaFilter(null);
+    setStockLetterFilter(null);
     setNeedsReplyFilter(false);
     if (isMobile) setSortBy(DEFAULT_LEAD_SORT);
     setCurrentPage(1);
@@ -3640,6 +3681,7 @@ export function LeadsTab({
                               onChange: handleHandledByFilter,
                             }}
                             customerArea={{ value: customerAreaFilter, onChange: handleCustomerAreaFilter }}
+                            stockLetter={{ value: stockLetterFilter, counts: leadStockCounts, onChange: handleStockLetterFilter }}
                             needsReply={{ value: needsReplyFilter, onChange: handleNeedsReplyFilter }}
                             location={{
                               value: locationFilter,
