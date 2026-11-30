@@ -1,33 +1,50 @@
 'use client';
 
+/**
+ * Deal workspace — one page per deal.
+ *   • "Next step" card: plain-language what-to-do-now with the one or two
+ *     actions that matter; everything else lives under "More".
+ *   • Numbers & lenders: the full computation, ratios explained, every
+ *     lender priced from its rate sheet, "Use this lender".
+ *   • Assign (FM / desk / salesperson), back a step, summary PDF.
+ */
 import * as React from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft, Bot, Hand, Undo2, MessageCircleQuestion, Rocket, Check, X, PenLine, BadgeDollarSign, LogOut, Ban, Pencil,
-  ShieldAlert, Sparkles, AlertTriangle, Info, CircleAlert, Eye, Lock, User, Car, Calculator, ClipboardList, Users,
-  FileStack, History, MessagesSquare, BarChart3, Repeat, Globe, CheckCircle2, Loader2,
+  ShieldAlert, Sparkles, AlertTriangle, Info, CircleAlert, Eye, Lock, User, Users, Car, ClipboardList,
+  FileStack, History, MessagesSquare, BarChart3, Repeat, CheckCircle2, Loader2, FileDown, MoreHorizontal, UserPlus,
+  ChevronDown, Landmark, Search, StepBack, Star, Tag, Wallet, CalendarClock, LayoutGrid, ArrowRight,
 } from 'lucide-react';
-import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, Skeleton, ErrorBanner, Checkbox, LiveDot } from './ui';
-import { StageBadge, SourceBadge, SlaTimer, OfferCountdown, ReadinessRing, RatioGauge, FitPill } from './parts';
+import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, Skeleton, ErrorBanner, Checkbox, LiveDot, Menu, Input, Segmented } from './ui';
+import { StageBadge, SourceBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill } from './parts';
 import { DocumentsPanel } from './DocumentsPanel';
 import { ThreadPanel } from './ThreadPanel';
 import { useDeal, useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
-import { STEPPER, STAGE_META, money, pct, duration, shortTime, cn } from '@/lib/deal-desk/format';
-import type { DealDetail, DealPermissions, DealStage } from '@/lib/deal-desk/types';
+import { STEPPER, STAGE_META, money, duration, shortTime, cn } from '@/lib/deal-desk/format';
+import type { DealDetail, DealPermissions, DealStage, LenderMatch, Person } from '@/lib/deal-desk/types';
 
-type Tab = 'overview' | 'analysis' | 'documents' | 'timeline' | 'thread';
+type Tab = 'overview' | 'numbers' | 'documents' | 'timeline' | 'thread';
+type ModalKind = null | 'info' | 'cancel' | 'release' | 'approve' | 'ssn' | 'assign' | 'back';
+type AssignRole = 'fm' | 'reviewer' | 'salesperson';
+
+const STAGE_NAME: Record<string, string> = {
+  submitted: 'Waiting pickup', picked_up: 'In review', structured: 'Structured', ready_for_fi: 'Ready for F&I', in_fi: 'In F&I', signed: 'Signed',
+};
 
 export function DealWorkspace({ id }: { id: string }) {
   const { boot } = useBootstrap();
   const { bundle, error, loading, reload, setDeal, addMessage, progress, typing } = useDeal(id);
   const [tab, setTab] = React.useState<Tab>('overview');
+  const [modal, setModal] = React.useState<ModalKind>(null);
+  const [assignRole, setAssignRole] = React.useState<AssignRole>('fm');
   const tabInit = React.useRef(false);
 
   React.useEffect(() => {
     if (!bundle || tabInit.current) return;
     tabInit.current = true;
-    if (bundle.deal.analysis && ['structured', 'ready_for_fi', 'offered', 'in_fi'].includes(bundle.deal.stage)) setTab('analysis');
+    if (bundle.deal.analysis && ['structured', 'ready_for_fi', 'offered', 'in_fi', 'signed'].includes(bundle.deal.stage)) setTab('numbers');
   }, [bundle]);
 
   if (error && !bundle) return <div className="mx-auto max-w-4xl p-6"><ErrorBanner message={error} onRetry={reload} /></div>;
@@ -35,36 +52,52 @@ export function DealWorkspace({ id }: { id: string }) {
     return (
       <div className="mx-auto max-w-[1500px] space-y-4 p-6">
         <Skeleton className="h-24" />
-        <Skeleton className="h-12" />
+        <Skeleton className="h-28" />
         <div className="grid gap-4 lg:grid-cols-[1fr_380px]"><Skeleton className="h-[60vh]" /><Skeleton className="h-[60vh]" /></div>
       </div>
     );
 
   const { deal, permissions, messages, events } = bundle;
   const sla = boot?.settings.sla;
+  const openAssign = (role: AssignRole) => {
+    setAssignRole(role);
+    setModal('assign');
+  };
+  const refresh = (d?: DealDetail) => {
+    if (d) setDeal(d);
+    reload();
+  };
 
   return (
     <div className="mx-auto w-full max-w-[1500px] px-3 pb-24 sm:px-6">
-      <Header deal={deal} sla={sla} />
-      <ActionBar deal={deal} perms={permissions} onDeal={setDeal} meId={boot?.actor.id} />
-      <Banners deal={deal} progress={progress} meId={boot?.actor.id} />
+      <Header deal={deal} sla={sla} perms={permissions} />
+      <NextStep
+        deal={deal}
+        perms={permissions}
+        meId={boot?.actor.id}
+        progress={progress}
+        onDeal={refresh}
+        openModal={setModal}
+        openAssign={openAssign}
+        goNumbers={() => setTab('numbers')}
+      />
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
           <Tabs
             value={tab}
             onChange={setTab}
             tabs={[
-              { value: 'overview', label: 'Overview', icon: <User className="size-4" /> },
-              { value: 'analysis', label: 'Analysis', icon: <BarChart3 className="size-4" /> },
+              { value: 'overview', label: 'Deal', icon: <User className="size-4" /> },
+              { value: 'numbers', label: 'Numbers & lenders', icon: <BarChart3 className="size-4" />, badge: deal.lenderMatches.filter((m) => m.fit !== 'fail').length || undefined },
               { value: 'documents', label: 'Documents', icon: <FileStack className="size-4" />, badge: deal.documents.length },
               { value: 'timeline', label: 'Timeline', icon: <History className="size-4" /> },
               { value: 'thread', label: 'Thread', icon: <MessagesSquare className="size-4" />, hideOn: 'lg', badge: messages.filter((m) => m.kind === 'user').length },
             ]}
             className="mb-4"
           />
-          {tab === 'overview' && <Overview deal={deal} perms={permissions} />}
-          {tab === 'analysis' && <Analysis deal={deal} />}
+          {tab === 'overview' && <Overview deal={deal} perms={permissions} openAssign={openAssign} />}
+          {tab === 'numbers' && <Numbers deal={deal} perms={permissions} onDeal={refresh} />}
           {tab === 'documents' && (
             <Card className="p-4 sm:p-5">
               <DocumentsPanel dealId={deal.id} documents={deal.documents} canUpload={permissions.uploadDocs} canDelete={permissions.edit} onChange={setDeal} />
@@ -82,19 +115,30 @@ export function DealWorkspace({ id }: { id: string }) {
           <ThreadPanel dealId={deal.id} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} className="min-h-0 flex-1" />
         </Card>
       </div>
+
+      <DealModals deal={deal} perms={permissions} modal={modal} setModal={setModal} assignRole={assignRole} setAssignRole={setAssignRole} onDeal={refresh} />
     </div>
   );
 }
 
-/* ───────────────────────── header & stepper ───────────────────────── */
+/* ───────────────────────── header & progress ───────────────────────── */
 
-function Header({ deal, sla }: { deal: DealDetail; sla?: Record<string, number> }) {
+function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, number>; perms: DealPermissions }) {
   const reached = new Set(deal.stageHistory.map((h) => h.stage));
-  const currentIdx = (() => {
-    const order: DealStage[] = ['submitted', 'picked_up', 'processing', 'needs_info', 'structured', 'ready_for_fi', 'offered', 'in_fi', 'signed', 'funded'];
-    const map: Record<string, number> = { submitted: 0, picked_up: 1, processing: 1, needs_info: 1, structured: 2, ready_for_fi: 3, offered: 3, in_fi: 4, signed: 5, funded: 6 };
-    return deal.stage === 'draft' ? -1 : deal.stage === 'cancelled' ? Math.max(...deal.stageHistory.map((h) => map[h.stage] ?? -1)) : map[deal.stage] ?? order.indexOf(deal.stage);
-  })();
+  const map: Record<string, number> = { submitted: 0, picked_up: 1, processing: 1, needs_info: 1, structured: 2, ready_for_fi: 3, offered: 3, in_fi: 4, signed: 5, funded: 6 };
+  const currentIdx = deal.stage === 'draft' ? -1 : deal.stage === 'cancelled' ? Math.max(...deal.stageHistory.map((h) => map[h.stage] ?? -1)) : map[deal.stage] ?? -1;
+  const [pdfBusy, setPdfBusy] = React.useState(false);
+  const pdf = async () => {
+    setPdfBusy(true);
+    try {
+      await dealDeskApi.downloadSummary(deal.id, deal.dealNumber);
+    } catch (e: any) {
+      toast({ title: 'Couldn’t build the PDF', body: e.message, tone: 'error' });
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+  const lender = deal.selectedLender || deal.lenderMatches.find((m) => m.fit !== 'fail');
 
   return (
     <div className="relative isolate pt-4 sm:pt-5">
@@ -102,7 +146,7 @@ function Header({ deal, sla }: { deal: DealDetail; sla?: Record<string, number> 
       <Link href="/crm/deal-desk" className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-3.5" /> Deal Queue
       </Link>
-      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm font-semibold text-muted-foreground">#{deal.dealNumber}</span>
@@ -111,27 +155,34 @@ function Header({ deal, sla }: { deal: DealDetail; sla?: Record<string, number> 
             {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : !['signed', 'funded', 'cancelled', 'draft'].includes(deal.stage) && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} showTarget />}
             {deal.escalated && <Pill className="border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"><ShieldAlert className="size-3" />Escalated</Pill>}
             {deal.depositRequested && <Pill className="border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"><BadgeDollarSign className="size-3" />Wants deposit</Pill>}
+            {deal.worksheet?.deliveryToday && <Pill className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"><Check className="size-3" />Delivery today</Pill>}
           </div>
           <h1 className="mt-1.5 truncate text-2xl font-bold tracking-tight sm:text-3xl">{deal.customerName}</h1>
           <p className="truncate text-sm text-muted-foreground">
             {deal.vehicleLabel || 'Vehicle not set'}
+            {deal.vehicle.color && ` · ${deal.vehicle.color}`}
             {deal.vehicle.vin && <span className="ml-2 font-mono text-xs">{deal.vehicle.vin}</span>}
           </p>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3 sm:gap-4">
           <div className="text-right">
-            <Kicker>Est. payment</Kicker>
-            <div className="text-xl font-bold tabular-nums">{deal.analysis?.estPayment != null ? `${money(deal.analysis.estPayment)}` : '—'}<span className="text-xs font-medium text-muted-foreground">/mo</span></div>
-            <div className="text-xs text-muted-foreground">{money(deal.analysis?.amountFinanced)} financed</div>
+            <Kicker>{deal.selectedLender ? 'Payment' : 'Est. payment'}</Kicker>
+            <div className="text-2xl font-bold tabular-nums">{lender?.payment != null ? money(lender.payment) : deal.analysis?.estPayment != null ? money(deal.analysis.estPayment) : '—'}<span className="text-xs font-medium text-muted-foreground">/mo</span></div>
+            <div className="max-w-[14rem] truncate text-xs text-muted-foreground">{lender ? `${lender.rate}% · ${lender.term} mo · ${lender.name}` : `${money(deal.analysis?.amountFinanced)} financed`}</div>
           </div>
           <ReadinessRing value={deal.readiness} size={56} />
+          {perms.downloadSummary && (
+            <Button variant="outline" onClick={pdf} loading={pdfBusy} icon={<FileDown className="size-4" />} title="Summary PDF with the full computation">
+              <span className="hidden sm:inline">Summary PDF</span>
+            </Button>
+          )}
         </div>
       </div>
 
       <div className="-mx-3 mt-4 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0">
         <ol className="flex min-w-max items-center">
           {STEPPER.map((s, i) => {
-            const done = i < currentIdx || (i === currentIdx && ['funded'].includes(deal.stage));
+            const done = i < currentIdx || (i === currentIdx && deal.stage === 'funded');
             const active = i === currentIdx && deal.stage !== 'cancelled' && deal.stage !== 'funded';
             const entry = [...deal.stageHistory].reverse().find((h) => h.stage === s.stage);
             return (
@@ -153,23 +204,26 @@ function Header({ deal, sla }: { deal: DealDetail; sla?: Record<string, number> 
   );
 }
 
-/* ───────────────────────── actions ───────────────────────── */
+/* ───────────────────────── next step (guidance + actions) ───────────────────────── */
 
-function ActionBar({ deal, perms, onDeal, meId }: { deal: DealDetail; perms: DealPermissions; onDeal: (d: DealDetail) => void; meId?: string }) {
+type Act = { key: string; label: string; icon: React.ReactNode; variant?: 'primary' | 'success' | 'outline' | 'warn'; run?: () => Promise<{ deal: DealDetail }>; ok?: string; onClick?: () => void; href?: string };
+
+function NextStep({
+  deal, perms, meId, progress, onDeal, openModal, openAssign, goNumbers,
+}: {
+  deal: DealDetail; perms: DealPermissions; meId?: string; progress: string | null;
+  onDeal: (d?: DealDetail) => void; openModal: (m: ModalKind) => void; openAssign: (r: AssignRole) => void; goNumbers: () => void;
+}) {
   const [busy, setBusy] = React.useState<string | null>(null);
-  const [modal, setModal] = React.useState<null | 'info' | 'cancel' | 'release' | 'approve' | 'ssn'>(null);
-  const [note, setNote] = React.useState('');
-  const [override, setOverride] = React.useState(false);
-  const [ssn, setSsn] = React.useState<string | null>(null);
-
-  const run = async (key: string, fn: () => Promise<{ deal: DealDetail }>, success?: string) => {
-    setBusy(key);
+  const blocking = (deal.analysis?.flags || []).filter((f) => f.level === 'block');
+  const run = async (a: Act) => {
+    if (a.onClick) return a.onClick();
+    if (!a.run) return;
+    setBusy(a.key);
     try {
-      const res = await fn();
+      const res = await a.run();
       onDeal(res.deal);
-      if (success) toast({ title: success, tone: 'success' }, 3000);
-      setModal(null);
-      setNote('');
+      if (a.ok) toast({ title: a.ok, tone: 'success' }, 3000);
     } catch (e: any) {
       toast({ title: 'That didn’t work', body: e.message, tone: 'error' }, 8000);
     } finally {
@@ -177,56 +231,265 @@ function ActionBar({ deal, perms, onDeal, meId }: { deal: DealDetail; perms: Dea
     }
   };
 
-  const blocking = (deal.analysis?.flags || []).filter((f) => f.level === 'block');
-  const buttons: React.ReactNode[] = [];
-  const b = (key: string, node: React.ReactNode) => buttons.push(<React.Fragment key={key}>{node}</React.Fragment>);
+  /* what to do now — in plain words */
+  let tone: 'primary' | 'amber' | 'violet' | 'emerald' | 'orange' | 'rose' | 'muted' = 'primary';
+  let icon: React.ReactNode = <Info className="size-5" />;
+  let title = '';
+  let body: React.ReactNode = null;
+  const main: Act[] = [];
 
-  if (perms.acceptOffer) b('accept', <Button variant="success" size="lg" loading={busy === 'accept'} icon={<Check className="size-4" />} onClick={() => run('accept', () => dealDeskApi.acceptOffer(deal.id), 'Deal accepted — it’s yours')}>Accept deal</Button>);
-  if (perms.declineOffer) b('decline', <Button variant="outline" size="lg" loading={busy === 'decline'} icon={<X className="size-4" />} onClick={() => run('decline', () => dealDeskApi.declineOffer(deal.id), 'Passed to the next Finance Manager')}>Pass</Button>);
-  if (perms.submit) b('submit', <Link href={`/crm/deal-desk/new?edit=${deal.id}`}><Button icon={<Rocket className="size-4" />}>{deal.stage === 'needs_info' ? 'Update & resubmit' : 'Finish & submit'}</Button></Link>);
-  if (perms.pickup) b('pickup', <Button loading={busy === 'pickup'} icon={<Hand className="size-4" />} onClick={() => run('pickup', () => dealDeskApi.pickup(deal.id), 'You picked up the deal')}>Pick up</Button>);
-  if (perms.analyze) b('analyze', <Button variant={deal.stage === 'picked_up' ? 'primary' : 'outline'} loading={busy === 'analyze'} icon={<Bot className="size-4" />} onClick={() => run('analyze', () => dealDeskApi.analyze(deal.id))}>{deal.analysis ? 'Re-run Deal Builder' : 'Run Deal Builder'}</Button>);
-  if (perms.approve) b('approve', <Button variant="success" loading={busy === 'approve'} icon={<Rocket className="size-4" />} onClick={() => (blocking.length ? setModal('approve') : run('approve', () => dealDeskApi.approve(deal.id), 'Approved — finding a Finance Manager'))}>Approve for F&I</Button>);
-  if (perms.markSigned) b('signed', <Button variant="success" loading={busy === 'signed'} icon={<PenLine className="size-4" />} onClick={() => run('signed', () => dealDeskApi.changeStage(deal.id, 'signed'), 'Marked signed')}>Mark signed</Button>);
-  if (perms.markFunded) b('funded', <Button variant="success" loading={busy === 'funded'} icon={<BadgeDollarSign className="size-4" />} onClick={() => run('funded', () => dealDeskApi.changeStage(deal.id, 'funded'), 'Marked funded')}>Mark funded</Button>);
-  if (perms.requestInfo) b('info', <Button variant="warn" icon={<MessageCircleQuestion className="size-4" />} onClick={() => setModal('info')}>Request info</Button>);
-  if (perms.edit && !perms.submit) b('edit', <Link href={`/crm/deal-desk/new?edit=${deal.id}`}><Button variant="outline" icon={<Pencil className="size-4" />}>Edit</Button></Link>);
-  if (perms.returnToQueue) b('return', <Button variant="ghost" loading={busy === 'return'} icon={<Undo2 className="size-4" />} onClick={() => run('return', () => dealDeskApi.returnToQueue(deal.id))}>Back to queue</Button>);
-  if (perms.backToStructured) b('back', <Button variant="ghost" loading={busy === 'back'} icon={<Undo2 className="size-4" />} onClick={() => run('back', () => dealDeskApi.changeStage(deal.id, 'structured'))}>Pull back</Button>);
-  if (perms.release) b('release', <Button variant="ghost" icon={<LogOut className="size-4" />} onClick={() => setModal('release')}>Release</Button>);
-  if (perms.revealSsn) b('ssn', <Button variant="ghost" icon={<Eye className="size-4" />} onClick={() => setModal('ssn')}>SSN</Button>);
-  if (perms.cancel) b('cancel', <Button variant="ghost" className="text-rose-600 hover:bg-rose-500/10" icon={<Ban className="size-4" />} onClick={() => setModal('cancel')}>Cancel deal</Button>);
+  switch (deal.stage) {
+    case 'draft':
+      title = 'Finish the deal sheet and submit it';
+      body = 'Once it’s submitted the online sales team picks it up and prices it with every lender.';
+      if (perms.submit) main.push({ key: 'submit', label: 'Finish & submit', icon: <Rocket className="size-4" />, href: `/crm/deal-desk/new?edit=${deal.id}` });
+      break;
+    case 'needs_info':
+      tone = 'amber';
+      icon = <MessageCircleQuestion className="size-5" />;
+      title = `${deal.reviewer?.name || 'The desk'} needs more info`;
+      body = <span className="whitespace-pre-wrap">{deal.needsInfoNote}</span>;
+      if (perms.submit) main.push({ key: 'fix', label: 'Fix & resubmit', icon: <Pencil className="size-4" />, href: `/crm/deal-desk/new?edit=${deal.id}` });
+      break;
+    case 'submitted':
+      title = perms.pickup ? 'New deal — pick it up' : 'Waiting for the online sales team';
+      body = perms.pickup ? 'Picking it up tells everyone you’re working it. Or assign it to whoever already has the customer.' : 'Someone will pick it up shortly. You’ll get a notification.';
+      if (perms.pickup) main.push({ key: 'pickup', label: 'Pick up', icon: <Hand className="size-4" />, run: () => dealDeskApi.pickup(deal.id), ok: 'You picked up the deal' });
+      if (perms.assignReviewer) main.push({ key: 'assign', label: 'Assign…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('reviewer') });
+      break;
+    case 'picked_up':
+      title = perms.analyze ? 'Run the Deal Builder' : `${deal.reviewer?.name || 'The desk'} is reviewing the deal`;
+      body = perms.analyze ? 'It reads the documents, works out LTV / DTI / PTI and prices every partner lender from its rate sheet. Takes a few seconds.' : 'Next it gets priced with every lender.';
+      if (perms.analyze) main.push({ key: 'analyze', label: deal.analysis ? 'Re-run Deal Builder' : 'Run Deal Builder', icon: <Bot className="size-4" />, run: () => dealDeskApi.analyze(deal.id) });
+      break;
+    case 'processing': {
+      tone = 'violet';
+      icon = <Sparkles className="size-5" />;
+      title = 'Deal Builder is working…';
+      const steps = [
+        { key: 'extract', label: 'Reading documents' },
+        { key: 'analyze', label: 'Pricing every lender' },
+        { key: 'summarize', label: 'Writing F&I summary' },
+      ];
+      const at = Math.max(0, steps.findIndex((s) => s.key === progress));
+      body = (
+        <div className="mt-1 flex flex-wrap gap-2">
+          {steps.map((s, i) => (
+            <span key={s.key} className={cn('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs', i < at ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : i === at ? 'border-violet-500/40 bg-background text-violet-700 dark:text-violet-200' : 'border-border text-muted-foreground')}>
+              {i < at ? <CheckCircle2 className="size-3.5" /> : i === at ? <Loader2 className="size-3.5 animate-spin" /> : <span className="size-3.5 rounded-full border border-current opacity-40" />}
+              {s.label}
+            </span>
+          ))}
+        </div>
+      );
+      break;
+    }
+    case 'structured': {
+      tone = 'emerald';
+      icon = <Landmark className="size-5" />;
+      const fits = deal.lenderMatches.filter((m) => m.fit !== 'fail').length;
+      if (!deal.selectedLender) {
+        title = fits ? `${fits} lender${fits === 1 ? '' : 's'} fit — choose one` : 'No lender fits as structured';
+        body = fits ? 'Compare them in Numbers & lenders, pick the best, then approve for F&I.' : 'Change the structure (down payment, term, products) or request info from the salesperson.';
+        if (fits) main.push({ key: 'choose', label: 'Compare lenders', icon: <BarChart3 className="size-4" />, onClick: goNumbers });
+      } else {
+        title = `Ready to approve with ${deal.selectedLender.name}`;
+        body = `${deal.selectedLender.rate}% for ${deal.selectedLender.term} months — about ${money(deal.selectedLender.payment)}/mo.${blocking.length ? ` ${blocking.length} blocking item${blocking.length === 1 ? '' : 's'} to clear first.` : ''}`;
+      }
+      if (perms.approve)
+        main.push({
+          key: 'approve', label: 'Approve for F&I', icon: <Rocket className="size-4" />, variant: deal.selectedLender ? 'success' : 'outline',
+          onClick: blocking.length ? () => openModal('approve') : undefined,
+          run: blocking.length ? undefined : () => dealDeskApi.approve(deal.id), ok: 'Approved — finding a Finance Manager',
+        });
+      break;
+    }
+    case 'ready_for_fi':
+      tone = 'emerald';
+      icon = <Loader2 className="size-5 animate-spin" />;
+      title = 'Finding a Finance Manager';
+      body = 'It’s offered automatically to the next available FM. If someone already has the customer, assign it to them directly.';
+      if (perms.assignFm) main.push({ key: 'assign', label: 'Assign FM…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('fm') });
+      break;
+    case 'offered':
+      tone = 'orange';
+      icon = <Repeat className="size-5" />;
+      if (perms.acceptOffer) {
+        title = 'This deal is offered to you';
+        body = 'Accept to take it into F&I, or pass and it goes to the next Finance Manager.';
+        main.push({ key: 'accept', label: 'Accept deal', icon: <Check className="size-4" />, variant: 'success', run: () => dealDeskApi.acceptOffer(deal.id), ok: 'Deal accepted — it’s yours' });
+        main.push({ key: 'decline', label: 'Pass', icon: <X className="size-4" />, variant: 'outline', run: () => dealDeskApi.declineOffer(deal.id), ok: 'Passed to the next Finance Manager' });
+      } else {
+        title = `Offered to ${deal.offer?.fmId === meId ? 'you' : deal.offer?.fmName || 'a Finance Manager'}`;
+        body = `Round ${deal.offer?.round || 1}${deal.rotations ? ` · ${deal.rotations} passed so far` : ''}. Already with someone? Assign it to them.`;
+        if (perms.assignFm) main.push({ key: 'assign', label: 'Assign FM…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('fm') });
+      }
+      break;
+    case 'in_fi':
+      tone = 'emerald';
+      icon = <PenLine className="size-5" />;
+      title = deal.financeManager?.id === meId ? 'You’re working this deal' : `${deal.financeManager?.name || 'A Finance Manager'} is working this deal`;
+      body = deal.selectedLender ? `Going with ${deal.selectedLender.name} at ${deal.selectedLender.rate}%. Print the summary for the customer, then mark it signed.` : 'Pick the lender in Numbers & lenders, print the summary, then mark it signed.';
+      if (perms.markSigned) main.push({ key: 'signed', label: 'Mark signed', icon: <PenLine className="size-4" />, variant: 'success', run: () => dealDeskApi.changeStage(deal.id, 'signed'), ok: 'Marked signed' });
+      break;
+    case 'signed':
+      tone = 'emerald';
+      icon = <CheckCircle2 className="size-5" />;
+      title = 'Signed — waiting for funding';
+      body = 'Mark it funded when the lender pays.';
+      if (perms.markFunded) main.push({ key: 'funded', label: 'Mark funded', icon: <BadgeDollarSign className="size-4" />, variant: 'success', run: () => dealDeskApi.changeStage(deal.id, 'funded'), ok: 'Marked funded' });
+      break;
+    case 'funded':
+      tone = 'emerald';
+      icon = <BadgeDollarSign className="size-5" />;
+      title = 'Funded 🎉';
+      body = 'This deal is complete.';
+      break;
+    case 'cancelled':
+      tone = 'rose';
+      icon = <Ban className="size-5" />;
+      title = 'Cancelled';
+      body = deal.cancelReason || '';
+      break;
+  }
+  if (!title) return null;
+
+  /* everything else → More */
+  const more: Parameters<typeof Menu>[0]['items'] = [];
+  if (perms.edit && !main.some((m) => m.href)) more.push({ label: 'Edit deal', icon: <Pencil />, hint: 'Opens the worksheet steps', onClick: () => (window.location.href = `/crm/deal-desk/new?edit=${deal.id}`) });
+  if (perms.analyze && deal.stage === 'structured') more.push({ label: 'Re-run Deal Builder', icon: <Bot />, onClick: () => run({ key: 'analyze', label: '', icon: null, run: () => dealDeskApi.analyze(deal.id) }) });
+  if (perms.requestInfo) more.push({ label: 'Request info', icon: <MessageCircleQuestion />, hint: 'Sends it back to the salesperson', onClick: () => openModal('info') });
+  if (perms.back && perms.backTo) more.push({ label: `Back a step`, icon: <StepBack />, hint: `Return to “${STAGE_NAME[perms.backTo] || perms.backTo}” to fix something`, onClick: () => openModal('back') });
+  if (perms.assignFm || perms.assignReviewer || perms.assignSalesperson) more.push('divider');
+  if (perms.assignFm) more.push({ label: deal.financeManager ? 'Reassign Finance Manager' : 'Assign Finance Manager', icon: <UserPlus />, hint: 'Skip the rotation', onClick: () => openAssign('fm') });
+  if (perms.assignReviewer) more.push({ label: deal.reviewer ? 'Hand desk work to…' : 'Assign desk owner', icon: <Users />, onClick: () => openAssign('reviewer') });
+  if (perms.assignSalesperson) more.push({ label: 'Change salesperson', icon: <User />, onClick: () => openAssign('salesperson') });
+  if (perms.returnToQueue || perms.release || perms.revealSsn || perms.downloadSummary) more.push('divider');
+  if (perms.downloadSummary) more.push({ label: 'Open summary PDF', icon: <FileDown />, hint: 'Opens in a new tab to print', onClick: () => dealDeskApi.downloadSummary(deal.id, deal.dealNumber, true).catch((e) => toast({ title: 'Couldn’t build the PDF', body: e.message, tone: 'error' })) });
+  if (perms.returnToQueue) more.push({ label: 'Put back in queue', icon: <Undo2 />, onClick: () => run({ key: 'return', label: '', icon: null, run: () => dealDeskApi.returnToQueue(deal.id), ok: 'Back in the queue' }) });
+  if (perms.release) more.push({ label: 'Release to F&I queue', icon: <LogOut />, onClick: () => openModal('release') });
+  if (perms.revealSsn) more.push({ label: 'View SSN', icon: <Eye />, hint: 'Logged', onClick: () => openModal('ssn') });
+  if (perms.cancel) more.push('divider', { label: 'Cancel deal', icon: <Ban />, tone: 'danger', onClick: () => openModal('cancel') });
+  while (more.length && more[0] === 'divider') more.shift();
+
+  const toneCls = {
+    primary: 'border-primary/30 bg-primary/5 [--ic:var(--primary)]',
+    amber: 'border-amber-500/40 bg-amber-500/10',
+    violet: 'border-violet-500/30 bg-violet-500/10',
+    emerald: 'border-emerald-500/30 bg-emerald-500/5',
+    orange: 'border-orange-500/40 bg-orange-500/10',
+    rose: 'border-rose-500/30 bg-rose-500/10',
+    muted: 'border-border bg-muted/40',
+  }[tone];
+  const iconCls = {
+    primary: 'bg-primary text-primary-foreground', amber: 'bg-amber-500 text-white', violet: 'bg-violet-500 text-white', emerald: 'bg-emerald-600 text-white',
+    orange: 'bg-orange-500 text-white', rose: 'bg-rose-500 text-white', muted: 'bg-muted text-muted-foreground',
+  }[tone];
+
+  return (
+    <div className={cn('relative z-20 mt-4 rounded-2xl border p-4 sm:p-5', deal.stage === 'processing' && 'overflow-hidden', toneCls)}>
+      {deal.stage === 'processing' && (
+        <>
+          <div aria-hidden className="absolute inset-y-0 -left-1/3 w-1/3 animate-[dd-scan_2.2s_linear_infinite] bg-linear-to-r from-transparent via-violet-400/20 to-transparent" />
+          <style>{`@keyframes dd-scan{to{transform:translateX(400%)}}`}</style>
+        </>
+      )}
+      <div className="flex flex-col gap-4 md:flex-row md:items-center">
+        <div className="flex min-w-0 flex-1 gap-3">
+          <span className={cn('grid size-10 shrink-0 place-items-center rounded-xl shadow-sm', iconCls)}>{icon}</span>
+          <div className="min-w-0">
+            <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Next step</div>
+            <div className="text-base font-semibold sm:text-lg">{title}</div>
+            {body && <div className="mt-0.5 text-sm text-muted-foreground">{body}</div>}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {deal.stage === 'offered' && <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} big={perms.acceptOffer} />}
+          {main.map((a) =>
+            a.href ? (
+              <Link key={a.key} href={a.href}><Button size="lg" icon={a.icon}>{a.label}</Button></Link>
+            ) : (
+              <Button key={a.key} size="lg" variant={a.variant || 'primary'} loading={busy === a.key} icon={a.icon} onClick={() => run(a)}>{a.label}</Button>
+            ),
+          )}
+          {more.length > 0 && (
+            <Menu
+              trigger={<Button size="lg" variant="outline" icon={<MoreHorizontal className="size-4" />} loading={!!busy && !main.some((m) => m.key === busy)}>More</Button>}
+              items={more}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ───────────────────────── modals ───────────────────────── */
+
+function DealModals({
+  deal, perms, modal, setModal, assignRole, setAssignRole, onDeal,
+}: {
+  deal: DealDetail; perms: DealPermissions; modal: ModalKind; setModal: (m: ModalKind) => void;
+  assignRole: AssignRole; setAssignRole: (r: AssignRole) => void; onDeal: (d?: DealDetail) => void;
+}) {
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [note, setNote] = React.useState('');
+  const [override, setOverride] = React.useState(false);
+  const [ssn, setSsn] = React.useState<string | null>(null);
+  const close = () => {
+    setModal(null);
+    setNote('');
+    setOverride(false);
+    setSsn(null);
+  };
+  const run = async (key: string, fn: () => Promise<{ deal: DealDetail }>, success?: string) => {
+    setBusy(key);
+    try {
+      const res = await fn();
+      onDeal(res.deal);
+      if (success) toast({ title: success, tone: 'success' }, 3000);
+      close();
+    } catch (e: any) {
+      toast({ title: 'That didn’t work', body: e.message, tone: 'error' }, 8000);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const blocking = (deal.analysis?.flags || []).filter((f) => f.level === 'block');
 
   return (
     <>
-      {buttons.length > 0 && (
-        <div className="sticky top-0 z-20 -mx-3 mt-3 border-y border-border/60 bg-background/85 px-3 py-2.5 backdrop-blur sm:-mx-6 sm:px-6">
-          <div className="flex items-center gap-2 overflow-x-auto [scrollbar-width:none]">{buttons}</div>
-        </div>
-      )}
-
-      <Modal open={modal === 'info'} onClose={() => setModal(null)} title="What’s missing?" description="The salesperson gets this right away and the deal moves to “Needs info”." footer={<><Button variant="outline" onClick={() => setModal(null)}>Cancel</Button><Button variant="warn" loading={busy === 'info'} disabled={note.trim().length < 3} onClick={() => run('info', () => dealDeskApi.requestInfo(deal.id, note.trim()), 'Sent back to the salesperson')}>Send request</Button></>}>
+      <Modal open={modal === 'info'} onClose={close} title="What’s missing?" description="The salesperson gets this right away and the deal moves to “Needs info”." footer={<><Button variant="outline" onClick={close}>Cancel</Button><Button variant="warn" loading={busy === 'info'} disabled={note.trim().length < 3} onClick={() => run('info', () => dealDeskApi.requestInfo(deal.id, note.trim()), 'Sent back to the salesperson')}>Send request</Button></>}>
         <div className="mb-3 flex flex-wrap gap-1.5">
-          {['Upload proof of income', 'Need a clear photo of the driver’s license', 'Confirm trade payoff amount', 'Book value is missing', 'Customer needs to sign the credit authorization'].map((s) => (
+          {['Upload proof of income', 'Need a clear photo of the driver’s license', 'Confirm trade payoff amount', 'Book value is missing', 'Customer needs to sign the credit authorization', 'First-time buyer — need paystubs'].map((s) => (
             <button key={s} onClick={() => setNote((n) => (n ? `${n}\n${s}` : s))} className="rounded-full border border-border px-2.5 py-1 text-xs hover:border-primary/40 hover:bg-primary/5">{s}</button>
           ))}
         </div>
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Be specific so they can fix it in one go" rows={4} autoFocus />
       </Modal>
 
-      <Modal open={modal === 'cancel'} onClose={() => setModal(null)} title={`Cancel deal #${deal.dealNumber}?`} description="This closes the deal for everyone. It stays in history." footer={<><Button variant="outline" onClick={() => setModal(null)}>Keep deal</Button><Button variant="danger" loading={busy === 'cancel'} disabled={note.trim().length < 3} onClick={() => run('cancel', () => dealDeskApi.changeStage(deal.id, 'cancelled', note.trim()), 'Deal cancelled')}>Cancel deal</Button></>}>
+      <Modal open={modal === 'back'} onClose={close} title={`Move back to “${STAGE_NAME[perms.backTo || ''] || perms.backTo}”?`} description="Use this when something earlier was entered wrong. Everyone on the deal sees why." footer={<><Button variant="outline" onClick={close}>Cancel</Button><Button loading={busy === 'back'} disabled={note.trim().length < 3} icon={<StepBack className="size-4" />} onClick={() => run('back', () => dealDeskApi.backStep(deal.id, note.trim()), 'Moved back a step')}>Move back</Button></>}>
+        {deal.stage === 'in_fi' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The Finance Manager is taken off the deal. After it’s fixed and approved again it goes back into the rotation.</p>}
+        {deal.stage === 'offered' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The current offer to {deal.offer?.fmName || 'the Finance Manager'} is withdrawn.</p>}
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {['Wrong sale price', 'Wrong trade payoff', 'Credit score changed', 'Wrong vehicle / VIN', 'Down payment changed', 'Customer changed vehicles'].map((s) => (
+            <button key={s} onClick={() => setNote(s)} className="rounded-full border border-border px-2.5 py-1 text-xs hover:border-primary/40 hover:bg-primary/5">{s}</button>
+          ))}
+        </div>
+        <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="What needs fixing?" rows={3} autoFocus />
+      </Modal>
+
+      <Modal open={modal === 'cancel'} onClose={close} title={`Cancel deal #${deal.dealNumber}?`} description="This closes the deal for everyone. It stays in history." footer={<><Button variant="outline" onClick={close}>Keep deal</Button><Button variant="danger" loading={busy === 'cancel'} disabled={note.trim().length < 3} onClick={() => run('cancel', () => dealDeskApi.changeStage(deal.id, 'cancelled', note.trim()), 'Deal cancelled')}>Cancel deal</Button></>}>
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason (e.g. customer bought elsewhere)" rows={3} autoFocus />
       </Modal>
 
-      <Modal open={modal === 'release'} onClose={() => setModal(null)} title="Release back to the F&I queue?" description="It goes back into the 5-minute rotation for the next Finance Manager." footer={<><Button variant="outline" onClick={() => setModal(null)}>Keep it</Button><Button loading={busy === 'release'} onClick={() => run('release', () => dealDeskApi.release(deal.id, note.trim() || undefined), 'Released to the F&I queue')}>Release</Button></>}>
+      <Modal open={modal === 'release'} onClose={close} title="Release back to the F&I queue?" description="It goes back into the 5-minute rotation for the next Finance Manager." footer={<><Button variant="outline" onClick={close}>Keep it</Button><Button loading={busy === 'release'} onClick={() => run('release', () => dealDeskApi.release(deal.id, note.trim() || undefined), 'Released to the F&I queue')}>Release</Button></>}>
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note for the next Finance Manager" rows={3} />
       </Modal>
 
-      <Modal open={modal === 'approve'} onClose={() => setModal(null)} title="This deal has blocking issues" footer={<><Button variant="outline" onClick={() => setModal(null)}>Fix first</Button>{perms.approveOverride && <Button variant="danger" disabled={!override} loading={busy === 'approve'} onClick={() => run('approve', () => dealDeskApi.approve(deal.id, true), 'Approved with manager override')}>Approve anyway</Button>}</>}>
+      <Modal open={modal === 'approve'} onClose={close} title="This deal has blocking issues" footer={<><Button variant="outline" onClick={close}>Fix first</Button>{perms.approveOverride && <Button variant="danger" disabled={!override} loading={busy === 'approve'} onClick={() => run('approve', () => dealDeskApi.approve(deal.id, true), 'Approved with manager override')}>Approve anyway</Button>}</>}>
         <ul className="space-y-2">
-          {blocking.map((f) => (
-            <li key={f.code} className="flex items-center gap-2 text-sm text-rose-700 dark:text-rose-300"><CircleAlert className="size-4" />{f.message}</li>
-          ))}
+          {blocking.map((f) => <li key={f.code} className="flex items-center gap-2 text-sm text-rose-700 dark:text-rose-300"><CircleAlert className="size-4" />{f.message}</li>)}
         </ul>
         {perms.approveOverride ? (
           <Checkbox className="mt-4" checked={override} onChange={setOverride} label="I’m a manager and I approve this deal for F&I anyway. This is logged." />
@@ -235,78 +498,117 @@ function ActionBar({ deal, perms, onDeal, meId }: { deal: DealDetail; perms: Dea
         )}
       </Modal>
 
-      <Modal open={modal === 'ssn'} onClose={() => { setModal(null); setSsn(null); }} title="Social Security number" description="Viewing the full number is logged to the deal’s audit trail." size="sm" footer={!ssn && <Button loading={busy === 'ssn'} icon={<Lock className="size-4" />} onClick={async () => { setBusy('ssn'); try { const r = await dealDeskApi.revealSsn(deal.id); setSsn(r.ssn); } catch (e: any) { toast({ title: 'Can’t reveal', body: e.message, tone: 'error' }); } finally { setBusy(null); } }}>Reveal</Button>}>
+      <Modal open={modal === 'ssn'} onClose={close} title="Social Security number" description="Viewing the full number is logged to the deal’s audit trail." size="sm" footer={!ssn && <Button loading={busy === 'ssn'} icon={<Lock className="size-4" />} onClick={async () => { setBusy('ssn'); try { const r = await dealDeskApi.revealSsn(deal.id); setSsn(r.ssn); } catch (e: any) { toast({ title: 'Can’t reveal', body: e.message, tone: 'error' }); } finally { setBusy(null); } }}>Reveal</Button>}>
         <div className="rounded-xl border border-border bg-muted/40 py-4 text-center font-mono text-2xl tracking-widest">{ssn || deal.creditApp.ssnMasked || '—'}</div>
       </Modal>
+
+      <AssignModal open={modal === 'assign'} onClose={close} deal={deal} perms={perms} role={assignRole} setRole={setAssignRole} onDeal={onDeal} />
     </>
   );
 }
 
-/* ───────────────────────── banners ───────────────────────── */
+let peopleCache: Person[] | null = null;
 
-function Banners({ deal, progress, meId }: { deal: DealDetail; progress: string | null; meId?: string }) {
-  if (deal.stage === 'needs_info' && deal.needsInfoNote)
-    return (
-      <div className="mt-3 flex gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-        <MessageCircleQuestion className="mt-0.5 size-5 shrink-0 text-amber-600" />
-        <div>
-          <div className="text-sm font-semibold text-amber-800 dark:text-amber-200">{deal.reviewer?.name || 'Online sales'} needs more info</div>
-          <p className="mt-0.5 whitespace-pre-wrap text-sm text-amber-900/80 dark:text-amber-100/80">{deal.needsInfoNote}</p>
-        </div>
+function AssignModal({ open, onClose, deal, perms, role, setRole, onDeal }: { open: boolean; onClose: () => void; deal: DealDetail; perms: DealPermissions; role: AssignRole; setRole: (r: AssignRole) => void; onDeal: (d?: DealDetail) => void }) {
+  const [people, setPeople] = React.useState<Person[] | null>(peopleCache);
+  const [q, setQ] = React.useState('');
+  const [pick, setPick] = React.useState<string | null>(null);
+  const [note, setNote] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+    setPick(null);
+    setNote('');
+    setQ('');
+    setErr(null);
+    if (!peopleCache) dealDeskApi.people().then((r) => { peopleCache = r.people; setPeople(r.people); }).catch((e) => setErr(e.message));
+  }, [open]);
+
+  const roles: { value: AssignRole; label: string }[] = [];
+  if (perms.assignFm) roles.push({ value: 'fm', label: 'Finance Manager' });
+  if (perms.assignReviewer) roles.push({ value: 'reviewer', label: 'Desk owner' });
+  if (perms.assignSalesperson) roles.push({ value: 'salesperson', label: 'Salesperson' });
+  const current = role === 'fm' ? deal.financeManager || (deal.stage === 'offered' ? { id: deal.offer?.fmId, name: deal.offer?.fmName || '' } : null) : role === 'reviewer' ? deal.reviewer : deal.salesperson;
+  const filtered = (people || []).filter((p) => !q || `${p.name} ${p.email || ''} ${p.role || ''} ${p.department || ''}`.toLowerCase().includes(q.toLowerCase())).slice(0, 60);
+  const effect =
+    role === 'fm'
+      ? deal.stage === 'structured'
+        ? 'Skips approval and the rotation — the deal goes straight to F&I with this person.'
+        : ['ready_for_fi', 'offered'].includes(deal.stage)
+          ? 'Skips the 5-minute rotation — the deal goes straight to F&I with this person.'
+          : 'Moves the deal to this Finance Manager.'
+      : role === 'reviewer'
+        ? deal.stage === 'submitted'
+          ? 'Picks the deal up for this person.'
+          : 'This person becomes the desk owner and can run the Deal Builder, request info and approve.'
+        : 'Changes who gets credit and notifications as the salesperson.';
+
+  const save = async () => {
+    if (!pick) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await dealDeskApi.assign(deal.id, role, pick, note.trim() || undefined);
+      onDeal(r.deal);
+      toast({ title: `Assigned to ${(people || []).find((p) => p.id === pick)?.name || 'them'}`, tone: 'success' }, 3000);
+      onClose();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Assign this deal"
+      description="For when someone is already working it — they’re notified right away."
+      size="md"
+      footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={!pick} icon={<UserPlus className="size-4" />} onClick={save}>Assign</Button></>}
+    >
+      {roles.length > 1 && <Segmented value={role} onChange={setRole} options={roles} className="mb-3 w-full" />}
+      <div className="mb-3 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+        <b className="text-foreground">{current?.name ? `Now: ${current.name}. ` : 'Nobody yet. '}</b>
+        {effect}
       </div>
-    );
-  if (deal.stage === 'processing') {
-    const steps = [
-      { key: 'extract', label: 'Reading documents' },
-      { key: 'analyze', label: 'LTV · DTI · lender match' },
-      { key: 'summarize', label: 'Writing F&I summary' },
-    ];
-    const at = Math.max(0, steps.findIndex((s) => s.key === progress));
-    return (
-      <div className="relative mt-3 overflow-hidden rounded-xl border border-violet-500/30 bg-violet-500/10 p-4">
-        <div aria-hidden className="absolute inset-y-0 -left-1/3 w-1/3 animate-[dd-scan_2.2s_linear_infinite] bg-linear-to-r from-transparent via-violet-400/20 to-transparent" />
-        <style>{`@keyframes dd-scan{to{transform:translateX(400%)}}`}</style>
-        <div className="flex items-center gap-2 text-sm font-semibold text-violet-800 dark:text-violet-200"><Sparkles className="size-4" />Deal Builder is working…</div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {steps.map((s, i) => (
-            <span key={s.key} className={cn('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs', i < at ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : i === at ? 'border-violet-500/40 bg-background text-violet-700 dark:text-violet-200' : 'border-border text-muted-foreground')}>
-              {i < at ? <CheckCircle2 className="size-3.5" /> : i === at ? <Loader2 className="size-3.5 animate-spin" /> : <span className="size-3.5 rounded-full border border-current opacity-40" />}
-              {s.label}
-            </span>
-          ))}
-        </div>
+      <div className="relative mb-2">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people" className="pl-9" autoFocus />
       </div>
-    );
-  }
-  if (deal.stage === 'offered')
-    return (
-      <div className="mt-3 flex items-center gap-3 rounded-xl border border-orange-500/30 bg-orange-500/10 p-4">
-        <Repeat className="size-5 shrink-0 text-orange-600" />
-        <div className="min-w-0 flex-1 text-sm">
-          <b>{deal.offer?.fmId === meId ? 'Offered to you' : `Offered to ${deal.offer?.fmName || 'a Finance Manager'}`}</b>
-          <span className="text-muted-foreground"> · round {deal.offer?.round || 1}{deal.rotations ? ` · ${deal.rotations} passed so far` : ''}</span>
-        </div>
-        <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} />
+      <div className="max-h-64 overflow-y-auto rounded-xl border border-border">
+        {!people && !err ? (
+          <div className="space-y-2 p-3"><Skeleton className="h-9" /><Skeleton className="h-9" /></div>
+        ) : filtered.length ? (
+          filtered.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setPick(p.id)}
+              className={cn('flex w-full items-center gap-3 border-b border-border/60 px-3 py-2 text-left last:border-0 hover:bg-muted', pick === p.id && 'bg-primary/10')}
+            >
+              <Avatar name={p.name} size="sm" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{p.name}{current?.id === p.id && <span className="ml-1.5 text-xs text-muted-foreground">(current)</span>}</span>
+                <span className="block truncate text-xs text-muted-foreground">{[p.role, p.department, p.email].filter(Boolean).join(' · ')}</span>
+              </span>
+              {pick === p.id && <CheckCircle2 className="size-4 text-primary" />}
+            </button>
+          ))
+        ) : (
+          <div className="p-4 text-sm text-muted-foreground">No one matches.</div>
+        )}
       </div>
-    );
-  if (deal.stage === 'ready_for_fi')
-    return (
-      <div className="mt-3 flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm">
-        <Loader2 className="size-5 shrink-0 animate-spin text-emerald-600" />
-        <span><b>Waiting for a Finance Manager.</b> <span className="text-muted-foreground">It’s offered automatically as soon as one is available.</span></span>
-      </div>
-    );
-  if (deal.stage === 'cancelled')
-    return (
-      <div className="mt-3 flex items-center gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-800 dark:text-rose-200">
-        <Ban className="size-5 shrink-0" />
-        Cancelled{deal.cancelReason ? `: ${deal.cancelReason}` : ''}
-      </div>
-    );
-  return null;
+      <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional) — e.g. “Already with the customer in his office”" rows={2} className="mt-3" />
+      {err && <p className="mt-2 text-sm text-rose-600">{err}</p>}
+    </Modal>
+  );
 }
 
-/* ───────────────────────── overview ───────────────────────── */
+/* ───────────────────────── deal (overview) ───────────────────────── */
 
 function KV({ k, v, mono }: { k: string; v: React.ReactNode; mono?: boolean }) {
   return (
@@ -316,97 +618,137 @@ function KV({ k, v, mono }: { k: string; v: React.ReactNode; mono?: boolean }) {
     </div>
   );
 }
+const yn = (v?: boolean) => (v === true ? 'Yes' : v === false ? 'No' : '—');
+const METHOD: Record<string, string> = { cash: 'Cash', personal_check: 'Personal check', cashiers_check: 'Cashier’s check', card: 'Card (4% fee)' };
 
-function Overview({ deal, perms }: { deal: DealDetail; perms: DealPermissions }) {
+function Overview({ deal, perms, openAssign }: { deal: DealDetail; perms: DealPermissions; openAssign: (r: AssignRole) => void }) {
   const c = deal.customer;
   const v = deal.vehicle;
   const t = deal.tradeIn;
   const fs = deal.fourSquare;
   const ca = deal.creditApp;
+  const ws = deal.worksheet || {};
+  const price = fs.salePrice ?? v.price;
+  const lender = deal.selectedLender || deal.lenderMatches.find((m) => m.fit !== 'fail');
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <Card>
-        <CardHeader icon={<User className="size-4" />} title="Customer" />
-        <dl className="px-4 py-2 sm:px-5">
-          <KV k="Name" v={deal.customerName} />
-          <KV k="Phone" v={c.phone ? <a className="text-primary hover:underline" href={`tel:${c.phone}`}>{c.phone}</a> : '—'} />
-          <KV k="Email" v={c.email ? <a className="text-primary hover:underline" href={`mailto:${c.email}`}>{c.email}</a> : '—'} />
-          <KV k="Address" v={[c.address?.street, c.address?.city, c.address?.state, c.address?.zip].filter(Boolean).join(', ') || '—'} />
-          {deal.coBuyer.present && <KV k="Co-buyer" v={`${deal.coBuyer.firstName || ''} ${deal.coBuyer.lastName || ''} · ${money(deal.coBuyer.grossMonthlyIncome)}/mo`} />}
-        </dl>
-      </Card>
-      <Card>
-        <CardHeader icon={<Car className="size-4" />} title="Vehicle" />
-        <dl className="px-4 py-2 sm:px-5">
-          <KV k="Vehicle" v={deal.vehicleLabel || '—'} />
-          <KV k="VIN" v={v.vin} mono />
-          <KV k="Stock #" v={v.stockNumber} />
-          <KV k="Mileage" v={v.mileage != null ? `${v.mileage.toLocaleString()} mi` : '—'} />
-          <KV k="Listed price" v={money(v.price)} />
-          <KV k="Book value" v={money(v.bookValue)} />
-        </dl>
-      </Card>
-      <Card>
-        <CardHeader icon={<Calculator className="size-4" />} title="Four Square" />
-        <dl className="px-4 py-2 sm:px-5">
-          <KV k="Sale price" v={money(fs.salePrice ?? v.price)} />
-          <KV k="Down payment" v={money(fs.downPayment ?? 0)} />
-          <KV k="Doc / other fees" v={`${money(fs.docFee ?? 0)} / ${money(fs.otherFees ?? 0)}`} />
-          <KV k="Tax rate" v={fs.taxRate != null ? `${fs.taxRate}%` : '—'} />
-          <KV k="Backend products" v={money(fs.backendProducts ?? 0)} />
-          <KV k="Target payment · term" v={`${fs.desiredPayment ? money(fs.desiredPayment) + '/mo' : '—'} · ${fs.desiredTerm || '—'} mo`} />
-          {t.present && <KV k="Trade" v={`${[t.year, t.make, t.model].filter(Boolean).join(' ')} · ${money(t.allowance)} − ${money(t.payoff)} payoff`} />}
-        </dl>
-      </Card>
-      <Card>
-        <CardHeader icon={<ClipboardList className="size-4" />} title="Credit application" actions={<span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"><Lock className="size-3" />Encrypted</span>} />
-        <dl className="px-4 py-2 sm:px-5">
-          <KV k="Employer" v={[ca.employer, ca.jobTitle].filter(Boolean).join(' · ') || '—'} />
-          <KV k="Time at job" v={ca.employmentMonths != null ? `${Math.floor(ca.employmentMonths / 12)}y ${ca.employmentMonths % 12}m` : '—'} />
-          <KV k="Gross income" v={`${money(ca.grossMonthlyIncome)}/mo${ca.otherMonthlyIncome ? ` + ${money(ca.otherMonthlyIncome)}` : ''}`} />
-          <KV k="Housing" v={`${ca.housingStatus || '—'} · ${money(ca.housingPayment)}/mo`} />
-          <KV k="Other debt" v={`${money(ca.monthlyDebt)}/mo`} />
-          <KV k="Credit score" v={ca.creditScore ? `${ca.creditScore} (${(ca.creditScoreSource || '').replace('_', ' ')})` : '—'} />
-          <KV k="SSN" v={ca.ssnMasked || '—'} mono />
-          <KV k="Credit authorization" v={ca.consent?.granted ? <span className="text-emerald-600">Granted {shortTime(ca.consent.at)}</span> : <span className="text-rose-600">Not captured</span>} />
-        </dl>
-      </Card>
-      <Card className="md:col-span-2">
-        <CardHeader icon={<Users className="size-4" />} title="People on this deal" />
-        <div className="grid gap-3 p-4 sm:grid-cols-3 sm:p-5">
-          {[
-            { role: 'Salesperson', p: deal.salesperson },
-            { role: 'Online sales', p: deal.reviewer },
-            { role: 'Finance Manager', p: deal.financeManager },
-          ].map(({ role, p }) => (
-            <div key={role} className="flex items-center gap-3 rounded-xl border border-border p-3">
-              <Avatar name={p?.name || '?'} size="md" />
-              <div className="min-w-0">
-                <Kicker>{role}</Kicker>
-                <div className="truncate text-sm font-medium">{p?.name || (deal.source === 'web' && role === 'Salesperson' ? 'Website (no salesperson)' : 'Not assigned')}</div>
-              </div>
-            </div>
-          ))}
+    <div className="space-y-4">
+      {/* four square at a glance */}
+      <Card className="overflow-hidden">
+        <CardHeader icon={<LayoutGrid className="size-4" />} title="Four Square" actions={perms.edit && <Link href={`/crm/deal-desk/new?edit=${deal.id}`} className="text-xs font-medium text-primary hover:underline">Edit</Link>} />
+        <div className="relative grid grid-cols-2">
+          <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 z-10 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-4 border-card bg-primary text-primary-foreground"><LayoutGrid className="size-4" /></div>
+          <Sq icon={<Tag className="size-3.5" />} label="Price" big={money(price)} lines={[fs.firstTimeBuyer ? '1st-time buyer · get paystubs' : '', fs.preApproval?.has ? `Pre-approved${fs.preApproval.where ? ` at ${fs.preApproval.where}` : ''}` : '', fs.priceComments || '']} className="border-b border-r" />
+          <Sq icon={<Repeat className="size-3.5" />} label="Trade-in" big={t.present ? money(t.allowance) : 'No trade'} lines={t.present ? [`Wants ${money(t.desiredValue)}`, `Payoff ${money(t.payoff)}${t.payoffPerDiem ? ` · ${money(t.payoffPerDiem, true)}/day` : ''}`] : []} className="border-b" />
+          <Sq icon={<Wallet className="size-3.5" />} label={`Down · ${fs.purchaseType === 'cash' ? 'Cash deal' : 'Finance'}`} big={money(fs.downPayment ?? 0)} lines={[fs.downPaymentMethod ? METHOD[fs.downPaymentMethod] : '', fs.downPaymentWhen ? `Available ${fs.downPaymentWhen}` : '']} className="border-r" />
+          <Sq icon={<CalendarClock className="size-3.5" />} label="Monthly payment" big={lender?.payment != null ? `${money(lender.payment)}/mo` : '—'} lines={[fs.desiredPayment ? `Wants ${money(fs.desiredPayment)}/mo` : '', `${lender?.term ?? fs.desiredTerm ?? '—'} months${lender?.rate ? ` at ${lender.rate}%` : ''}`]} />
         </div>
+        {ws.deliveryToday && <div className="border-t border-border bg-emerald-500/5 px-4 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">✓ Customer will take delivery today if terms are agreeable</div>}
       </Card>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card>
+          <CardHeader icon={<User className="size-4" />} title="Buyer" />
+          <dl className="px-4 py-2 sm:px-5">
+            <KV k="Name" v={deal.customerName} />
+            <KV k="Phone" v={c.phone ? <a className="text-primary hover:underline" href={`tel:${c.phone}`}>{c.phone}</a> : '—'} />
+            <KV k="Email" v={c.email ? <a className="text-primary hover:underline" href={`mailto:${c.email}`}>{c.email}</a> : '—'} />
+            <KV k="Address" v={[c.address?.street, c.address?.city, c.address?.state, c.address?.zip].filter(Boolean).join(', ') || '—'} />
+            <KV k="Co-signer" v={deal.coBuyer.present ? `${deal.coBuyer.firstName || ''} ${deal.coBuyer.lastName || ''}${deal.coBuyer.grossMonthlyIncome ? ` · ${money(deal.coBuyer.grossMonthlyIncome)}/mo` : ''}` : 'None'} />
+            <KV k="Lead source" v={ws.leadSource || '—'} />
+            <KV k="Appt set · video sent" v={`${yn(ws.appointmentSet)} · ${yn(ws.walkaroundVideoSent)}`} />
+          </dl>
+        </Card>
+        <Card>
+          <CardHeader icon={<Car className="size-4" />} title="Vehicles" />
+          <dl className="px-4 py-2 sm:px-5">
+            <KV k="Buying" v={[deal.vehicleLabel, v.color].filter(Boolean).join(' · ') || '—'} />
+            <KV k="VIN · stock · VTR" v={[v.vin, v.stockNumber, v.vtrNumber].filter(Boolean).join(' · ') || '—'} mono />
+            <KV k="Miles · condition" v={`${v.mileage != null ? `${v.mileage.toLocaleString()} mi` : '—'} · ${v.condition || '—'}`} />
+            <KV k="Book value" v={v.bookValue ? `${money(v.bookValue)}${v.bookSource ? ` (${v.bookSource})` : ''}` : '—'} />
+            <KV k="Trade" v={t.present ? [[t.year, t.make, t.model, t.trim].filter(Boolean).join(' '), t.color].filter(Boolean).join(' · ') : 'None'} />
+            {t.present && <KV k="Trade miles · lien" v={`${t.mileage != null ? `${t.mileage.toLocaleString()} mi` : '—'} · ${t.lienholder || 'none'}`} />}
+          </dl>
+        </Card>
+        <Card className="md:col-span-2">
+          <CardHeader icon={<ClipboardList className="size-4" />} title="Credit application" actions={<span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"><Lock className="size-3" />Encrypted</span>} />
+          <dl className="grid gap-x-8 px-4 py-2 sm:grid-cols-2 sm:px-5">
+            <KV k="Employer" v={[ca.employer, ca.jobTitle].filter(Boolean).join(' · ') || '—'} />
+            <KV k="Time at job" v={ca.employmentMonths != null ? `${Math.floor(ca.employmentMonths / 12)}y ${ca.employmentMonths % 12}m` : '—'} />
+            <KV k="Gross income" v={`${money(ca.grossMonthlyIncome)}/mo${ca.otherMonthlyIncome ? ` + ${money(ca.otherMonthlyIncome)}` : ''}`} />
+            <KV k="Housing" v={`${ca.housingStatus || '—'} · ${money(ca.housingPayment)}/mo`} />
+            <KV k="Other debt" v={`${money(ca.monthlyDebt)}/mo`} />
+            <KV k="Credit score" v={ca.creditScore ? `${ca.creditScore} (${(ca.creditScoreSource || '').replace('_', ' ')})` : '—'} />
+            <KV k="SSN" v={ca.ssnMasked || '—'} mono />
+            <KV k="Credit authorization" v={ca.consent?.granted ? <span className="text-emerald-600">Granted {shortTime(ca.consent.at)}</span> : <span className="text-rose-600">Not captured</span>} />
+          </dl>
+        </Card>
+        <Card className="md:col-span-2">
+          <CardHeader icon={<Users className="size-4" />} title="People on this deal" />
+          <div className="grid gap-3 p-4 sm:grid-cols-3 sm:p-5">
+            {([
+              { role: 'Salesperson', p: deal.salesperson, assign: perms.assignSalesperson ? 'salesperson' : null },
+              { role: 'Desk owner', p: deal.reviewer, assign: perms.assignReviewer ? 'reviewer' : null },
+              { role: 'Finance Manager', p: deal.financeManager || (deal.stage === 'offered' && deal.offer?.fmName ? { name: `${deal.offer.fmName} (offered)` } : null), assign: perms.assignFm ? 'fm' : null },
+            ] as { role: string; p: { name: string } | null; assign: AssignRole | null }[]).map(({ role, p, assign }) => (
+              <div key={role} className="flex items-center gap-3 rounded-xl border border-border p-3">
+                <Avatar name={p?.name || '?'} size="md" />
+                <div className="min-w-0 flex-1">
+                  <Kicker>{role}</Kicker>
+                  <div className="truncate text-sm font-medium">{p?.name || (deal.source === 'web' && role === 'Salesperson' ? 'Website' : 'Not assigned')}</div>
+                </div>
+                {assign && (
+                  <Button size="sm" variant="ghost" onClick={() => openAssign(assign)} title={`Assign ${role}`}>{p ? 'Change' : 'Assign'}</Button>
+                )}
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
     </div>
   );
 }
 
-/* ───────────────────────── analysis ───────────────────────── */
+function Sq({ icon, label, big, lines, className }: { icon: React.ReactNode; label: string; big: string; lines: string[]; className?: string }) {
+  return (
+    <div className={cn('min-w-0 border-border p-4', className)}>
+      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{icon}{label}</div>
+      <div className="mt-1 truncate text-xl font-bold tabular-nums sm:text-2xl">{big}</div>
+      {lines.filter(Boolean).map((l, i) => <div key={i} className="truncate text-xs text-muted-foreground">{l}</div>)}
+    </div>
+  );
+}
 
-function Analysis({ deal }: { deal: DealDetail }) {
+/* ───────────────────────── numbers & lenders ───────────────────────── */
+
+function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermissions; onDeal: (d?: DealDetail) => void }) {
   const a = deal.analysis;
+  const [showFails, setShowFails] = React.useState(false);
   if (!a)
     return (
       <Card className="p-8 text-center">
         <div className="mx-auto mb-3 grid size-12 place-items-center rounded-2xl bg-violet-500/10 text-violet-600"><Bot className="size-6" /></div>
-        <div className="font-semibold">No analysis yet</div>
-        <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">Once the online sales team picks up the deal and runs the Deal Builder, LTV, DTI, lender matches and the F&I summary show up here.</p>
+        <div className="font-semibold">Not priced yet</div>
+        <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">When the online sales team runs the Deal Builder, the full computation and every lender’s rate show up here.</p>
       </Card>
     );
+  const fits = deal.lenderMatches.filter((m) => m.fit !== 'fail');
+  const fails = deal.lenderMatches.filter((m) => m.fit === 'fail');
+  const sel = deal.selectedLender;
+  const shown = sel || fits[0];
+  const fs = deal.fourSquare;
+  const t = deal.tradeIn;
+  const price = fs.salePrice ?? deal.vehicle.price ?? 0;
+  const docFee = fs.docFee ?? 0;
+  const taxable = Math.max(0, price + docFee - (t.present ? t.allowance || 0 : 0));
+  const income = (deal.creditApp.grossMonthlyIncome || 0) + (deal.creditApp.otherMonthlyIncome || 0) + (deal.coBuyer.present ? deal.coBuyer.grossMonthlyIncome || 0 : 0);
+  const pay = shown?.payment ?? a.estPayment;
+  const debts = (deal.creditApp.monthlyDebt || 0) + (deal.creditApp.housingPayment || 0);
+  const ltv = a.ltv;
+  const dti = income && pay != null ? Math.round(((debts + pay) / income) * 1000) / 10 : a.dti;
+  const pti = income && pay != null ? Math.round((pay / income) * 1000) / 10 : a.pti;
   const flagIcon = { block: CircleAlert, warn: AlertTriangle, info: Info };
   const flagTone = { block: 'text-rose-600 dark:text-rose-400', warn: 'text-amber-600 dark:text-amber-400', info: 'text-muted-foreground' };
+
   return (
     <div className="space-y-4">
       {a.aiSummary && (
@@ -415,35 +757,65 @@ function Analysis({ deal }: { deal: DealDetail }) {
             <div aria-hidden className="absolute -right-8 -top-8 size-32 rounded-full bg-violet-500/15 blur-2xl" />
             <div className="flex items-center gap-2"><Sparkles className="size-4 text-violet-500" /><Kicker className="text-violet-600 dark:text-violet-300">F&I summary</Kicker></div>
             <p className="mt-2 text-[15px] leading-relaxed">{a.aiSummary}</p>
-            <div className="mt-2 font-mono text-[10px] text-muted-foreground">Rules {a.rulesVersion} · {a.aiProvider && a.aiProvider !== 'none' ? `AI: ${a.aiProvider}` : 'template summary'} · {shortTime(a.computedAt)}</div>
           </div>
         </Card>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="p-4 sm:p-5 lg:col-span-2">
-          <Kicker className="mb-4">Ratios</Kicker>
-          <div className="grid gap-5 sm:grid-cols-3">
-            <RatioGauge label="LTV" value={a.ltv} warnAt={115} badAt={130} max={160} hint={a.bookValueUsed ? `of ${money(a.bookValueUsed)} book` : 'no book value'} />
-            <RatioGauge label="DTI" value={a.dti} warnAt={42} badAt={50} max={70} hint="incl. housing + new payment" />
-            <RatioGauge label="PTI" value={a.pti} warnAt={15} badAt={20} max={30} hint="payment ÷ income" />
+      {/* chosen lender */}
+      {sel ? (
+        <LenderCard m={sel} chosen deal={deal} perms={perms} onDeal={onDeal} />
+      ) : fits.length ? (
+        <div className="flex items-center gap-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 px-4 py-3 text-sm">
+          <Star className="size-4 shrink-0 text-primary" />
+          <span>No lender chosen yet. The best match is <b>{fits[0].name}</b> at <b>{fits[0].rate}%</b> — pick one below with <b>Use this lender</b>.</span>
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 xl:grid-cols-5">
+        {/* computation */}
+        <Card className="xl:col-span-3">
+          <CardHeader title="How the amount financed is worked out" kicker="Line by line" />
+          <div className="px-4 pb-4 sm:px-5">
+            <Line k="Selling price" v={money(price, true)} />
+            <Line k="+ Doc fee" v={money(docFee, true)} />
+            {!!fs.otherFees && <Line k="+ Other fees" v={money(fs.otherFees, true)} />}
+            {t.present && !!t.allowance && <Line k="− Trade allowance" hint="tax credit" v={money(-(t.allowance || 0), true)} muted />}
+            <Line k="= Taxable amount" v={money(taxable, true)} strong />
+            <Line k="+ Sales tax" hint={`${money(taxable, true)} × ${fs.taxRate ?? '—'}%`} v={money(a.taxAmount, true)} />
+            {!!fs.backendProducts && <Line k="+ Products" hint="warranty, GAP" v={money(fs.backendProducts, true)} />}
+            {!!fs.downPayment && <Line k="− Down payment" v={money(-(fs.downPayment || 0), true)} />}
+            {t.present && <Line k={a.netTrade < 0 ? '+ Negative equity' : '− Trade equity'} hint={`${money(t.allowance)} allowance − ${money(t.payoff)} payoff`} v={money(-a.netTrade, true)} />}
+            <div className="mt-2 flex items-center justify-between rounded-xl bg-primary/10 px-3 py-2.5">
+              <span className="font-semibold">= Amount financed</span>
+              <span className="text-lg font-bold tabular-nums">{money(a.amountFinanced, true)}</span>
+            </div>
+            {shown?.rate != null && pay != null && (
+              <div className="mt-3 rounded-xl border border-border bg-muted/30 p-3 text-sm">
+                <div className="text-xs font-semibold text-muted-foreground">Payment</div>
+                <div className="mt-1 font-mono text-[12px] text-muted-foreground">P × r ÷ (1 − (1 + r)<sup>−n</sup>), r = APR ÷ 12</div>
+                <div className="mt-1 tabular-nums">
+                  {money(a.amountFinanced, true)} at <b>{shown.rate}%</b> for <b>{shown.term} mo</b> = <b className="text-base">{money(pay, true)}/mo</b>
+                </div>
+                <div className="text-xs text-muted-foreground">Total of payments {money(pay * (shown.term || 0))} · finance charge {money(pay * (shown.term || 0) - a.amountFinanced)}</div>
+              </div>
+            )}
           </div>
         </Card>
-        <Card className="p-4 sm:p-5">
-          <Kicker className="mb-3">Structure</Kicker>
-          <dl>
-            <KV k="Amount financed" v={money(a.amountFinanced)} />
-            <KV k="Sales tax" v={money(a.taxAmount)} />
-            <KV k="Net trade" v={money(a.netTrade)} />
-            <KV k="Est. rate · term" v={`${a.estRate ?? '—'}% · ${a.estTerm ?? '—'} mo`} />
-            <KV k="Est. payment" v={<span className="text-base font-bold">{money(a.estPayment)}</span>} />
-          </dl>
+
+        {/* ratios, explained */}
+        <Card className="xl:col-span-2">
+          <CardHeader title="What lenders look at" kicker="Ratios" actions={<ReadinessRing value={a.readiness} size={36} />} />
+          <div className="space-y-4 px-4 pb-4 sm:px-5">
+            <Ratio label="LTV" value={ltv} limit={shown?.maxLtv} warn={115} bad={130} explain={ltv != null ? `The loan is ${ltv}% of what the car is worth (${money(a.bookValueUsed)} book).` : 'Add the book value to see LTV.'} />
+            <Ratio label="DTI" value={dti} warn={42} bad={50} explain={dti != null ? `${dti}% of monthly income goes to debts, housing and this payment.` : 'Needs monthly income.'} />
+            <Ratio label="PTI" value={pti} warn={15} bad={20} explain={pti != null ? `The car payment alone is ${pti}% of monthly income.` : 'Needs monthly income.'} />
+          </div>
         </Card>
       </div>
 
       {a.flags.length > 0 && (
         <Card>
-          <CardHeader title="Things to check" kicker={`${a.flags.length} flag${a.flags.length === 1 ? '' : 's'}`} actions={<ReadinessRing value={a.readiness} size={36} />} />
+          <CardHeader title="Things to check" kicker={`${a.flags.length} item${a.flags.length === 1 ? '' : 's'}`} />
           <ul className="divide-y divide-border/60">
             {[...a.flags].sort((x, y) => ['block', 'warn', 'info'].indexOf(x.level) - ['block', 'warn', 'info'].indexOf(y.level)).map((f, i) => {
               const Icon = flagIcon[f.level];
@@ -451,7 +823,7 @@ function Analysis({ deal }: { deal: DealDetail }) {
                 <li key={i} className="flex items-center gap-3 px-4 py-2.5 text-sm sm:px-5">
                   <Icon className={cn('size-4 shrink-0', flagTone[f.level])} />
                   <span className="flex-1">{f.message}</span>
-                  <span className={cn('font-mono text-[10px] uppercase', flagTone[f.level])}>{f.level === 'block' ? 'blocking' : f.level}</span>
+                  <span className={cn('font-mono text-[10px] uppercase', flagTone[f.level])}>{f.level === 'block' ? 'must fix' : f.level === 'warn' ? 'check' : 'fyi'}</span>
                 </li>
               );
             })}
@@ -459,44 +831,176 @@ function Analysis({ deal }: { deal: DealDetail }) {
         </Card>
       )}
 
-      <Card className="overflow-hidden">
-        <CardHeader title="Lender matches" kicker="From your lender matrix" />
-        {deal.lenderMatches.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/40 text-left font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-                  <th className="px-4 py-2 font-medium sm:px-5">Lender</th>
-                  <th className="px-3 py-2 font-medium">Fit</th>
-                  <th className="px-3 py-2 text-right font-medium">Rate</th>
-                  <th className="px-3 py-2 text-right font-medium">Term</th>
-                  <th className="px-3 py-2 text-right font-medium">Payment</th>
-                  <th className="px-3 py-2 text-right font-medium">DTI</th>
-                  <th className="px-4 py-2 font-medium sm:px-5">Notes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {deal.lenderMatches.map((m, i) => (
-                  <tr key={i} className={cn('border-b border-border/50 last:border-0', m.fit === 'fail' && 'opacity-60')}>
-                    <td className="px-4 py-3 sm:px-5">
-                      <div className="font-medium">{m.name}</div>
-                      <div className="text-[11px] capitalize text-muted-foreground">{(m.type || '').replace('_', ' ')}</div>
-                    </td>
-                    <td className="px-3 py-3"><FitPill fit={m.fit} /></td>
-                    <td className="px-3 py-3 text-right tabular-nums">{m.rate != null ? `${m.rate}–${m.rateMax}%` : '—'}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{m.term ?? '—'}</td>
-                    <td className="px-3 py-3 text-right font-semibold tabular-nums">{money(m.payment)}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{pct(m.dti)}</td>
-                    <td className="max-w-[16rem] px-4 py-3 text-xs text-muted-foreground sm:px-5">{m.reasons.join(' · ') || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {/* lenders */}
+      <div>
+        <div className="mb-2 flex items-end justify-between gap-2">
+          <div>
+            <h3 className="text-base font-semibold">Lenders that fit</h3>
+            <p className="text-xs text-muted-foreground">{fits.length} of {deal.lenderMatches.length} · lowest rate first · priced from each lender’s rate sheet</p>
+          </div>
+        </div>
+        {fits.length ? (
+          <div className="grid gap-3 md:grid-cols-2">
+            {fits.map((m, i) => (
+              <LenderCard key={m.lenderId || m.name} m={m} best={i === 0} deal={deal} perms={perms} onDeal={onDeal} isSelected={!!sel && (sel.lenderId === m.lenderId || sel.name === m.name)} />
+            ))}
           </div>
         ) : (
-          <div className="px-5 py-6 text-sm text-muted-foreground">No lenders in the matrix yet — an admin can add them in Deal Desk settings.</div>
+          <Card className="p-5 text-sm text-muted-foreground">No lender takes this deal as structured. The reasons are below — a bigger down payment, a shorter term or fewer products usually fixes it.</Card>
         )}
-      </Card>
+        {fails.length > 0 && (
+          <div className="mt-3">
+            <button type="button" onClick={() => setShowFails((v) => !v)} className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
+              <ChevronDown className={cn('size-4 transition-transform', showFails && 'rotate-180')} /> {fails.length} lender{fails.length === 1 ? '' : 's'} don’t fit — see why
+            </button>
+            {showFails && (
+              <Card className="mt-2 divide-y divide-border/60">
+                {fails.map((m) => (
+                  <div key={m.lenderId || m.name} className="flex flex-col gap-0.5 px-4 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+                    <span className="w-56 shrink-0 truncate text-sm font-medium">{m.name}</span>
+                    <span className="text-xs text-muted-foreground">{m.reasons.join(' · ')}</span>
+                  </div>
+                ))}
+              </Card>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Line({ k, v, hint, strong, muted }: { k: string; v: string; hint?: string; strong?: boolean; muted?: boolean }) {
+  return (
+    <div className={cn('flex items-baseline justify-between gap-3 border-b border-dashed border-border/70 py-1.5 text-sm', strong && 'font-semibold', muted && 'text-muted-foreground')}>
+      <span>
+        {k}
+        {hint && <span className="ml-2 text-xs font-normal text-muted-foreground">{hint}</span>}
+      </span>
+      <span className="tabular-nums">{v}</span>
+    </div>
+  );
+}
+
+function Ratio({ label, value, limit, warn, bad, explain }: { label: string; value?: number; limit?: number; warn: number; bad: number; explain: string }) {
+  const w = limit ?? warn;
+  const b = limit ?? bad;
+  const state = value == null ? 'none' : value > b ? 'bad' : value > w * 0.95 ? 'warn' : 'good';
+  const color = { none: 'text-muted-foreground', good: 'text-emerald-600 dark:text-emerald-400', warn: 'text-amber-600 dark:text-amber-400', bad: 'text-rose-600 dark:text-rose-400' }[state];
+  const bar = { none: 'bg-muted-foreground/30', good: 'bg-emerald-500', warn: 'bg-amber-500', bad: 'bg-rose-500' }[state];
+  const max = Math.max(b * 1.3, (value || 0) * 1.05, 1);
+  return (
+    <div>
+      <div className="flex items-baseline justify-between">
+        <span className="font-mono text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">{label}</span>
+        <span className={cn('text-xl font-bold tabular-nums', color)}>
+          {value == null ? '—' : `${value}%`}
+          {limit != null && <span className="ml-1 text-xs font-medium text-muted-foreground">/ {limit}% max</span>}
+        </span>
+      </div>
+      <div className="relative mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
+        <div className={cn('h-full rounded-full transition-all duration-700', bar)} style={{ width: `${Math.min(100, ((value || 0) / max) * 100)}%` }} />
+        <div className="absolute inset-y-0 w-0.5 bg-foreground/40" style={{ left: `${(b / max) * 100}%` }} title={`Limit ${b}%`} />
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">{explain}</p>
+    </div>
+  );
+}
+
+function LenderCard({ m, deal, perms, onDeal, best, chosen, isSelected }: { m: LenderMatch & { selectedBy?: { name: string } | null; selectedAt?: string; current?: boolean; note?: string }; deal: DealDetail; perms: DealPermissions; onDeal: (d?: DealDetail) => void; best?: boolean; chosen?: boolean; isSelected?: boolean }) {
+  const [open, setOpen] = React.useState(!!chosen);
+  const [busy, setBusy] = React.useState(false);
+  const use = async (clear = false) => {
+    setBusy(true);
+    try {
+      const r = await dealDeskApi.selectLender(deal.id, clear ? { clear: true } : { lenderId: m.lenderId, name: m.name });
+      onDeal(r.deal);
+      toast({ title: clear ? 'Lender choice cleared' : `${m.name} selected`, tone: 'success' }, 2500);
+    } catch (e: any) {
+      toast({ title: 'Couldn’t choose that lender', body: e.message, tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className={cn('overflow-hidden transition-all', chosen ? 'border-primary ring-2 ring-primary/20' : isSelected ? 'border-primary/50' : best ? 'border-emerald-500/40' : '')}>
+      <div className={cn('p-4', chosen && 'bg-primary/5')}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {chosen && <Pill className="border-primary/30 bg-primary text-primary-foreground"><Star className="size-3" />Chosen lender</Pill>}
+              {!chosen && best && <Pill className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">Lowest rate</Pill>}
+              {!chosen && isSelected && <Pill className="border-primary/30 bg-primary/10 text-primary">Selected</Pill>}
+              <FitPill fit={m.fit} />
+              {m.estimateOnly && <Pill className="border-border text-muted-foreground">“As low as”</Pill>}
+            </div>
+            <div className="mt-1.5 truncate text-base font-semibold">{m.name}</div>
+            <div className="truncate text-xs text-muted-foreground">{m.tierLabel || (m.type || '').replace('_', ' ')}</div>
+          </div>
+          <div className="text-right">
+            <div className="text-2xl font-bold tabular-nums">{m.rate != null ? `${m.rate}%` : '—'}</div>
+            <div className="text-xs text-muted-foreground tabular-nums">{m.term} mo · {money(m.payment)}/mo</div>
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
+          <Mini k="Max LTV" v={m.maxLtv != null ? `${m.maxLtv}%` : '—'} />
+          <Mini k="Dealer flat" v={m.flat != null ? (m.flat ? money(m.flat) : 'None') : '—'} />
+          <Mini k="Fee" v={m.processingFee ? money(m.processingFee) : '—'} />
+        </div>
+
+        {chosen && m.selectedBy && (
+          <div className="mt-2 text-[11px] text-muted-foreground">
+            Chosen by {m.selectedBy.name} · {shortTime(m.selectedAt)}
+            {m.current === false && <span className="ml-1 text-amber-600"> · numbers changed since — re-check</span>}
+          </div>
+        )}
+
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <button type="button" onClick={() => setOpen((v) => !v)} className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+            <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} /> How this rate is built
+          </button>
+          {perms.selectLender &&
+            (chosen ? (
+              <Button size="sm" variant="ghost" loading={busy} onClick={() => use(true)}>Clear choice</Button>
+            ) : isSelected ? (
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-primary"><CheckCircle2 className="size-3.5" />In use</span>
+            ) : (
+              <Button size="sm" loading={busy} icon={<ArrowRight className="size-3.5" />} onClick={() => use()}>Use this lender</Button>
+            ))}
+        </div>
+      </div>
+      {open && (
+        <div className="border-t border-border bg-muted/30 px-4 py-3 text-sm">
+          {(m.rateSteps?.length ? m.rateSteps : [{ label: 'Rate', value: m.rate || 0 }]).map((s, i) => (
+            <div key={i} className="flex items-baseline justify-between gap-3 py-0.5">
+              <span className={cn('min-w-0', i > 0 && 'text-muted-foreground')}>{i > 0 && (s.value >= 0 ? '+ ' : '')}{s.label}</span>
+              <span className="tabular-nums">{i === 0 ? `${s.value}%` : `${s.value >= 0 ? '+' : ''}${s.value.toFixed(2)}%`}</span>
+            </div>
+          ))}
+          <div className="mt-1 flex items-baseline justify-between border-t border-border pt-1 font-semibold">
+            <span>= Buy rate</span>
+            <span className="tabular-nums">{m.rate}%</span>
+          </div>
+          {m.rateMax != null && <div className="text-xs text-muted-foreground">Dealer may quote up to {m.rateMax}%</div>}
+          {m.reasons.length > 0 && <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">{m.reasons.map((r) => <li key={r}>• {r}</li>)}</ul>}
+          {m.notes && m.notes.length > 0 && (
+            <div className="mt-2 rounded-lg bg-background/70 p-2 text-xs text-muted-foreground">
+              <div className="mb-0.5 font-medium text-foreground">Lender rules</div>
+              {m.notes.map((n) => <div key={n}>• {n}</div>)}
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Mini({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="rounded-lg bg-muted/60 px-2 py-1.5">
+      <div className="text-[10px] text-muted-foreground">{k}</div>
+      <div className="font-semibold tabular-nums">{v}</div>
     </div>
   );
 }
@@ -530,6 +1034,15 @@ const EVENT_LABEL: Record<string, string> = {
   document_viewed: 'Document viewed',
   document_deleted: 'Document removed',
   ssn_revealed: 'SSN viewed',
+  assigned_fm: 'Assigned to Finance Manager',
+  assigned_reviewer: 'Assigned desk owner',
+  reassigned_fm: 'Finance Manager changed',
+  reassigned_reviewer: 'Desk owner changed',
+  reassigned_salesperson: 'Salesperson changed',
+  lender_selected: 'Lender chosen',
+  lender_cleared: 'Lender choice cleared',
+  stepped_back: 'Moved back a step',
+  summary_downloaded: 'Summary PDF downloaded',
 };
 
 function Timeline({ deal, events, sla }: { deal: DealDetail; events: { id: string; action: string; actorName?: string; meta?: Record<string, unknown>; createdAt: string }[]; sla?: Record<string, number> }) {
@@ -575,6 +1088,10 @@ function Timeline({ deal, events, sla }: { deal: DealDetail; events: { id: strin
                 <span className="text-muted-foreground"> · {e.actorName || 'System'}</span>
                 {e.action === 'offered' && e.meta?.fmName ? <span className="text-muted-foreground"> → {String(e.meta.fmName)}</span> : null}
                 {e.action === 'offer_accepted' && e.meta?.acceptSeconds != null ? <span className="text-muted-foreground"> in {duration(Number(e.meta.acceptSeconds) * 1000)}</span> : null}
+                {e.action === 'assigned_fm' && e.meta?.fmName ? <span className="text-muted-foreground"> → {String(e.meta.fmName)}</span> : null}
+                {(e.action.startsWith('reassigned') && e.meta?.toName) ? <span className="text-muted-foreground"> → {String(e.meta.toName)}</span> : null}
+                {e.action === 'lender_selected' && e.meta?.lender ? <span className="text-muted-foreground"> · {String(e.meta.lender)} {String(e.meta.rate ?? '')}%</span> : null}
+                {e.action === 'stepped_back' && e.meta?.reason ? <span className="text-muted-foreground"> · {String(e.meta.reason)}</span> : null}
               </span>
               <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{shortTime(e.createdAt)}</span>
             </li>

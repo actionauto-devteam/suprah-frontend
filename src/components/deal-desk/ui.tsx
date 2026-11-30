@@ -441,3 +441,97 @@ export function StatTile({ label, value, sub, tone = 'default', icon, live }: { 
     </Card>
   );
 }
+
+/* ───────────── Menu (dropdown) ───────────── */
+
+export function Menu({ trigger, items, align = 'end' }: { trigger: React.ReactNode; items: ({ label: React.ReactNode; icon?: React.ReactNode; onClick: () => void; tone?: 'danger'; hint?: string } | 'divider')[]; align?: 'start' | 'end' }) {
+  const [open, setOpen] = React.useState(false);
+  const ref = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDoc);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  if (!items.length) return null;
+  return (
+    <div ref={ref} className="relative">
+      <div onClick={() => setOpen((v) => !v)}>{trigger}</div>
+      {open && (
+        <div role="menu" className={cn('absolute top-full z-50 mt-1.5 min-w-56 overflow-hidden rounded-xl border border-border bg-background p-1 shadow-xl animate-in fade-in slide-in-from-top-1', align === 'end' ? 'right-0' : 'left-0')}>
+          {items.map((it, i) =>
+            it === 'divider' ? (
+              <div key={i} className="my-1 h-px bg-border" />
+            ) : (
+              <button
+                key={i}
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  it.onClick();
+                }}
+                className={cn('flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted', it.tone === 'danger' && 'text-rose-600 hover:bg-rose-500/10 dark:text-rose-400')}
+              >
+                <span className="mt-0.5 shrink-0 text-muted-foreground [&>svg]:size-4">{it.icon}</span>
+                <span className="min-w-0">
+                  <span className="block font-medium">{it.label}</span>
+                  {it.hint && <span className="block text-xs text-muted-foreground">{it.hint}</span>}
+                </span>
+              </button>
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ───────────── Yes / No and choice chips ───────────── */
+
+export function YesNo({ value, onChange, labels = ['Yes', 'No'] }: { value?: boolean; onChange: (v: boolean) => void; labels?: [string, string] }) {
+  return (
+    <div className="inline-flex w-fit self-start rounded-lg border border-border bg-muted/50 p-0.5">
+      {[true, false].map((v, i) => (
+        <button
+          key={String(v)}
+          type="button"
+          onClick={() => onChange(v)}
+          aria-pressed={value === v}
+          className={cn(
+            'h-8 min-w-14 rounded-md px-3 text-sm font-medium transition-all',
+            value === v ? (v ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-background text-foreground shadow-sm ring-1 ring-border') : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {labels[i]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Chips<T extends string>({ value, onChange, options, className }: { value?: T; onChange: (v: T) => void; options: { value: T; label: React.ReactNode; hint?: string }[]; className?: string }) {
+  return (
+    <div className={cn('flex flex-wrap gap-1.5', className)}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          onClick={() => onChange(o.value)}
+          aria-pressed={value === o.value}
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm transition-all',
+            value === o.value ? 'border-primary bg-primary/10 font-medium text-primary ring-1 ring-primary/30' : 'border-border text-muted-foreground hover:border-primary/40 hover:text-foreground',
+          )}
+        >
+          {o.label}
+          {o.hint && <span className="text-[11px] opacity-70">{o.hint}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}

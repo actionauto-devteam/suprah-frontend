@@ -41,6 +41,7 @@ export interface DealSummary {
   readiness?: number;
   estPayment?: number;
   bestLender: { name: string; fit: string; rate?: number } | null;
+  selectedLender?: { name: string; rate?: number; term?: number; payment?: number } | null;
   blockingFlags: number;
   warningFlags: number;
   docCount: number;
@@ -69,6 +70,40 @@ export interface LenderMatch {
   dti?: number;
   pti?: number;
   reasons: string[];
+  partnerKey?: string;
+  tierLabel?: string;
+  baseRate?: number;
+  rateSteps?: { label: string; value: number }[];
+  maxLtv?: number;
+  flat?: number;
+  flatPct?: number;
+  processingFee?: number;
+  estimateOnly?: boolean;
+  notes?: string[];
+}
+
+export interface SelectedLender extends LenderMatch {
+  selectedAt: string;
+  selectedBy: PersonRef | null;
+  note?: string;
+  /** still in the current match list at the same rate */
+  current: boolean;
+}
+
+export interface Worksheet {
+  dealDate?: string;
+  salesRepName?: string;
+  leadSource?: string;
+  appointmentSet?: boolean;
+  walkaroundVideoSent?: boolean;
+  deliveryToday?: boolean;
+}
+
+export interface Address {
+  street?: string;
+  city?: string;
+  state?: string;
+  zip?: string;
 }
 
 export interface DealDocument {
@@ -83,6 +118,7 @@ export interface DealDocument {
 }
 
 export interface DealDetail extends DealSummary {
+  worksheet: Worksheet;
   customer: {
     firstName?: string;
     lastName?: string;
@@ -91,7 +127,7 @@ export interface DealDetail extends DealSummary {
     dob?: string;
     address?: { street?: string; city?: string; state?: string; zip?: string };
   };
-  coBuyer: { present?: boolean; firstName?: string; lastName?: string; grossMonthlyIncome?: number };
+  coBuyer: { present?: boolean; firstName?: string; lastName?: string; phone?: string; email?: string; address?: Address; grossMonthlyIncome?: number };
   vehicle: {
     vin?: string;
     stockNumber?: string;
@@ -99,14 +135,46 @@ export interface DealDetail extends DealSummary {
     make?: string;
     model?: string;
     trim?: string;
+    color?: string;
+    vtrNumber?: string;
     mileage?: number;
     condition?: 'new' | 'used' | 'cpo';
     price?: number;
     bookValue?: number;
     bookSource?: string;
   };
-  tradeIn: { present?: boolean; vin?: string; year?: number; make?: string; model?: string; mileage?: number; allowance?: number; payoff?: number; lienholder?: string };
-  fourSquare: { salePrice?: number; docFee?: number; otherFees?: number; taxRate?: number; downPayment?: number; backendProducts?: number; desiredPayment?: number; desiredTerm?: number };
+  tradeIn: {
+    present?: boolean;
+    vin?: string;
+    year?: number;
+    make?: string;
+    model?: string;
+    trim?: string;
+    color?: string;
+    mileage?: number;
+    allowance?: number;
+    desiredValue?: number;
+    payoff?: number;
+    payoffPerDiem?: number;
+    payoffGoodThrough?: string;
+    lienholder?: string;
+  };
+  fourSquare: {
+    salePrice?: number;
+    docFee?: number;
+    otherFees?: number;
+    taxRate?: number;
+    downPayment?: number;
+    backendProducts?: number;
+    desiredPayment?: number;
+    desiredTerm?: number;
+    purchaseType?: 'cash' | 'finance';
+    downPaymentWhen?: string;
+    downPaymentMethod?: 'cash' | 'personal_check' | 'cashiers_check' | 'card';
+    priceComments?: string;
+    firstTimeBuyer?: boolean;
+    preApproval?: { has?: boolean; where?: string; amount?: number; rate?: number; term?: number; ltv?: number };
+  };
   creditApp: {
     employer?: string;
     jobTitle?: string;
@@ -145,6 +213,7 @@ export interface DealDetail extends DealSummary {
     hasExtraction?: boolean;
   };
   lenderMatches: LenderMatch[];
+  selectedLender: SelectedLender | null;
   stageHistory: { stage: DealStage; label: string; enteredAt: string; exitedAt?: string; durationMs?: number; actorName?: string }[];
   offerAttempts: { fmId: string; fmName?: string; offeredAt?: string; outcome: string; at: string; round: number }[];
   timestamps: Record<string, string | undefined>;
@@ -192,6 +261,14 @@ export interface DealPermissions {
   revealSsn: boolean;
   uploadDocs: boolean;
   message: boolean;
+  back: boolean;
+  backTo: DealStage | null;
+  assignFm: boolean;
+  assignFmDirect: boolean;
+  assignReviewer: boolean;
+  assignSalesperson: boolean;
+  selectLender: boolean;
+  downloadSummary: boolean;
 }
 
 export interface Roles {
@@ -303,7 +380,67 @@ export interface Lender {
   maxMileage?: number;
   maxVehicleAge?: number;
   rateTiers: { minScore: number; rate: number }[];
-  notes?: string;
+  notes?: string | string[];
+  partnerKey?: string;
+  source?: string;
+  effectiveDate?: string;
+  scoreModel?: string;
+  estimateOnly?: boolean;
+  minYear?: number;
+  maxRate?: number;
+  maxOtdLtv?: number;
+  processingFee?: number;
+  flatMax?: number;
+  flatMinAmount?: number;
+  tiers?: LenderTier[];
+  rateAdds?: { label: string; add: number }[];
+  ltvOverageAdds?: { upTo: number; add: number }[];
+  termMileageCaps?: { maxMileage: number; maxTerm: number }[];
+  flats?: { label?: string; pct?: number; fixed?: number; cap?: number }[];
+  states?: string[];
+  valuation?: string;
+  contact?: { phone?: string; email?: string; rep?: string };
+  lienholder?: string;
+  updatedAt?: string;
+}
+
+export interface LenderRateRow {
+  minYear?: number;
+  maxYear?: number;
+  minTerm?: number;
+  maxTerm: number;
+  minAmount?: number;
+  maxLtv?: number;
+  maxMileage?: number;
+  condition?: 'new' | 'used';
+  rate: number | null;
+}
+
+export interface LenderTier {
+  label: string;
+  minScore: number;
+  maxScore?: number;
+  maxLtv?: number;
+  maxOtdLtv?: number;
+  maxDti?: number;
+  maxAmount?: number;
+  maxTerm?: number;
+  rates: LenderRateRow[];
+  note?: string;
+}
+
+export interface QuoteResult {
+  matches: LenderMatch[];
+  fitCount: number;
+  total: number;
+  topReasons?: string[];
+}
+
+export interface RateGuide {
+  amounts: number[];
+  terms: number[];
+  bands: { key: string; label: string; score: number; range: string; cells: ({ rate?: number; payment?: number; lender?: string } | null)[][] }[];
+  assumptions: string;
 }
 
 export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts';

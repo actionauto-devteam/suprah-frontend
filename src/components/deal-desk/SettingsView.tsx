@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Users, Timer, Target, Calculator, Globe, Landmark, Plus, Pencil, Trash2, Copy, Search, X, Save, Check } from 'lucide-react';
+import { ArrowLeft, Users, Timer, Target, Calculator, Globe, Landmark, Plus, Pencil, Trash2, Copy, Search, X, Save, Check, Download, ChevronDown, Phone, Mail } from 'lucide-react';
 import { Button, Card, CardHeader, Field, Input, Select, Switch, PageHeader, Modal, Avatar, Pill, Skeleton, ErrorBanner, Textarea } from './ui';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { useBootstrap, toast } from '@/lib/deal-desk/hooks';
@@ -75,10 +75,10 @@ export function SettingsView() {
         subtitle={isAdmin ? 'Who works the queue, how the F&I rotation behaves, stage targets, the website widget and your lender matrix.' : 'View only — an admin can change these.'}
       />
 
-      <fieldset disabled={!isAdmin} className="space-y-4">
+      <fieldset disabled={!isAdmin} className="min-w-0 space-y-4">
         <Card>
           <CardHeader icon={<Users className="size-4" />} kicker="Team" title="Who works the Deal Desk" />
-          <div className="grid gap-5 p-4 sm:p-5">
+          <div className="grid grid-cols-1 gap-5 p-4 sm:p-5">
             <PeoplePicker label="Online sales team (reviewers)" hint="Pick up deals, run the Deal Builder, request info and approve for F&I." people={people} value={s.reviewerIds} onChange={(v) => patch({ reviewerIds: v })} />
             <PeoplePicker label="Finance Managers" hint="Get the 5-minute offers in rotation." people={people} value={s.financeManagerIds} onChange={(v) => patch({ financeManagerIds: v })} />
             <PeoplePicker label="Managers" hint="See everything, get escalations and can approve with override. CRM managers and admins already count." people={people} value={s.managerIds} onChange={(v) => patch({ managerIds: v })} />
@@ -197,7 +197,7 @@ function WidgetCard({ s, patch }: { s: DealDeskSettings; patch: (p: Partial<Deal
   return (
     <Card>
       <CardHeader icon={<Globe className="size-4" />} kicker="Website" title="Online purchase widget" actions={s.widget.enabled ? <Pill className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">Live</Pill> : <Pill className="border-border text-muted-foreground">Off</Pill>} />
-      <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
+      <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-5">
         <div className="sm:col-span-2"><Switch checked={s.widget.enabled} onChange={(v) => patch({ widget: { ...s.widget, enabled: v } })} label="Let customers start a purchase on the website" description="Web deals land in this same queue, tagged “Website”." /></div>
         <Field label="Headline"><Input value={s.widget.headline || ''} onChange={(e) => patch({ widget: { ...s.widget, headline: e.target.value } })} placeholder={`Buy online with ${s.dealerName}`} /></Field>
         <Field label="Deposit to hold a vehicle"><Input prefix="$" inputMode="decimal" value={s.widget.depositAmount} onChange={(e) => patch({ widget: { ...s.widget, depositAmount: toNum(e.target.value) ?? 0 } })} /></Field>
@@ -247,54 +247,112 @@ function LenderMatrix({ editable }: { editable: boolean }) {
 
   const num = (k: keyof Lender) => ({ value: (edit?.[k] as number | undefined) ?? '', onChange: (e: React.ChangeEvent<HTMLInputElement>) => setEdit((x) => ({ ...x, [k]: toNum(e.target.value) })) });
 
+  const [importing, setImporting] = React.useState(false);
+  const [q, setQ] = React.useState('');
+  const [openId, setOpenId] = React.useState<string | null>(null);
+  const importPartners = async () => {
+    setImporting(true);
+    try {
+      const r = await dealDeskApi.importPartnerLenders();
+      setLenders(r.lenders);
+      toast({ title: 'Partner lenders loaded', body: `${r.added} added, ${r.updated} updated from the current rate sheets.`, tone: 'success' }, 5000);
+    } catch (e: any) {
+      toast({ title: 'Couldn’t load partner lenders', body: e.message, tone: 'error' });
+    } finally {
+      setImporting(false);
+    }
+  };
+  const toggle = async (l: Lender, active: boolean) => {
+    setLenders((ls) => ls?.map((x) => (x.id === l.id ? { ...x, active } : x)) || ls);
+    try {
+      await dealDeskApi.updateLender(l.id, { active });
+    } catch (e: any) {
+      toast({ title: 'Couldn’t update', body: e.message, tone: 'error' });
+      load();
+    }
+  };
+  const shown = (lenders || []).filter((l) => !q || `${l.name} ${l.states?.join(' ') || ''}`.toLowerCase().includes(q.toLowerCase()));
+  const activeCount = (lenders || []).filter((l) => l.active).length;
+
   return (
     <Card className="mt-4 overflow-hidden">
-      <CardHeader icon={<Landmark className="size-4" />} kicker="Lender matrix" title="Banks and credit unions" actions={editable && <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => setEdit({ ...EMPTY_LENDER })}>Add lender</Button>} />
+      <CardHeader
+        icon={<Landmark className="size-4" />}
+        kicker="Lender matrix"
+        title={lenders ? `Lenders · ${activeCount} active of ${lenders.length}` : 'Lenders'}
+        actions={
+          editable && (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" loading={importing} icon={<Download className="size-3.5" />} onClick={importPartners} title="Adds or refreshes the 19 partner lenders from their rate sheets">
+                {lenders?.some((l) => l.partnerKey) ? 'Refresh partner lenders' : 'Load 19 partner lenders'}
+              </Button>
+              <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => setEdit({ ...EMPTY_LENDER })}>Add lender</Button>
+            </div>
+          )
+        }
+      />
       {!lenders ? (
         <div className="p-5"><Skeleton className="h-24" /></div>
       ) : !lenders.length ? (
-        <div className="px-5 py-8 text-center text-sm text-muted-foreground">No lenders yet. Add the lenders you work with and their guidelines — the Deal Builder ranks them on every deal.</div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-sm">
-            <thead>
-              <tr className="border-b border-border bg-muted/40 text-left font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-                <th className="px-5 py-2 font-medium">Lender</th>
-                <th className="px-3 py-2 text-right font-medium">Min score</th>
-                <th className="px-3 py-2 text-right font-medium">Max LTV</th>
-                <th className="px-3 py-2 text-right font-medium">Max DTI</th>
-                <th className="px-3 py-2 text-right font-medium">Max term</th>
-                <th className="px-3 py-2 font-medium">Rates</th>
-                <th className="px-5 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {lenders.map((l) => (
-                <tr key={l.id} className={cn('border-b border-border/50 last:border-0', !l.active && 'opacity-50')}>
-                  <td className="px-5 py-3"><div className="font-medium">{l.name}</div><div className="text-[11px] capitalize text-muted-foreground">{l.type.replace('_', ' ')}{!l.active && ' · inactive'}</div></td>
-                  <td className="px-3 py-3 text-right tabular-nums">{l.minScore ?? '—'}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{l.maxLtv != null ? `${l.maxLtv}%` : '—'}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{l.maxDti != null ? `${l.maxDti}%` : '—'}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{l.maxTerm ?? '—'}</td>
-                  <td className="px-3 py-3 text-xs text-muted-foreground">{l.rateTiers.length ? l.rateTiers.map((t) => `${t.minScore}+: ${t.rate}%`).join(' · ') : 'default tiers'}</td>
-                  <td className="px-5 py-3">
-                    {editable && (
-                      <div className="flex justify-end gap-1">
-                        <button onClick={() => setEdit({ ...l })} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Edit"><Pencil className="size-4" /></button>
-                        <button onClick={async () => { if (confirm(`Remove ${l.name}?`)) { await dealDeskApi.deleteLender(l.id).catch((e) => toast({ title: e.message, tone: 'error' })); load(); } }} className="rounded-md p-1.5 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600" aria-label="Delete"><Trash2 className="size-4" /></button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="px-5 py-10 text-center">
+          <Landmark className="mx-auto mb-2 size-8 text-muted-foreground/60" />
+          <div className="font-medium">No lenders yet</div>
+          <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">Load your partner lenders — each one comes with its full rate sheet (tiers, terms, model years, LTV limits, rate adds and dealer flats), so every deal is priced exactly.</p>
+          {editable && <Button className="mt-4" loading={importing} icon={<Download className="size-4" />} onClick={importPartners}>Load 19 partner lenders</Button>}
         </div>
+      ) : (
+        <>
+          <div className="border-b border-border px-4 py-2.5 sm:px-5">
+            <div className="relative max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search lenders or states" className="h-9 pl-9" />
+            </div>
+          </div>
+          <ul className="divide-y divide-border/60">
+            {shown.map((l) => {
+              const rates = (l.tiers || []).flatMap((t) => t.rates.map((r) => r.rate).filter((x): x is number => x != null));
+              const ltvs = (l.tiers || []).flatMap((t) => [t.maxLtv, ...t.rates.map((r) => r.maxLtv)]).filter((x): x is number => x != null);
+              const sheet = !!l.tiers?.length;
+              const ageDays = l.effectiveDate ? Math.floor((Date.now() - new Date(l.effectiveDate).getTime()) / 86400000) : null;
+              const open = openId === l.id;
+              return (
+                <li key={l.id} className={cn(!l.active && 'bg-muted/30')}>
+                  <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:px-5">
+                    <button type="button" onClick={() => setOpenId(open ? null : l.id)} className="flex min-w-0 flex-1 items-start gap-3 text-left">
+                      <span className={cn('mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg text-xs font-bold', l.active ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground')}>
+                        {l.name.split(/\s+/).filter((w) => /^[A-Z]/.test(w)).slice(0, 2).map((w) => w[0]).join('') || '?'}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className={cn('truncate font-medium', !l.active && 'text-muted-foreground')}>{l.name}</span>
+                          {l.estimateOnly && <Pill className="border-border text-muted-foreground">“As low as”</Pill>}
+                          {l.effectiveDate && <Pill className={cn(ageDays != null && ageDays > 90 ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300' : 'border-border text-muted-foreground')} title={ageDays != null && ageDays > 90 ? 'Rate sheet is over 90 days old' : 'Rate sheet date'}>Sheet {l.effectiveDate}</Pill>}
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {sheet
+                            ? [`${l.tiers!.length} tiers`, rates.length ? `${Math.min(...rates)}–${Math.max(...rates)}%` : '', ltvs.length ? `LTV to ${Math.max(...ltvs)}%` : '', l.scoreModel, l.states?.length ? l.states.join(' ') : ''].filter(Boolean).join(' · ')
+                            : [l.minScore != null && `Min score ${l.minScore}`, l.maxLtv != null && `LTV ${l.maxLtv}%`, l.rateTiers.length ? l.rateTiers.map((t) => `${t.minScore}+ ${t.rate}%`).join(', ') : 'default rates'].filter(Boolean).join(' · ')}
+                        </span>
+                      </span>
+                    </button>
+                    <div className="flex items-center gap-2 self-end sm:self-auto">
+                      {editable && <Switch checked={l.active} onChange={(v) => toggle(l, v)} label={l.active ? 'Active' : 'Off'} />}
+                      {editable && !sheet && <button onClick={() => setEdit({ ...l })} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Edit"><Pencil className="size-4" /></button>}
+                      {editable && <button onClick={async () => { if (confirm(`Remove ${l.name}?`)) { await dealDeskApi.deleteLender(l.id).catch((e) => toast({ title: e.message, tone: 'error' })); load(); } }} className="rounded-md p-1.5 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600" aria-label="Delete"><Trash2 className="size-4" /></button>}
+                      {sheet && <button type="button" onClick={() => setOpenId(open ? null : l.id)} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted" aria-label="Show rate sheet"><ChevronDown className={cn('size-4 transition-transform', open && 'rotate-180')} /></button>}
+                    </div>
+                  </div>
+                  {open && sheet && <RateSheet l={l} />}
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
 
       <Modal open={!!edit} onClose={() => setEdit(null)} size="lg" title={edit?.id ? `Edit ${edit.name}` : 'Add lender'} footer={<><Button variant="outline" onClick={() => setEdit(null)}>Cancel</Button><Button loading={saving} disabled={!edit?.name || edit.name.length < 2} onClick={save}>Save lender</Button></>}>
         {edit && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Name" required><Input value={edit.name || ''} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
             <Field label="Type">
               <Select value={edit.type} onChange={(e) => setEdit({ ...edit, type: e.target.value as Lender['type'] })}>
@@ -335,5 +393,69 @@ function LenderMatrix({ editable }: { editable: boolean }) {
         )}
       </Modal>
     </Card>
+  );
+}
+
+function RateSheet({ l }: { l: Lender }) {
+  const notes = Array.isArray(l.notes) ? l.notes : l.notes ? [l.notes] : [];
+  const yr = (r: { minYear?: number; maxYear?: number }) => (r.minYear && r.maxYear ? `${r.minYear}–${r.maxYear}` : r.minYear ? `${r.minYear}+` : r.maxYear ? `≤${r.maxYear}` : 'Any');
+  return (
+    <div className="space-y-3 border-t border-border bg-muted/20 px-4 py-4 sm:px-5">
+      <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+        {l.contact?.phone && <span className="inline-flex items-center gap-1"><Phone className="size-3" />{l.contact.phone}</span>}
+        {l.contact?.email && <span className="inline-flex items-center gap-1"><Mail className="size-3" />{l.contact.email}</span>}
+        {l.contact?.rep && <span>Rep: {l.contact.rep}</span>}
+        {l.processingFee ? <span>Fee ${l.processingFee}</span> : null}
+        {l.maxOtdLtv ? <span>Max OTD LTV {l.maxOtdLtv}%</span> : null}
+        {l.maxRate ? <span>Max rate {l.maxRate}%</span> : null}
+        {l.valuation && <span>Values: {l.valuation}</span>}
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-border bg-background">
+        <table className="w-full min-w-[560px] text-xs">
+          <thead>
+            <tr className="border-b border-border bg-muted/40 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+              <th className="px-3 py-1.5 font-medium">Tier</th>
+              <th className="px-3 py-1.5 font-medium">Model years</th>
+              <th className="px-3 py-1.5 font-medium">Term</th>
+              <th className="px-3 py-1.5 font-medium">Min amount</th>
+              <th className="px-3 py-1.5 font-medium">LTV</th>
+              <th className="px-3 py-1.5 text-right font-medium">Rate</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(l.tiers || []).map((t) =>
+              t.rates.map((r, i) => (
+                <tr key={`${t.label}-${i}`} className={cn('border-b border-border/40 last:border-0', i === 0 && 'border-t border-border')}>
+                  <td className="px-3 py-1 font-medium">{i === 0 ? t.label : ''}</td>
+                  <td className="px-3 py-1 text-muted-foreground">{yr(r)}{r.condition ? ` · ${r.condition}` : ''}{r.maxMileage ? ` · ≤${(r.maxMileage / 1000).toFixed(0)}k mi` : ''}</td>
+                  <td className="px-3 py-1 text-muted-foreground">{r.minTerm && r.minTerm > 1 ? `${r.minTerm}–` : '≤'}{r.maxTerm} mo</td>
+                  <td className="px-3 py-1 text-muted-foreground">{r.minAmount ? `$${r.minAmount.toLocaleString()}` : '—'}</td>
+                  <td className="px-3 py-1 text-muted-foreground">{r.maxLtv ?? t.maxLtv ?? '—'}{(r.maxLtv ?? t.maxLtv) ? '%' : ''}</td>
+                  <td className="px-3 py-1 text-right font-semibold tabular-nums">{r.rate != null ? `${r.rate}%` : 'N/A'}</td>
+                </tr>
+              )),
+            )}
+          </tbody>
+        </table>
+      </div>
+      {(l.rateAdds?.length || l.ltvOverageAdds?.length || l.flats?.length) ? (
+        <div className="grid gap-3 text-xs sm:grid-cols-3">
+          {!!l.rateAdds?.length && <Box title="Rate adds">{l.rateAdds.map((a) => <div key={a.label}>+{a.add}% · {a.label}</div>)}</Box>}
+          {!!l.ltvOverageAdds?.length && <Box title="Over LTV">{l.ltvOverageAdds.map((a) => <div key={a.upTo}>up to {a.upTo} pts over: +{a.add}%</div>)}</Box>}
+          {!!l.flats?.length && <Box title={`Dealer flat${l.flatMax ? ` (max $${l.flatMax.toLocaleString()})` : ''}`}>{l.flats.map((f, i) => <div key={i}>{f.fixed != null ? `$${f.fixed}` : `${f.pct}%`} · {f.label || 'all deals'}{f.cap ? ` (cap $${f.cap})` : ''}</div>)}</Box>}
+        </div>
+      ) : null}
+      {notes.length > 0 && <Box title="Rules & notes">{notes.map((n) => <div key={n}>• {n}</div>)}</Box>}
+      <p className="text-[11px] text-muted-foreground">Rates come from the lender’s rate sheet{l.source ? ` (${l.source})` : ''}. When a new sheet arrives, update the partner lender file and press “Refresh partner lenders”.</p>
+    </div>
+  );
+}
+
+function Box({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-border bg-background p-3 text-xs text-muted-foreground">
+      <div className="mb-1 font-medium text-foreground">{title}</div>
+      {children}
+    </div>
   );
 }

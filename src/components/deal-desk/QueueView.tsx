@@ -1,11 +1,22 @@
 'use client';
 
+/**
+ * Deal Desk landing page — the live Deal Queue.
+ * Glass surfaces over the app theme (works in light and dark), a KPI strip,
+ * the F&I team, a sticky filter bar, and a board that becomes a
+ * stage-switcher on phones (one column at a time, no sideways scrolling).
+ */
 import * as React from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Plus, Search, LayoutGrid, List, Settings2, BarChart3, Inbox, Wifi, WifiOff, Power } from 'lucide-react';
-import { Button, Card, Input, Segmented, Select, StatTile, PageHeader, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot, Pill } from './ui';
-import { DealCard, StageBadge, SlaTimer, OfferCountdown, SourceBadge, ReadinessRing } from './parts';
+import {
+  Plus, Search, LayoutGrid, List, Settings2, BarChart3, Inbox, WifiOff, Power, Timer, Hourglass, Rocket, Handshake,
+  Flame, Layers, X, AlertTriangle, FileText, ShieldAlert, ChevronRight, Star, SlidersHorizontal, RotateCcw, Rows3, Rows4,
+  ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2,
+} from 'lucide-react';
+import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui';
+import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, ReadinessRing } from './parts';
 import { InsightsView } from './InsightsView';
 import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
@@ -14,6 +25,10 @@ import type { DealScope, DealSummary, DealStage } from '@/lib/deal-desk/types';
 
 type View = 'board' | 'list';
 type Tab = 'queue' | 'insights';
+
+/* glass surface used across the page */
+const glass =
+  'relative rounded-2xl border border-black/[0.07] bg-card/70 shadow-[0_1px_0_0_rgba(255,255,255,0.5)_inset,0_10px_30px_-14px_rgba(15,23,42,0.25)] backdrop-blur-xl supports-[backdrop-filter]:bg-card/55 dark:border-white/[0.08] dark:shadow-[0_1px_0_0_rgba(255,255,255,0.06)_inset,0_12px_32px_-12px_rgba(0,0,0,0.6)] dark:supports-[backdrop-filter]:bg-card/40';
 
 export function QueueView() {
   const router = useRouter();
@@ -24,12 +39,12 @@ export function QueueView() {
   const [q, setQ] = React.useState('');
   const [source, setSource] = React.useState('');
   const connected = useSocketConnected();
+  const searchRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
     try {
       const saved = localStorage.getItem('dealdesk:view');
       if (saved === 'list' || saved === 'board') setView(saved);
-      else if (window.matchMedia('(max-width: 767px)').matches) setView('list');
     } catch {
       /* storage unavailable */
     }
@@ -43,13 +58,25 @@ export function QueueView() {
     }
   };
 
+  // "/" focuses search
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '/' && !(e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')) {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const { deals, loading, error, reload, flash, boot } = useDeals({ scope, q, source });
+  const [prefs, updatePrefs] = useBoardPrefs();
   const roles = boot?.roles;
   const sla = boot?.settings.sla;
   const { data: metrics } = useMetrics('today', !!boot);
   const presence = usePresence(!!roles?.isStaff);
 
-  // default the first-time view to the most useful scope for the person
   const defaulted = React.useRef(false);
   React.useEffect(() => {
     if (!boot || defaulted.current || params.get('scope')) return;
@@ -79,109 +106,217 @@ export function QueueView() {
         { value: 'closed', label: 'Closed' },
       ];
 
-  const showBoard = view === 'board' && (scope === 'open' || scope === 'needs_me' || scope === 'mine');
+  const boardable = scope === 'open' || scope === 'needs_me' || scope === 'mine';
+  const showBoard = view === 'board' && boardable;
 
   return (
-    <div className="mx-auto w-full max-w-[1600px] px-3 pb-24 sm:px-6">
-      <PageHeader
-        kicker="Deal Desk // AI Deal Builder"
-        title={
-          <span className="flex items-center gap-3">
-            Deal Queue
-            <span className={cn('inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium', connected ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-border bg-muted text-muted-foreground')}>
-              {connected ? <LiveDot className="text-emerald-500" /> : <WifiOff className="size-3" />}
-              {connected ? 'Live' : 'Reconnecting'}
-            </span>
-          </span>
-        }
-        subtitle="Every deal from Supra, the website and the CRM in one queue — timed at every handoff from submit to signed."
-        actions={
-          <>
+    <div className="relative isolate mx-auto w-full max-w-[1680px] px-3 pb-24 sm:px-6">
+      <Aurora />
+
+      {/* ── hero ── */}
+      <header className={cn(glass, 'mt-4 overflow-hidden p-5 sm:mt-6 sm:p-7')}>
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,color-mix(in_oklab,var(--primary)_9%,transparent)_1px,transparent_1px),linear-gradient(to_bottom,color-mix(in_oklab,var(--primary)_9%,transparent)_1px,transparent_1px)] bg-size-[32px_32px] [mask-image:radial-gradient(ellipse_at_top_right,black_10%,transparent_70%)]" />
+        <div aria-hidden className="pointer-events-none absolute -right-24 -top-32 size-96 rounded-full bg-primary/25 blur-3xl" />
+        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
+                <className="size-3" /> AI Deal Builder
+              </span>
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium',
+                  connected ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+                )}
+              >
+                {connected ? <LiveDot className="text-emerald-500" /> : <WifiOff className="size-3" />}
+                {connected ? 'Live' : 'Reconnecting…'}
+              </span>
+            </div>
+            <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
+              Deal Queue
+            </h1>
+            <p className="mt-1.5 max-w-xl text-sm text-muted-foreground">Every deal from Supra, the website and the CRM — timed at each handoff from submit to signed.</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <TabSwitch tab={tab} setTab={setTab} />
             {roles?.isFm && <AvailabilityToggle />}
             {roles?.isStaff && (
-              <Link href="/crm/deal-desk/settings">
-                <Button variant="outline" icon={<Settings2 className="size-4" />}>
+              <Link href="/crm/deal-desk/settings" aria-label="Settings">
+                <Button variant="outline" className="h-10 border-white/10 bg-background/40 backdrop-blur" icon={<Settings2 className="size-4" />}>
                   <span className="hidden sm:inline">Settings</span>
                 </Button>
               </Link>
             )}
-            <Link href="/crm/deal-desk/new">
-              <Button icon={<Plus className="size-4" />}>New deal</Button>
+            <Link href="/crm/deal-desk/new" className="max-sm:flex-1">
+              <Button className="h-10 w-full px-5 shadow-lg shadow-primary/30" icon={<Plus className="size-4" />}>New deal</Button>
             </Link>
-          </>
-        }
-      />
-
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <Segmented
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: 'queue', label: <span className="flex items-center gap-1.5"><Inbox className="size-3.5" />Queue</span> },
-            { value: 'insights', label: <span className="flex items-center gap-1.5"><BarChart3 className="size-3.5" />Insights</span> },
-          ]}
-        />
-      </div>
+          </div>
+        </div>
+      </header>
 
       {tab === 'insights' ? (
-        <InsightsView />
+        <div className="mt-5">
+          <InsightsView />
+        </div>
       ) : (
         <>
-          <KpiStrip metrics={metrics} />
-          {roles?.isStaff && presence.length > 0 && <PresenceBar presence={presence} />}
+          <KpiGrid metrics={metrics} />
+          {roles?.isStaff && presence.length > 0 && <TeamStrip presence={presence} />}
 
-          <div className="sticky top-0 z-20 -mx-3 mb-4 flex flex-col gap-2 border-b border-border/60 bg-background/85 px-3 py-3 backdrop-blur sm:-mx-6 sm:px-6 md:flex-row md:items-center">
-            <Segmented value={scope} onChange={setScope} options={scopeOptions} />
-            <div className="flex flex-1 items-center gap-2">
-              <div className="relative flex-1 md:max-w-xs">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customer, VIN, #deal" className="h-9 pl-9" />
+          {/* ── sticky filter bar ── */}
+          <div className="sticky top-2 z-30 mt-5">
+            <div className={cn(glass, 'flex flex-col gap-2 p-2 md:flex-row md:items-center')}>
+              <div className="-mx-0.5 flex items-center gap-1 overflow-x-auto px-0.5 [scrollbar-width:none]">
+                {scopeOptions.map((o) => (
+                  <button
+                    key={o.value}
+                    type="button"
+                    onClick={() => setScope(o.value)}
+                    aria-pressed={scope === o.value}
+                    className={cn(
+                      'relative h-9 shrink-0 rounded-xl px-3.5 text-sm font-medium transition-all',
+                      scope === o.value ? 'bg-primary text-primary-foreground shadow-md shadow-primary/30' : 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground',
+                    )}
+                  >
+                    {o.label}
+                  </button>
+                ))}
               </div>
-              <Select value={source} onChange={(e) => setSource(e.target.value)} className="h-9 w-32 shrink-0">
-                <option value="">All sources</option>
-                <option value="supra">Supra</option>
-                <option value="web">Website</option>
-                <option value="crm">CRM</option>
-              </Select>
-              <div className="ml-auto hidden items-center gap-0.5 rounded-lg border border-border bg-muted/60 p-0.5 sm:flex">
-                <button onClick={() => changeView('board')} className={cn('rounded-md p-1.5', view === 'board' ? 'bg-background shadow-sm' : 'text-muted-foreground')} aria-label="Board view">
-                  <LayoutGrid className="size-4" />
-                </button>
-                <button onClick={() => changeView('list')} className={cn('rounded-md p-1.5', view === 'list' ? 'bg-background shadow-sm' : 'text-muted-foreground')} aria-label="List view">
-                  <List className="size-4" />
-                </button>
+
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-nowrap">
+                <div className="relative min-w-0 basis-full sm:flex-1 sm:basis-auto">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    ref={searchRef}
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    placeholder="Search customer, VIN or #deal"
+                    className="h-9 w-full rounded-xl border border-white/10 bg-background/50 pl-9 pr-16 text-sm outline-none transition placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-primary/20 dark:border-white/[0.08]"
+                  />
+                  {q ? (
+                    <button type="button" onClick={() => setQ('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:text-foreground" aria-label="Clear search">
+                      <X className="size-3.5" />
+                    </button>
+                  ) : (
+                    <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-border bg-muted/60 px-1.5 font-mono text-[10px] text-muted-foreground sm:block">/</kbd>
+                  )}
+                </div>
+
+                <div className="hidden shrink-0 items-center gap-1 rounded-xl border border-white/10 bg-background/40 p-0.5 lg:flex dark:border-white/[0.08]">
+                  {[
+                    { v: '', l: 'All' },
+                    { v: 'supra', l: 'Supra' },
+                    { v: 'web', l: 'Website' },
+                    { v: 'crm', l: 'CRM' },
+                  ].map((o) => (
+                    <button key={o.v} type="button" onClick={() => setSource(o.v)} className={cn('h-8 rounded-lg px-2.5 text-xs font-medium transition', source === o.v ? 'bg-foreground/10 text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                      {o.l}
+                    </button>
+                  ))}
+                </div>
+                <select
+                  value={source}
+                  onChange={(e) => setSource(e.target.value)}
+                  aria-label="Source"
+                  className="h-9 min-w-0 flex-1 rounded-xl border border-black/[0.07] bg-background/50 px-2.5 text-sm outline-none sm:flex-none lg:hidden dark:border-white/[0.08]"
+                >
+                  <option value="">All sources</option>
+                  <option value="supra">Supra</option>
+                  <option value="web">Website</option>
+                  <option value="crm">CRM</option>
+                </select>
+
+                <CustomizeMenu prefs={prefs} update={updatePrefs} />
+                <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-black/[0.07] bg-background/40 p-0.5 dark:border-white/[0.08]">
+                  {([
+                    { v: 'board', icon: LayoutGrid, label: 'Board view' },
+                    { v: 'list', icon: List, label: 'List view' },
+                  ] as const).map(({ v, icon: Icon, label }) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => changeView(v)}
+                      aria-label={label}
+                      aria-pressed={view === v}
+                      disabled={v === 'board' && !boardable}
+                      className={cn('grid size-8 place-items-center rounded-lg transition disabled:opacity-40', view === v ? 'bg-foreground/10 text-foreground' : 'text-muted-foreground hover:text-foreground')}
+                    >
+                      <Icon className="size-4" />
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
 
-          {error && <ErrorBanner message={error} onRetry={() => reload()} />}
+          <div className="mt-4">
+            {error && <ErrorBanner message={error} onRetry={() => reload()} />}
 
-          {loading && !deals.length ? (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <Skeleton key={i} className="h-36 rounded-xl" />
-              ))}
-            </div>
-          ) : !deals.length ? (
-            <Card>
-              <EmptyState
-                icon={<Inbox className="size-5" />}
-                title={scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
-                body={scope === 'needs_me' ? 'New deals, offers and requests for info will show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
-                action={
-                  <Link href="/crm/deal-desk/new">
-                    <Button icon={<Plus className="size-4" />}>New deal</Button>
-                  </Link>
-                }
-              />
-            </Card>
-          ) : showBoard ? (
-            <Board deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} />
-          ) : (
-            <DealList deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} />
-          )}
+            {loading && !deals.length ? (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <Skeleton key={i} className="h-40 rounded-2xl" />
+                ))}
+              </div>
+            ) : !deals.length ? (
+              <div className={glass}>
+                <EmptyState
+                  icon={<Inbox className="size-5" />}
+                  title={q ? `No deals match “${q}”` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
+                  body={q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
+                  action={
+                    <Link href="/crm/deal-desk/new">
+                      <Button icon={<Plus className="size-4" />}>New deal</Button>
+                    </Link>
+                  }
+                />
+              </div>
+            ) : showBoard ? (
+              <Board deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer} prefs={prefs} update={updatePrefs} />
+            ) : (
+              <DealList deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer} prefs={prefs} />
+            )}
+          </div>
         </>
       )}
+    </div>
+  );
+}
+
+/* ───────────────────────── background ───────────────────────── */
+
+function Aurora() {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[620px] overflow-hidden">
+      <div className="absolute -left-40 top-10 size-[28rem] rounded-full bg-primary/15 blur-[100px]" />
+      <div className="absolute left-1/3 -top-20 size-[22rem] rounded-full bg-sky-500/10 blur-[100px]" />
+      <div className="absolute -right-20 top-40 size-[24rem] rounded-full bg-violet-500/10 blur-[110px]" />
+    </div>
+  );
+}
+
+/* ───────────────────────── header bits ───────────────────────── */
+
+function TabSwitch({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
+  return (
+    <div className="flex h-10 items-center gap-0.5 rounded-xl border border-white/10 bg-background/40 p-0.5 backdrop-blur dark:border-white/[0.08]">
+      {([
+        { v: 'queue', label: 'Queue', icon: Inbox },
+        { v: 'insights', label: 'Insights', icon: BarChart3 },
+      ] as const).map(({ v, label, icon: Icon }) => (
+        <button
+          key={v}
+          type="button"
+          onClick={() => setTab(v)}
+          aria-pressed={tab === v}
+          className={cn('inline-flex h-full items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition', tab === v ? 'bg-foreground/10 text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+        >
+          <Icon className="size-4" />
+          {label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -195,6 +330,7 @@ function AvailabilityToggle() {
   if (available == null) return null;
   return (
     <button
+      type="button"
       disabled={busy}
       onClick={async () => {
         setBusy(true);
@@ -210,8 +346,8 @@ function AvailabilityToggle() {
         }
       }}
       className={cn(
-        'inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-all',
-        available ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 shadow-[0_0_18px_-6px] shadow-emerald-500/60 dark:text-emerald-300' : 'border-border bg-muted text-muted-foreground',
+        'inline-flex h-10 items-center gap-2 rounded-xl border px-3 text-sm font-medium backdrop-blur transition-all',
+        available ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 shadow-[0_0_24px_-8px] shadow-emerald-500/70 dark:text-emerald-300' : 'border-white/10 bg-background/40 text-muted-foreground',
       )}
     >
       {available ? <LiveDot className="text-emerald-500" /> : <Power className="size-3.5" />}
@@ -220,100 +356,711 @@ function AvailabilityToggle() {
   );
 }
 
-function KpiStrip({ metrics }: { metrics: ReturnType<typeof useMetrics>['data'] }) {
+/* ───────────────────────── KPIs ───────────────────────── */
+
+type Tone = 'default' | 'good' | 'warn' | 'bad';
+const TONE: Record<Tone, { text: string; chip: string; bar: string; glow: string }> = {
+  default: { text: 'text-foreground', chip: 'bg-primary/12 text-primary', bar: 'bg-primary', glow: 'bg-primary/20' },
+  good: { text: 'text-emerald-600 dark:text-emerald-400', chip: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400', bar: 'bg-emerald-500', glow: 'bg-emerald-500/20' },
+  warn: { text: 'text-amber-600 dark:text-amber-400', chip: 'bg-amber-500/12 text-amber-600 dark:text-amber-400', bar: 'bg-amber-500', glow: 'bg-amber-500/20' },
+  bad: { text: 'text-rose-600 dark:text-rose-400', chip: 'bg-rose-500/12 text-rose-600 dark:text-rose-400', bar: 'bg-rose-500', glow: 'bg-rose-500/25' },
+};
+
+function Kpi({ label, value, sub, icon, tone = 'default', fill, live }: { label: string; value: React.ReactNode; sub: React.ReactNode; icon: React.ReactNode; tone?: Tone; fill?: number; live?: boolean }) {
+  const t = TONE[tone];
+  return (
+    <div className={cn(glass, 'group overflow-hidden p-4 transition-transform hover:-translate-y-0.5')}>
+      <div aria-hidden className={cn('pointer-events-none absolute -right-8 -top-8 size-24 rounded-full blur-2xl transition-opacity group-hover:opacity-100', t.glow, tone === 'default' ? 'opacity-40' : 'opacity-70')} />
+      <div className="relative flex items-start justify-between gap-2">
+        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{label}</span>
+        <span className={cn('grid size-7 place-items-center rounded-lg [&>svg]:size-3.5', t.chip)}>{live ? <LiveDot className="text-emerald-500" /> : icon}</span>
+      </div>
+      <div className={cn('relative mt-2 text-2xl font-bold tabular-nums tracking-tight sm:text-3xl', t.text)}>{value}</div>
+      <div className="relative mt-0.5 truncate text-xs text-muted-foreground">{sub}</div>
+      {fill != null && (
+        <div className="relative mt-3 h-1 overflow-hidden rounded-full bg-foreground/10">
+          <div className={cn('h-full rounded-full transition-all duration-700', t.bar)} style={{ width: `${Math.max(3, Math.min(100, fill * 100))}%` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function KpiGrid({ metrics }: { metrics: ReturnType<typeof useMetrics>['data'] }) {
+  const open = metrics?.live.open ?? 0;
   const waiting = metrics?.live.byStage.find((s) => s.stage === 'submitted');
+  const team = metrics?.presence.length ?? 0;
   const avail = metrics?.presence.filter((p) => p.available).length ?? 0;
+  const late = metrics?.live.late ?? 0;
+  const dash = (ms?: number | null) => (ms ? duration(ms) : '—');
   return (
-    <div className="-mx-3 mb-4 flex gap-3 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0 xl:grid-cols-6">
-      <StatTile label="Open deals" value={metrics?.live.open ?? '—'} sub="in the queue now" live />
-      <StatTile label="Waiting pickup" value={waiting?.count ?? '—'} sub={waiting?.oldestMs ? `oldest ${duration(waiting.oldestMs)}` : 'none waiting'} tone={waiting && waiting.late > 0 ? 'bad' : 'default'} />
-      <StatTile label="Time to pickup" value={duration(metrics?.timings.firstPickup.avgMs)} sub="avg today" />
-      <StatTile label="Submit → F&I" value={duration(metrics?.timings.submitToFi.avgMs)} sub="avg today" />
-      <StatTile label="FM accept" value={duration(metrics?.timings.fmAccept.avgMs)} sub={`${avail} FM${avail === 1 ? '' : 's'} available`} tone={avail ? 'good' : 'warn'} />
-      <StatTile label="Over target" value={metrics?.live.late ?? '—'} sub="deals in the red" tone={metrics?.live.late ? 'bad' : 'good'} />
-    </div>
+    <section aria-label="Queue at a glance" className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <Kpi label="Open deals" value={metrics ? open : '—'} sub="in the queue now" icon={<Layers />} live />
+      <Kpi
+        label="Waiting pickup"
+        value={waiting?.count ?? (metrics ? 0 : '—')}
+        sub={waiting?.oldestMs ? `oldest ${duration(waiting.oldestMs)}` : 'none waiting'}
+        icon={<Hourglass />}
+        tone={waiting && waiting.late > 0 ? 'bad' : waiting?.count ? 'warn' : 'good'}
+        fill={open ? (waiting?.count || 0) / open : 0}
+      />
+      <Kpi label="Time to pickup" value={dash(metrics?.timings.firstPickup.avgMs)} sub="average today" icon={<Timer />} />
+      <Kpi label="Submit → F&I" value={dash(metrics?.timings.submitToFi.avgMs)} sub="average today" icon={<Rocket />} />
+      <Kpi label="FM accept" value={dash(metrics?.timings.fmAccept.avgMs)} sub={`${avail} of ${team} FMs available`} icon={<Handshake />} tone={avail ? 'good' : 'warn'} fill={team ? avail / team : 0} />
+      <Kpi label="Over target" value={metrics ? late : '—'} sub={late ? 'deals in the red' : 'all on time'} icon={<Flame />} tone={late ? 'bad' : 'good'} fill={open ? late / open : 0} />
+    </section>
   );
 }
 
-function PresenceBar({ presence }: { presence: ReturnType<typeof usePresence> }) {
+/* ───────────────────────── team ───────────────────────── */
+
+function TeamStrip({ presence }: { presence: ReturnType<typeof usePresence> }) {
+  const sorted = [...presence].sort((a, b) => Number(b.available) - Number(a.available) || a.name.localeCompare(b.name));
+  const on = presence.filter((p) => p.available).length;
   return (
-    <div className="mb-4 flex items-center gap-3 overflow-x-auto rounded-xl border border-border bg-card/60 px-3 py-2 [scrollbar-width:none]">
-      <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">F&I team</span>
-      {presence.map((p) => (
-        <span key={p.userId} className={cn('inline-flex shrink-0 items-center gap-2 rounded-full border py-0.5 pl-0.5 pr-2.5 text-xs', p.available ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-border opacity-60')}>
-          <span className="relative">
-            <Avatar name={p.name} size="xs" />
-            <span className={cn('absolute -bottom-0.5 -right-0.5 size-2 rounded-full ring-2 ring-card', p.available ? 'bg-emerald-500' : 'bg-muted-foreground/50')} />
+    <section className={cn(glass, 'mt-3 flex items-center gap-3 px-3 py-2.5')}>
+      <div className="hidden shrink-0 border-r border-white/10 pr-3 sm:block">
+        <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">F&I team</div>
+        <div className="text-xs font-semibold">
+          <span className="text-emerald-500">{on}</span>
+          <span className="text-muted-foreground"> / {presence.length} on</span>
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto [scrollbar-width:none]">
+        {sorted.map((p) => (
+          <span
+            key={p.userId}
+            title={p.available ? 'In the rotation' : 'Off rotation'}
+            className={cn(
+              'inline-flex shrink-0 items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-xs transition',
+              p.available ? 'border-emerald-500/25 bg-emerald-500/[0.07]' : 'border-white/10 bg-foreground/[0.03] opacity-60',
+            )}
+          >
+            <span className="relative">
+              <Avatar name={p.name} size="xs" />
+              <span className={cn('absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-background', p.available ? 'bg-emerald-500' : 'bg-muted-foreground/50')} />
+            </span>
+            <span className="font-medium">{p.name || 'Finance Manager'}</span>
+            <span className={cn('rounded-full px-1.5 py-px font-mono text-[10px] tabular-nums', p.activeDealCount ? 'bg-primary/15 text-primary' : 'bg-foreground/5 text-muted-foreground')}>{p.activeDealCount}</span>
           </span>
-          <span className="font-medium">{p.name || 'Finance Manager'}</span>
-          <span className="text-muted-foreground">{p.activeDealCount} active</span>
-        </span>
-      ))}
-    </div>
-  );
-}
-
-const BOARD_COLUMNS: DealStage[] = OPEN_STAGES;
-
-function Board({ deals, sla, flash, meId }: { deals: DealSummary[]; sla?: Record<string, number>; flash: Record<string, number>; meId?: string }) {
-  const now = useNow();
-  const byStage = React.useMemo(() => {
-    const m = new Map<DealStage, DealSummary[]>();
-    for (const s of BOARD_COLUMNS) m.set(s, []);
-    for (const d of deals) m.get(d.stage)?.push(d);
-    for (const list of m.values()) list.sort((a, b) => new Date(a.stageEnteredAt).getTime() - new Date(b.stageEnteredAt).getTime());
-    return m;
-  }, [deals]);
-  const columns = BOARD_COLUMNS.filter((s) => (byStage.get(s)?.length ?? 0) > 0 || ['submitted', 'picked_up', 'structured', 'ready_for_fi', 'in_fi'].includes(s));
-  return (
-    <div className="-mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-4 sm:-mx-6 sm:px-6 [scrollbar-width:thin]">
-      {columns.map((stage) => {
-        const list = byStage.get(stage) || [];
-        const late = list.filter((d) => slaState(d.stage, d.stageEnteredAt, sla, now) === 'late').length;
-        const m = STAGE_META[stage];
-        return (
-          <div key={stage} className="flex w-[82vw] max-w-[320px] shrink-0 snap-start flex-col rounded-2xl border border-border bg-muted/30 sm:w-[300px]">
-            <div className="flex items-center justify-between gap-2 px-3 pb-2 pt-3">
-              <div className="flex items-center gap-2">
-                <span className={cn('size-2 rounded-full', m.dot)} />
-                <span className="text-sm font-semibold">{m.label}</span>
-                <span className="rounded-md bg-background px-1.5 text-xs font-semibold tabular-nums shadow-sm ring-1 ring-border">{list.length}</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {late > 0 && <Pill className="border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300">{late} late</Pill>}
-                {sla?.[stage] && <span className="font-mono text-[10px] text-muted-foreground">{sla[stage]}m</span>}
-              </div>
-            </div>
-            <div className="flex max-h-[calc(100dvh-22rem)] min-h-24 flex-col gap-2 overflow-y-auto px-2 pb-2 [scrollbar-width:thin]">
-              {list.length ? list.map((d) => <DealCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} />) : <div className="grid h-20 place-items-center rounded-xl border border-dashed border-border text-xs text-muted-foreground">Clear</div>}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function DealList({ deals, sla, flash, meId }: { deals: DealSummary[]; sla?: Record<string, number>; flash: Record<string, number>; meId?: string }) {
-  return (
-    <>
-      <div className="grid gap-2 md:hidden">
-        {deals.map((d) => (
-          <DealCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} compact />
         ))}
       </div>
-      <Card className="hidden overflow-hidden md:block">
+    </section>
+  );
+}
+
+/* ───────────────────────── board preferences ───────────────────────── */
+
+type SortKey = 'oldest' | 'late' | 'newest' | 'amount';
+interface BoardPrefs {
+  density: 'comfortable' | 'compact';
+  sort: SortKey;
+  show: { amount: boolean; lender: boolean; people: boolean; next: boolean; readiness: boolean };
+  hideEmpty: boolean;
+  collapsed: DealStage[];
+}
+const DEFAULT_PREFS: BoardPrefs = {
+  density: 'comfortable',
+  sort: 'oldest',
+  show: { amount: true, lender: true, people: true, next: true, readiness: true },
+  hideEmpty: false,
+  collapsed: [],
+};
+const PREFS_KEY = 'dealdesk:board-prefs:v1';
+
+/** Per-person card & column layout, saved in this browser. */
+function useBoardPrefs() {
+  const [prefs, setPrefs] = React.useState<BoardPrefs>(DEFAULT_PREFS);
+  React.useEffect(() => {
+    try {
+      const raw = localStorage.getItem(PREFS_KEY);
+      if (raw) {
+        const p = JSON.parse(raw);
+        setPrefs({ ...DEFAULT_PREFS, ...p, show: { ...DEFAULT_PREFS.show, ...(p.show || {}) } });
+      }
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+  const update = React.useCallback((patch: Partial<BoardPrefs> | ((p: BoardPrefs) => BoardPrefs)) => {
+    setPrefs((cur) => {
+      const next = typeof patch === 'function' ? patch(cur) : { ...cur, ...patch };
+      try {
+        localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
+  return [prefs, update] as const;
+}
+
+const SORTS: { value: SortKey; label: string }[] = [
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'late', label: 'Late first' },
+  { value: 'newest', label: 'Newest first' },
+  { value: 'amount', label: 'Largest amount' },
+];
+
+function sortDeals(list: DealSummary[], sort: SortKey, sla: Record<string, number> | undefined, now: number) {
+  const age = (d: DealSummary) => new Date(d.stageEnteredAt).getTime();
+  const rank = { late: 0, warn: 1, ok: 2, none: 3 } as const;
+  return [...list].sort((a, b) => {
+    if (sort === 'newest') return age(b) - age(a);
+    if (sort === 'amount') return (b.amountFinanced || 0) - (a.amountFinanced || 0);
+    if (sort === 'late') {
+      const d = rank[slaState(a.stage, a.stageEnteredAt, sla, now)] - rank[slaState(b.stage, b.stageEnteredAt, sla, now)];
+      if (d) return d;
+    }
+    return age(a) - age(b);
+  });
+}
+
+function CustomizeMenu({ prefs, update }: { prefs: BoardPrefs; update: ReturnType<typeof useBoardPrefs>[1] }) {
+  const [open, setOpen] = React.useState(false);
+  const [pos, setPos] = React.useState<{ top: number; right: number } | null>(null);
+  const btn = React.useRef<HTMLButtonElement>(null);
+  const panel = React.useRef<HTMLDivElement>(null);
+  const place = React.useCallback(() => {
+    const r = btn.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.bottom + 8, right: Math.max(12, window.innerWidth - r.right) });
+  }, []);
+  React.useEffect(() => {
+    if (!open) return;
+    place();
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!panel.current?.contains(t) && !btn.current?.contains(t)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDoc);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open, place]);
+  const changed = JSON.stringify(prefs) !== JSON.stringify(DEFAULT_PREFS);
+  const toggles: { key: keyof BoardPrefs['show']; label: string }[] = [
+    { key: 'next', label: 'Next step' },
+    { key: 'amount', label: 'Amount financed' },
+    { key: 'lender', label: 'Lender & payment' },
+    { key: 'readiness', label: 'Readiness score' },
+    { key: 'people', label: 'People' },
+  ];
+  return (
+    <div className="relative shrink-0">
+      <button
+        ref={btn}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-label="Customize"
+        className={cn(
+          'relative inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-sm font-medium transition',
+          open ? 'border-primary/40 bg-primary/10 text-foreground' : 'border-black/[0.07] bg-background/40 text-muted-foreground hover:text-foreground dark:border-white/[0.08]',
+        )}
+      >
+        <SlidersHorizontal className="size-4" />
+        <span className="hidden sm:inline">Customize</span>
+        {changed && <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-primary ring-2 ring-background" />}
+      </button>
+      {open && pos && typeof document !== 'undefined' && createPortal(
+        <>
+        {/* phones: dimmed backdrop + bottom sheet; larger screens: dropdown under the button */}
+        <div className="fixed inset-0 z-[90] bg-black/40 sm:hidden" aria-hidden />
+        <div
+          ref={panel}
+          role="dialog"
+          aria-label="Customize the board"
+          style={{ top: pos.top, right: pos.right }}
+          className="fixed z-[95] w-80 rounded-2xl border border-black/[0.08] bg-background p-4 shadow-2xl ring-1 ring-black/5 max-sm:!inset-x-3 max-sm:!bottom-3 max-sm:!top-auto max-sm:!right-3 max-sm:max-h-[80dvh] max-sm:w-auto max-sm:overflow-y-auto dark:border-white/[0.1] dark:ring-white/5"
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <div className="text-sm font-semibold">Customize the board</div>
+            {changed && (
+              <button type="button" onClick={() => update(DEFAULT_PREFS)} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+                <RotateCcw className="size-3" /> Reset
+              </button>
+            )}
+          </div>
+
+          <MenuLabel>Card size</MenuLabel>
+          <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-foreground/5 p-1">
+            {(['comfortable', 'compact'] as const).map((d) => (
+              <button key={d} type="button" onClick={() => update({ density: d })} className={cn('h-8 rounded-lg text-xs font-medium capitalize transition', prefs.density === d ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground')}>
+                {d === 'comfortable' ? <Rows3 className="mr-1 inline size-3.5" /> : <Rows4 className="mr-1 inline size-3.5" />}
+                {d}
+              </button>
+            ))}
+          </div>
+
+          <MenuLabel>Order in each column</MenuLabel>
+          <div className="mb-4 grid grid-cols-2 gap-1">
+            {SORTS.map((s) => (
+              <button key={s.value} type="button" onClick={() => update({ sort: s.value })} className={cn('h-8 rounded-lg border text-xs font-medium transition', prefs.sort === s.value ? 'border-primary/50 bg-primary/10 text-foreground' : 'border-transparent bg-foreground/5 text-muted-foreground hover:text-foreground')}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+
+          <MenuLabel>Show on cards</MenuLabel>
+          <div className="mb-4 space-y-0.5">
+            {toggles.map((t) => (
+              <label key={t.key} className="flex cursor-pointer items-center justify-between rounded-lg px-1 py-1.5 text-sm hover:bg-foreground/5">
+                {t.label}
+                <MiniSwitch checked={prefs.show[t.key]} onChange={(v) => update((p) => ({ ...p, show: { ...p.show, [t.key]: v } }))} />
+              </label>
+            ))}
+          </div>
+
+          <MenuLabel>Columns</MenuLabel>
+          <label className="flex cursor-pointer items-center justify-between rounded-lg px-1 py-1.5 text-sm hover:bg-foreground/5">
+            Hide empty columns
+            <MiniSwitch checked={prefs.hideEmpty} onChange={(v) => update({ hideEmpty: v })} />
+          </label>
+          {prefs.collapsed.length > 0 && (
+            <button type="button" onClick={() => update({ collapsed: [] })} className="mt-1 w-full rounded-lg px-1 py-1.5 text-left text-sm text-primary hover:bg-primary/5">
+              Expand {prefs.collapsed.length} collapsed column{prefs.collapsed.length === 1 ? '' : 's'}
+            </button>
+          )}
+          <div className="mt-3 flex items-center justify-between">
+            <p className="text-[11px] text-muted-foreground">Saved on this device, just for you.</p>
+            <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground sm:hidden">Done</button>
+          </div>
+        </div>
+        </>,
+        document.body,
+      )}
+    </div>
+  );
+}
+
+function MenuLabel({ children }: { children: React.ReactNode }) {
+  return <div className="mb-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{children}</div>;
+}
+
+function MiniSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={(e) => {
+        e.preventDefault();
+        onChange(!checked);
+      }}
+      className={cn('relative h-5 w-9 shrink-0 rounded-full transition', checked ? 'bg-primary' : 'bg-foreground/20')}
+    >
+      <span className={cn('absolute top-0.5 size-4 rounded-full bg-white shadow transition-all', checked ? 'left-[1.125rem]' : 'left-0.5')} />
+    </button>
+  );
+}
+
+/* ───────────────────────── board ───────────────────────── */
+
+const CORE_COLUMNS: DealStage[] = ['submitted', 'picked_up', 'structured', 'ready_for_fi', 'in_fi'];
+
+const STAGE_HELP: Partial<Record<DealStage, string>> = {
+  submitted: 'Pick these up — oldest waits longest',
+  picked_up: 'Being reviewed by the desk',
+  processing: 'Deal Builder is pricing lenders',
+  needs_info: 'Waiting on the salesperson',
+  structured: 'Choose a lender, then approve',
+  ready_for_fi: 'Being offered to the next FM',
+  offered: '5-minute offer to a Finance Manager',
+  in_fi: 'With a Finance Manager now',
+};
+
+/** Short "what happens next" line for each card. */
+function nextStep(d: DealSummary, meId?: string): string {
+  switch (d.stage) {
+    case 'submitted':
+      return 'Needs pickup';
+    case 'picked_up':
+      return d.reviewer?.id === meId ? 'Run the Deal Builder' : `${d.reviewer?.name?.split(' ')[0] || 'Desk'} is reviewing`;
+    case 'processing':
+      return 'AI is pricing lenders…';
+    case 'needs_info':
+      return `Waiting on ${d.salesperson?.name?.split(' ')[0] || 'salesperson'}`;
+    case 'structured':
+      return d.blockingFlags ? `Fix ${d.blockingFlags} blocking item${d.blockingFlags === 1 ? '' : 's'}` : d.selectedLender ? 'Ready to approve' : 'Choose a lender';
+    case 'ready_for_fi':
+      return 'Finding a Finance Manager';
+    case 'offered':
+      return d.offer?.fmId === meId ? 'Offered to you — accept?' : `Offered to ${d.offer?.fmName?.split(' ')[0] || 'FM'}`;
+    case 'in_fi':
+      return `In F&I with ${d.financeManager?.name?.split(' ')[0] || 'FM'}`;
+    default:
+      return '';
+  }
+}
+
+interface BoardProps {
+  deals: DealSummary[];
+  sla?: Record<string, number>;
+  flash: Record<string, number>;
+  meId?: string;
+  isReviewer?: boolean;
+  prefs: BoardPrefs;
+  update: ReturnType<typeof useBoardPrefs>[1];
+}
+
+function Board({ deals, sla, flash, meId, isReviewer, prefs, update }: BoardProps) {
+  const now = useNow();
+  const scroller = React.useRef<HTMLDivElement>(null);
+  const byStage = React.useMemo(() => {
+    const m = new Map<DealStage, DealSummary[]>();
+    for (const s of OPEN_STAGES) m.set(s, []);
+    for (const d of deals) m.get(d.stage)?.push(d);
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deals]);
+  const columns = OPEN_STAGES.filter((s) => {
+    const n = byStage.get(s)?.length ?? 0;
+    return prefs.hideEmpty ? n > 0 : n > 0 || CORE_COLUMNS.includes(s);
+  });
+  const [mobileStage, setMobileStage] = React.useState<DealStage | null>(null);
+  const activeMobile = mobileStage && columns.includes(mobileStage) ? mobileStage : columns.find((s) => (byStage.get(s)?.length ?? 0) > 0) || columns[0];
+
+  const info = (stage: DealStage) => {
+    const raw = byStage.get(stage) || [];
+    const list = sortDeals(raw, prefs.sort, sla, now);
+    const late = raw.filter((d) => slaState(d.stage, d.stageEnteredAt, sla, now) === 'late').length;
+    return { list, late };
+  };
+  const toggleCollapse = (stage: DealStage) =>
+    update((p) => ({ ...p, collapsed: p.collapsed.includes(stage) ? p.collapsed.filter((s) => s !== stage) : [...p.collapsed, stage] }));
+  const jump = (stage: DealStage) => {
+    setMobileStage(stage);
+    if (prefs.collapsed.includes(stage)) toggleCollapse(stage);
+    const el = scroller.current?.querySelector<HTMLElement>(`[data-stage="${stage}"]`);
+    if (el && scroller.current) scroller.current.scrollTo({ left: el.offsetLeft - scroller.current.offsetLeft - 4, behavior: 'smooth' });
+  };
+
+  if (!columns.length) return null;
+
+  return (
+    <>
+      <PipelineNav columns={columns} info={info} active={activeMobile} onJump={jump} />
+
+      {/* phones: one column at a time */}
+      <div className="mt-3 md:hidden">
+        <Column stage={activeMobile} {...info(activeMobile)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} prefs={prefs} mobile />
+      </div>
+
+      {/* tablet & desktop: full board */}
+      <div ref={scroller} className="mt-3 hidden snap-x items-start gap-3 overflow-x-auto pb-4 md:flex [scrollbar-width:thin]">
+        {columns.map((stage) =>
+          prefs.collapsed.includes(stage) ? (
+            <CollapsedColumn key={stage} stage={stage} {...info(stage)} onExpand={() => toggleCollapse(stage)} />
+          ) : (
+            <Column key={stage} stage={stage} {...info(stage)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} prefs={prefs} onCollapse={() => toggleCollapse(stage)} />
+          ),
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Stage overview: every column with its count, click to jump. Doubles as the stage picker on phones. */
+function PipelineNav({ columns, info, active, onJump }: { columns: DealStage[]; info: (s: DealStage) => { list: DealSummary[]; late: number }; active: DealStage; onJump: (s: DealStage) => void }) {
+  const total = columns.reduce((n, s) => n + info(s).list.length, 0) || 1;
+  return (
+    <nav aria-label="Stages" className={cn(glass, 'p-1.5')}>
+      <div className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
+        {columns.map((stage, i) => {
+          const { list, late } = info(stage);
+          const m = STAGE_META[stage];
+          const on = stage === active;
+          return (
+            <button
+              key={stage}
+              type="button"
+              onClick={() => onJump(stage)}
+              className={cn(
+                'group relative flex min-w-[7.5rem] flex-1 shrink-0 flex-col gap-1.5 rounded-xl px-3 py-2 text-left transition',
+                on ? 'max-md:bg-primary/10 max-md:ring-1 max-md:ring-primary/30' : '',
+                'hover:bg-foreground/5',
+              )}
+            >
+              <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground group-hover:text-foreground">
+                <span className="font-mono text-[10px] opacity-60">{i + 1}</span>
+                <span className={cn('size-1.5 rounded-full', m.dot)} />
+                <span className="truncate">{m.short}</span>
+              </span>
+              <span className="flex items-baseline gap-1.5">
+                <span className="text-lg font-bold leading-none tabular-nums">{list.length}</span>
+                {late > 0 && (
+                  <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-rose-500">
+                    <Flame className="size-3" />
+                    {late}
+                  </span>
+                )}
+              </span>
+              <span className="h-1 overflow-hidden rounded-full bg-foreground/10">
+                <span className={cn('block h-full rounded-full transition-all duration-500', late ? 'bg-rose-500' : m.dot)} style={{ width: `${list.length ? Math.max(8, (list.length / total) * 100) : 0}%` }} />
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
+
+function CollapsedColumn({ stage, list, late, onExpand }: { stage: DealStage; list: DealSummary[]; late: number; onExpand: () => void }) {
+  const m = STAGE_META[stage];
+  return (
+    <button
+      type="button"
+      data-stage={stage}
+      onClick={onExpand}
+      title={`Show ${m.label}`}
+      className={cn(glass, 'flex h-[min(28rem,calc(100dvh-15rem))] w-14 shrink-0 snap-start flex-col items-center gap-3 py-4 transition hover:border-primary/40')}
+    >
+      <ChevronsLeftRight className="size-4 text-muted-foreground" />
+      <span className="rounded-md bg-foreground/10 px-1.5 font-mono text-xs font-semibold tabular-nums">{list.length}</span>
+      {late > 0 && <span className="rounded-full bg-rose-500/15 px-1.5 text-[10px] font-semibold text-rose-500">{late}</span>}
+      <span className="flex items-center gap-2 text-sm font-semibold [writing-mode:vertical-rl]">
+        <span className={cn('size-2 rounded-full', m.dot)} />
+        {m.label}
+      </span>
+    </button>
+  );
+}
+
+function Column({
+  stage, list, late, sla, flash, meId, isReviewer, prefs, mobile, onCollapse,
+}: {
+  stage: DealStage; list: DealSummary[]; late: number; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; prefs: BoardPrefs; mobile?: boolean; onCollapse?: () => void;
+}) {
+  const m = STAGE_META[stage];
+  const [limit, setLimit] = React.useState(25);
+  const shown = list.slice(0, limit);
+  return (
+    <section data-stage={stage} className={cn(glass, 'flex shrink-0 snap-start flex-col overflow-hidden', mobile ? 'w-full' : prefs.density === 'compact' ? 'w-[272px]' : 'w-[300px] xl:w-[316px]')}>
+      <div aria-hidden className={cn('absolute inset-x-0 top-0 h-0.5 opacity-80', m.dot)} />
+      <header className="sticky top-0 z-10 flex items-start justify-between gap-2 border-b border-black/[0.05] px-4 pb-3 pt-4 dark:border-white/[0.06]">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className={cn('size-2 rounded-full shadow-[0_0_10px] shadow-current', m.dot)} />
+            <h2 className="truncate text-sm font-semibold">{m.label}</h2>
+            <span className="rounded-md bg-foreground/10 px-1.5 font-mono text-xs font-semibold tabular-nums">{list.length}</span>
+          </div>
+          <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{STAGE_HELP[stage]}</p>
+        </div>
+        <div className="flex shrink-0 items-start gap-1">
+          <div className="flex flex-col items-end gap-1">
+            {late > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold text-rose-500">
+                <Flame className="size-3" />
+                {late} late
+              </span>
+            )}
+            {sla?.[stage] && <span className="font-mono text-[10px] text-muted-foreground">target {sla[stage]}m</span>}
+          </div>
+          {onCollapse && (
+            <button type="button" onClick={onCollapse} title="Collapse column" aria-label={`Collapse ${m.label}`} className="-mr-1.5 -mt-0.5 rounded-md p-1 text-muted-foreground/70 hover:bg-foreground/5 hover:text-foreground">
+              <ChevronsRightLeft className="size-3.5" />
+            </button>
+          )}
+        </div>
+      </header>
+      <div className={cn('flex min-h-28 flex-col overflow-y-auto p-3 [scrollbar-width:thin]', prefs.density === 'compact' ? 'gap-1.5' : 'gap-2.5', !mobile && 'max-h-[calc(100dvh-17rem)]')}>
+        {shown.length ? (
+          <>
+            {shown.map((d) => <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} prefs={prefs} />)}
+            {list.length > limit && (
+              <button type="button" onClick={() => setLimit((n) => n + 25)} className="rounded-xl border border-dashed border-black/10 py-2 text-xs font-medium text-muted-foreground hover:border-primary/40 hover:text-foreground dark:border-white/10">
+                Show {Math.min(25, list.length - limit)} more · {list.length - limit} hidden
+              </button>
+            )}
+          </>
+        ) : (
+          <div className="grid h-24 place-items-center rounded-xl border border-dashed border-black/10 text-xs text-muted-foreground dark:border-white/10">
+            <span className="flex items-center gap-1.5">
+              <CheckCircle2 className="size-3.5 text-emerald-500" /> All clear
+            </span>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/* ───────────────────────── card ───────────────────────── */
+
+const ACCENT: Record<string, string> = {
+  ok: 'before:bg-emerald-500',
+  warn: 'before:bg-amber-500',
+  late: 'before:bg-rose-500',
+  none: 'before:bg-foreground/15',
+};
+
+function QueueCard({ deal, sla, flashAt, meId, isReviewer, prefs = DEFAULT_PREFS }: { deal: DealSummary; sla?: Record<string, number>; flashAt?: number; meId?: string; isReviewer?: boolean; prefs?: BoardPrefs }) {
+  const now = useNow();
+  const router = useRouter();
+  const [busy, setBusy] = React.useState(false);
+  const flashing = !!flashAt && now - flashAt < 2500;
+  const state = slaState(deal.stage, deal.stageEnteredAt, sla, now);
+  const offeredToMe = deal.stage === 'offered' && deal.offer?.fmId === meId;
+  const lender = deal.selectedLender || deal.bestLender;
+  const people = [deal.salesperson, deal.reviewer, deal.financeManager].filter(Boolean) as { name: string }[];
+  const compact = prefs.density === 'compact';
+  const href = `/crm/deal-desk/${deal.id}`;
+  const step = nextStep(deal, meId);
+
+  // one-tap action right on the card where it saves a click
+  const quick =
+    deal.stage === 'submitted' && isReviewer
+      ? { label: 'Pick up', icon: <Hand className="size-3.5" />, run: () => dealDeskApi.pickup(deal.id), ok: `You picked up #${deal.dealNumber}`, go: true }
+      : offeredToMe
+        ? { label: 'Accept', icon: <Check className="size-3.5" />, run: () => dealDeskApi.acceptOffer(deal.id), ok: `Deal #${deal.dealNumber} is yours`, go: true }
+        : null;
+  const doQuick = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!quick) return;
+    setBusy(true);
+    try {
+      await quick.run();
+      toast({ title: quick.ok, tone: 'success' }, 3000);
+      if (quick.go) router.push(href);
+    } catch (err: any) {
+      toast({ title: 'That didn’t work', body: err.message, tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <article
+      className={cn(
+        'group relative overflow-hidden rounded-xl border border-black/[0.07] bg-background/60 backdrop-blur-md transition-all duration-200 dark:border-white/[0.08]',
+        'before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:content-[""]',
+        ACCENT[state],
+        'hover:-translate-y-0.5 hover:border-primary/40 hover:bg-background/80 hover:shadow-lg hover:shadow-primary/10',
+        'focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/30',
+        compact ? 'p-2.5 pl-3.5' : 'p-3.5 pl-4',
+        state === 'late' && 'border-rose-500/25 dark:border-rose-500/25',
+        offeredToMe && 'border-orange-500/60 ring-2 ring-orange-500/30',
+        flashing && 'ring-2 ring-primary/60',
+      )}
+    >
+      {/* whole card is the link; buttons sit above it */}
+      <Link href={href} className="absolute inset-0 z-0 focus-visible:outline-none" aria-label={`Open deal #${deal.dealNumber}, ${deal.customerName}`} />
+
+      <div className="pointer-events-none relative">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
+              <SourceBadge source={deal.source} compact />
+              {deal.escalated && <ShieldAlert className="size-3.5 text-rose-500" aria-label="Escalated" />}
+              {deal.blockingFlags > 0 && (
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-500/15 px-1.5 text-[10px] font-semibold text-rose-500" title="Blocking issues">
+                  <AlertTriangle className="size-2.5" />
+                  {deal.blockingFlags}
+                </span>
+              )}
+              {compact && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} className="ml-auto" />}
+            </div>
+            <div className={cn('truncate font-semibold leading-tight group-hover:text-primary', compact ? 'mt-0.5 text-sm' : 'mt-1 text-[15px]')}>{deal.customerName}</div>
+            <div className="mt-0.5 truncate text-xs text-muted-foreground">
+              {deal.vehicleLabel || 'Vehicle not set'}
+              {compact && prefs.show.amount && deal.amountFinanced != null && <span className="font-semibold text-foreground"> · {money(deal.amountFinanced)}</span>}
+            </div>
+          </div>
+          {!compact && prefs.show.readiness && deal.readiness != null && <ReadinessRing value={deal.readiness} size={38} />}
+        </div>
+
+        {!compact && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} />}
+            {prefs.show.amount && deal.amountFinanced != null && <span className="ml-auto text-sm font-bold tabular-nums">{money(deal.amountFinanced)}</span>}
+          </div>
+        )}
+
+        {!compact && prefs.show.lender && (lender || deal.estPayment != null) && (
+          <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg bg-foreground/[0.04] px-2.5 py-1.5 text-[11px]">
+            <span className="flex min-w-0 items-center gap-1 truncate text-muted-foreground">
+              {deal.selectedLender && <Star className="size-3 shrink-0 fill-primary text-primary" />}
+              <span className="truncate">{lender ? `${lender.name}${lender.rate != null ? ` · ${lender.rate}%` : ''}` : 'Est. payment'}</span>
+            </span>
+            {(deal.selectedLender?.payment ?? deal.estPayment) != null && <span className="shrink-0 font-semibold tabular-nums">{money(deal.selectedLender?.payment ?? deal.estPayment)}/mo</span>}
+          </div>
+        )}
+      </div>
+
+      {(prefs.show.next || prefs.show.people || quick) && (
+        <div className={cn('relative flex items-center justify-between gap-2', compact ? 'mt-1.5' : 'mt-3 border-t border-dashed border-black/10 pt-2.5 dark:border-white/10')}>
+          <div className="pointer-events-none flex min-w-0 items-center gap-2">
+            {prefs.show.people && !compact && (
+              <div className="flex shrink-0 items-center -space-x-1.5">
+                {people.length ? people.map((p, i) => <Avatar key={i} name={p.name} size="xs" ring="ring-2 ring-background" />) : <span className="text-[11px] text-muted-foreground">Unassigned</span>}
+              </div>
+            )}
+            {prefs.show.next && step && (
+              <span className={cn('flex min-w-0 items-center gap-1 truncate text-[11px] font-medium', offeredToMe ? 'text-orange-500' : deal.blockingFlags && deal.stage === 'structured' ? 'text-rose-500' : 'text-muted-foreground')}>
+                <ArrowRight className="size-3 shrink-0 opacity-60" />
+                <span className="truncate">{step}</span>
+              </span>
+            )}
+          </div>
+          {quick ? (
+            <button
+              type="button"
+              onClick={doQuick}
+              disabled={busy}
+              className="relative z-10 inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-semibold text-primary-foreground shadow-sm shadow-primary/30 transition hover:bg-primary/90 disabled:opacity-60"
+            >
+              {busy ? <Loader2 className="size-3.5 animate-spin" /> : quick.icon}
+              {quick.label}
+            </button>
+          ) : (
+            <span className="pointer-events-none flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
+              <span className="inline-flex items-center gap-0.5">
+                <FileText className="size-3" />
+                {deal.docCount}
+              </span>
+              <ChevronRight className="size-3.5 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
+            </span>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+/* ───────────────────────── list ───────────────────────── */
+
+function DealList({ deals, sla, flash, meId, isReviewer, prefs }: { deals: DealSummary[]; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; prefs: BoardPrefs }) {
+  return (
+    <>
+      <div className="grid gap-2.5 sm:grid-cols-2 md:hidden">
+        {deals.map((d) => (
+          <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} prefs={prefs} />
+        ))}
+      </div>
+      <div className={cn(glass, 'hidden overflow-hidden md:block')}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-border bg-muted/40 text-left font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted-foreground">
-                <th className="px-4 py-2.5 font-medium">Deal</th>
-                <th className="px-3 py-2.5 font-medium">Customer · Vehicle</th>
-                <th className="px-3 py-2.5 font-medium">Stage</th>
-                <th className="px-3 py-2.5 font-medium">Age in stage</th>
-                <th className="px-3 py-2.5 font-medium">People</th>
-                <th className="px-3 py-2.5 text-right font-medium">Financed</th>
-                <th className="px-4 py-2.5 text-right font-medium">Ready</th>
+              <tr className="border-b border-white/10 text-left font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted-foreground">
+                <th className="px-5 py-3 font-medium">Deal</th>
+                <th className="px-3 py-3 font-medium">Customer · Vehicle</th>
+                <th className="px-3 py-3 font-medium">Stage</th>
+                <th className="px-3 py-3 font-medium">Time in stage</th>
+                <th className="hidden px-3 py-3 font-medium lg:table-cell">Lender</th>
+                <th className="px-3 py-3 font-medium">People</th>
+                <th className="px-3 py-3 text-right font-medium">Financed</th>
+                <th className="px-5 py-3 text-right font-medium">Ready</th>
               </tr>
             </thead>
             <tbody>
@@ -323,7 +1070,7 @@ function DealList({ deals, sla, flash, meId }: { deals: DealSummary[]; sla?: Rec
             </tbody>
           </table>
         </div>
-      </Card>
+      </div>
     </>
   );
 }
@@ -332,9 +1079,16 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
   const router = useRouter();
   const now = useNow();
   const flashing = !!flashAt && now - flashAt < 2500;
+  const lender = d.selectedLender || d.bestLender;
+  const open = () => router.push(`/crm/deal-desk/${d.id}`);
   return (
-    <tr onClick={() => router.push(`/crm/deal-desk/${d.id}`)} className={cn('cursor-pointer border-b border-border/60 transition-colors last:border-0 hover:bg-primary/5', flashing && 'bg-primary/10')}>
-      <td className="px-4 py-3">
+    <tr
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={(e) => e.key === 'Enter' && open()}
+      className={cn('cursor-pointer border-b border-white/[0.06] transition-colors last:border-0 hover:bg-primary/[0.06] focus-visible:bg-primary/[0.08] focus-visible:outline-none', flashing && 'bg-primary/10')}
+    >
+      <td className="px-5 py-3">
         <div className="font-mono text-xs font-semibold">#{d.dealNumber}</div>
         <SourceBadge source={d.source} />
       </td>
@@ -348,15 +1102,26 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
       <td className="px-3 py-3">
         {d.stage === 'offered' ? <OfferCountdown expiresAt={d.offer?.expiresAt} offeredAt={d.offer?.offeredAt} /> : ['signed', 'funded', 'cancelled'].includes(d.stage) ? <span className="text-xs text-muted-foreground">—</span> : <SlaTimer stage={d.stage} enteredAt={d.stageEnteredAt} sla={sla} />}
       </td>
+      <td className="hidden max-w-[12rem] px-3 py-3 lg:table-cell">
+        {lender ? (
+          <div className="truncate text-xs">
+            {d.selectedLender && <Star className="mr-1 inline size-3 fill-primary text-primary" />}
+            {lender.name}
+            {lender.rate != null && <span className="text-muted-foreground"> · {lender.rate}%</span>}
+          </div>
+        ) : (
+          <span className="text-xs text-muted-foreground">—</span>
+        )}
+      </td>
       <td className="px-3 py-3">
         <div className="flex items-center -space-x-1.5">
           {[d.salesperson, d.reviewer, d.financeManager].filter(Boolean).map((p, i) => (
-            <Avatar key={i} name={p!.name} size="xs" ring="ring-2 ring-card" />
+            <Avatar key={i} name={p!.name} size="xs" ring="ring-2 ring-background" />
           ))}
         </div>
       </td>
-      <td className="px-3 py-3 text-right tabular-nums">{money(d.amountFinanced)}</td>
-      <td className="px-4 py-3">
+      <td className="px-3 py-3 text-right font-semibold tabular-nums">{money(d.amountFinanced)}</td>
+      <td className="px-5 py-3">
         <div className="flex justify-end">
           <ReadinessRing value={d.readiness} size={32} />
         </div>

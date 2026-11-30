@@ -12,9 +12,12 @@ import type {
   Lender,
   Person,
   QueueMetrics,
+  QuoteResult,
+  RateGuide,
 } from './types';
 
 export interface DealPayload {
+  worksheet?: Record<string, unknown>;
   customer?: Record<string, unknown>;
   coBuyer?: Record<string, unknown>;
   vehicle?: Record<string, unknown>;
@@ -59,6 +62,14 @@ export const dealDeskApi = {
   changeStage: (id: string, to: 'signed' | 'funded' | 'cancelled' | 'structured', reason?: string) =>
     request<{ deal: DealDetail }>(`/deals/${id}/stage`, { body: { to, reason } }),
   revealSsn: (id: string) => request<{ ssn: string }>(`/deals/${id}/reveal-ssn`, { body: {} }),
+  assign: (id: string, role: 'fm' | 'reviewer' | 'salesperson', userId: string, note?: string) =>
+    request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/assign`, { body: { role, userId, note } }),
+  selectLender: (id: string, pick: { lenderId?: string; name?: string; note?: string; clear?: boolean }) => request<{ deal: DealDetail }>(`/deals/${id}/select-lender`, { body: pick }),
+  backStep: (id: string, reason: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/back`, { body: { reason } }),
+  /** Fetches the PDF with the Bearer token and saves/opens it. */
+  downloadSummary: (id: string, dealNumber: number, open = false) => downloadSummaryPdf(id, dealNumber, open),
+  quote: (body: Record<string, number | string | undefined>, signal?: AbortSignal) => request<QuoteResult>('/quote', { body, signal }),
+  rateGuide: () => request<RateGuide>('/rate-guide'),
 
   uploadDocument: (id: string, file: File, kind: string, onProgress?: (pct: number) => void) =>
     uploadWithProgress<{ deal: DealDetail }>(`/deals/${id}/documents`, file, kind, onProgress),
@@ -79,7 +90,39 @@ export const dealDeskApi = {
   createLender: (body: Partial<Lender>) => request<{ lender: Lender }>('/lenders', { body }),
   updateLender: (id: string, body: Partial<Lender>) => request<{ lender: Lender }>(`/lenders/${id}`, { method: 'PUT', body }),
   deleteLender: (id: string) => request<null>(`/lenders/${id}`, { method: 'DELETE' }),
+  importPartnerLenders: () => request<{ added: number; updated: number; total: number; lenders: Lender[] }>('/lenders/import-partners', { body: {} }),
 };
+
+async function downloadSummaryPdf(id: string, dealNumber: number, open: boolean) {
+  const token = await getDealDeskToken();
+  const res = await fetch(`${apiBase()}${DEAL_DESK_PREFIX}/deals/${id}/summary.pdf${open ? '?inline=1' : ''}`, {
+    credentials: 'include',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    let msg = `Couldn’t build the PDF (${res.status})`;
+    try {
+      msg = (await res.json())?.message || msg;
+    } catch {
+      /* not json */
+    }
+    throw new DealDeskError(msg, res.status);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  if (open) {
+    window.open(url, '_blank', 'noopener');
+  } else {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `deal-${dealNumber}-summary.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
 /** XHR upload so the UI can show real progress on large PDFs/photos. */
 async function uploadWithProgress<T>(path: string, file: File, kind: string, onProgress?: (pct: number) => void): Promise<T> {

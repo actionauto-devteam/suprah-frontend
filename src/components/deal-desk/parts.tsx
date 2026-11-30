@@ -198,7 +198,7 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
         </div>
         <div className="flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
           {deal.stage === 'offered' && deal.offer?.fmName && <span className="truncate">→ {offeredToMe ? 'You' : deal.offer.fmName}</span>}
-          {deal.bestLender && deal.stage !== 'offered' && <span className="truncate">{deal.bestLender.name}</span>}
+          {(deal.selectedLender || deal.bestLender) && deal.stage !== 'offered' && <span className="truncate">{deal.selectedLender ? `★ ${deal.selectedLender.name}` : deal.bestLender!.name}</span>}
           <span className="inline-flex items-center gap-0.5">
             <FileText className="size-3" />
             {deal.docCount}
