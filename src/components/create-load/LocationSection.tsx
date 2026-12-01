@@ -23,6 +23,7 @@ import {
 import type { ValidationIssue } from "./validation"
 import { usPhoneDigits, usPhoneIncomplete } from "./phone"
 import { LocationMapPicker, mapPickerAvailable, type PickedLocation } from "./LocationMapPicker"
+import { AddressZipCheck } from "@/components/AddressZipCheck"
 
 // ─── Route step: pickup + delivery ───────────────────────────────────────────
 // This is the Location component rendered by LoadFormLayout.
@@ -183,7 +184,10 @@ function LocationCard({
   // "Pick on map": fills the address fields from Google (only where Google
   // found a value; everything stays editable) and saves the exact pin.
   const [pickerOpen, setPickerOpen] = React.useState(false)
-  const pinned = value.coordinates ?? null
+  // A spot the server found from the street address (2026-12-01) isn't a
+  // dispatcher's pin: it's shown as found, and redone if the address changes.
+  const foundSpot = value.coordinatesSource === "address" && value.coordinates ? value.coordinates : null
+  const pinned = foundSpot ? null : value.coordinates ?? null
   const applyPicked = (picked: PickedLocation) => {
     const samePin = pinned?.lat === picked.coordinates.lat && pinned?.lng === picked.coordinates.lng
     onChange({
@@ -196,10 +200,11 @@ function LocationCard({
       country: picked.country || value.country || "",
       coordinates: picked.coordinates,
       placeId: picked.placeId ?? (samePin ? value.placeId : undefined),
+      coordinatesSource: undefined,
     })
     setPickerOpen(false)
   }
-  const removePin = () => onChange({ ...value, coordinates: undefined, placeId: undefined })
+  const removePin = () => onChange({ ...value, coordinates: undefined, placeId: undefined, coordinatesSource: undefined })
 
   const errorFor = (field: keyof LocationBlock): string | undefined =>
     errors[`${prefix}.${String(field)}`]
@@ -272,10 +277,20 @@ function LocationCard({
         </div>
       )}
 
+      {foundSpot && (
+        <p className="flex items-start gap-2 rounded-lg border border-border/60 px-3 py-2 text-xs text-muted-foreground">
+          <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">
+            Map spot found from the street address. Use Pick on map to set an exact spot, such as a gate or dock. If you
+            change the address, the spot is found again when you save.
+          </span>
+        </p>
+      )}
+
       {pickerOpen && (
         <LocationMapPicker
           title={prefix === "pickup" ? "Pick the pickup spot" : "Pick the delivery spot"}
-          initialPosition={pinned}
+          initialPosition={pinned ?? foundSpot}
           onClose={() => setPickerOpen(false)}
           onApply={applyPicked}
         />
@@ -373,6 +388,15 @@ function LocationCard({
           />
         </Field>
       </div>
+
+      {/* The ZIP checked against the street address (2026-12-01). */}
+      <AddressZipCheck
+        address={value.address ?? ""}
+        city={value.city ?? ""}
+        state={value.state ?? ""}
+        zip={value.zip ?? ""}
+        onUseZip={(zip) => onChange({ ...value, zip })}
+      />
 
       {/* Contact Name / Location Type / Country */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

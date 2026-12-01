@@ -2184,7 +2184,7 @@ export default function DriverDashboardPage() {
                         : nextStopPosition === null
                           ? "This stop couldn't be placed on the map. Use the address above."
                           : nextStopDistance ?? "Share your location to see how far it is."}
-                      {nextStopPin ? " · Exact spot set by dispatch" : ""}
+                      {nextStopPin && nextStop.place?.coordinatesSource !== "address" ? " · Exact spot set by dispatch" : ""}
                     </p>
                     {nextStop.place?.notes && (
                       <p className="mt-1 break-words text-xs [overflow-wrap:anywhere]">
