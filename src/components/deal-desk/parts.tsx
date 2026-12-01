@@ -5,15 +5,15 @@ import Link from 'next/link';
 import { Globe, MessageSquareText, LayoutGrid, Timer, AlertTriangle, ShieldAlert, FileText, RotateCw, Flame } from 'lucide-react';
 import { Pill, Avatar } from './ui';
 import { useNow } from '@/lib/deal-desk/hooks';
-import { STAGE_META, SLA_TONE, slaState, clock, money, cn } from '@/lib/deal-desk/format';
-import type { DealStage, DealSummary, DealSource } from '@/lib/deal-desk/types';
+import { STAGE_META, SLA_TONE, slaState, clock, money, cn, stageLabelFor } from '@/lib/deal-desk/format';
+import type { DealClosedAs, DealStage, DealSummary, DealSource } from '@/lib/deal-desk/types';
 
-export function StageBadge({ stage, className }: { stage: DealStage; className?: string }) {
+export function StageBadge({ stage, closedAs, className }: { stage: DealStage; closedAs?: DealClosedAs | null; className?: string }) {
   const m = STAGE_META[stage];
   return (
     <Pill className={cn(m.tone, className)}>
       <span className={cn('size-1.5 rounded-full', m.dot, stage === 'processing' && 'animate-pulse')} />
-      {m.label}
+      {stageLabelFor(stage, closedAs)}
     </Pill>
   );
 }
@@ -180,7 +180,7 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
         ) : (
           <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} />
         )}
-        {compact && <StageBadge stage={deal.stage} />}
+        {compact && <StageBadge stage={deal.stage} closedAs={deal.closedAs} />}
         {deal.blockingFlags > 0 && (
           <Pill className="border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300">
             <AlertTriangle className="size-3" />

@@ -1,4 +1,4 @@
-import type { DealStage } from './types';
+import type { DealClosedAs, DealStage, DeclineReason } from './types';
 
 export const STAGE_ORDER: DealStage[] = [
   'draft',
@@ -43,6 +43,19 @@ export const STAGE_META: Record<DealStage, { label: string; short: string; tone:
   funded: { label: 'Funded', short: 'Funded', tone: 'bg-emerald-700/15 text-emerald-900 dark:text-emerald-100 border-emerald-700/30', dot: 'bg-emerald-700' },
   cancelled: { label: 'Cancelled', short: 'Cancelled', tone: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25', dot: 'bg-rose-500' },
 };
+
+export const DECLINE_REASON_OPTIONS: { value: DeclineReason; label: string }[] = [
+  { value: 'credit', label: 'Credit didn’t verify' },
+  { value: 'income', label: 'Income didn’t verify' },
+  { value: 'customer', label: 'Customer backed out' },
+  { value: 'other', label: 'Other' },
+];
+
+export function stageLabelFor(stage: DealStage, closedAs?: DealClosedAs | null): string {
+  if (stage === 'cancelled' && closedAs === 'declined') return 'Declined';
+  if (stage === 'funded' && closedAs === 'sold') return 'Sold';
+  return STAGE_META[stage].label;
+}
 
 export const DOC_LABELS: Record<string, string> = {
   four_square: 'Four Square',

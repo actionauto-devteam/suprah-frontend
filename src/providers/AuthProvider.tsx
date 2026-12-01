@@ -78,6 +78,7 @@ const PUBLIC_ROUTES = [
   "/embed",
   "/referral",
   "/feedback/",
+  "/book/",
   "/offline",
   "/support",
   "/meet",

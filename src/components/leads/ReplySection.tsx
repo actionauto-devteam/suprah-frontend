@@ -31,6 +31,7 @@ import { LeadStatusSelect } from "./atomic/LeadStatusSelect";
 import { NOT_A_LEAD_REASONS, NOT_A_LEAD_STATUS, REASON_REQUIRED_STATUSES } from "@/lib/leadStatus";
 import { StatusReasonModal } from "./StatusReasonModal";
 import { CannedReplyPicker } from "./CannedReplyPicker";
+import { BookingLinkButton } from "./BookingLinkButton";
 import { LeadNoteComposer } from "./LeadNoteComposer";
 import { isSendShortcut, usePrefersEnterToSend } from "@/lib/enterToSend";
 import {
@@ -1113,6 +1114,11 @@ export const ReplySection = React.memo(
             <div className="flex shrink-0 items-center justify-end gap-1 self-stretch sm:ml-auto sm:self-auto">
               {composerMode === "reply" && (
                 <>
+                  <BookingLinkButton
+                    leadId={leadId}
+                    disabled={isSending || selectedLeadStatus === NOT_A_LEAD_STATUS}
+                    onInsert={insertTextAtCursor}
+                  />
                   <CannedReplyPicker
                     onInsert={insertTextAtCursor}
                     leadContext={leadContext}

@@ -13,7 +13,7 @@ import {
 import type { WorkspaceActivityItem } from "@/components/conversation-workspace/workspace-types";
 import { useCustomerTimeline, type CustomerTimelineItem } from "@/hooks/useCustomerTimeline";
 import { useTelnyxRTC } from "@/hooks/useTelnyxRTC";
-import { LEAD_STATUS_SELECT_OPTIONS } from "@/lib/leadStatus";
+import { LEAD_STATUS_SELECT_OPTIONS, NOT_A_LEAD_STATUS } from "@/lib/leadStatus";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/providers/AuthProvider";
 import { AiAgentTasksSection } from "./AiAgentTasksSection";
@@ -21,6 +21,7 @@ import { VehicleOfInterestCard } from "./VehicleOfInterestCard";
 import { DriverLicenseScanDialog, type LicenseAppliedValues } from "./DriverLicenseScanDialog";
 import { CustomerRecordLink } from "./CustomerRecordLink";
 import { LeadHandlersCard } from "./LeadHandlersCard";
+import { StartDealButton } from "./StartDealButton";
 import { LeadShippingCard } from "@/components/transportation/LeadShippingCard";
 
 function timelineItemKind(item: CustomerTimelineItem): WorkspaceActivityItem["kind"] {
@@ -388,13 +389,16 @@ export function LeadDetailsPanel({
       belowSummary={<AiAgentTasksSection key={`${lead?._id || ""}:${lead?.status || ""}`} leadId={lead?._id} />}
       summaryInScroll
       overview={
-        <LeadOverview
-          lead={lead}
-          statusOptions={STATUS_OPTIONS}
-          onStatusChange={onStatusChange}
-          onAssign={assignFromOverview}
-          onPickVehicle={pickVehicle}
-        />
+        <>
+          <LeadOverview
+            lead={lead}
+            statusOptions={STATUS_OPTIONS}
+            onStatusChange={onStatusChange}
+            onAssign={assignFromOverview}
+            onPickVehicle={pickVehicle}
+          />
+          {lead?._id && lead?.status !== NOT_A_LEAD_STATUS ? <StartDealButton key={String(lead._id)} leadId={String(lead._id)} /> : null}
+        </>
       }
       quickActionColumns={actions.length}
       detailsTop={

@@ -26,6 +26,7 @@ export const InstallPrompt = () => {
         pathname?.startsWith("/supraspace") ||
         pathname?.startsWith("/crm/supra-space") ||
         pathname?.startsWith("/crm/conversations") ||
+        pathname?.startsWith("/book/") ||
         (typeof window !== "undefined" && window.location.hostname === SUPRASPACE_SUBDOMAIN);
 
     useEffect(() => {
