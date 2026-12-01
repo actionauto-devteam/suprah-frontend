@@ -16,13 +16,14 @@ import {
   type NextStopLayer,
   type NextStopMapState,
 } from "@/components/driver/driver-next-stop-layer";
-import { describeStopDistance, resolveStopPosition, type StopPosition } from "@/lib/driver-next-stop";
+import { describeRoadDistance, describeStopDistance, routedStopPosition } from "@/lib/driver-next-stop";
+import { useStopPositions } from "@/hooks/useStopPositions";
 import { DriverHeaderClock } from "@/components/driver/DriverHeaderClock";
 import { DriverGpsChip } from "@/components/driver/DriverGpsChip";
 import { nextStopForMap, placeAddressText, placePin } from "@/lib/load-navigation";
 import { LoadRouteSummary } from "@/components/driver-tracker/LoadRoutePanel";
 import { useLoadRoute } from "@/hooks/useLoadRoute";
-import { mapRouteOf } from "@/lib/load-route-lines";
+import { mapRouteOf, shownRoute } from "@/lib/load-route-lines";
 import { addMapCredit, LIVE_MAP_PROVIDER, liveMapStyle, loadLiveMapLibrary } from "@/lib/base-map";
 import { MAP_MESSAGES, logMapProblem } from "@/lib/map-messages";
 import { stopsFollowing } from "@/lib/map-follow";
@@ -743,25 +744,18 @@ export default function DriverDashboardPage() {
     ? `${currentLoadId}:${nextStop.kind}:${nextStopPin ? `${nextStopPin.lat},${nextStopPin.lng}` : nextStopAddress}`
     : null;
   // Positions by stop key: undefined while looking up, null when it can't be placed.
-  const [stopPositions, setStopPositions] = React.useState<Record<string, StopPosition | null>>({});
-  const nextStopPosition = nextStopKey ? stopPositions[nextStopKey] : undefined;
-  const stopLookupsRef = React.useRef(new Map<string, Promise<StopPosition | null>>());
-  React.useEffect(() => {
-    if (!nextStop || !nextStopKey) return;
-    let cancelled = false;
-    let lookup = stopLookupsRef.current.get(nextStopKey);
-    if (!lookup) {
-      lookup = resolveStopPosition(nextStop.place, { getToken, mapboxToken }).catch(() => null);
-      stopLookupsRef.current.set(nextStopKey, lookup);
-    }
-    void lookup.then((position) => {
-      if (cancelled) return;
-      setStopPositions((previous) => (nextStopKey in previous ? previous : { ...previous, [nextStopKey]: position }));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [nextStop, nextStopKey, getToken, mapboxToken]);
+  // Checked again every 10 minutes while the page stays open (2026-12-01).
+  const nextStopLookups = React.useMemo(
+    () => (nextStop && nextStopKey ? [{ key: nextStopKey, place: nextStop.place }] : []),
+    [nextStop, nextStopKey],
+  );
+  const lookedUpStops = useStopPositions(nextStopLookups, getToken, mapboxToken);
+  // The best route shown now (kept a while between updates), for this load.
+  const nextStopRoute = React.useMemo(() => shownRoute(routeState), [routeState]);
+  // Without a dispatcher's pin, the stop goes where the route ends, so the pin
+  // and the end of the line always match (2026-12-01).
+  const routedNextStop = nextStop && !nextStopPin ? routedStopPosition(nextStopRoute, nextStop.kind) : null;
+  const nextStopPosition = nextStopKey ? routedNextStop ?? lookedUpStops[nextStopKey] : undefined;
 
   const nextStopMapState = React.useMemo<NextStopMapState>(() => ({
     stop: nextStop && nextStopKey && nextStopPosition
@@ -1113,7 +1107,10 @@ export default function DriverDashboardPage() {
   }, [lastCoords, mapReady]);
 
 
-  const nextStopDistance = describeStopDistance(
+  // With a road route to this stop, its road distance; otherwise the straight line (2026-12-01).
+  const nextStopDistance = (nextStop && nextStopRoute?.stop === nextStop.kind
+    ? describeRoadDistance(nextStopRoute.distanceMeters)
+    : null) ?? describeStopDistance(
     lastCoords ? { lat: lastCoords.lat, lng: lastCoords.lng } : null,
     nextStopPosition,
   );

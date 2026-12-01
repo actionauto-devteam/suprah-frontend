@@ -287,7 +287,10 @@ export function LoadRouteSummary({ state, audience, variant = "card", className 
                 )}
                 aria-hidden="true"
               />
-              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{incident.description}</span>
+              {/* Where it is (2026-12-01): Amazon gives no exact spot, only that it's on the route ahead. */}
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                {audience === "driver" ? "On your route ahead" : "On the route ahead"}: {incident.description}
+              </span>
             </li>
           ))}
         </ul>
