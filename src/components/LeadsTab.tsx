@@ -1002,7 +1002,7 @@ export function LeadsTab({
   const [conversationMeta, setConversationMeta] = React.useState<Record<string, LeadConversationMeta & { status?: string }>>({});
   const [threadLoadState, setThreadLoadState] = React.useState<Record<string, "loading" | "ready" | "error">>({});
   const [reviewOpen, setReviewOpen] = React.useState(false);
-  const [reviewSummary, setReviewSummary] = React.useState<{ pending: number; canResolve: boolean; intakeMode: IntakeMode } | null>(null);
+  const [reviewSummary, setReviewSummary] = React.useState<{ pending: number; canResolve: boolean; canMerge?: boolean; intakeMode: IntakeMode } | null>(null);
   const [linkLeadOpen, setLinkLeadOpen] = React.useState(false);
   const [mergeLeadOpen, setMergeLeadOpen] = React.useState(false);
   const refreshReviewSummary = React.useCallback(() => {
@@ -4157,7 +4157,7 @@ export function LeadsTab({
                 onAssign={assignWithConfirm}
                 composerBeside={viewportMode !== "narrow"}
                 onMerge={
-                  reviewSummary?.canResolve &&
+                  (reviewSummary?.canMerge || reviewSummary?.canResolve) &&
                   selectedLead &&
                   !selectedLead.combinedInto?.leadId &&
                   selectedLead.intakeIdentity !== "unverified"

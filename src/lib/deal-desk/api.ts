@@ -8,6 +8,7 @@ import type {
   DealScope,
   DealSummary,
   DealDeskSettings,
+  DeclineReason,
   FmPresence,
   Lender,
   Person,
@@ -48,6 +49,7 @@ export const dealDeskApi = {
     request<{ deals: DealSummary[]; total: number; page: number; limit: number }>(`/deals${qs(params)}`, { signal }),
   getDeal: (id: string) => request<DealBundle>(`/deals/${id}`),
   createDeal: (body: DealPayload) => request<{ deal: DealDetail }>('/deals', { body }),
+  startFromLead: (leadId: string) => request<{ deal: DealDetail; reused: boolean; permissions: DealPermissions }>(`/deals/from-lead/${encodeURIComponent(leadId)}`, { body: {} }),
   updateDeal: (id: string, body: DealPayload) => request<{ deal: DealDetail }>(`/deals/${id}`, { method: 'PATCH', body }),
 
   submit: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/submit`, { body: {} }),
@@ -62,6 +64,8 @@ export const dealDeskApi = {
   release: (id: string, reason?: string) => request<{ deal: DealDetail }>(`/deals/${id}/release`, { body: { reason } }),
   changeStage: (id: string, to: 'signed' | 'funded' | 'cancelled' | 'structured', reason?: string) =>
     request<{ deal: DealDetail }>(`/deals/${id}/stage`, { body: { to, reason } }),
+  decline: (id: string, reason: DeclineReason, note?: string) => request<{ deal: DealDetail }>(`/deals/${id}/decline`, { body: { reason, note } }),
+  markSold: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/sold`, { body: {} }),
   revealSsn: (id: string) => request<{ ssn: string }>(`/deals/${id}/reveal-ssn`, { body: {} }),
   assign: (id: string, role: 'fm' | 'reviewer' | 'salesperson', userId: string, note?: string) =>
     request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/assign`, { body: { role, userId, note } }),

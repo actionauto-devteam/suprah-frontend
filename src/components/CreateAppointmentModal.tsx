@@ -161,7 +161,7 @@ function getAppointmentErrorPresentation(error: string): AppointmentErrorPresent
     return {
       title: "Schedule conflict",
       message: message.replace(/^double-booking conflict:\s*/i, ""),
-      hint: "Choose a different start or end time, then try again.",
+      hint: "Choose another time, or book anyway if they can meet both customers.",
     }
   }
 
@@ -209,7 +209,12 @@ export function CreateAppointmentModal({
     if (open) setSalespersonId(initialSalespersonId ? String(initialSalespersonId) : "")
   }, [open, initialSalespersonId])
   const [isSubmitting,    setIsSubmitting]    = React.useState(false)
+  const bookAnywayRef = React.useRef(false)
+  const errorBoxRef = React.useRef<HTMLDivElement>(null)
   const [error,           setError]           = React.useState<string | null>(null)
+  React.useEffect(() => {
+    if (error) errorBoxRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+  }, [error])
   const [pickerModalOpen, setPickerModalOpen] = React.useState(false)  // senior dev: inline vehicle picker
   const { user: currentUser } = useUser()
 
@@ -387,6 +392,8 @@ export function CreateAppointmentModal({
 
   const handleSubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault()
+    const allowDoubleBooking = bookAnywayRef.current
+    bookAnywayRef.current = false
     setIsSubmitting(true)
     setError(null)
 
@@ -436,6 +443,7 @@ export function CreateAppointmentModal({
         // senior dev: multiple vehicle IDs
         vehicleIds:        selectedVehicles.map((v) => v.id),
         ...(resolvedExtraPayload || {}),
+        ...(allowDoubleBooking ? { allowDoubleBooking: true } : {}),
       }
 
       if (formData.isCustomerBooking) {
@@ -525,6 +533,7 @@ export function CreateAppointmentModal({
 
               {errorPresentation && (
                 <div
+                  ref={errorBoxRef}
                   role="alert"
                   aria-live="assertive"
                   className="mb-4 w-full rounded-xl border border-destructive/35 bg-destructive/10 p-4 text-left"
@@ -544,6 +553,22 @@ export function CreateAppointmentModal({
                         <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
                           {errorPresentation.hint}
                         </p>
+                      )}
+                      {errorPresentation.title === "Schedule conflict" && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-3 h-9"
+                          disabled={isSubmitting}
+                          data-testid="book-anyway"
+                          onClick={(event) => {
+                            bookAnywayRef.current = true
+                            event.currentTarget.form?.requestSubmit()
+                          }}
+                        >
+                          Book anyway
+                        </Button>
                       )}
                     </div>
                   </div>
