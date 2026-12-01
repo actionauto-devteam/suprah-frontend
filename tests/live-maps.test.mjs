@@ -80,14 +80,16 @@ test("places come from the server's service; Mapbox isn't asked when the server 
   assert.deepEqual(calls, { server: 1, mapbox: 0 });
 });
 
-test('Mapbox in the browser only when the server has no place service or can not be reached', async () => {
+test('Mapbox in the browser only when the server has no place service; an unreachable server means try again later (2026-12-01)', async () => {
   let { lookupPlacePosition, calls } = lookupWith({ position: null, available: false });
   assert.deepEqual(await lookupPlacePosition('Dallas, TX', options), { lat: 32.78, lng: -96.8 });
   assert.deepEqual(calls, { server: 1, mapbox: 1 });
 
+  // Another map service could put a messy address miles from the route, so
+  // the stop shows no pin and is looked up again instead.
   ({ lookupPlacePosition, calls } = lookupWith(new Error('Network Error')));
-  assert.deepEqual(await lookupPlacePosition('Dallas, TX', options), { lat: 32.78, lng: -96.8 });
-  assert.equal(calls.mapbox, 1);
+  await assert.rejects(lookupPlacePosition('Dallas, TX', options), { name: 'PlaceLookupUnavailableError' });
+  assert.equal(calls.mapbox, 0);
 });
 
 test('the driver maps no longer use Google Maps', () => {
