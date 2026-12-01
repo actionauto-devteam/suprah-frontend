@@ -26,28 +26,49 @@ export async function resolveStopPosition(place: LoadPlace, options: PlaceLookup
 }
 
 /**
+ * The server's place service couldn't answer just now (a network problem, a
+ * busy server). Callers show no pin and try again later, instead of asking
+ * another map service that could put the stop somewhere else (2026-12-01).
+ */
+export class PlaceLookupUnavailableError extends Error {
+  constructor() {
+    super("The place lookup couldn't be reached.");
+    this.name = "PlaceLookupUnavailableError";
+  }
+}
+
+/**
  * Where a US place or address is (2026-11-12): the server's place service
- * first (Amazon Location once it's switched on, Google until then). Mapbox's
- * geocoder in the browser only when the server has no place service set up or
- * can't be reached, so with Amazon on every lookup goes through Amazon.
+ * (Amazon Location once it's switched on, Google until then). Mapbox's
+ * geocoder in the browser only when the server has no place service set up,
+ * so with Amazon on every lookup goes through Amazon. When the server can't be
+ * reached this throws PlaceLookupUnavailableError (2026-12-01): a different
+ * service could place a messy address miles from where the route goes.
  */
 export async function lookupPlacePosition(query: string, options: PlaceLookupOptions): Promise<StopPosition | null> {
   const text = query.trim();
   if (!text) return null;
+  let token: string | null | undefined;
   try {
-    const token = await options.getToken();
-    if (token) {
+    token = await options.getToken();
+  } catch {
+    throw new PlaceLookupUnavailableError();
+  }
+  if (token) {
+    let data: { position?: unknown; available?: unknown } | undefined;
+    try {
       const response = await apiClient.get("/api/driver-tracking/places/lookup", {
         params: { q: text.slice(0, 200) },
         headers: { Authorization: `Bearer ${token}` },
       });
-      const position = validPosition(response.data?.data?.position);
-      if (position) return position;
-      // The server's service answered and found nothing: no second lookup.
-      if (response.data?.data?.available !== false) return null;
+      data = response.data?.data;
+    } catch {
+      throw new PlaceLookupUnavailableError();
     }
-  } catch {
-    // Falls back to Mapbox below.
+    const position = validPosition(data?.position);
+    if (position) return position;
+    // The server's service answered and found nothing: no second lookup.
+    if (data?.available !== false) return null;
   }
 
   const mapboxToken = options.mapboxToken?.trim();
@@ -86,10 +107,32 @@ export function formatShortAge(seconds: number): string {
   return `${Math.round(wholeSeconds / 3600)} h`;
 }
 
-/** "About 12 mi away (straight line)". Road distance needs routing, a later phase. */
+/** "About 12 mi away (straight line)": only when there is no road route. */
 export function describeStopDistance(from: StopPosition | null | undefined, to: StopPosition | null | undefined): string | null {
   if (!from || !to) return null;
   const miles = distanceMiles(from, to);
   if (miles < 0.2) return "Less than 0.2 mi away (straight line)";
   return `About ${miles < 10 ? miles.toFixed(1) : Math.round(miles).toLocaleString("en-US")} mi away (straight line)`;
+}
+
+const METERS_PER_MILE = 1609.344;
+
+/** "About 412 mi by road", from the best route (2026-12-01). */
+export function describeRoadDistance(meters: number | null | undefined): string | null {
+  if (typeof meters !== "number" || !Number.isFinite(meters) || meters < 0) return null;
+  const miles = meters / METERS_PER_MILE;
+  if (miles < 0.2) return "Less than 0.2 mi away by road";
+  return `About ${miles < 10 ? miles.toFixed(1) : Math.round(miles).toLocaleString("en-US")} mi by road`;
+}
+
+/**
+ * Where the best route puts a stop (2026-12-01). For a stop without a saved
+ * map pin, the map pin goes here, so it always sits where the route line ends
+ * instead of where a separate address lookup guessed.
+ */
+export function routedStopPosition(
+  route: { route: { stops?: { pickup?: unknown; delivery?: unknown } } | null } | null | undefined,
+  kind: "pickup" | "delivery",
+): StopPosition | null {
+  return validPosition(route?.route?.stops?.[kind]);
 }

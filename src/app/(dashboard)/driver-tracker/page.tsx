@@ -15,8 +15,9 @@ import {
 } from "@/components/driver-tracker/driver-focus-layer";
 import { useStopPositions } from "@/hooks/useStopPositions";
 import { useLoadRoute } from "@/hooks/useLoadRoute";
-import { mapRouteOf } from "@/lib/load-route-lines";
+import { mapRouteOf, shownRoute } from "@/lib/load-route-lines";
 import { placeAddressText, placePin, type LoadPlace } from "@/lib/load-navigation";
+import { routedStopPosition } from "@/lib/driver-next-stop";
 import type { FollowMode } from "@/components/driver-tracker/DriverTrackerSelectedDriver";
 import { geolocation } from "@/lib/geolocation";
 import { addMapCredit, LIVE_MAP_PROVIDER, liveMapStyle, loadLiveMapLibrary } from "@/lib/base-map";
@@ -2370,13 +2371,15 @@ export default function DriverTrackerPage() {
     if (!selectedDriver) return [];
     return selectedDriver.shipments.flatMap((shipment, index) => {
       const pickedUp = shipment.status === "Picked Up" || shipment.status === "In-Transit";
-      const stops: Array<{ key: string; kind: "pickup" | "delivery"; place: LoadPlace; title: string; next: boolean }> = [];
+      const stops: Array<{ key: string; loadId: string; pinned: boolean; kind: "pickup" | "delivery"; place: LoadPlace; title: string; next: boolean }> = [];
       const add = (kind: "pickup" | "delivery", place: LoadPlace, next: boolean) => {
         const pin = placePin(place);
         const address = placeAddressText(place);
         if (!pin && !address) return;
         stops.push({
           key: `${shipment.id}:${kind}:${pin ? `${pin.lat},${pin.lng}` : address}`,
+          loadId: String(shipment.id),
+          pinned: !!pin,
           kind,
           place,
           next,
@@ -2446,17 +2449,22 @@ export default function DriverTrackerPage() {
     const last = history[history.length - 1];
     const trail = position && last && (last.lat !== position.lat || last.lng !== position.lng) ? [...history, position] : history;
     const accuracy = Number(selectedDriver.accuracy);
+    // Stops of the routed load without a dispatcher's pin go where the route
+    // puts them, so the pin and the end of the line always match (2026-12-01).
+    const routed = position ? shownRoute(selectedRoute) : null;
+    const routedLoadId = routeShipment ? String(routeShipment.id) : null;
     return {
       position,
       accuracyMeters: position && selectedDriver.accuracy != null && Number.isFinite(accuracy) ? accuracy : null,
       trail,
       stops: selectedStops.flatMap((stop) => {
-        const stopPosition = selectedStopPositions[stop.key];
+        const routedPosition = routed && !stop.pinned && stop.loadId === routedLoadId ? routedStopPosition(routed, stop.kind) : null;
+        const stopPosition = routedPosition ?? selectedStopPositions[stop.key];
         return stopPosition ? [{ key: stop.key, kind: stop.kind, position: stopPosition, title: stop.title, next: stop.next }] : [];
       }),
       route: position ? selectedMapRoute : null,
     };
-  }, [selectedDriver, selectedDriverGpsVisible, recentTrail, selectedStops, selectedStopPositions, selectedMapRoute]);
+  }, [selectedDriver, selectedDriverGpsVisible, recentTrail, selectedStops, selectedStopPositions, selectedMapRoute, selectedRoute, routeShipment]);
   const focusLayerRef = React.useRef<DriverFocusLayer | null>(null);
   const driverFocusRef = React.useRef(driverFocus);
   React.useEffect(() => {
