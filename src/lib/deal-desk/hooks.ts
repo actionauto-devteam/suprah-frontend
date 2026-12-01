@@ -114,31 +114,39 @@ export interface DealFilters {
   scope: DealScope;
   q?: string;
   source?: string;
+  /** stock-number prefix, e.g. "L" or "M" */
+  stock?: string;
 }
 
 function matchesScope(d: DealSummary, f: DealFilters, boot: Bootstrap | null): boolean {
   if (f.source && d.source !== f.source) return false;
+  if (f.stock && !(d.stockNumber || '').toUpperCase().startsWith(f.stock.toUpperCase())) return false;
   if (f.q) {
     const q = f.q.toLowerCase();
     const hay = `${d.dealNumber} ${d.customerName} ${d.vehicleLabel}`.toLowerCase();
     if (!hay.includes(q.replace(/^#/, ''))) return false;
   }
+  // Must mirror the server's rules in listDeals — when these were narrower, a deal
+  // that changed stage live (e.g. approved for F&I) vanished from the list.
   const me = boot?.actor.id;
-  const mine = d.salesperson?.id === me;
+  const mine = !!me && [d.salesperson?.id, d.createdBy?.id, d.reviewer?.id, d.financeManager?.id].includes(me);
+  const manual = (boot?.settings.assignmentMode || 'manual') === 'manual';
   switch (f.scope) {
     case 'open':
       return OPEN_STAGES.includes(d.stage) && (boot?.roles.isStaff || mine);
     case 'closed':
       return CLOSED_STAGES.includes(d.stage) && (boot?.roles.isStaff || mine);
     case 'drafts':
-      return d.stage === 'draft' && mine;
+      return d.stage === 'draft' && (d.salesperson?.id === me || d.createdBy?.id === me);
     case 'mine':
       return mine && d.stage !== 'cancelled';
     case 'needs_me': {
       const r = boot?.roles;
       if (d.stage === 'needs_info' && mine) return true;
-      if (r?.isReviewer && (d.stage === 'submitted' || (['picked_up', 'structured'].includes(d.stage) && d.reviewer?.id === me))) return true;
-      if (r?.isFm && ((d.stage === 'offered' && d.offer?.fmId === me) || (d.stage === 'in_fi' && d.financeManager?.id === me))) return true;
+      if (r?.isReviewer && d.stage === 'submitted') return true;
+      if (['picked_up', 'structured', 'ready_for_fi', 'offered'].includes(d.stage) && d.reviewer?.id === me) return true;
+      if ((d.stage === 'offered' && d.offer?.fmId === me) || (d.stage === 'in_fi' && d.financeManager?.id === me)) return true;
+      if (r?.isFm && manual && d.stage === 'ready_for_fi') return true;
       if (r?.isManager && d.escalated && ['ready_for_fi', 'offered'].includes(d.stage)) return true;
       return false;
     }
@@ -155,13 +163,13 @@ export function useDeals(filters: DealFilters) {
   const [flash, setFlash] = useState<Record<string, number>>({});
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
-  const key = `${filters.scope}|${filters.q || ''}|${filters.source || ''}`;
+  const key = `${filters.scope}|${filters.q || ''}|${filters.source || ''}|${filters.stock || ''}`;
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
         setError(null);
-        const res = await dealDeskApi.listDeals({ scope: filters.scope, q: filters.q, source: filters.source, limit: 300 }, signal);
+        const res = await dealDeskApi.listDeals({ scope: filters.scope, q: filters.q, source: filters.source, stock: filters.stock, limit: 300 }, signal);
         setDeals(res.deals);
         setTotal(res.total);
       } catch (e: any) {

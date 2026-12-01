@@ -1,24 +1,27 @@
 'use client';
 
 import * as React from 'react';
-import { UploadCloud, FileText, Image as ImageIcon, Trash2, ExternalLink, CheckCircle2, Circle, Sparkles } from 'lucide-react';
-import { Button, Select, Spinner } from './ui';
-import { dealDeskApi } from '@/lib/deal-desk/api';
-import { documentUrl } from '@/lib/deal-desk/http';
+import { UploadCloud, FileText, Image as ImageIcon, Trash2, Eye, Download, CheckCircle2, Circle, Sparkles, RotateCw, ZoomIn, ZoomOut, AlertTriangle } from 'lucide-react';
+import { Button, Select, Spinner, Modal } from './ui';
+import { dealDeskApi, fetchDocumentBlob } from '@/lib/deal-desk/api';
 import { toast } from '@/lib/deal-desk/hooks';
 import { DOC_LABELS, shortTime, cn } from '@/lib/deal-desk/format';
 import type { DealDetail, DealDocument } from '@/lib/deal-desk/types';
 
 const KINDS = ['four_square', 'credit_app', 'drivers_license', 'proof_income', 'proof_residence', 'insurance', 'trade_title', 'other'];
-const REQUIRED = ['four_square', 'credit_app', 'drivers_license'];
+// The 4-Square is filled in on screen (and printed from the summary PDF), so it isn't required.
+const REQUIRED_FINANCE = ['credit_app', 'drivers_license'];
+const REQUIRED_CASH = ['drivers_license'];
 
 function sizeLabel(b: number) {
   if (b < 1024 * 1024) return `${Math.max(1, Math.round(b / 1024))} KB`;
   return `${(b / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function DocumentsPanel({ dealId, documents, canUpload, canDelete, onChange, compact }: { dealId: string; documents: DealDocument[]; canUpload: boolean; canDelete: boolean; onChange: (d: DealDetail) => void; compact?: boolean }) {
+export function DocumentsPanel({ dealId, documents, canUpload, canDelete, onChange, compact, cash }: { dealId: string; documents: DealDocument[]; canUpload: boolean; canDelete: boolean; onChange: (d: DealDetail) => void; compact?: boolean; cash?: boolean }) {
+  const REQUIRED = cash ? REQUIRED_CASH : REQUIRED_FINANCE;
   const have = new Set(documents.map((d) => d.kind));
+  const [viewing, setViewing] = React.useState<DealDocument | null>(null);
   const firstMissing = REQUIRED.find((k) => !have.has(k)) || 'proof_income';
   const [kind, setKind] = React.useState(firstMissing);
   const [uploads, setUploads] = React.useState<{ name: string; pct: number }[]>([]);
@@ -136,14 +139,14 @@ export function DocumentsPanel({ dealId, documents, canUpload, canDelete, onChan
                     {DOC_LABELS[d.kind] || d.kind}
                     {d.hasExtraction && <Sparkles className="size-3" aria-label="Read by AI" />}
                   </div>
-                  <div className="truncate text-sm">{d.name}</div>
+                  <button type="button" onClick={() => setViewing(d)} className="block max-w-full truncate text-left text-sm hover:text-primary hover:underline">{d.name}</button>
                   <div className="text-[11px] text-muted-foreground">
                     {sizeLabel(d.size)} · {d.uploadedBy?.name || '—'} · {shortTime(d.uploadedAt)}
                   </div>
                 </div>
-                <a href={documentUrl(dealId, d.id)} target="_blank" rel="noopener noreferrer" className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Open">
-                  <ExternalLink className="size-4" />
-                </a>
+                <button type="button" onClick={() => setViewing(d)} className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`View ${d.name}`}>
+                  <Eye className="size-4" />
+                </button>
                 {canDelete && (
                   <button onClick={() => remove(d)} className="rounded-md p-2 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600" aria-label="Remove">
                     <Trash2 className="size-4" />
@@ -154,6 +157,88 @@ export function DocumentsPanel({ dealId, documents, canUpload, canDelete, onChan
           })}
         </ul>
       )}
+      <DocumentViewer dealId={dealId} doc={viewing} onClose={() => setViewing(null)} />
     </div>
+  );
+}
+
+/** In-app viewer: fetches the file with the user's login, shows images and PDFs, offers download. */
+function DocumentViewer({ dealId, doc, onClose }: { dealId: string; doc: DealDocument | null; onClose: () => void }) {
+  const [url, setUrl] = React.useState<string | null>(null);
+  const [err, setErr] = React.useState<string | null>(null);
+  const [zoom, setZoom] = React.useState(1);
+  const [rot, setRot] = React.useState(0);
+  React.useEffect(() => {
+    if (!doc) return;
+    let made: string | null = null;
+    let alive = true;
+    setUrl(null);
+    setErr(null);
+    setZoom(1);
+    setRot(0);
+    fetchDocumentBlob(dealId, doc.id)
+      .then((b) => {
+        if (!alive) return;
+        made = URL.createObjectURL(b.type ? b : new Blob([b], { type: doc.mime }));
+        setUrl(made);
+      })
+      .catch((e) => alive && setErr(e.message));
+    return () => {
+      alive = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [dealId, doc]);
+  if (!doc) return null;
+  // iPhone photos (HEIC) can't be shown by most browsers — offer the download instead
+  const isImg = doc.mime.startsWith('image/') && !/heic|heif/i.test(doc.mime);
+  const isPdf = doc.mime === 'application/pdf';
+  const download = () => {
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = doc.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={DOC_LABELS[doc.kind] || doc.kind}
+      description={doc.name}
+      footer={
+        <>
+          {isImg && (
+            <div className="mr-auto flex items-center gap-1">
+              <Button variant="outline" size="sm" onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))} aria-label="Zoom out" icon={<ZoomOut className="size-4" />} />
+              <Button variant="outline" size="sm" onClick={() => setZoom((z) => Math.min(3, z + 0.25))} aria-label="Zoom in" icon={<ZoomIn className="size-4" />} />
+              <Button variant="outline" size="sm" onClick={() => setRot((r) => (r + 90) % 360)} aria-label="Rotate" icon={<RotateCw className="size-4" />} />
+            </div>
+          )}
+          <Button variant="outline" onClick={onClose}>Close</Button>
+          <Button onClick={download} disabled={!url} icon={<Download className="size-4" />}>Download</Button>
+        </>
+      }
+    >
+      <div className="grid min-h-[50vh] place-items-center overflow-auto rounded-xl bg-muted/40">
+        {err ? (
+          <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-rose-600">
+            <AlertTriangle className="size-6" />
+            {err}
+          </div>
+        ) : !url ? (
+          <Spinner />
+        ) : isImg ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={url} alt={doc.name} className="max-h-[70vh] max-w-full object-contain transition-transform" style={{ transform: `scale(${zoom}) rotate(${rot}deg)` }} />
+        ) : isPdf ? (
+          <iframe src={url} title={doc.name} className="h-[70vh] w-full rounded-lg bg-white" />
+        ) : (
+          <div className="p-8 text-center text-sm text-muted-foreground">This file type can’t be previewed here. Use Download to open it.</div>
+        )}
+      </div>
+    </Modal>
   );
 }

@@ -9,7 +9,7 @@
  */
 import * as React from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, ArrowRight, Check, User, Users, Car, Repeat, ClipboardList, FileStack, Send, Eye, EyeOff, Lock, CircleAlert, CheckCircle2,
   LayoutGrid, Tag, Wallet, CalendarClock, Landmark, Info, Sparkles, Pencil, ClipboardCheck, BadgePercent,
@@ -25,9 +25,12 @@ import type { DealDetail, QuoteResult, RateGuide } from '@/lib/deal-desk/types';
 
 type Addr = { street: string; city: string; state: string; zip: string };
 type FormState = {
-  worksheet: { dealDate: string; salesRepName: string; leadSource: string; appointmentSet?: boolean; walkaroundVideoSent?: boolean; deliveryToday: boolean };
-  customer: { firstName: string; lastName: string; email: string; phone: string; dob: string } & Addr;
-  coBuyer: { present: boolean; firstName: string; lastName: string; phone: string; email: string; grossMonthlyIncome: string } & Addr;
+  worksheet: { dealDate: string; salesRepName: string; leadSource: string; appointmentSet?: boolean; walkaroundVideoSent?: boolean; deliveryToday: boolean; outOfState: boolean };
+  customer: { firstName: string; lastName: string; email: string; phone: string; dob: string; leadId: string } & Addr;
+  coBuyer: {
+    present: boolean; firstName: string; lastName: string; phone: string; email: string; relationship: string;
+    grossMonthlyIncome: string; otherMonthlyIncome: string; employer: string; jobTitle: string; employmentMonths: string;
+  } & Addr;
   vehicle: { vin: string; stockNumber: string; vtrNumber: string; color: string; year: string; make: string; model: string; trim: string; mileage: string; condition: string; price: string; bookValue: string; bookSource: string };
   tradeIn: { present: boolean; vin: string; color: string; year: string; make: string; model: string; trim: string; mileage: string; allowance: string; desiredValue: string; payoff: string; payoffPerDiem: string; payoffGoodThrough: string; lienholder: string };
   fourSquare: {
@@ -55,15 +58,18 @@ function fromDeal(d?: DealDetail | null, defaults?: { taxRate?: number; docFee?:
       appointmentSet: ws.appointmentSet,
       walkaroundVideoSent: ws.walkaroundVideoSent,
       deliveryToday: !!ws.deliveryToday,
+      outOfState: !!ws.outOfState,
     },
     customer: {
       firstName: s(d?.customer.firstName), lastName: s(d?.customer.lastName), email: s(d?.customer.email), phone: s(d?.customer.phone),
       dob: day(d?.customer.dob),
+      leadId: s((d?.customer as any)?.leadId),
       street: s(d?.customer.address?.street), city: s(d?.customer.address?.city), state: s(d?.customer.address?.state), zip: s(d?.customer.address?.zip),
     },
     coBuyer: {
       present: !!d?.coBuyer.present, firstName: s(d?.coBuyer.firstName), lastName: s(d?.coBuyer.lastName), phone: s(d?.coBuyer.phone), email: s(d?.coBuyer.email),
-      grossMonthlyIncome: s(d?.coBuyer.grossMonthlyIncome),
+      grossMonthlyIncome: s(d?.coBuyer.grossMonthlyIncome), otherMonthlyIncome: s(d?.coBuyer.otherMonthlyIncome),
+      employer: s(d?.coBuyer.employer), jobTitle: s(d?.coBuyer.jobTitle), employmentMonths: s(d?.coBuyer.employmentMonths), relationship: s(d?.coBuyer.relationship),
       street: s(d?.coBuyer.address?.street), city: s(d?.coBuyer.address?.city), state: s(d?.coBuyer.address?.state), zip: s(d?.coBuyer.address?.zip),
     },
     vehicle: {
@@ -100,7 +106,7 @@ function toPayload(f: FormState, original?: DealDetail | null): DealPayload {
   const { street: cs, city: cc, state: cst, zip: cz, ...co } = f.coBuyer;
   return {
     worksheet: f.worksheet,
-    customer: { ...cust, dob: cust.dob || undefined, address: { street, city, state, zip } },
+    customer: { ...cust, dob: cust.dob || undefined, leadId: cust.leadId || undefined, address: { street, city, state, zip } },
     coBuyer: { ...co, address: addr({ street: cs, city: cc, state: cst, zip: cz }) },
     vehicle: { ...f.vehicle, condition: f.vehicle.condition || undefined },
     tradeIn: f.tradeIn,
@@ -122,6 +128,12 @@ function toPayload(f: FormState, original?: DealDetail | null): DealPayload {
 
 /* ───────────────────────── steps & checklist ───────────────────────── */
 
+/** Fixed list so lead-source reports group cleanly (edit to match your marketing channels). */
+const LEAD_SOURCES = [
+  'Website', 'Walk-in', 'Phone call', 'Text / SMS', 'Referral', 'Repeat customer', 'Facebook', 'Facebook Marketplace', 'Instagram', 'Google',
+  'CarGurus', 'Autotrader', 'Cars.com', 'KSL', 'TikTok', 'Email campaign', 'Drive-by', 'Other',
+];
+
 const STEPS = [
   { key: 'sheet', label: 'Deal sheet', icon: ClipboardCheck },
   { key: 'vehicles', label: 'Vehicles', icon: Car },
@@ -133,17 +145,22 @@ const STEPS = [
 
 function checklist(f: FormState, docs: { kind: string }[], requireDocs: boolean) {
   const kinds = new Set(docs.map((d) => d.kind));
+  const cash = f.fourSquare.purchaseType === 'cash';
   const items = [
     { ok: !!(f.customer.firstName && f.customer.lastName), label: 'Buyer name', step: 0 },
     { ok: !!(f.customer.phone || f.customer.email), label: 'Buyer phone or email', step: 0 },
     { ok: !!(f.vehicle.vin || (f.vehicle.year && f.vehicle.make && f.vehicle.model)), label: 'Vehicle (VIN or year/make/model)', step: 1 },
     { ok: (toNum(f.fourSquare.salePrice) || toNum(f.vehicle.price) || 0) > 0, label: 'Price', step: 2 },
-    { ok: (toNum(f.creditApp.grossMonthlyIncome) || 0) > 0, label: 'Monthly income', step: 3 },
-    { ok: f.creditApp.consentGranted, label: 'Credit authorization', step: 3 },
   ];
+  if (cash) {
+    // Cash: no credit app or lender documents — only how they're paying.
+    items.push({ ok: !!f.fourSquare.downPaymentMethod, label: 'Payment method', step: 2 });
+  } else {
+    items.push({ ok: (toNum(f.creditApp.grossMonthlyIncome) || 0) > 0, label: 'Monthly income', step: 3 });
+    items.push({ ok: f.creditApp.consentGranted, label: 'Credit authorization', step: 3 });
+  }
   if (requireDocs) {
-    items.push({ ok: kinds.has('four_square'), label: 'Four Square document', step: 4 });
-    items.push({ ok: kinds.has('credit_app'), label: 'Credit application document', step: 4 });
+    if (!cash) items.push({ ok: kinds.has('credit_app'), label: 'Credit application document', step: 4 });
     items.push({ ok: kinds.has('drivers_license'), label: 'Driver’s license', step: 4 });
   }
   return items;
@@ -191,6 +208,7 @@ function useRateGuide(enabled: boolean) {
 
 export function DealForm({ dealId }: { dealId?: string }) {
   const router = useRouter();
+  const params = useSearchParams();
   const { boot } = useBootstrap();
   const [deal, setDeal] = React.useState<DealDetail | null>(null);
   const [form, setForm] = React.useState<FormState | null>(dealId ? null : fromDeal(null));
@@ -227,16 +245,26 @@ export function DealForm({ dealId }: { dealId?: string }) {
   React.useEffect(() => {
     if (dealId || !boot || seeded.current) return;
     seeded.current = true;
+    // Started from a Lead profile: /crm/deal-desk/new?leadId=…&firstName=…&phone=…
+    const p = (k: string) => params.get(k) || '';
+    const fromLead = !!(p('leadId') || p('firstName') || p('phone'));
     setForm((f) =>
       f
         ? {
             ...f,
-            worksheet: { ...f.worksheet, salesRepName: f.worksheet.salesRepName || boot.actor.name },
+            customer: fromLead
+              ? { ...f.customer, leadId: p('leadId'), firstName: p('firstName'), lastName: p('lastName'), phone: p('phone'), email: p('email'), street: p('street'), city: p('city'), state: p('state').toUpperCase().slice(0, 2), zip: p('zip') }
+              : f.customer,
+            vehicle: fromLead && (p('vin') || p('stock') || p('make'))
+              ? { ...f.vehicle, vin: p('vin').toUpperCase(), stockNumber: p('stock'), year: p('year'), make: p('make'), model: p('model'), trim: p('trim') }
+              : f.vehicle,
+            worksheet: { ...f.worksheet, salesRepName: f.worksheet.salesRepName || boot.actor.name, leadSource: f.worksheet.leadSource || p('leadSource') },
             fourSquare: { ...f.fourSquare, taxRate: f.fourSquare.taxRate || String(boot.settings.defaultTaxRate), docFee: f.fourSquare.docFee || String(boot.settings.defaultDocFee) },
           }
         : f,
     );
-  }, [boot, dealId]);
+    if (fromLead) dirty.current = true;
+  }, [boot, dealId, params]);
 
   const set = <K extends Section>(section: K, key: keyof FormState[K], value: unknown) => {
     dirty.current = true;
@@ -271,7 +299,10 @@ export function DealForm({ dealId }: { dealId?: string }) {
     }
   };
 
-  const go = async (to: number) => {
+  const go = async (target: number) => {
+    // cash deals have no credit app — hop over that step in either direction
+    let to = target;
+    if (form?.fourSquare.purchaseType === 'cash' && to === 3) to = target > step ? 4 : 2;
     if (to === step) return;
     if (to > step || dirty.current) {
       const saved = await save();
@@ -316,7 +347,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
     : null;
   const income = f ? (toNum(f.creditApp.grossMonthlyIncome) || 0) + (toNum(f.creditApp.otherMonthlyIncome) || 0) + (f.coBuyer.present ? toNum(f.coBuyer.grossMonthlyIncome) || 0 : 0) : 0;
   const quoteInput =
-    f && base && base.amount > 0
+    f && base && base.amount > 0 && f.fourSquare.purchaseType !== 'cash'
       ? {
           score: toNum(f.creditApp.creditScore),
           vehicleYear: toNum(f.vehicle.year),
@@ -331,7 +362,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
         }
       : null;
   const { quote, loading: quoting } = useQuote(quoteInput && quoteInput.score ? quoteInput : null);
-  const guide = useRateGuide(step === 2);
+  const guide = useRateGuide(step === 2 && f?.fourSquare.purchaseType !== 'cash');
 
   if (loadError) return <div className="mx-auto max-w-3xl p-6"><ErrorBanner message={loadError} /></div>;
   if (!form || !base) return <div className="mx-auto max-w-5xl space-y-4 p-6"><Skeleton className="h-16" /><Skeleton className="h-96" /></div>;
@@ -359,13 +390,22 @@ export function DealForm({ dealId }: { dealId?: string }) {
     [form.customer.firstName, form.customer.lastName].filter(Boolean).join(' '),
     [form.vehicle.year, form.vehicle.make, form.vehicle.model].filter(Boolean).join(' '),
     price ? `${money(price)}` : '',
-    form.creditApp.creditScore ? `Score ${form.creditApp.creditScore}` : '',
+    form.fourSquare.purchaseType === 'cash' ? 'Not needed — cash' : form.creditApp.creditScore ? `Score ${form.creditApp.creditScore}` : '',
     deal?.documents.length ? `${deal.documents.length} file${deal.documents.length === 1 ? '' : 's'}` : '',
     ready ? 'Ready' : `${items.filter((i) => !i.ok).length} to go`,
   ];
-  const canJump = (i: number) => i <= step || !!deal;
-  const prev = step > 0 ? STEPS[step - 1] : null;
-  const next = step < STEPS.length - 1 ? STEPS[step + 1] : null;
+  const cash = form.fourSquare.purchaseType === 'cash';
+  const skipped = (i: number) => cash && i === 3;
+  const canJump = (i: number) => !skipped(i) && (i <= step || !!deal);
+  const prevIdx = skipped(step - 1) ? step - 2 : step - 1;
+  const nextIdx = skipped(step + 1) ? step + 2 : step + 1;
+  const prev = prevIdx >= 0 ? STEPS[prevIdx] : null;
+  const next = nextIdx < STEPS.length ? STEPS[nextIdx] : null;
+  const liveEstimate = boot?.settings.showLiveEstimate !== false;
+  const setDealType = (t: 'cash' | 'finance') => {
+    set('fourSquare', 'purchaseType', t);
+    if (t === 'cash' && step === 3) setStep(2);
+  };
 
   return (
     <div className="mx-auto w-full max-w-6xl px-3 pb-32 sm:px-6">
@@ -387,6 +427,35 @@ export function DealForm({ dealId }: { dealId?: string }) {
         }
       />
 
+      {/* deal type — decides which fields are required */}
+      <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+        <div>
+          <div className="text-sm font-semibold">Deal type</div>
+          <div className="text-xs text-muted-foreground">
+            {cash ? 'Cash: no credit application or lender — just the buyer, vehicle, price and how they’re paying.' : 'Finance: credit application and lender matching are required.'}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted/60 p-1 sm:w-80">
+          {([
+            { v: 'finance', label: 'Finance', icon: Landmark },
+            { v: 'cash', label: 'Cash', icon: Wallet },
+          ] as const).map(({ v, label, icon: Icon }) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setDealType(v)}
+              aria-pressed={(form.fourSquare.purchaseType || 'finance') === v}
+              className={cn(
+                'inline-flex h-10 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition',
+                (form.fourSquare.purchaseType || 'finance') === v ? 'bg-background text-foreground shadow-sm ring-1 ring-border' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <Icon className="size-4" /> {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* stepper — every reachable step is a button */}
       <nav aria-label="Deal steps" className="relative -mx-3 mb-5 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:px-0">
         <ol ref={stepperRef} className="flex gap-1.5 lg:grid lg:grid-cols-6">
@@ -404,7 +473,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   aria-current={active ? 'step' : undefined}
                   className={cn(
                     'group relative flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all',
-                    active ? 'border-primary bg-primary/10 ring-2 ring-primary/20' : canJump(i) ? 'border-border bg-card hover:border-primary/40 hover:bg-primary/5' : 'border-dashed border-border opacity-60',
+                    active ? 'border-primary bg-primary/10 ring-2 ring-primary/20' : skipped(i) ? 'border-dashed border-border opacity-50 line-through decoration-muted-foreground/40' : canJump(i) ? 'border-border bg-card hover:border-primary/40 hover:bg-primary/5' : 'border-dashed border-border opacity-60',
                   )}
                 >
                   <span
@@ -438,14 +507,17 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   <div className="grid gap-4 sm:grid-cols-3">
                     <L label="Date"><Input type="date" value={form.worksheet.dealDate} onChange={(e) => set('worksheet', 'dealDate', e.target.value)} /></L>
                     <L label="Sales rep"><Input value={form.worksheet.salesRepName} onChange={(e) => set('worksheet', 'salesRepName', e.target.value)} /></L>
-                    <L label="Lead source">
-                      <Input list="dd-lead-sources" value={form.worksheet.leadSource} onChange={(e) => set('worksheet', 'leadSource', e.target.value)} placeholder="Website, walk-in, referral…" />
-                      <datalist id="dd-lead-sources">
-                        {['Website', 'Walk-in', 'Phone', 'Referral', 'Facebook', 'Marketplace', 'CarGurus', 'Autotrader', 'Repeat customer', 'Text campaign'].map((x) => <option key={x} value={x} />)}
-                      </datalist>
+                    <L label="Lead source" hint="Used to track which marketing brings buyers in">
+                      <Select value={form.worksheet.leadSource} onChange={(e) => set('worksheet', 'leadSource', e.target.value)}>
+                        <option value="">Choose…</option>
+                        {[...LEAD_SOURCES, ...(form.worksheet.leadSource && !LEAD_SOURCES.includes(form.worksheet.leadSource) ? [form.worksheet.leadSource] : [])].map((x) => (
+                          <option key={x} value={x}>{x}</option>
+                        ))}
+                      </Select>
                     </L>
                     <G label="Appointment set?"><YesNo value={form.worksheet.appointmentSet} onChange={(v) => set('worksheet', 'appointmentSet', v)} /></G>
                     <G label="Walk-around video sent?"><YesNo value={form.worksheet.walkaroundVideoSent} onChange={(v) => set('worksheet', 'walkaroundVideoSent', v)} /></G>
+                    <G label="Out-of-state buyer?"><YesNo value={form.worksheet.outOfState} onChange={(v) => set('worksheet', 'outOfState', v)} /></G>
                   </div>
                 </Group>
 
@@ -468,7 +540,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     <PersonFields
                       value={form.coBuyer}
                       onChange={(k, v) => set('coBuyer', k as keyof FormState['coBuyer'], v)}
-                      extra={<L label="Gross monthly income" hint="Counts toward DTI"><Input prefix="$" inputMode="decimal" value={form.coBuyer.grossMonthlyIncome} onChange={(e) => set('coBuyer', 'grossMonthlyIncome', e.target.value)} /></L>}
+                      extra={<L label="Relationship to buyer"><Input value={form.coBuyer.relationship} onChange={(e) => set('coBuyer', 'relationship', e.target.value)} placeholder="Spouse, parent…" /></L>}
                     />
                   ) : (
                     <p className="text-sm text-muted-foreground">Turn on if someone is co-signing — their income helps the deal.</p>
@@ -590,12 +662,9 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     )}
                   </Quadrant>
 
-                  <Quadrant n={3} title="Down payment" icon={<Wallet className="size-4" />} big={money(toNum(form.fourSquare.downPayment) || 0)}>
+                  <Quadrant n={3} title={cash ? 'Payment' : 'Down payment'} icon={<Wallet className="size-4" />} big={money(toNum(form.fourSquare.downPayment) || 0)}>
                     <div className="grid grid-cols-2 gap-3">
-                      <G label="Cash or finance?" className="col-span-2">
-                        <Chips value={form.fourSquare.purchaseType as 'finance'} onChange={(v) => set('fourSquare', 'purchaseType', v)} options={[{ value: 'finance', label: 'Finance' }, { value: 'cash', label: 'Cash' }]} />
-                      </G>
-                      <L label="Down payment amount"><Input prefix="$" inputMode="decimal" value={form.fourSquare.downPayment} onChange={(e) => set('fourSquare', 'downPayment', e.target.value)} /></L>
+                      <L label={cash ? 'Paid today' : 'Down payment amount'}><Input prefix="$" inputMode="decimal" value={form.fourSquare.downPayment} onChange={(e) => set('fourSquare', 'downPayment', e.target.value)} /></L>
                       <L label="When is it available?"><Input value={form.fourSquare.downPaymentWhen} onChange={(e) => set('fourSquare', 'downPaymentWhen', e.target.value)} placeholder="Today, Friday…" /></L>
                       <G label="Paid by" className="col-span-2">
                         <Chips
@@ -617,6 +686,18 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     </div>
                   </Quadrant>
 
+                  {cash ? (
+                    <Quadrant n={4} title="Balance due" icon={<Wallet className="size-4" />} big={price ? money(est.amount) : '—'}>
+                      <dl className="space-y-1 text-sm">
+                        <Row k="Price + fees + tax" v={money((price || 0) + (toNum(form.fourSquare.docFee) || 0) + (toNum(form.fourSquare.otherFees) || 0) + est.tax)} />
+                        {(toNum(form.fourSquare.backendProducts) || 0) > 0 && <Row k="+ Products" v={money(toNum(form.fourSquare.backendProducts))} />}
+                        {(toNum(form.fourSquare.downPayment) || 0) > 0 && <Row k="− Paid today (down)" v={money(toNum(form.fourSquare.downPayment))} />}
+                        {form.tradeIn.present && <Row k={est.netTrade < 0 ? '+ Trade payoff over value' : '− Trade equity'} v={money(Math.abs(est.netTrade))} />}
+                        <Row k="= Balance due" v={money(est.amount)} strong />
+                      </dl>
+                      <p className="mt-3 text-xs text-muted-foreground">No financing — no credit application or lender needed. Set how they’re paying in box 3.</p>
+                    </Quadrant>
+                  ) : (
                   <Quadrant n={4} title="Monthly payment" icon={<CalendarClock className="size-4" />} big={price ? `${money(est.payment)}/mo` : '—'}>
                     <div className="grid grid-cols-2 gap-3">
                       <L label="Payment the customer wants"><Input prefix="$" inputMode="decimal" value={form.fourSquare.desiredPayment} onChange={(e) => set('fourSquare', 'desiredPayment', e.target.value)} suffix="/mo" /></L>
@@ -651,9 +732,10 @@ export function DealForm({ dealId }: { dealId?: string }) {
                       </div>
                     </div>
                   </Quadrant>
+                  )}
                 </div>
 
-                <PaymentGuide guide={guide} term={term} />
+                {!cash && <PaymentGuide guide={guide} term={term} />}
 
                 <div className={cn('rounded-xl border p-4', form.worksheet.deliveryToday ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-border bg-muted/30')}>
                   <Checkbox
@@ -672,7 +754,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <L label="Employer"><Input value={form.creditApp.employer} onChange={(e) => set('creditApp', 'employer', e.target.value)} /></L>
                     <L label="Job title"><Input value={form.creditApp.jobTitle} onChange={(e) => set('creditApp', 'jobTitle', e.target.value)} /></L>
-                    <L label="Months at job"><Input inputMode="numeric" value={form.creditApp.employmentMonths} onChange={(e) => set('creditApp', 'employmentMonths', e.target.value)} /></L>
+                    <G label="Time at job"><YearsMonths value={form.creditApp.employmentMonths} onChange={(v) => set('creditApp', 'employmentMonths', v)} /></G>
                     <L label="Gross monthly income" required><Input prefix="$" inputMode="decimal" value={form.creditApp.grossMonthlyIncome} onChange={(e) => set('creditApp', 'grossMonthlyIncome', e.target.value)} /></L>
                     <L label="Other monthly income"><Input prefix="$" inputMode="decimal" value={form.creditApp.otherMonthlyIncome} onChange={(e) => set('creditApp', 'otherMonthlyIncome', e.target.value)} /></L>
                     <L label="Monthly debt payments" hint="Cards and loans — not rent/mortgage"><Input prefix="$" inputMode="decimal" value={form.creditApp.monthlyDebt} onChange={(e) => set('creditApp', 'monthlyDebt', e.target.value)} /></L>
@@ -684,9 +766,20 @@ export function DealForm({ dealId }: { dealId?: string }) {
                       <Chips value={form.creditApp.housingStatus as 'rent'} onChange={(v) => set('creditApp', 'housingStatus', v)} options={[{ value: 'rent', label: 'Rent' }, { value: 'own', label: 'Own' }, { value: 'family', label: 'Lives with family' }, { value: 'other', label: 'Other' }]} />
                     </G>
                     <L label="Housing payment"><Input prefix="$" inputMode="decimal" value={form.creditApp.housingPayment} onChange={(e) => set('creditApp', 'housingPayment', e.target.value)} suffix="/mo" /></L>
-                    <L label="Months at address"><Input inputMode="numeric" value={form.creditApp.residenceMonths} onChange={(e) => set('creditApp', 'residenceMonths', e.target.value)} /></L>
+                    <G label="Time at address"><YearsMonths value={form.creditApp.residenceMonths} onChange={(v) => set('creditApp', 'residenceMonths', v)} /></G>
                   </div>
                 </Group>
+                {form.coBuyer.present && (
+                  <Group title={`Co-signer${form.coBuyer.firstName ? ` — ${form.coBuyer.firstName} ${form.coBuyer.lastName}` : ''}`} icon={<Users className="size-4" />}>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <L label="Employer"><Input value={form.coBuyer.employer} onChange={(e) => set('coBuyer', 'employer', e.target.value)} /></L>
+                      <L label="Job title"><Input value={form.coBuyer.jobTitle} onChange={(e) => set('coBuyer', 'jobTitle', e.target.value)} /></L>
+                      <G label="Time at job"><YearsMonths value={form.coBuyer.employmentMonths} onChange={(v) => set('coBuyer', 'employmentMonths', v)} /></G>
+                      <L label="Gross monthly income" hint="Counts toward DTI"><Input prefix="$" inputMode="decimal" value={form.coBuyer.grossMonthlyIncome} onChange={(e) => set('coBuyer', 'grossMonthlyIncome', e.target.value)} /></L>
+                      <L label="Other monthly income"><Input prefix="$" inputMode="decimal" value={form.coBuyer.otherMonthlyIncome} onChange={(e) => set('coBuyer', 'otherMonthlyIncome', e.target.value)} /></L>
+                    </div>
+                  </Group>
+                )}
                 <Group title="Credit" icon={<BadgePercent className="size-4" />}>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <L label="Credit score" hint="Prices every lender instantly"><Input inputMode="numeric" value={form.creditApp.creditScore} onChange={(e) => set('creditApp', 'creditScore', e.target.value.replace(/\D/g, '').slice(0, 3))} /></L>
@@ -721,7 +814,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
             {step === 4 && (
               <>
                 <StepTitle n={5} title="Documents" sub="Photos or PDFs of the signed worksheet, credit app, license and proof of income." />
-                {deal ? <DocumentsPanel dealId={deal.id} documents={deal.documents} canUpload canDelete onChange={setDeal} /> : <div className="text-sm text-muted-foreground">Save the buyer first.</div>}
+                {deal ? <DocumentsPanel dealId={deal.id} documents={deal.documents} canUpload canDelete onChange={setDeal} cash={cash} /> : <div className="text-sm text-muted-foreground">Save the buyer first.</div>}
               </>
             )}
 
@@ -746,11 +839,19 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     `Wants ${form.fourSquare.desiredPayment ? `${money(toNum(form.fourSquare.desiredPayment))}/mo` : '—'} · ${form.fourSquare.desiredTerm} mo`,
                     form.worksheet.deliveryToday ? 'Taking delivery today ✓' : '',
                   ]} />
+                  {cash ? (
+                    <Summary title="Payment" onEdit={() => go(2)} lines={[
+                      `Cash deal · balance due ${money(est.amount)}`,
+                      form.fourSquare.downPaymentMethod ? `Paying by ${form.fourSquare.downPaymentMethod.replace(/_/g, ' ')}` : 'Payment method not set',
+                      form.fourSquare.downPaymentWhen ? `Available ${form.fourSquare.downPaymentWhen}` : '',
+                    ]} />
+                  ) : (
                   <Summary title="Credit" onEdit={() => go(3)} lines={[
                     `Income ${money(income)}/mo${form.creditApp.creditScore ? ` · score ${form.creditApp.creditScore}` : ''}`,
                     form.creditApp.employer,
                     form.creditApp.consentGranted ? 'Credit authorized ✓' : 'Credit NOT authorized',
                   ]} />
+                  )}
                 </div>
                 <div className="rounded-xl border border-border p-4">
                   <Kicker className="mb-2">Before you submit</Kicker>
@@ -773,7 +874,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
           {/* bottom nav: always a way back */}
           <div className="sticky bottom-0 z-10 flex items-center justify-between gap-2 border-t border-border bg-background/90 px-4 py-3 backdrop-blur sm:px-6">
             {prev ? (
-              <Button variant="outline" onClick={() => go(step - 1)} icon={<ArrowLeft className="size-4" />}>
+              <Button variant="outline" onClick={() => go(prevIdx)} icon={<ArrowLeft className="size-4" />}>
                 <span className="sm:hidden">Back</span>
                 <span className="hidden sm:inline">Back to {prev.label}</span>
               </Button>
@@ -781,7 +882,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
               <span />
             )}
             {next ? (
-              <Button onClick={() => go(step + 1)} loading={saving}>
+              <Button onClick={() => go(nextIdx)} loading={saving}>
                 <span className="hidden sm:inline">{deal ? 'Save & go to' : 'Continue to'} {next.label}</span>
                 <span className="sm:hidden">Next: {next.label}</span>
                 <ArrowRight className="size-4" />
@@ -800,16 +901,17 @@ export function DealForm({ dealId }: { dealId?: string }) {
 
         {/* side panel */}
         <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
+          {liveEstimate && (
           <Card className="overflow-hidden">
             <div className="relative p-4">
               <div aria-hidden className="absolute -right-10 -top-10 size-32 rounded-full bg-primary/15 blur-2xl" />
-              <Kicker>Estimated payment</Kicker>
+              <Kicker>{cash ? 'Balance due' : 'Estimated payment'}</Kicker>
               <div className="mt-1 text-3xl font-bold tabular-nums">
-                {price ? money(est.payment) : '—'}
-                <span className="text-sm font-medium text-muted-foreground">/mo</span>
+                {price ? money(cash ? est.amount : est.payment) : '—'}
+                {!cash && <span className="text-sm font-medium text-muted-foreground">/mo</span>}
               </div>
               <div className="text-xs text-muted-foreground">
-                {!price ? 'Add the price to see a payment' : best ? `${best.rate}% for ${best.term} mo · ${best.name}` : `at 7.99% for ${term} mo (placeholder until a score is entered)`}
+                {!price ? 'Add the price to see the numbers' : cash ? 'Cash deal — no financing' : best ? `${best.rate}% for ${best.term} mo · ${best.name}` : `at 7.99% for ${term} mo (placeholder until a score is entered)`}
               </div>
               {price ? (
                 <dl className="mt-3 space-y-1 border-t border-dashed border-border pt-3 text-sm">
@@ -818,14 +920,16 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   {(toNum(form.fourSquare.backendProducts) || 0) > 0 && <Row k="+ Products" v={money(toNum(form.fourSquare.backendProducts))} />}
                   {(toNum(form.fourSquare.downPayment) || 0) > 0 && <Row k="− Down" v={money(toNum(form.fourSquare.downPayment))} />}
                   {form.tradeIn.present && <Row k={est.netTrade < 0 ? '+ Negative equity' : '− Trade equity'} v={money(Math.abs(est.netTrade))} />}
-                  <Row k="= Amount financed" v={money(est.amount)} strong />
-                  <Row k="LTV" v={book ? `${Math.round((est.amount / book) * 1000) / 10}%` : 'add book value'} />
+                  <Row k={cash ? '= Balance due' : '= Amount financed'} v={money(est.amount)} strong />
+                  {!cash && <Row k="LTV" v={book ? `${Math.round((est.amount / book) * 1000) / 10}%` : 'add book value'} />}
                 </dl>
               ) : null}
             </div>
           </Card>
 
-          <LenderPreview quote={quote} loading={quoting} hasScore={!!toNum(form.creditApp.creditScore)} hasPrice={!!price} onAddScore={() => go(3)} />
+          )}
+
+          {liveEstimate && !cash && <LenderPreview quote={quote} loading={quoting} hasScore={!!toNum(form.creditApp.creditScore)} hasPrice={!!price} onAddScore={() => go(3)} />}
 
           <Card className="p-4">
             <div className="flex items-center justify-between">
@@ -1065,6 +1169,24 @@ function Summary({ title, lines, onEdit }: { title: string; lines: (string | und
       {lines.filter(Boolean).map((l, i) => (
         <div key={i} className={cn('truncate text-sm', i > 0 && 'text-muted-foreground')}>{l}</div>
       ))}
+    </div>
+  );
+}
+
+/** Time as years + months, stored as total months (what lenders and the API use). */
+function YearsMonths({ value, onChange }: { value: string; onChange: (months: string) => void }) {
+  const total = toNum(value);
+  const y = total != null ? Math.floor(total / 12) : undefined;
+  const m = total != null ? total % 12 : undefined;
+  const put = (yy?: number, mm?: number) => {
+    if (yy == null && mm == null) return onChange('');
+    onChange(String((yy || 0) * 12 + Math.min(11, mm || 0)));
+  };
+  const num = (v: string) => (v === '' ? undefined : Math.max(0, Math.floor(Number(v.replace(/\D/g, '')) || 0)));
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <Input inputMode="numeric" value={y ?? ''} onChange={(e) => put(num(e.target.value), m)} suffix="yrs" aria-label="Years" placeholder="0" />
+      <Input inputMode="numeric" value={m ?? ''} onChange={(e) => put(y, num(e.target.value))} suffix="mos" aria-label="Months" placeholder="0" />
     </div>
   );
 }

@@ -44,7 +44,7 @@ const qs = (o: Record<string, unknown>) => {
 export const dealDeskApi = {
   bootstrap: () => request<Bootstrap>('/me'),
 
-  listDeals: (params: { scope?: DealScope; stage?: string; source?: string; q?: string; limit?: number; page?: number }, signal?: AbortSignal) =>
+  listDeals: (params: { scope?: DealScope; stage?: string; source?: string; stock?: string; q?: string; limit?: number; page?: number }, signal?: AbortSignal) =>
     request<{ deals: DealSummary[]; total: number; page: number; limit: number }>(`/deals${qs(params)}`, { signal }),
   getDeal: (id: string) => request<DealBundle>(`/deals/${id}`),
   createDeal: (body: DealPayload) => request<{ deal: DealDetail }>('/deals', { body }),
@@ -56,6 +56,7 @@ export const dealDeskApi = {
   analyze: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/analyze`, { body: {} }),
   requestInfo: (id: string, note: string) => request<{ deal: DealDetail }>(`/deals/${id}/request-info`, { body: { note } }),
   approve: (id: string, override = false, note?: string) => request<{ deal: DealDetail }>(`/deals/${id}/approve`, { body: { override, note } }),
+  claim: (id: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/claim`, { body: {} }),
   acceptOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/accept`, { body: {} }),
   declineOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/decline`, { body: {} }),
   release: (id: string, reason?: string) => request<{ deal: DealDetail }>(`/deals/${id}/release`, { body: { reason } }),
@@ -92,6 +93,30 @@ export const dealDeskApi = {
   deleteLender: (id: string) => request<null>(`/lenders/${id}`, { method: 'DELETE' }),
   importPartnerLenders: () => request<{ added: number; updated: number; total: number; lenders: Lender[] }>('/lenders/import-partners', { body: {} }),
 };
+
+/**
+ * Documents are private: the API needs the Bearer token, which a plain
+ * <a href> / new tab can't send (that was the "can't view the license" bug).
+ * So we fetch the file here and hand back a Blob the page can show.
+ */
+export async function fetchDocumentBlob(dealId: string, docId: string): Promise<Blob> {
+  const token = await getDealDeskToken();
+  const res = await fetch(`${apiBase()}${DEAL_DESK_PREFIX}/deals/${dealId}/documents/${docId}`, {
+    credentials: 'include',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    let msg = `Couldn’t open the document (${res.status})`;
+    try {
+      msg = (await res.json())?.message || msg;
+    } catch {
+      /* not json */
+    }
+    throw new DealDeskError(msg, res.status);
+  }
+  return res.blob();
+}
 
 async function downloadSummaryPdf(id: string, dealNumber: number, open: boolean) {
   const token = await getDealDeskToken();

@@ -28,6 +28,10 @@ export interface DealSummary {
   stageEnteredAt: string;
   customerName: string;
   vehicleLabel: string;
+  stockNumber?: string | null;
+  purchaseType?: 'cash' | 'finance';
+  outOfState?: boolean;
+  createdBy?: PersonRef | null;
   salesperson: PersonRef | null;
   reviewer: PersonRef | null;
   financeManager: PersonRef | null;
@@ -97,6 +101,7 @@ export interface Worksheet {
   appointmentSet?: boolean;
   walkaroundVideoSent?: boolean;
   deliveryToday?: boolean;
+  outOfState?: boolean;
 }
 
 export interface Address {
@@ -127,7 +132,20 @@ export interface DealDetail extends DealSummary {
     dob?: string;
     address?: { street?: string; city?: string; state?: string; zip?: string };
   };
-  coBuyer: { present?: boolean; firstName?: string; lastName?: string; phone?: string; email?: string; address?: Address; grossMonthlyIncome?: number };
+  coBuyer: {
+    present?: boolean;
+    firstName?: string;
+    lastName?: string;
+    phone?: string;
+    email?: string;
+    address?: Address;
+    grossMonthlyIncome?: number;
+    otherMonthlyIncome?: number;
+    employer?: string;
+    jobTitle?: string;
+    employmentMonths?: number;
+    relationship?: string;
+  };
   vehicle: {
     vin?: string;
     stockNumber?: string;
@@ -269,6 +287,7 @@ export interface DealPermissions {
   assignSalesperson: boolean;
   selectLender: boolean;
   downloadSummary: boolean;
+  claim: boolean;
 }
 
 export interface Roles {
@@ -289,11 +308,14 @@ export interface Bootstrap {
     defaultTaxRate: number;
     defaultDocFee: number;
     aiEnabled: boolean;
+    assignmentMode?: 'manual' | 'auto';
+    showLiveEstimate?: boolean;
   };
   capabilities: { aiProvider: 'anthropic' | 'openai' | 'none'; piiEncryption: boolean };
   myPresence: { available: boolean; activeDealCount: number } | null;
   consentText: string;
   requiredDocuments: string[];
+  requiredDocumentsCash?: string[];
   documentKinds: string[];
 }
 
@@ -353,6 +375,8 @@ export interface DealDeskSettings {
   maxRateMarkup: number;
   aiEnabled: boolean;
   requireDocsToSubmit: boolean;
+  assignmentMode: 'manual' | 'auto';
+  showLiveEstimate: boolean;
   widget: { enabled: boolean; allowedOrigins: string[]; depositAmount: number; headline?: string; accentColor?: string };
 }
 

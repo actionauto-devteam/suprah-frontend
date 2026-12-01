@@ -52,6 +52,8 @@ export function SettingsView() {
         maxRateMarkup: s.maxRateMarkup,
         aiEnabled: s.aiEnabled,
         requireDocsToSubmit: s.requireDocsToSubmit,
+        assignmentMode: s.assignmentMode || 'manual',
+        showLiveEstimate: s.showLiveEstimate !== false,
         widget: { enabled: s.widget.enabled, allowedOrigins: s.widget.allowedOrigins, depositAmount: s.widget.depositAmount, headline: s.widget.headline || '', accentColor: s.widget.accentColor || '#16a34a' },
       });
       setDirty(false);
@@ -80,15 +82,40 @@ export function SettingsView() {
           <CardHeader icon={<Users className="size-4" />} kicker="Team" title="Who works the Deal Desk" />
           <div className="grid grid-cols-1 gap-5 p-4 sm:p-5">
             <PeoplePicker label="Online sales team (reviewers)" hint="Pick up deals, run the Deal Builder, request info and approve for F&I." people={people} value={s.reviewerIds} onChange={(v) => patch({ reviewerIds: v })} />
-            <PeoplePicker label="Finance Managers" hint="Get the 5-minute offers in rotation." people={people} value={s.financeManagerIds} onChange={(v) => patch({ financeManagerIds: v })} />
+            <PeoplePicker label="Finance Managers" hint="Claim deals that are ready for F&I (or get the 5-minute offers in automatic mode). They can also pick up new deals." people={people} value={s.financeManagerIds} onChange={(v) => patch({ financeManagerIds: v })} />
             <PeoplePicker label="Managers" hint="See everything, get escalations and can approve with override. CRM managers and admins already count." people={people} value={s.managerIds} onChange={(v) => patch({ managerIds: v })} />
           </div>
         </Card>
 
         <Card>
-          <CardHeader icon={<Timer className="size-4" />} kicker="F&I rotation" title="Finance Manager assignment" />
+          <CardHeader icon={<Timer className="size-4" />} kicker="F&I" title="Finance Manager assignment" />
+          <div className="grid grid-cols-1 gap-3 p-4 pb-0 sm:grid-cols-2 sm:p-5 sm:pb-0">
+            {([
+              { v: 'manual', title: 'Manual claim', body: 'Approved deals wait in “Ready for F&I” until a Finance Manager presses Claim. An FM who builds a deal keeps it. Managers can still assign anyone.' },
+              { v: 'auto', title: 'Automatic rotation', body: 'Approved deals are offered to available FMs one at a time, with a time limit to accept before it moves on.' },
+            ] as const).map((o) => (
+              <button
+                key={o.v}
+                type="button"
+                onClick={() => patch({ assignmentMode: o.v })}
+                aria-pressed={(s.assignmentMode || 'manual') === o.v}
+                className={cn(
+                  'rounded-xl border p-4 text-left transition',
+                  (s.assignmentMode || 'manual') === o.v ? 'border-primary bg-primary/5 ring-2 ring-primary/20' : 'border-border hover:border-primary/40',
+                )}
+              >
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  <span className={cn('grid size-4 place-items-center rounded-full border-2', (s.assignmentMode || 'manual') === o.v ? 'border-primary' : 'border-muted-foreground/40')}>
+                    {(s.assignmentMode || 'manual') === o.v && <span className="size-1.5 rounded-full bg-primary" />}
+                  </span>
+                  {o.title}
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">{o.body}</p>
+              </button>
+            ))}
+          </div>
           <div className="grid gap-4 p-4 sm:grid-cols-3 sm:p-5">
-            <Field label="Time to accept" hint="Then the deal moves to the next FM">
+            <Field label="Time to accept" hint={(s.assignmentMode || 'manual') === 'manual' ? 'Only used in automatic rotation' : 'Then the deal moves to the next FM'}>
               <Select value={s.acceptWindowSeconds} onChange={(e) => patch({ acceptWindowSeconds: Number(e.target.value) })}>
                 {[120, 180, 300, 420, 600, 900].map((v) => (
                   <option key={v} value={v}>{v / 60} minutes</option>
@@ -130,7 +157,8 @@ export function SettingsView() {
             <Field label="Max rate markup" hint="Shown as the top of each lender’s rate range"><Input inputMode="decimal" value={s.maxRateMarkup} onChange={(e) => patch({ maxRateMarkup: toNum(e.target.value) ?? 0 })} suffix="%" /></Field>
             <div className="space-y-4 sm:col-span-3">
               <Switch checked={s.aiEnabled} onChange={(v) => patch({ aiEnabled: v })} label="AI document reading" description={boot?.capabilities.aiProvider === 'none' ? 'No AI provider key is configured on the server yet — the rules engine and template summary still work.' : `Provider: ${boot?.capabilities.aiProvider}. Reads Four Squares, credit apps and IDs to fill empty fields.`} />
-              <Switch checked={s.requireDocsToSubmit} onChange={(v) => patch({ requireDocsToSubmit: v })} label="Require documents to submit" description="Four Square, credit application and driver’s license must be uploaded before a deal can be submitted." />
+              <Switch checked={s.requireDocsToSubmit} onChange={(v) => patch({ requireDocsToSubmit: v })} label="Require documents to submit" description="Finance deals need the credit application and driver’s license uploaded; cash deals need only the license. The Four Square is filled in on screen, so no upload is needed." />
+              <Switch checked={s.showLiveEstimate !== false} onChange={(v) => patch({ showLiveEstimate: v })} label="Show live estimate while entering a deal" description="The payment and likely-lenders panel beside the deal form. Turn off if salespeople shouldn’t quote numbers before the desk structures the deal." />
             </div>
           </div>
         </Card>

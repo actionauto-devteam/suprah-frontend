@@ -38,6 +38,7 @@ export function QueueView() {
   const [view, setView] = React.useState<View>('board');
   const [q, setQ] = React.useState('');
   const [source, setSource] = React.useState('');
+  const [stock, setStock] = React.useState('');
   const connected = useSocketConnected();
   const searchRef = React.useRef<HTMLInputElement>(null);
 
@@ -70,7 +71,7 @@ export function QueueView() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const { deals, loading, error, reload, flash, boot } = useDeals({ scope, q, source });
+  const { deals, loading, error, reload, flash, boot } = useDeals({ scope, q, source, stock });
   const [prefs, updatePrefs] = useBoardPrefs();
   const roles = boot?.roles;
   const sla = boot?.settings.sla;
@@ -228,6 +229,18 @@ export function QueueView() {
                   <option value="crm">CRM</option>
                 </select>
 
+                <div className="flex shrink-0 items-center gap-1 rounded-xl border border-black/[0.07] bg-background/40 p-0.5 dark:border-white/[0.08]" title="Stock number starts with">
+                  <span className="hidden pl-2 pr-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground xl:inline">Stock</span>
+                  {[
+                    { v: '', l: 'All' },
+                    { v: 'L', l: 'L' },
+                    { v: 'M', l: 'M' },
+                  ].map((o) => (
+                    <button key={o.v || 'all'} type="button" onClick={() => setStock(o.v)} aria-pressed={stock === o.v} aria-label={o.v ? `Stock numbers starting with ${o.v}` : 'All stock numbers'} className={cn('h-8 min-w-8 rounded-lg px-2 text-xs font-semibold transition', stock === o.v ? 'bg-foreground/10 text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                      {o.l}
+                    </button>
+                  ))}
+                </div>
                 <CustomizeMenu prefs={prefs} update={updatePrefs} />
                 <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-black/[0.07] bg-background/40 p-0.5 dark:border-white/[0.08]">
                   {([
@@ -274,9 +287,9 @@ export function QueueView() {
                 />
               </div>
             ) : showBoard ? (
-              <Board deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer} prefs={prefs} update={updatePrefs} />
+              <Board deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} update={updatePrefs} />
             ) : (
-              <DealList deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer} prefs={prefs} />
+              <DealList deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} />
             )}
           </div>
         </>
@@ -672,7 +685,7 @@ const STAGE_HELP: Partial<Record<DealStage, string>> = {
   processing: 'Deal Builder is pricing lenders',
   needs_info: 'Waiting on the salesperson',
   structured: 'Choose a lender, then approve',
-  ready_for_fi: 'Being offered to the next FM',
+  ready_for_fi: 'Waiting for a Finance Manager',
   offered: '5-minute offer to a Finance Manager',
   in_fi: 'With a Finance Manager now',
 };
@@ -689,9 +702,9 @@ function nextStep(d: DealSummary, meId?: string): string {
     case 'needs_info':
       return `Waiting on ${d.salesperson?.name?.split(' ')[0] || 'salesperson'}`;
     case 'structured':
-      return d.blockingFlags ? `Fix ${d.blockingFlags} blocking item${d.blockingFlags === 1 ? '' : 's'}` : d.selectedLender ? 'Ready to approve' : 'Choose a lender';
+      return d.blockingFlags ? `Fix ${d.blockingFlags} blocking item${d.blockingFlags === 1 ? '' : 's'}` : d.purchaseType === 'cash' || d.selectedLender ? 'Ready to approve' : 'Choose a lender';
     case 'ready_for_fi':
-      return 'Finding a Finance Manager';
+      return 'Ready to claim';
     case 'offered':
       return d.offer?.fmId === meId ? 'Offered to you — accept?' : `Offered to ${d.offer?.fmName?.split(' ')[0] || 'FM'}`;
     case 'in_fi':
@@ -707,11 +720,12 @@ interface BoardProps {
   flash: Record<string, number>;
   meId?: string;
   isReviewer?: boolean;
+  isFm?: boolean;
   prefs: BoardPrefs;
   update: ReturnType<typeof useBoardPrefs>[1];
 }
 
-function Board({ deals, sla, flash, meId, isReviewer, prefs, update }: BoardProps) {
+function Board({ deals, sla, flash, meId, isReviewer, isFm, prefs, update }: BoardProps) {
   const now = useNow();
   const scroller = React.useRef<HTMLDivElement>(null);
   const byStage = React.useMemo(() => {
@@ -751,7 +765,7 @@ function Board({ deals, sla, flash, meId, isReviewer, prefs, update }: BoardProp
 
       {/* phones: one column at a time */}
       <div className="mt-3 md:hidden">
-        <Column stage={activeMobile} {...info(activeMobile)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} prefs={prefs} mobile />
+        <Column stage={activeMobile} {...info(activeMobile)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} mobile />
       </div>
 
       {/* tablet & desktop: full board */}
@@ -760,7 +774,7 @@ function Board({ deals, sla, flash, meId, isReviewer, prefs, update }: BoardProp
           prefs.collapsed.includes(stage) ? (
             <CollapsedColumn key={stage} stage={stage} {...info(stage)} onExpand={() => toggleCollapse(stage)} />
           ) : (
-            <Column key={stage} stage={stage} {...info(stage)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} prefs={prefs} onCollapse={() => toggleCollapse(stage)} />
+            <Column key={stage} stage={stage} {...info(stage)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} onCollapse={() => toggleCollapse(stage)} />
           ),
         )}
       </div>
@@ -836,9 +850,9 @@ function CollapsedColumn({ stage, list, late, onExpand }: { stage: DealStage; li
 }
 
 function Column({
-  stage, list, late, sla, flash, meId, isReviewer, prefs, mobile, onCollapse,
+  stage, list, late, sla, flash, meId, isReviewer, isFm, prefs, mobile, onCollapse,
 }: {
-  stage: DealStage; list: DealSummary[]; late: number; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; prefs: BoardPrefs; mobile?: boolean; onCollapse?: () => void;
+  stage: DealStage; list: DealSummary[]; late: number; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs: BoardPrefs; mobile?: boolean; onCollapse?: () => void;
 }) {
   const m = STAGE_META[stage];
   const [limit, setLimit] = React.useState(25);
@@ -875,7 +889,7 @@ function Column({
       <div className={cn('flex min-h-28 flex-col overflow-y-auto p-3 [scrollbar-width:thin]', prefs.density === 'compact' ? 'gap-1.5' : 'gap-2.5', !mobile && 'max-h-[calc(100dvh-17rem)]')}>
         {shown.length ? (
           <>
-            {shown.map((d) => <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} prefs={prefs} />)}
+            {shown.map((d) => <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} />)}
             {list.length > limit && (
               <button type="button" onClick={() => setLimit((n) => n + 25)} className="rounded-xl border border-dashed border-black/10 py-2 text-xs font-medium text-muted-foreground hover:border-primary/40 hover:text-foreground dark:border-white/10">
                 Show {Math.min(25, list.length - limit)} more · {list.length - limit} hidden
@@ -903,7 +917,7 @@ const ACCENT: Record<string, string> = {
   none: 'before:bg-foreground/15',
 };
 
-function QueueCard({ deal, sla, flashAt, meId, isReviewer, prefs = DEFAULT_PREFS }: { deal: DealSummary; sla?: Record<string, number>; flashAt?: number; meId?: string; isReviewer?: boolean; prefs?: BoardPrefs }) {
+function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT_PREFS }: { deal: DealSummary; sla?: Record<string, number>; flashAt?: number; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs?: BoardPrefs }) {
   const now = useNow();
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
@@ -922,7 +936,9 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, prefs = DEFAULT_PREFS
       ? { label: 'Pick up', icon: <Hand className="size-3.5" />, run: () => dealDeskApi.pickup(deal.id), ok: `You picked up #${deal.dealNumber}`, go: true }
       : offeredToMe
         ? { label: 'Accept', icon: <Check className="size-3.5" />, run: () => dealDeskApi.acceptOffer(deal.id), ok: `Deal #${deal.dealNumber} is yours`, go: true }
-        : null;
+        : deal.stage === 'ready_for_fi' && isFm
+          ? { label: 'Claim', icon: <Hand className="size-3.5" />, run: () => dealDeskApi.claim(deal.id), ok: `Deal #${deal.dealNumber} is yours`, go: true }
+          : null;
   const doQuick = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -962,6 +978,9 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, prefs = DEFAULT_PREFS
             <div className="flex items-center gap-1.5">
               <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
               <SourceBadge source={deal.source} compact />
+              {deal.stockNumber && <span className="rounded bg-foreground/[0.06] px-1 font-mono text-[10px] text-muted-foreground">{deal.stockNumber}</span>}
+              {deal.purchaseType === 'cash' && <span className="rounded bg-sky-500/15 px-1.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">CASH</span>}
+              {deal.outOfState && <span className="rounded bg-amber-500/15 px-1.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300" title="Out-of-state buyer">OOS</span>}
               {deal.escalated && <ShieldAlert className="size-3.5 text-rose-500" aria-label="Escalated" />}
               {deal.blockingFlags > 0 && (
                 <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-500/15 px-1.5 text-[10px] font-semibold text-rose-500" title="Blocking issues">
@@ -1040,12 +1059,12 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, prefs = DEFAULT_PREFS
 
 /* ───────────────────────── list ───────────────────────── */
 
-function DealList({ deals, sla, flash, meId, isReviewer, prefs }: { deals: DealSummary[]; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; prefs: BoardPrefs }) {
+function DealList({ deals, sla, flash, meId, isReviewer, isFm, prefs }: { deals: DealSummary[]; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs: BoardPrefs }) {
   return (
     <>
       <div className="grid gap-2.5 sm:grid-cols-2 md:hidden">
         {deals.map((d) => (
-          <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} prefs={prefs} />
+          <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} />
         ))}
       </div>
       <div className={cn(glass, 'hidden overflow-hidden md:block')}>
@@ -1089,7 +1108,7 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
       className={cn('cursor-pointer border-b border-white/[0.06] transition-colors last:border-0 hover:bg-primary/[0.06] focus-visible:bg-primary/[0.08] focus-visible:outline-none', flashing && 'bg-primary/10')}
     >
       <td className="px-5 py-3">
-        <div className="font-mono text-xs font-semibold">#{d.dealNumber}</div>
+        <div className="font-mono text-xs font-semibold">#{d.dealNumber}{d.stockNumber && <span className="ml-1.5 font-normal text-muted-foreground">{d.stockNumber}</span>}</div>
         <SourceBadge source={d.source} />
       </td>
       <td className="max-w-[18rem] px-3 py-3">
