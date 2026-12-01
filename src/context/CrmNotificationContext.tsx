@@ -15,6 +15,11 @@ interface FetchNotificationsOptions {
     isRead?: boolean;
 }
 
+export interface NotificationTypeScope {
+    types?: string[];
+    excludeTypes?: string[];
+}
+
 interface CrmNotificationContextType {
     notifications: Notification[];
     unreadCount: number;
@@ -23,10 +28,25 @@ interface CrmNotificationContextType {
     error: string | null;
     fetchNotifications: (options?: FetchNotificationsOptions) => Promise<void>;
     markAsRead: (id: string) => Promise<void>;
-    markAllAsRead: () => Promise<void>;
+    markAllAsRead: (scope?: NotificationTypeScope) => Promise<void>;
     deleteNotification: (id: string) => Promise<void>;
-    deleteAllRead: () => Promise<void>;
+    deleteAllRead: (scope?: NotificationTypeScope) => Promise<void>;
 }
+
+const isScoped = (scope?: NotificationTypeScope) =>
+    Boolean(scope?.types?.length || scope?.excludeTypes?.length);
+
+const matchesTypeScope = (notification: Notification, scope?: NotificationTypeScope) => {
+    if (scope?.types?.length) return scope.types.includes(notification.type);
+    if (scope?.excludeTypes?.length) return !scope.excludeTypes.includes(notification.type);
+    return true;
+};
+
+const scopeQuery = (scope?: NotificationTypeScope) => {
+    if (scope?.types?.length) return `?type=${encodeURIComponent(scope.types.join(','))}`;
+    if (scope?.excludeTypes?.length) return `?excludeType=${encodeURIComponent(scope.excludeTypes.join(','))}`;
+    return '';
+};
 
 const CrmNotificationContext = createContext<CrmNotificationContextType | undefined>(undefined);
 
@@ -151,15 +171,16 @@ export function CrmNotificationProvider({ children }: { children: React.ReactNod
         }
     }, [notifications, crmToken]);
 
-    const markAllAsRead = useCallback(async () => {
+    const markAllAsRead = useCallback(async (scope?: NotificationTypeScope) => {
         if (!crmToken) return;
         const snapshot = [...notifications];
         const prevCount = unreadCount;
-        setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
-        setUnreadCount(0);
+        const clearing = notifications.filter(n => !n.isRead && matchesTypeScope(n, scope)).length;
+        setNotifications(prev => prev.map(n => (matchesTypeScope(n, scope) ? { ...n, isRead: true } : n)));
+        setUnreadCount(isScoped(scope) ? Math.max(0, prevCount - clearing) : 0);
 
         try {
-            const res = await fetch(`${API_URL}/api/crm/notifications/read-all`, {
+            const res = await fetch(`${API_URL}/api/crm/notifications/read-all${scopeQuery(scope)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${crmToken}` },
             });
@@ -197,15 +218,16 @@ export function CrmNotificationProvider({ children }: { children: React.ReactNod
         }
     }, [notifications, unreadCount, totalCount, crmToken]);
 
-    const deleteAllRead = useCallback(async () => {
+    const deleteAllRead = useCallback(async (scope?: NotificationTypeScope) => {
         if (!crmToken) return;
         const snapshot = [...notifications];
         const prevCount = unreadCount;
         const prevTotal = totalCount;
-        setNotifications(prev => prev.filter(n => !n.isRead));
+        const clears = (n: Notification) => n.isRead && matchesTypeScope(n, scope);
+        setNotifications(prev => prev.filter(n => !clears(n)));
 
         try {
-            const res = await fetch(`${API_URL}/api/crm/notifications/read/all`, {
+            const res = await fetch(`${API_URL}/api/crm/notifications/read/all${scopeQuery(scope)}`, {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${crmToken}` },
             });
@@ -217,7 +239,7 @@ export function CrmNotificationProvider({ children }: { children: React.ReactNod
             if (typeof deletedCount === 'number') {
                 setTotalCount(Math.max(0, prevTotal - deletedCount));
             } else {
-                const deletedInView = snapshot.length - snapshot.filter(n => !n.isRead).length;
+                const deletedInView = snapshot.filter(clears).length;
                 setTotalCount(Math.max(0, prevTotal - deletedInView));
             }
         } catch {
@@ -314,9 +336,9 @@ export function CrmNotificationProvider({ children }: { children: React.ReactNod
                 reconcile();
             };
 
-            const onReadAll = () => {
-                setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
-                setUnreadCount(0);
+            const onReadAll = (scope?: NotificationTypeScope) => {
+                setNotifications(prev => prev.map(n => (matchesTypeScope(n, scope) ? { ...n, isRead: true } : n)));
+                if (!isScoped(scope)) setUnreadCount(0);
                 reconcile();
             };
 
@@ -326,8 +348,8 @@ export function CrmNotificationProvider({ children }: { children: React.ReactNod
                 reconcile();
             };
 
-            const onDeleteAllRead = () => {
-                setNotifications(prev => prev.filter(n => !n.isRead));
+            const onDeleteAllRead = (scope?: NotificationTypeScope) => {
+                setNotifications(prev => prev.filter(n => !(n.isRead && matchesTypeScope(n, scope))));
                 reconcile();
             };
 
