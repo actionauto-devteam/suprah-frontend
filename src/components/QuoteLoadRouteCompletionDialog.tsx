@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { STATE_ZIP_MAP, US_STATES } from "@/components/create-load/types"
+import { AddressZipCheck } from "@/components/AddressZipCheck"
 import { getQuoteLoadRouteDraft } from "@/types/transportation"
 import type {
   Quote,
@@ -189,6 +190,15 @@ function LocationEditor({
           )}
         </label>
       </div>
+      {/* The ZIP checked against the street address (2026-12-01). */}
+      <AddressZipCheck
+        className="mt-2"
+        address={value.address ?? ""}
+        city={value.city ?? ""}
+        state={value.state ?? ""}
+        zip={value.zip ?? ""}
+        onUseZip={(zip) => onChange({ ...value, zip })}
+      />
     </section>
   )
 }

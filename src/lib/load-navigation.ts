@@ -9,6 +9,8 @@ export type LoadPlace = {
   coordinates?: { lat?: number | null; lng?: number | null } | null;
   /** Google's place ID when the spot is the searched place itself. */
   placeId?: string | null;
+  /** "address" when the server found the spot from the street address (2026-12-01), not a dispatcher's pin. */
+  coordinatesSource?: string | null;
 } | null | undefined;
 
 export type LoadNavigationTarget = {

@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/select";
 import { Vehicle, ShippingQuoteFormData } from "@/types/inventory";
 import { STATE_ZIP_MAP, US_STATES } from "@/components/create-load/types";
+import { AddressZipCheck } from "@/components/AddressZipCheck";
 
 interface ShippingQuoteModalProps {
   open: boolean;
@@ -747,6 +748,14 @@ export function ShippingQuoteModal({
                 )}
               </div>
             </div>
+            {/* The ZIP checked against the street address (2026-12-01). */}
+            <AddressZipCheck
+              address={formData.fromStreetAddress}
+              city={formData.fromCity}
+              state={formData.fromState}
+              zip={formData.fromZip}
+              onUseZip={(zip) => updateField("fromZip", zip)}
+            />
 
 
 
@@ -893,6 +902,14 @@ export function ShippingQuoteModal({
                 )}
               </div>
             </div>
+            {/* The ZIP checked against the street address (2026-12-01). */}
+            <AddressZipCheck
+              address={formData.toStreetAddress}
+              city={formData.toCity}
+              state={formData.toState}
+              zip={formData.zipCode}
+              onUseZip={(zip) => updateField("zipCode", zip)}
+            />
 
 
           </div>

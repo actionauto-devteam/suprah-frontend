@@ -68,6 +68,12 @@ export interface LocationBlock {
   coordinates?: { lat: number; lng: number } | null;
   /** Google's place ID when the spot is the searched place, not moved. */
   placeId?: string;
+  /**
+   * "address" when the server found the spot from the street address
+   * (2026-12-01), not a pin placed with "Pick on map". Shown, never sent:
+   * the server decides it.
+   */
+  coordinatesSource?: "address";
 }
 
 export type VehicleCondition = "Operable" | "Inoperable";

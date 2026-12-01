@@ -122,7 +122,25 @@ function mapLocationFromLoad(loc: any): LocationBlock {
       ? { coordinates: { lat: Number(loc.coordinates.lat), lng: Number(loc.coordinates.lng) } }
       : {}),
     ...(typeof loc.placeId === "string" && loc.placeId ? { placeId: loc.placeId } : {}),
+    // A spot the server found from the street address (2026-12-01), shown as such.
+    ...(loc.coordinatesSource === "address" ? { coordinatesSource: "address" as const } : {}),
   }
+}
+
+/** A copied load finds its own spot from the address (2026-12-01); a dispatcher's pin is copied. */
+function withoutFoundSpot(loc: LocationBlock): LocationBlock {
+  if (loc.coordinatesSource !== "address") return loc
+  const copy = { ...loc }
+  delete copy.coordinates
+  delete copy.coordinatesSource
+  return copy
+}
+
+/** The server decides where a spot came from, so the form never sends it. */
+function withoutSpotSource(loc: LocationBlock): LocationBlock {
+  const copy = { ...loc }
+  delete copy.coordinatesSource
+  return copy
 }
 
 function mapVehiclesFromLoad(vehicles?: any[]): LoadVehicle[] {
@@ -249,14 +267,14 @@ export function LoadFormLayout({
     isEdit
       ? mapLocationFromLoad(initialLoad!.pickupLocation)
       : copySource
-        ? mapLocationFromLoad(copySource.pickupLocation)
+        ? withoutFoundSpot(mapLocationFromLoad(copySource.pickupLocation))
         : emptyLocation(),
   )
   const [delivery, setDelivery] = React.useState<LocationBlock>(() =>
     isEdit
       ? mapLocationFromLoad(initialLoad!.deliveryLocation)
       : copySource
-        ? mapLocationFromLoad(copySource.deliveryLocation)
+        ? withoutFoundSpot(mapLocationFromLoad(copySource.deliveryLocation))
         : emptyLocation(),
   )
   const [vehicles, setVehicles] = React.useState<LoadVehicle[]>(() =>
@@ -483,8 +501,8 @@ const [isApplyingCompatibilityOverride, setIsApplyingCompatibilityOverride] =
     try {
       if (isEdit) {
         await updateLoad(initialLoad!._id, {
-          pickupLocation: pickup as any,
-          deliveryLocation: delivery as any,
+          pickupLocation: withoutSpotSource(pickup) as any,
+          deliveryLocation: withoutSpotSource(delivery) as any,
           vehicles: vehicles.map(({ id: _unused, ...v }) => ({
             ...v,
             year: v.year ? Number(v.year) : undefined,
