@@ -6,11 +6,13 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   AlertCircle,
+  Bell,
   Check,
   CheckCheck,
   ChevronDown,
   ChevronRight,
   Filter,
+  MessageSquare,
   Search,
   Settings,
   Trash2,
@@ -73,6 +75,19 @@ interface NotificationDrawerProps {
 
 const DRAWER_RENDER_LIMIT = 200;
 const OTHER_CRM_GROUP_KEY = 'crm_other';
+const SPACE_GROUP_KEY = 'crm_messages';
+const SPACE_TYPES = ['crm_message'];
+
+type DrawerTab = 'crm' | 'space';
+
+const DRAWER_TABS: Array<{ key: DrawerTab; label: string; icon: typeof Bell }> = [
+  { key: 'crm', label: 'CRM', icon: Bell },
+  { key: 'space', label: 'SupraSpace', icon: MessageSquare },
+];
+
+function isSpaceEntry(entry: DrawerEntry): boolean {
+  return entry.source === 'crm' && SPACE_TYPES.includes(entry.notification.type);
+}
 
 const GENERAL_CATEGORY_META = [
   ...notificationPreferenceCategories.filter((category) => category.key !== 'crm'),
@@ -93,7 +108,7 @@ function buildFilterBranches(): FilterBranch[] {
   }));
 
   const crmGroupLeaves: FilterLeaf[] = [
-    ...CRM_TYPE_GROUPS.map((group) => ({
+    ...CRM_TYPE_GROUPS.filter((group) => group.key !== SPACE_GROUP_KEY).map((group) => ({
       id: `crm:grp:${group.key}`,
       label: group.label,
       source: 'crm' as const,
@@ -414,6 +429,7 @@ function NotificationDrawerBody({
     () => new Set<string>(ALL_LEAF_IDS),
   );
   const [searchQuery, setSearchQuery] = React.useState('');
+  const [tab, setTab] = React.useState<DrawerTab>('crm');
   const [modalNotification, setModalNotification] = React.useState<Notification | null>(null);
   const [modalOpen, setModalOpen] = React.useState(false);
   const [detailsNotification, setDetailsNotification] = React.useState<Notification | null>(null);
@@ -447,13 +463,24 @@ function NotificationDrawerBody({
     );
   }, [general.notifications, crm, crmToken]);
 
+  const showTabs = Boolean(crmToken && crm);
+  const activeTab: DrawerTab = showTabs ? tab : 'crm';
+
+  const tabEntries = React.useMemo(
+    () => entries.filter((entry) => (activeTab === 'space') === isSpaceEntry(entry)),
+    [entries, activeTab],
+  );
+
+  const spaceUnread = entries.filter((entry) => isSpaceEntry(entry) && !entry.notification.isRead).length;
+  const crmTabUnread = entries.filter((entry) => !isSpaceEntry(entry) && !entry.notification.isRead).length;
+
   const filteredEntries = React.useMemo(() => {
-    if (selectedFilters.size === 0) return [];
+    if (activeTab === 'crm' && selectedFilters.size === 0) return [];
 
     const normalizedSearch = searchQuery.trim().toLowerCase();
 
-    return entries.filter((entry) => {
-      const matchesSelectedFilter = FILTER_BRANCHES.some((branch) =>
+    return tabEntries.filter((entry) => {
+      const matchesSelectedFilter = activeTab === 'space' || FILTER_BRANCHES.some((branch) =>
         branch.leaves.some(
           (leaf) => selectedFilters.has(leaf.id) && notificationMatchesLeaf(entry, leaf),
         ),
@@ -478,7 +505,7 @@ function NotificationDrawerBody({
         .toLowerCase()
         .includes(normalizedSearch);
     });
-  }, [entries, selectedFilters, searchQuery]);
+  }, [tabEntries, activeTab, selectedFilters, searchQuery]);
 
   const displayedEntries = filteredEntries.slice(0, DRAWER_RENDER_LIMIT);
 
@@ -491,17 +518,28 @@ function NotificationDrawerBody({
   const anyGeneralSelected = FILTER_BRANCHES[0].leaves.some((leaf) => selectedFilters.has(leaf.id));
   const anyCrmSelected = FILTER_BRANCHES[1].leaves.some((leaf) => selectedFilters.has(leaf.id));
 
+  const tabUnread = !showTabs ? combinedUnread : activeTab === 'space' ? spaceUnread : crmTabUnread;
+  const noSourceSelected = activeTab === 'crm' && !anyGeneralSelected && !anyCrmSelected;
+
   const handleMarkAllAsRead = async () => {
+    if (activeTab === 'space') {
+      if (crm) await crm.markAllAsRead({ types: SPACE_TYPES });
+      return;
+    }
     const jobs: Promise<void>[] = [];
     if (anyGeneralSelected) jobs.push(general.markAllAsRead());
-    if (anyCrmSelected && crmToken && crm) jobs.push(crm.markAllAsRead());
+    if (anyCrmSelected && crmToken && crm) jobs.push(crm.markAllAsRead({ excludeTypes: SPACE_TYPES }));
     await Promise.all(jobs);
   };
 
   const handleClearRead = async () => {
+    if (activeTab === 'space') {
+      if (crm) await crm.deleteAllRead({ types: SPACE_TYPES });
+      return;
+    }
     const jobs: Promise<void>[] = [];
     if (anyGeneralSelected) jobs.push(general.deleteAllRead());
-    if (anyCrmSelected && crmToken && crm) jobs.push(crm.deleteAllRead());
+    if (anyCrmSelected && crmToken && crm) jobs.push(crm.deleteAllRead({ excludeTypes: SPACE_TYPES }));
     await Promise.all(jobs);
   };
 
@@ -546,6 +584,39 @@ function NotificationDrawerBody({
     <>
       <div className="flex h-full min-h-0 flex-col bg-card">
         <div className="shrink-0 border-b border-border/60 bg-card/95 px-4 py-3.5 backdrop-blur-sm">
+          {showTabs && (
+            <div role="tablist" aria-label="Notification type" className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+              {DRAWER_TABS.map((item) => {
+                const Icon = item.icon;
+                const selected = activeTab === item.key;
+                const count = item.key === 'space' ? spaceUnread : crmTabUnread;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => setTab(item.key)}
+                    className={cn(
+                      'flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-semibold transition-colors',
+                      selected
+                        ? 'bg-background text-foreground shadow-sm ring-1 ring-border'
+                        : 'text-foreground/70 hover:bg-background/60 hover:text-foreground',
+                    )}
+                  >
+                    <Icon className="size-4 shrink-0" />
+                    <span className="min-w-0 break-words leading-tight [overflow-wrap:anywhere]">{item.label}</span>
+                    {count > 0 && (
+                      <span className="min-w-5 shrink-0 rounded-full bg-red-600 px-1.5 text-center text-[11px] font-bold leading-5 text-white">
+                        {count > 99 ? '99+' : count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <p className="text-[11px] font-medium text-muted-foreground">
             {combinedUnread > 0
               ? `${combinedUnread} unread notification${combinedUnread === 1 ? '' : 's'}`
@@ -558,8 +629,8 @@ function NotificationDrawerBody({
               size="sm"
               className="h-8 rounded-lg px-2.5 text-[11px] font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground"
               onClick={handleMarkAllAsRead}
-              disabled={combinedUnread === 0 || (!anyGeneralSelected && !anyCrmSelected)}
-              title="Marks all notifications read in the selected notification sources."
+              disabled={tabUnread === 0 || noSourceSelected}
+              title={showTabs ? 'Marks every notification in this tab as read.' : 'Marks all notifications read in the selected notification sources.'}
             >
               <CheckCheck className="mr-1.5 size-3.5" />
               Read all
@@ -569,8 +640,8 @@ function NotificationDrawerBody({
               size="sm"
               className="h-8 rounded-lg px-2.5 text-[11px] font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground"
               onClick={handleClearRead}
-              disabled={!anyGeneralSelected && !anyCrmSelected}
-              title="Clears read notifications in the selected notification sources."
+              disabled={noSourceSelected}
+              title={showTabs ? 'Clears read notifications in this tab.' : 'Clears read notifications in the selected notification sources.'}
             >
               <Trash2 className="mr-1.5 size-3.5" />
               Clear read
@@ -604,11 +675,13 @@ function NotificationDrawerBody({
               </div>
             </div>
 
-            <NotificationFilterMenu
-              selected={selectedFilters}
-              onChange={setSelectedFilters}
-              entries={entries}
-            />
+            {activeTab === 'crm' && (
+              <NotificationFilterMenu
+                selected={selectedFilters}
+                onChange={setSelectedFilters}
+                entries={tabEntries}
+              />
+            )}
           </div>
         </div>
 
@@ -634,13 +707,19 @@ function NotificationDrawerBody({
           ) : filteredEntries.length === 0 ? (
             <div className="flex h-full min-h-48 flex-col items-center justify-center px-6 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-500">
-                <Filter className="size-5" />
+                {activeTab === 'space' ? <MessageSquare className="size-5" /> : <Filter className="size-5" />}
               </div>
-              <p className="mt-3 text-sm font-semibold text-foreground">No matching notifications</p>
+              <p className="mt-3 text-sm font-semibold text-foreground">
+                {activeTab === 'space' && !searchQuery ? 'No SupraSpace messages' : 'No matching notifications'}
+              </p>
               <p className="mt-1 max-w-64 text-xs leading-relaxed text-muted-foreground">
-                {searchQuery
-                  ? 'Try a different search or adjust the notification filters.'
-                  : 'Change the notification filters to show more activity.'}
+                {activeTab === 'space'
+                  ? searchQuery
+                    ? 'Try a different search.'
+                    : 'New SupraSpace messages show up here.'
+                  : searchQuery
+                    ? 'Try a different search or adjust the notification filters.'
+                    : 'Change the notification filters to show more activity.'}
               </p>
             </div>
           ) : (
