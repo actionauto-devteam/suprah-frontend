@@ -14,7 +14,7 @@ import {
   ArrowLeft, Bot, Hand, Undo2, MessageCircleQuestion, Rocket, Check, X, PenLine, BadgeDollarSign, LogOut, Ban, Pencil,
   ShieldAlert, Sparkles, AlertTriangle, Info, CircleAlert, Eye, Lock, User, Users, Car, ClipboardList,
   FileStack, History, MessagesSquare, BarChart3, Repeat, CheckCircle2, Loader2, FileDown, MoreHorizontal, UserPlus,
-  ChevronDown, Landmark, Search, StepBack, Star, Tag, Wallet, CalendarClock, LayoutGrid, ArrowRight, Trash2, Truck,
+  ChevronDown, Landmark, Search, StepBack, Star, Tag, Wallet, CalendarClock, LayoutGrid, ArrowRight, Trash2, Truck, ThumbsDown,
 } from 'lucide-react';
 import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, Skeleton, ErrorBanner, Checkbox, LiveDot, Menu, Input, Segmented } from './ui';
 import { StageBadge, SourceBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill } from './parts';
@@ -22,11 +22,11 @@ import { DocumentsPanel } from './DocumentsPanel';
 import { ThreadPanel } from './ThreadPanel';
 import { useDeal, useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
-import { STEPPER, STAGE_META, money, duration, shortTime, cn } from '@/lib/deal-desk/format';
-import type { DealDetail, DealPermissions, DealStage, LenderMatch, Person } from '@/lib/deal-desk/types';
+import { STEPPER, STAGE_META, DECLINE_REASON_OPTIONS, money, duration, shortTime, cn } from '@/lib/deal-desk/format';
+import type { DealDetail, DealPermissions, DealStage, DeclineReason, LenderMatch, Person } from '@/lib/deal-desk/types';
 
 type Tab = 'overview' | 'numbers' | 'documents' | 'timeline' | 'thread';
-type ModalKind = null | 'info' | 'cancel' | 'delete' | 'release' | 'approve' | 'ssn' | 'assign' | 'back';
+type ModalKind = null | 'info' | 'cancel' | 'decline' | 'sold' | 'delete' | 'release' | 'approve' | 'ssn' | 'assign' | 'back';
 type AssignRole = 'fm' | 'reviewer' | 'salesperson';
 
 const STAGE_NAME: Record<string, string> = {
@@ -127,7 +127,9 @@ export function DealWorkspace({ id }: { id: string }) {
 function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, number>; perms: DealPermissions }) {
   const reached = new Set(deal.stageHistory.map((h) => h.stage));
   const map: Record<string, number> = { submitted: 0, picked_up: 1, processing: 1, needs_info: 1, structured: 2, ready_for_fi: 3, offered: 3, in_fi: 4, signed: 5, funded: 6 };
-  const currentIdx = deal.stage === 'draft' ? -1 : deal.stage === 'cancelled' ? Math.max(...deal.stageHistory.map((h) => map[h.stage] ?? -1)) : map[deal.stage] ?? -1;
+  const sold = deal.stage === 'funded' && deal.closedAs === 'sold';
+  const steps = sold ? STEPPER.filter((s) => reached.has(s.stage)).map((s) => (s.stage === 'funded' ? { ...s, label: 'Sold' } : s)) : STEPPER;
+  const currentIdx = sold ? steps.length - 1 : deal.stage === 'draft' ? -1 : deal.stage === 'cancelled' ? Math.max(...deal.stageHistory.map((h) => map[h.stage] ?? -1)) : map[deal.stage] ?? -1;
   const [pdfBusy, setPdfBusy] = React.useState(false);
   const pdf = async () => {
     setPdfBusy(true);
@@ -152,7 +154,7 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm font-semibold text-muted-foreground">#{deal.dealNumber}</span>
             <SourceBadge source={deal.source} />
-            <StageBadge stage={deal.stage} />
+            <StageBadge stage={deal.stage} closedAs={deal.closedAs} />
             {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : !['signed', 'funded', 'cancelled', 'draft'].includes(deal.stage) && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} showTarget />}
             {deal.escalated && <Pill className="border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"><ShieldAlert className="size-3" />Escalated</Pill>}
             {deal.depositRequested && <Pill className="border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"><BadgeDollarSign className="size-3" />Wants deposit</Pill>}
@@ -192,7 +194,7 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
 
       <div className="-mx-3 mt-4 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0">
         <ol className="flex min-w-max items-center">
-          {STEPPER.map((s, i) => {
+          {steps.map((s, i) => {
             const done = i < currentIdx || (i === currentIdx && deal.stage === 'funded');
             const active = i === currentIdx && deal.stage !== 'cancelled' && deal.stage !== 'funded';
             const entry = [...deal.stageHistory].reverse().find((h) => h.stage === s.stage);
@@ -205,7 +207,7 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
                   <span className={cn('whitespace-nowrap text-[11px] font-medium', active ? 'text-foreground' : 'text-muted-foreground')}>{s.label}</span>
                   <span className="h-3 font-mono text-[9.5px] text-muted-foreground">{entry?.durationMs != null ? duration(entry.durationMs) : reached.has(s.stage) && active ? 'now' : ''}</span>
                 </div>
-                {i < STEPPER.length - 1 && <span className={cn('mb-7 h-0.5 w-8 rounded sm:w-14', i < currentIdx ? 'bg-primary' : 'bg-border')} />}
+                {i < steps.length - 1 && <span className={cn('mb-7 h-0.5 w-8 rounded sm:w-14', i < currentIdx ? 'bg-primary' : 'bg-border')} />}
               </li>
             );
           })}
@@ -363,17 +365,18 @@ function NextStep({
     case 'funded':
       tone = 'emerald';
       icon = <BadgeDollarSign className="size-5" />;
-      title = 'Funded 🎉';
-      body = 'This deal is complete.';
+      title = deal.closedAs === 'sold' ? 'Sold 🎉' : 'Funded 🎉';
+      body = deal.closedAs === 'sold' ? 'This cash deal is complete.' : 'This deal is complete.';
       break;
     case 'cancelled':
       tone = 'rose';
-      icon = <Ban className="size-5" />;
-      title = 'Cancelled';
+      icon = deal.closedAs === 'declined' ? <ThumbsDown className="size-5" /> : <Ban className="size-5" />;
+      title = deal.closedAs === 'declined' ? 'Declined' : 'Cancelled';
       body = deal.cancelReason || '';
       break;
   }
   if (!title) return null;
+  if (perms.markSold) main.push({ key: 'sold', label: 'Mark sold', icon: <BadgeDollarSign className="size-4" />, variant: 'success', onClick: () => openModal('sold') });
 
   /* everything else → More */
   const more: Parameters<typeof Menu>[0]['items'] = [];
@@ -401,8 +404,10 @@ function NextStep({
   if (perms.returnToQueue) more.push({ label: 'Put back in queue', icon: <Undo2 />, onClick: () => run({ key: 'return', label: '', icon: null, run: () => dealDeskApi.returnToQueue(deal.id), ok: 'Back in the queue' }) });
   if (perms.release) more.push({ label: 'Release to F&I queue', icon: <LogOut />, onClick: () => openModal('release') });
   if (perms.revealSsn) more.push({ label: 'View SSN', icon: <Eye />, hint: 'Logged', onClick: () => openModal('ssn') });
-  if (perms.deleteDraft) more.push('divider', { label: 'Delete draft', icon: <Trash2 />, tone: 'danger', hint: 'Removes it and its documents', onClick: () => openModal('delete') });
-  else if (perms.cancel) more.push('divider', { label: 'Cancel deal', icon: <Ban />, tone: 'danger', onClick: () => openModal('cancel') });
+  if (perms.decline || perms.cancel || perms.deleteDraft) more.push('divider');
+  if (perms.decline) more.push({ label: 'Close as declined', icon: <ThumbsDown />, hint: 'Credit, income or the customer said no', tone: 'danger', onClick: () => openModal('decline') });
+  if (perms.deleteDraft) more.push({ label: 'Delete draft', icon: <Trash2 />, tone: 'danger', hint: 'Removes it and its documents', onClick: () => openModal('delete') });
+  else if (perms.cancel) more.push({ label: 'Cancel deal', icon: <Ban />, tone: 'danger', onClick: () => openModal('cancel') });
   while (more.length && more[0] === 'divider') more.shift();
 
   const toneCls = {
@@ -446,10 +451,12 @@ function NextStep({
             ),
           )}
           {more.length > 0 && (
-            <Menu
-              trigger={<Button size="lg" variant="outline" icon={<MoreHorizontal className="size-4" />} loading={!!busy && !main.some((m) => m.key === busy)}>More</Button>}
-              items={more}
-            />
+            <div className="max-md:ml-auto">
+              <Menu
+                trigger={<Button size="lg" variant="outline" icon={<MoreHorizontal className="size-4" />} loading={!!busy && !main.some((m) => m.key === busy)}>More</Button>}
+                items={more}
+              />
+            </div>
           )}
         </div>
       </div>
@@ -469,12 +476,15 @@ function DealModals({
   const [note, setNote] = React.useState('');
   const [override, setOverride] = React.useState(false);
   const [ssn, setSsn] = React.useState<string | null>(null);
+  const [declineReason, setDeclineReason] = React.useState<DeclineReason | null>(null);
   const close = () => {
     setModal(null);
     setNote('');
     setOverride(false);
     setSsn(null);
+    setDeclineReason(null);
   };
+  const declineReady = !!declineReason && (declineReason !== 'other' || note.trim().length >= 3);
   const run = async (key: string, fn: () => Promise<{ deal: DealDetail }>, success?: string) => {
     setBusy(key);
     try {
@@ -525,6 +535,37 @@ function DealModals({
         footer={<><Button variant="outline" onClick={close}>Keep draft</Button><Button variant="danger" loading={busy === 'delete'} icon={<Trash2 className="size-4" />} onClick={async () => { setBusy('delete'); try { await dealDeskApi.deleteDraft(deal.id); toast({ title: `Draft #${deal.dealNumber} deleted`, tone: 'success' }, 3000); window.location.href = '/crm/deal-desk'; } catch (e: any) { toast({ title: 'Couldn’t delete the draft', body: e.message, tone: 'error' }); setBusy(null); } }}>Delete draft</Button></>}
       >
         <p className="text-sm text-muted-foreground">{deal.customer?.firstName || deal.customer?.lastName ? `${deal.customer?.firstName || ''} ${deal.customer?.lastName || ''}`.trim() : 'This customer'} won’t appear in Drafts anymore.</p>
+      </Modal>
+
+      <Modal open={modal === 'decline'} onClose={close} title={`Close deal #${deal.dealNumber} as declined?`} description="Use this when the deal can’t go through. It closes the deal for everyone and stays in history." footer={<><Button variant="outline" onClick={close}>Keep deal</Button><Button variant="danger" loading={busy === 'decline'} disabled={!declineReady} icon={<ThumbsDown className="size-4" />} onClick={() => declineReason && run('decline', () => dealDeskApi.decline(deal.id, declineReason, note.trim() || undefined), 'Deal closed as declined')}>Close as declined</Button></>}>
+        <div role="radiogroup" aria-label="Why was it declined?" className="mb-3 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          {DECLINE_REASON_OPTIONS.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={declineReason === o.value}
+              onClick={() => setDeclineReason(o.value)}
+              className={cn('flex min-h-11 items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm transition-colors', declineReason === o.value ? 'border-rose-500/50 bg-rose-500/10 font-semibold text-rose-700 dark:text-rose-300' : 'border-border hover:border-rose-500/30 hover:bg-rose-500/5')}
+            >
+              <span className={cn('grid size-4 shrink-0 place-items-center rounded-full border', declineReason === o.value ? 'border-rose-500' : 'border-muted-foreground/50')}>
+                {declineReason === o.value && <span className="size-2 rounded-full bg-rose-500" />}
+              </span>
+              {o.label}
+            </button>
+          ))}
+        </div>
+        <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder={declineReason === 'other' ? 'What happened? (needed for Other)' : 'Add a note (optional)'} rows={3} />
+      </Modal>
+
+      <Modal open={modal === 'sold'} onClose={close} title={`Mark deal #${deal.dealNumber} sold?`} description="This closes the cash deal and takes it off the queue. It stays in history." size="sm" footer={<><Button variant="outline" onClick={close}>Not yet</Button><Button variant="success" loading={busy === 'sold'} icon={<BadgeDollarSign className="size-4" />} onClick={() => run('sold', () => dealDeskApi.markSold(deal.id), 'Deal marked sold')}>Mark sold</Button></>}>
+        <p className="text-sm text-muted-foreground">
+          <b className="font-semibold text-foreground">{deal.customerName}</b>
+          {deal.vehicleLabel ? ` · ${deal.vehicleLabel}` : ''}
+          {(deal.fourSquare.salePrice || deal.vehicle.price) ? ` · ${money(deal.fourSquare.salePrice || deal.vehicle.price)}` : ''}
+        </p>
+        {deal.stage === 'offered' && <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The current offer to {deal.offer?.fmName || 'the Finance Manager'} is withdrawn.</p>}
+        {deal.stage === 'in_fi' && deal.financeManager?.name && <p className="mt-3 rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">{deal.financeManager.name} gets credit for this sale.</p>}
       </Modal>
 
       <Modal open={modal === 'release'} onClose={close} title="Release back to the F&I queue?" description="It goes back into the 5-minute rotation for the next Finance Manager." footer={<><Button variant="outline" onClick={close}>Keep it</Button><Button loading={busy === 'release'} onClick={() => run('release', () => dealDeskApi.release(deal.id, note.trim() || undefined), 'Released to the F&I queue')}>Release</Button></>}>
@@ -1085,6 +1126,8 @@ const EVENT_LABEL: Record<string, string> = {
   signed: 'Signed',
   funded: 'Funded',
   cancelled: 'Cancelled',
+  declined: 'Closed as declined',
+  sold: 'Marked sold',
   structured: 'Pulled back from F&I',
   document_uploaded: 'Document uploaded',
   document_viewed: 'Document viewed',
@@ -1148,6 +1191,7 @@ function Timeline({ deal, events, sla }: { deal: DealDetail; events: { id: strin
                 {(e.action.startsWith('reassigned') && e.meta?.toName) ? <span className="text-muted-foreground"> → {String(e.meta.toName)}</span> : null}
                 {e.action === 'lender_selected' && e.meta?.lender ? <span className="text-muted-foreground"> · {String(e.meta.lender)} {String(e.meta.rate ?? '')}%</span> : null}
                 {e.action === 'stepped_back' && e.meta?.reason ? <span className="text-muted-foreground"> · {String(e.meta.reason)}</span> : null}
+                {e.action === 'declined' && e.meta?.reason ? <span className="text-muted-foreground"> · {DECLINE_REASON_OPTIONS.find((o) => o.value === e.meta?.reason)?.label || String(e.meta.reason)}</span> : null}
               </span>
               <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{shortTime(e.createdAt)}</span>
             </li>
