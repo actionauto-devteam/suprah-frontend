@@ -46,6 +46,7 @@ export interface CommCall {
   customerName?: string;
   lineLabel?: string;
   clientCallId?: string;
+  abandonedAt?: string | null;
   createdAt: string;
 }
 
@@ -128,6 +129,8 @@ const CALL_ENDED_NOTICES: Record<string, string> = {
   completed: "The call ended.",
   ringing: "The call couldn't connect to your browser, so it is ringing for your teammates again.",
 };
+
+const CALLER_LEFT_NOTICE = "The caller hung up before you were connected.";
 
 function emitChange() {
   listeners.forEach((l) => l());
@@ -235,7 +238,7 @@ export const commActions = {
       !staleRing
     ) {
       activeCall = null;
-      callNotice = CALL_ENDED_NOTICES[call.status];
+      callNotice = call.status === "missed" && call.abandonedAt ? CALLER_LEFT_NOTICE : CALL_ENDED_NOTICES[call.status];
     }
 
     setState({ incomingCalls: incoming, callsByCustomer, activeCall, callNotice });

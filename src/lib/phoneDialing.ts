@@ -15,6 +15,19 @@ export const DIAL_KEYS: Array<{ digit: string; letters?: string }> = [
 
 export const last10 = (phone: string) => (phone || "").replace(/\D/g, "").slice(-10);
 
+export const toDialable = (raw: string) => {
+  const text = (raw || "").trim();
+  if (/[*#a-z]/i.test(text)) return "";
+  const digits = text.replace(/\D/g, "");
+  if (text.startsWith("+")) {
+    if (digits.startsWith("1")) return digits.length === 11 ? `+${digits}` : "";
+    return digits.length >= 10 && digits.length <= 15 ? `+${digits}` : "";
+  }
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
+  return "";
+};
+
 export const toE164 = (raw: string) => {
   const digits = (raw || "").replace(/[^\d+]/g, "");
   if (digits.startsWith("+")) return digits;

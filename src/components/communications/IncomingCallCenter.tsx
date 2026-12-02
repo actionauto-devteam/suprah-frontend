@@ -107,7 +107,7 @@ function CallWindow({ call, screenOn, onHangup, onMute, onHold, onDigit }: { cal
             End call
           </button>
         </div>
-        <CallMicrophoneControl variant="dark" autoStart muted={Boolean(call.muted)} />
+        {!touch && <CallMicrophoneControl variant="dark" autoStart muted={Boolean(call.muted)} />}
         {touch && (
           <p role="note" className="mt-3 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-snug text-amber-200" data-testid="call-keep-open">
             Keep Suprah open until the call ends. Switching apps or locking your phone can cut the call.
@@ -175,7 +175,7 @@ export default function IncomingCallCenter() {
       setClaimError(
         err?.userMessage ||
           (code === 409
-            ? "Another teammate answered this call."
+            ? err?.response?.data?.message || "Another teammate answered this call."
             : err?.response?.data?.message || "Couldn't answer the call.")
       );
       setTimeout(() => setClaimError(null), 6000);

@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { formatSmsRecipient } from "@/lib/api/leadComposer";
 import { useCommStore } from "@/lib/communicationStore";
 import { useTelnyxRTC } from "@/hooks/useTelnyxRTC";
-import { DIAL_KEYS, last10, toE164 } from "@/lib/phoneDialing";
+import { DIAL_KEYS, last10, toDialable } from "@/lib/phoneDialing";
 import { CallMicrophoneControl } from "./CallMicrophoneControl";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/providers/AuthProvider";
@@ -40,8 +40,16 @@ export function DialPadDialog({ open, onOpenChange, phone = "", name, leadId }: 
     setFirstName("");
   }, [open, phone]);
 
-  const target = toE164(number);
+  const target = toDialable(number);
   const sameAsLead = Boolean(leadId) && last10(number) === last10(phone);
+  const prefilled = number === (formatSmsRecipient(phone) || phone);
+  const numberHint = !number.trim() || target
+    ? ""
+    : /[a-z*#,;]/i.test(number)
+      ? "Remove any letters, extension, * or # from the number, then press Call."
+      : prefilled || number.replace(/\D/g, "").length >= 10
+        ? "Enter the full phone number with the area code."
+        : "";
 
   const leadForNumber = async (e164: string): Promise<{ id: string; existing: boolean }> => {
     const headers = { Authorization: `Bearer ${await getToken()}` };
@@ -112,6 +120,7 @@ export function DialPadDialog({ open, onOpenChange, phone = "", name, leadId }: 
             </button>
           )}
         </div>
+        {numberHint && <p role="status" className="-mt-1 text-center text-xs text-amber-700 dark:text-amber-400">{numberHint}</p>}
         <div className="mx-auto grid w-fit grid-cols-3 gap-2">
           {DIAL_KEYS.map((key) => (
             <button

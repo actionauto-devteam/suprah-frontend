@@ -7,9 +7,17 @@ import { apiClient } from "@/lib/api-client";
 import { fmtShortDateTimeMDT } from "@/lib/timezone";
 import { commActions, getCommState } from "@/lib/communicationStore";
 import { MICROPHONE_PROBLEM_MESSAGES, microphoneProblem, openMicrophone, rememberMicrophone, savedMicrophoneId } from "@/lib/callMicrophone";
+import { toDialable } from "@/lib/phoneDialing";
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+const CALL_LOG_PATH = "/api/crm/communications/calls/log";
 const READY_TIMEOUT_MS = 12_000;
 const ANSWER_WINDOW_MS = 25_000;
+const ANSWERED_RETRIES = 2;
+const ANSWERED_RETRY_MS = 1_500;
+const REPORT_RETRY_MS = 2_000;
+const START_RETRY_MS = 800;
+const NETWORK_STATES = ["trying", "recovering", "early", "ringing", "answering", "active", "held"];
 const CLIENT_MAX_AGE_MS = 23 * 60 * 60 * 1000;
 const SLOT_COUNT = 6;
 const BROWSER_ID_KEY = "suprah-phone-browser-id";
@@ -25,7 +33,7 @@ let refuseInvitesUntil = 0;
 let remoteAudioEl: HTMLAudioElement | null = null;
 let tabSlot: Promise<number> | null = null;
 let copiedSessionCleared = false;
-let answerReport: { callLogId: string; revision?: number | null; active: boolean; sent: boolean } | null = null;
+let answerReport: { callLogId: string; revision?: number | null; active: boolean; sent: boolean; sending?: boolean } | null = null;
 let dialing = false;
 let abandonedAnswer: string | null = null;
 
@@ -104,22 +112,108 @@ function clearCopiedSession() {
   }
 }
 
-async function reportCall(body: Record<string, any>) {
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function reportCall(body: Record<string, unknown>, retry = true): Promise<unknown> {
   try {
-    const response = await apiClient.post("/api/crm/communications/calls/log", body);
+    const response = await apiClient.post(CALL_LOG_PATH, body);
     return response.data?.data;
   } catch {
-    /* history logging must never break the call itself */
+    if (!retry) return undefined;
+    await wait(REPORT_RETRY_MS);
+    return reportCall(body, false);
   }
 }
 
-function reportAnswered() {
+function impersonatedOrg(): string {
+  try {
+    return window.localStorage.getItem("admin_impersonate_org_id") || "";
+  } catch {
+    return "";
+  }
+}
+
+function sendEndOnUnload(body: Record<string, unknown>) {
+  try {
+    const token = (window as unknown as { __AUTH_TOKEN__?: string }).__AUTH_TOKEN__;
+    const org = impersonatedOrg();
+    void fetch(`${API_URL}${CALL_LOG_PATH}`, {
+      method: "POST",
+      keepalive: true,
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(org ? { "x-impersonate-org-id": org } : {}),
+      },
+      body: JSON.stringify(body),
+    }).catch(() => undefined);
+  } catch {
+    return;
+  }
+}
+
+function endReport(
+  call: { cause?: unknown; sipCode?: unknown; __localHangup?: boolean; __activeAt?: number },
+  clientCallId: string,
+  extra: Record<string, unknown> = {}
+) {
+  return {
+    clientCallId,
+    event: "end",
+    hangupCause: call.cause,
+    ...(Number.isFinite(Number(call.sipCode)) ? { sipCode: Number(call.sipCode) } : {}),
+    ...(call.__localHangup ? { localHangup: true } : {}),
+    ...(call.__activeAt ? { talkMs: Math.max(0, Date.now() - call.__activeAt) } : {}),
+    ...extra,
+  };
+}
+
+let unloadReportInstalled = false;
+
+function reportPageClose(event?: Event) {
+  const call = currentCall;
+  if (!call) return;
+  const ccid = call.__clientCallId;
+  if (ccid && !call.__reportedEnd) {
+    call.__reportedEnd = true;
+    call.__localHangup = true;
+    sendEndOnUnload(endReport(call, ccid, { hangupCause: "page-closed" }));
+  }
+  if (event?.type !== "pagehide") return;
+  try {
+    call.__localHangup = true;
+    void Promise.resolve(call.hangup()).catch(() => undefined);
+  } catch {
+    return;
+  }
+}
+
+function installUnloadReport() {
+  if (unloadReportInstalled || typeof window === "undefined") return;
+  unloadReportInstalled = true;
+  window.addEventListener("beforeunload", reportPageClose, true);
+  window.addEventListener("pagehide", reportPageClose, true);
+}
+
+function reportAnswered(retry = 0) {
   const report = answerReport;
   if (!report || report.sent || !report.active || report.revision === undefined) return;
-  report.sent = true;
+  if (report.sending && retry === 0) return;
+  report.sending = true;
   void apiClient
     .post(`/api/crm/communications/calls/${report.callLogId}/answered`, report.revision === null ? {} : { revision: report.revision })
-    .catch(() => undefined);
+    .then(() => {
+      report.sent = true;
+      report.sending = false;
+    })
+    .catch(() => {
+      if (answerReport !== report || retry >= ANSWERED_RETRIES) {
+        report.sending = false;
+        return;
+      }
+      setTimeout(() => reportAnswered(retry + 1), ANSWERED_RETRY_MS);
+    });
 }
 
 interface LoggedCall {
@@ -132,16 +226,25 @@ interface LoggedCall {
   correlation?: Record<string, unknown>;
 }
 
-async function startCallLog(body: Record<string, unknown>): Promise<LoggedCall | undefined> {
-  try {
-    const response = await apiClient.post("/api/crm/communications/calls/log", body);
-    return response.data?.data;
-  } catch (err) {
-    const failure = (err as { response?: { status?: number; data?: { message?: string } } })?.response;
-    if (failure?.status === 403 || failure?.status === 503) {
-      throw softphoneError("CALL_NOT_ALLOWED", failure.data?.message || "This call can't be placed right now.");
+async function startCallLog(body: Record<string, unknown>): Promise<LoggedCall> {
+  for (let attempt = 0; ; attempt += 1) {
+    let failure: { status?: number; data?: { message?: string } } | undefined;
+    try {
+      const response = await apiClient.post(CALL_LOG_PATH, body);
+      const logged: LoggedCall | undefined = response.data?.data;
+      if (logged?.call?._id) return logged;
+      failure = { status: 500 };
+    } catch (err) {
+      failure = (err as { response?: { status?: number; data?: { message?: string } } })?.response;
+      if (failure?.status === 403 || failure?.status === 503) {
+        throw softphoneError("CALL_NOT_ALLOWED", failure.data?.message || "This call can't be placed right now.");
+      }
     }
-    return undefined;
+    const retryable = !failure || failure.status === undefined || [429, 502, 504].includes(failure.status);
+    if (attempt >= 1 || !retryable) {
+      throw softphoneError("CALL_NOT_LOGGED", "Couldn't start the call. Please try again.");
+    }
+    await wait(START_RETRY_MS);
   }
 }
 
@@ -149,7 +252,7 @@ function adoptRecoveredCall(call: { id?: unknown; state?: unknown; [key: string]
   const previous = currentCall;
   if (!previous || previous === call || !previous.id || previous.id !== call.id) return;
   if (call.state === "hangup" || call.state === "destroy") return;
-  for (const key of ["__clientCallId", "__callLogId", "__reportedAnswered", "__reportedEnd", "isMuted"]) {
+  for (const key of ["__clientCallId", "__callLogId", "__reportedAnswered", "__reportedEnd", "__activeAt", "__localHangup", "__reachedNetwork", "isMuted"]) {
     if (call[key] === undefined && previous[key] !== undefined) call[key] = previous[key];
   }
   previous.__replaced = true;
@@ -165,6 +268,7 @@ function handleNotification(notification: any) {
   if (notification.type !== "callUpdate" || !notification.call) return;
   const call = notification.call;
   adoptRecoveredCall(call);
+  if (NETWORK_STATES.includes(call.state)) call.__reachedNetwork = true;
 
   switch (call.state) {
     case "ringing": {
@@ -187,6 +291,7 @@ function handleNotification(notification: any) {
     }
     case "active": {
       currentCall = call;
+      if (!call.__activeAt) call.__activeAt = Date.now();
       commActions.patchActiveCall({ phase: "active", startedAt: getCommState().activeCall?.startedAt ?? Date.now() });
       const ccid = (call as any).__clientCallId;
       if (ccid && !call.__reportedAnswered) {
@@ -211,7 +316,12 @@ function handleNotification(notification: any) {
       if (call.__callLogId && answerReport?.callLogId === call.__callLogId) answerReport = null;
       if (ccid && !(call as any).__reportedEnd) {
         (call as any).__reportedEnd = true;
-        reportCall({ clientCallId: ccid, event: "end", hangupCause: call.cause });
+        if (!call.__reachedNetwork && !call.__localHangup) {
+          void reportCall({ clientCallId: ccid, event: "failed", hangupCause: "call-not-started" });
+          commActions.showCallNotice("The call couldn't start. Please try again.");
+        } else {
+          void reportCall(endReport(call, ccid));
+        }
       }
       break;
     }
@@ -242,6 +352,7 @@ async function createClient(): Promise<TelnyxRTC> {
   const payload = data?.data || data;
   callerNumber = payload.callerNumber || "";
   clearCopiedSession();
+  installUnloadReport();
 
   const c = new TelnyxRTC({ login_token: payload.token });
   c.remoteElement = ensureAudioElement() as any;
@@ -362,15 +473,20 @@ export function useTelnyxRTC() {
     const signedOut = () => {
       if (!currentCall) void dropClient();
     };
+    installUnloadReport();
     window.addEventListener("suprah:clear-private-cache", signedOut);
     return () => window.removeEventListener("suprah:clear-private-cache", signedOut);
   }, []);
 
   /** Outbound call from the customer profile. */
   const dial = useCallback(
-    async (phoneNumber: string, opts?: { customerId?: string; leadId?: string; displayName?: string }) => {
+    async (rawNumber: string, opts?: { customerId?: string; leadId?: string; displayName?: string }) => {
       if (getCommState().activeCall) throw softphoneError("ALREADY_ON_CALL", "You're already on a call.");
       if (dialing) throw softphoneError("ALREADY_ON_CALL", "Your call is already starting.");
+      const phoneNumber = toDialable(rawNumber);
+      if (!phoneNumber) {
+        throw softphoneError("BAD_NUMBER", "Enter the full phone number with the area code.");
+      }
       dialing = true;
       try {
         const workingMicId = await ensureMicrophone(true);
@@ -389,7 +505,7 @@ export function useTelnyxRTC() {
           clientCallId,
         });
 
-        let logged: LoggedCall | undefined;
+        let logged: LoggedCall;
         try {
           logged = await startCallLog({
             clientCallId,
@@ -399,19 +515,25 @@ export function useTelnyxRTC() {
             leadId: opts?.leadId,
           });
         } catch (err) {
-          commActions.setActiveCall(null);
+          if (getCommState().activeCall?.clientCallId === clientCallId) commActions.setActiveCall(null);
+          if ((err as { code?: string })?.code === "CALL_NOT_LOGGED") void reportCall({ clientCallId, event: "failed", hangupCause: "not-logged" });
           throw err;
         }
 
-        const callback = logged?.call?.callbackPermission;
+        if (getCommState().activeCall?.clientCallId !== clientCallId) {
+          void reportCall({ clientCallId, event: "end", hangupCause: "ended-before-dial", localHangup: true });
+          throw softphoneError("CALL_ENDED", "The call was canceled.");
+        }
+
+        const callback = logged.call?.callbackPermission;
         if (callback?.attempt && callback.maxAttempts && callback.expiresAt) {
           toast.info("Calling back a Do Not Contact customer", {
             description: `Allowed because they called you. Try ${callback.attempt} of ${callback.maxAttempts}, until ${fmtShortDateTimeMDT(callback.expiresAt)}.`,
           });
         }
 
-        const fromNumber = logged?.call?.from || callerNumber;
-        if (logged?.call?._id) commActions.patchActiveCall({ callLogId: logged.call._id, fromNumber, lineLabel: logged.call.lineLabel });
+        const fromNumber = logged.call?.from || callerNumber;
+        if (logged.call?._id) commActions.patchActiveCall({ callLogId: logged.call._id, fromNumber, lineLabel: logged.call.lineLabel });
 
         try {
           const micId = workingMicId || savedMicrophoneId();
@@ -421,7 +543,7 @@ export function useTelnyxRTC() {
             audio: true,
             video: false,
             ...(micId ? { micId } : {}),
-            ...(logged?.correlation ? { clientState: btoa(JSON.stringify({ kind: 'recording-outbound', ...logged.correlation })) } : {}),
+            ...(logged.correlation ? { clientState: btoa(JSON.stringify({ kind: 'recording-outbound', ...logged.correlation })) } : {}),
           });
           (call as any).__clientCallId = clientCallId;
           currentCall = call;
@@ -487,6 +609,11 @@ export function useTelnyxRTC() {
       commActions.finishClaim(callLogId, typeof revision === "number" ? revision : undefined);
     } catch (err: any) {
       if (pendingAnswer?.callLogId === callLogId) pendingAnswer = null;
+      if (currentCall?.__callLogId === callLogId && !["hangup", "destroy"].includes(currentCall.state)) {
+        commActions.removeIncoming(callLogId);
+        commActions.finishClaim(callLogId, undefined, false);
+        return;
+      }
       if (answerReport?.callLogId === callLogId) answerReport = null;
       if (abandonedAnswer === callLogId) {
         abandonedAnswer = null;
@@ -503,6 +630,7 @@ export function useTelnyxRTC() {
   const hangup = useCallback(() => {
     if (currentCall) {
       try {
+        currentCall.__localHangup = true;
         currentCall.hangup();
       } catch {
         currentCall = null;
