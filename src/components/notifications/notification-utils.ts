@@ -395,6 +395,7 @@ const CATEGORY_LABEL_BY_KEY: Record<string, string> = Object.fromEntries(
 
 /** Human-readable label for the notification's category (e.g. "Project Management"). */
 export function getNotificationCategoryLabel(notification: Notification): string {
+  if (notification.type === 'crm_message') return 'SupraSpace';
   const key = resolveNotificationCategory(notification);
   return CATEGORY_LABEL_BY_KEY[key] || key;
 }

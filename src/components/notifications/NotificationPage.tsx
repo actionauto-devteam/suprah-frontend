@@ -398,7 +398,7 @@ function NotificationPageView({
             <Button
               variant="outline"
               size="sm"
-              onClick={markAllAsRead}
+              onClick={() => markAllAsRead()}
               disabled={scopedUnreadCount === 0}
               className="h-11 gap-1.5 rounded-lg border-border/40 text-xs"
             >
@@ -408,7 +408,7 @@ function NotificationPageView({
             <Button
               variant="outline"
               size="sm"
-              onClick={deleteAllRead}
+              onClick={() => deleteAllRead()}
               disabled={notifications.length === 0}
               className="h-11 gap-1.5 rounded-lg border-border/40 text-xs text-muted-foreground"
             >

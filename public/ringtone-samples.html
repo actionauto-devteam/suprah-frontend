@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Pick a Ringtone</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9;
+  --card: #ffffff;
+  --text: #111827;
+  --muted: #4b5563;
+  --line: #e5e7eb;
+  --accent: #047857;
+  --accent-text: #ffffff;
+  --badge: #ecfdf5;
+  --badge-text: #065f46;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0f14;
+    --card: #111827;
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+    --line: #1f2937;
+    --accent: #34d399;
+    --accent-text: #052e1f;
+    --badge: #064e3b;
+    --badge-text: #a7f3d0;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.45; }
+main { max-width: 560px; margin: 0 auto; padding: 28px 16px 40px; }
+h1 { font-size: 1.5rem; margin: 0 0 8px; }
+.lead { margin: 0 0 6px; color: var(--muted); }
+.tip { margin: 0 0 20px; font-size: 0.875rem; color: var(--muted); }
+ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+li { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.num { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-weight: 700; background: var(--badge); color: var(--badge-text); }
+.info { flex: 1; min-width: 0; }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+.note { font-size: 0.875rem; color: var(--muted); overflow-wrap: anywhere; }
+button { flex: none; min-width: 84px; min-height: 44px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-text); font: inherit; font-weight: 600; padding: 0 18px; cursor: pointer; }
+button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+footer { margin-top: 24px; font-size: 0.8rem; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<h1>Pick a ringtone</h1>
+<p class="lead">This is the sound the team will hear in Suprah when a customer calls. Tap Play to listen to each one, then reply with the number you like.</p>
+<p class="tip">Turn your sound on first. Each one plays for a few seconds.</p>
+<ol id="list"></ol>
+<footer>Suprah</footer>
+</main>
+<script>
+var RINGTONES = [
+  { id: "marimba", name: "Soft Marimba", note: "Light and friendly" },
+  { id: "chime", name: "Gentle Chime", note: "Two soft bell notes" },
+  { id: "piano", name: "Warm Piano", note: "A short, calm piano" },
+  { id: "harp", name: "Harp Rise", note: "A quick, gentle harp" },
+  { id: "bells", name: "Bell Trio", note: "Three warm bells" },
+  { id: "pad", name: "Calm Pad", note: "Soft and smooth" },
+  { id: "classic", name: "Classic Ring", note: "A soft, familiar phone ring" },
+  { id: "trill", name: "Office Trill", note: "Like a desk phone" }
+];
+
+function rtBuffer(seconds, rate) {
+  return new Float32Array(Math.round(seconds * rate));
+}
+
+function rtTone(buf, rate, start, duration, partials, opts) {
+  var attack = opts && opts.attack != null ? opts.attack : 0.01;
+  var release = opts && opts.release != null ? opts.release : 0.08;
+  var tremHz = opts && opts.tremoloHz ? opts.tremoloHz : 0;
+  var tremDepth = opts && opts.tremoloDepth != null ? opts.tremoloDepth : 0.3;
+  var vibHz = opts && opts.vibratoHz ? opts.vibratoHz : 0;
+  var vibDepth = opts && opts.vibratoDepth ? opts.vibratoDepth : 0;
+  var s0 = Math.round(start * rate);
+  var n = Math.round(duration * rate);
+  var phases = partials.map(function () { return 0; });
+  for (var i = 0; i < n && s0 + i < buf.length; i++) {
+    var t = i / rate;
+    var env = 1;
+    if (t < attack) env = t / attack;
+    if (duration - t < release) env = Math.min(env, Math.max(0, (duration - t) / release));
+    if (tremHz) env *= 1 - tremDepth * (0.5 - 0.5 * Math.cos(2 * Math.PI * tremHz * t));
+    var bend = vibHz ? 1 + vibDepth * Math.sin(2 * Math.PI * vibHz * t) : 1;
+    var v = 0;
+    for (var k = 0; k < partials.length; k++) {
+      var p = partials[k];
+      if (p.freq * bend >= rate * 0.45) continue;
+      phases[k] += (2 * Math.PI * p.freq * bend) / rate;
+      var decay = p.tau ? Math.exp(-t / p.tau) : 1;
+      v += p.amp * decay * Math.sin(phases[k]);
+    }
+    buf[s0 + i] += v * env;
+  }
+}
+
+function rtMarimba(buf, rate, start, freq, gain) {
+  rtTone(buf, rate, start, 0.9, [
+    { freq: freq, amp: 1 * gain, tau: 0.38 },
+    { freq: freq * 3.93, amp: 0.22 * gain, tau: 0.07 },
+    { freq: freq * 9.2, amp: 0.06 * gain, tau: 0.03 }
+  ], { attack: 0.004, release: 0.25 });
+}
+
+function rtBell(buf, rate, start, freq, gain) {
+  rtTone(buf, rate, start, 2.2, [
+    { freq: freq, amp: 1 * gain, tau: 0.95 },
+    { freq: freq * 2.0, amp: 0.42 * gain, tau: 0.7 },
+    { freq: freq * 2.76, amp: 0.3 * gain, tau: 0.45 },
+    { freq: freq * 5.4, amp: 0.1 * gain, tau: 0.22 }
+  ], { attack: 0.006, release: 0.6 });
+}
+
+function rtPiano(buf, rate, start, freq, gain, length) {
+  var amps = [1, 0.55, 0.35, 0.22, 0.12, 0.07];
+  var partials = amps.map(function (a, idx) {
+    var n = idx + 1;
+    return { freq: n * freq * Math.sqrt(1 + 0.0004 * n * n), amp: a * gain, tau: 1.3 / Math.pow(n, 0.8) };
+  });
+  rtTone(buf, rate, start, length, partials, { attack: 0.003, release: 0.35 });
+}
+
+function rtRandom(seed) {
+  var a = seed >>> 0;
+  return function () {
+    a = (a + 0x6d2b79f5) >>> 0;
+    var t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function rtHarp(buf, rate, start, freq, gain, seed) {
+  var random = rtRandom(seed);
+  var period = Math.max(2, Math.round(rate / freq));
+  var line = new Float32Array(period);
+  var last = 0;
+  for (var j = 0; j < period; j++) {
+    var noise = random() * 2 - 1;
+    last = last * 0.6 + noise * 0.4;
+    line[j] = last;
+  }
+  var s0 = Math.round(start * rate);
+  var n = Math.round(2.4 * rate);
+  var idx = 0;
+  var fadeStart = n - Math.round(0.3 * rate);
+  for (var i = 0; i < n && s0 + i < buf.length; i++) {
+    var current = line[idx];
+    var next = line[(idx + 1) % period];
+    line[idx] = 0.996 * 0.5 * (current + next);
+    var env = i < fadeStart ? 1 : (n - i) / (n - fadeStart);
+    buf[s0 + i] += current * gain * env;
+    idx = (idx + 1) % period;
+  }
+}
+
+function rtPad(buf, rate, start, duration, freqs, gain) {
+  freqs.forEach(function (freq, idx) {
+    var partials = [1, 2, 3, 4, 5].map(function (n) {
+      return { freq: freq * n, amp: (gain / n) * (n === 1 ? 1 : 0.6) };
+    });
+    rtTone(buf, rate, start, duration, partials, { attack: 0.28, release: 0.5, vibratoHz: 4.5 + idx * 0.4, vibratoDepth: 0.003 });
+  });
+}
+
+function rtWarble(buf, rate, start, duration, low, high, wobbleHz) {
+  var s0 = Math.round(start * rate);
+  var n = Math.round(duration * rate);
+  var phase = 0;
+  for (var i = 0; i < n && s0 + i < buf.length; i++) {
+    var t = i / rate;
+    var mix = 0.5 - 0.5 * Math.cos(2 * Math.PI * wobbleHz * t);
+    var smooth = mix * mix * (3 - 2 * mix);
+    var freq = low + (high - low) * smooth;
+    phase += (2 * Math.PI * freq) / rate;
+    var env = 1;
+    if (t < 0.02) env = t / 0.02;
+    if (duration - t < 0.06) env = Math.min(env, (duration - t) / 0.06);
+    buf[s0 + i] += Math.sin(phase) * env * 0.8 + Math.sin(phase * 2) * env * 0.08;
+  }
+}
+
+function rtEcho(buf, rate, taps) {
+  var dry = buf.slice();
+  taps.forEach(function (tap) {
+    var d = Math.round(tap.time * rate);
+    for (var i = d; i < buf.length; i++) buf[i] += dry[i - d] * tap.gain;
+  });
+}
+
+function rtNormalize(buf, rate) {
+  var peak = 0;
+  for (var i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i]));
+  var sum = 0;
+  var count = 0;
+  for (var j = 0; j < buf.length; j++) {
+    if (Math.abs(buf[j]) > peak * 0.05) {
+      sum += buf[j] * buf[j];
+      count++;
+    }
+  }
+  var voiced = Math.sqrt(sum / Math.max(1, count));
+  var k = voiced > 0 ? Math.pow(10, -15 / 20) / voiced : 1;
+  if (peak * k > 0.8) k = 0.8 / peak;
+  for (var m = 0; m < buf.length; m++) buf[m] *= k;
+  var fade = Math.round(0.02 * rate);
+  for (var f = 0; f < fade; f++) buf[buf.length - 1 - f] *= f / fade;
+  return buf;
+}
+
+function renderRingtone(id, rate) {
+  var buf;
+  if (id === "marimba") {
+    buf = rtBuffer(3.6, rate);
+    [783.99, 1046.5, 1318.51, 1046.5].forEach(function (f, i) { rtMarimba(buf, rate, i * 0.16, f, 1); });
+    [783.99, 1046.5, 1318.51, 1046.5].forEach(function (f, i) { rtMarimba(buf, rate, 0.95 + i * 0.16, f, 0.9); });
+    rtEcho(buf, rate, [{ time: 0.18, gain: 0.15 }]);
+  } else if (id === "chime") {
+    buf = rtBuffer(3.2, rate);
+    rtBell(buf, rate, 0, 1318.51, 1);
+    rtBell(buf, rate, 0.45, 1046.5, 0.9);
+  } else if (id === "piano") {
+    buf = rtBuffer(3.4, rate);
+    [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) { rtPiano(buf, rate, i * 0.18, f, i === 3 ? 0.9 : 1, 2.6 - i * 0.18); });
+    rtEcho(buf, rate, [{ time: 0.14, gain: 0.12 }, { time: 0.29, gain: 0.06 }]);
+  } else if (id === "harp") {
+    buf = rtBuffer(3.2, rate);
+    [440, 554.37, 659.25, 880, 1108.73].forEach(function (f, i) { rtHarp(buf, rate, i * 0.11, f, i === 4 ? 0.8 : 1, 17 + i * 31); });
+    rtEcho(buf, rate, [{ time: 0.16, gain: 0.14 }]);
+  } else if (id === "bells") {
+    buf = rtBuffer(3.4, rate);
+    rtBell(buf, rate, 0, 783.99, 1);
+    rtBell(buf, rate, 0.32, 659.25, 0.95);
+    rtBell(buf, rate, 0.64, 523.25, 0.9);
+  } else if (id === "pad") {
+    buf = rtBuffer(3.4, rate);
+    rtPad(buf, rate, 0, 1.6, [261.63, 329.63, 392.0], 0.5);
+    rtPad(buf, rate, 1.4, 1.8, [246.94, 293.66, 392.0], 0.5);
+  } else if (id === "classic") {
+    buf = rtBuffer(4.0, rate);
+    rtTone(buf, rate, 0, 1.6, [{ freq: 440, amp: 0.5 }, { freq: 480, amp: 0.5 }], { attack: 0.03, release: 0.15, tremoloHz: 18, tremoloDepth: 0.35 });
+  } else if (id === "trill") {
+    buf = rtBuffer(4.0, rate);
+    rtWarble(buf, rate, 0, 0.9, 700, 880, 12);
+    rtWarble(buf, rate, 1.15, 0.9, 700, 880, 12);
+  } else {
+    buf = rtBuffer(1, rate);
+  }
+  return rtNormalize(buf, rate);
+}
+(function () {
+  var list = document.getElementById("list");
+  var context = null;
+  var playing = null;
+  var cache = {};
+  function label(button, word) {
+    button.textContent = word;
+    button.setAttribute("aria-label", word + " ringtone " + button.getAttribute("data-number") + ", " + button.getAttribute("data-name"));
+  }
+  function stop() {
+    if (!playing) return;
+    try {
+      playing.source.stop();
+    } catch (error) {
+      playing.source.disconnect();
+    }
+    label(playing.button, "Play");
+    playing.button.setAttribute("aria-pressed", "false");
+    clearTimeout(playing.timer);
+    playing = null;
+  }
+  function play(tone, button) {
+    var same = playing && playing.button === button;
+    stop();
+    if (same) return;
+    var AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) {
+      button.textContent = "No sound";
+      return;
+    }
+    if (!context) context = new AudioCtx();
+    if (context.state === "suspended") context.resume();
+    var key = tone.id + ":" + context.sampleRate;
+    if (!cache[key]) {
+      var samples = renderRingtone(tone.id, context.sampleRate);
+      var audio = context.createBuffer(1, samples.length, context.sampleRate);
+      audio.getChannelData(0).set(samples);
+      cache[key] = audio;
+    }
+    var source = context.createBufferSource();
+    source.buffer = cache[key];
+    source.loop = true;
+    source.connect(context.destination);
+    source.start();
+    label(button, "Stop");
+    button.setAttribute("aria-pressed", "true");
+    playing = { source: source, button: button, timer: setTimeout(stop, 12000) };
+  }
+  RINGTONES.forEach(function (tone, index) {
+    var item = document.createElement("li");
+    var number = document.createElement("span");
+    number.className = "num";
+    number.textContent = String(index + 1);
+    var info = document.createElement("div");
+    info.className = "info";
+    var name = document.createElement("div");
+    name.className = "name";
+    name.textContent = tone.name;
+    var note = document.createElement("div");
+    note.className = "note";
+    note.textContent = tone.note;
+    info.appendChild(name);
+    info.appendChild(note);
+    var button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("data-number", String(index + 1));
+    button.setAttribute("data-name", tone.name);
+    button.setAttribute("aria-pressed", "false");
+    label(button, "Play");
+    button.addEventListener("click", function () { play(tone, button); });
+    item.appendChild(number);
+    item.appendChild(info);
+    item.appendChild(button);
+    list.appendChild(item);
+  });
+})();
+</script>
+</body>
+</html>
