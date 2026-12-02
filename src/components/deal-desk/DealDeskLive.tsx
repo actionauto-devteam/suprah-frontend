@@ -39,6 +39,15 @@ function chime() {
   }
 }
 
+/** OS notification when the tab is in the background (only if the user allowed it). */
+function notify(title: string, body: string, tag: string) {
+  try {
+    if (typeof document !== 'undefined' && document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification(title, { body, tag });
+  } catch {
+    /* ignore */
+  }
+}
+
 export function DealDeskLive() {
   const router = useRouter();
   const [offer, setOffer] = React.useState<{ deal: DealSummary; expiresAt: string } | null>(null);
@@ -96,6 +105,25 @@ export function DealDeskLive() {
       'deal:web': (d: DealSummary) => toast({ title: 'New online purchase', body: `${d.customerName} · ${d.vehicleLabel}`, tone: 'success', href: `/crm/deal-desk/${d.id}` }, 9000),
       'deal:sla': (p: { deal: DealSummary; minutes: number }) => toast({ title: `Deal #${p.deal.dealNumber} is over target`, body: `${p.minutes} min in “${p.deal.stageLabel}” · ${p.deal.customerName}`, tone: 'error', href: `/crm/deal-desk/${p.deal.id}` }, 9000),
       'deal:escalated': (d: DealSummary) => toast({ title: `Deal #${d.dealNumber} escalated`, body: 'No Finance Manager accepted after a full rotation.', tone: 'error', href: `/crm/deal-desk/${d.id}` }, 12000),
+      // ── vehicle transfers: the rep hears when a lot tech takes / delivers their car ──
+      'transfer:started': (p: { transfer: { number: number; vehicleRef: string }; message: string }) => {
+        toast({ title: `Lot tech on it · #${p.transfer.number}`, body: p.message, tone: 'success', href: '/crm/transfers' }, 9000);
+        notify(`Someone's getting ${p.transfer.vehicleRef}`, p.message, `transfer-${p.transfer.number}`);
+      },
+      'transfer:done': (p: { transfer: { number: number; vehicleRef: string }; message: string }) => {
+        toast({ title: `Vehicle ready · #${p.transfer.number}`, body: p.message, tone: 'success', href: '/crm/transfers' }, 12000);
+        chime();
+        notify(`${p.transfer.vehicleRef} is here`, p.message, `transfer-${p.transfer.number}`);
+      },
+      'transfer:released': (p: { transfer: { number: number }; message: string }) =>
+        toast({ title: `Transfer #${p.transfer.number} is back in line`, body: p.message, tone: 'warn', href: '/crm/transfers' }, 10000),
+      'transfer:assigned': (p: { transfer: { number: number; vehicleRef: string; locationName: string; keySource: string }; from: string }) => {
+        chime();
+        toast({ title: `${p.from} handed you #${p.transfer.number}`, body: `${p.transfer.vehicleRef} → ${p.transfer.locationName} · keys: ${p.transfer.keySource}`, tone: 'warn', href: '/crm/transfers' }, 12000);
+        notify(`New transfer: ${p.transfer.vehicleRef}`, `To ${p.transfer.locationName} · keys: ${p.transfer.keySource}`, `transfer-${p.transfer.number}`);
+      },
+      'transfer:cancelled': (p: { transfer: { number: number }; message: string }) =>
+        toast({ title: `Transfer #${p.transfer.number} cancelled`, body: p.message, tone: 'warn', href: '/crm/transfers' }, 10000),
       'deal:resubmitted': (d: DealSummary) => toast({ title: `Deal #${d.dealNumber} is back`, body: 'The salesperson added the missing info.', href: `/crm/deal-desk/${d.id}` }),
     },
     enabled,

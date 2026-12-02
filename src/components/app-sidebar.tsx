@@ -34,6 +34,7 @@ import {
   Video, // ➕ SUPRAH MEET
   Snowflake,
   Handshake, // ➕ DEAL DESK
+  CarFront, // ➕ VEHICLE TRANSFERS
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -136,6 +137,13 @@ const data = {
       title: "Deal Desk",
       url: "/crm/deal-desk",
       icon: Handshake,
+      isNew: true,
+    },
+    // ➕ VEHICLE TRANSFERS — lot "order line": request a car, lot techs pull the next one.
+    {
+      title: "Vehicle Transfers",
+      url: "/crm/transfers",
+      icon: CarFront,
       isNew: true,
     },
     {

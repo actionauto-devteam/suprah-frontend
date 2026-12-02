@@ -150,11 +150,12 @@ function checklist(f: FormState, docs: { kind: string }[], requireDocs: boolean)
     { ok: !!(f.customer.firstName && f.customer.lastName), label: 'Buyer name', step: 0 },
     { ok: !!(f.customer.phone || f.customer.email), label: 'Buyer phone or email', step: 0 },
     { ok: !!(f.vehicle.vin || (f.vehicle.year && f.vehicle.make && f.vehicle.model)), label: 'Vehicle (VIN or year/make/model)', step: 1 },
-    { ok: (toNum(f.fourSquare.salePrice) || toNum(f.vehicle.price) || 0) > 0, label: 'Price', step: 2 },
+    // Cash deals skip the Four Square — their price and payment live on the Vehicles step.
+    { ok: (toNum(f.fourSquare.salePrice) || toNum(f.vehicle.price) || 0) > 0, label: 'Price', step: cash ? 1 : 2 },
   ];
   if (cash) {
     // Cash: no credit app or lender documents — only how they're paying.
-    items.push({ ok: !!f.fourSquare.downPaymentMethod, label: 'Payment method', step: 2 });
+    items.push({ ok: !!f.fourSquare.downPaymentMethod, label: 'Payment method', step: 1 });
   } else {
     items.push({ ok: (toNum(f.creditApp.grossMonthlyIncome) || 0) > 0, label: 'Monthly income', step: 3 });
     items.push({ ok: f.creditApp.consentGranted, label: 'Credit authorization', step: 3 });
@@ -300,9 +301,9 @@ export function DealForm({ dealId }: { dealId?: string }) {
   };
 
   const go = async (target: number) => {
-    // cash deals have no credit app — hop over that step in either direction
+    // cash deals have no Four Square or credit app — hop over both in either direction
     let to = target;
-    if (form?.fourSquare.purchaseType === 'cash' && to === 3) to = target > step ? 4 : 2;
+    if (form?.fourSquare.purchaseType === 'cash' && (to === 2 || to === 3)) to = target > step ? 4 : 1;
     if (to === step) return;
     if (to > step || dirty.current) {
       const saved = await save();
@@ -389,22 +390,25 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const stepSub = [
     [form.customer.firstName, form.customer.lastName].filter(Boolean).join(' '),
     [form.vehicle.year, form.vehicle.make, form.vehicle.model].filter(Boolean).join(' '),
-    price ? `${money(price)}` : '',
+    form.fourSquare.purchaseType === 'cash' ? 'Not needed — cash' : price ? `${money(price)}` : '',
     form.fourSquare.purchaseType === 'cash' ? 'Not needed — cash' : form.creditApp.creditScore ? `Score ${form.creditApp.creditScore}` : '',
     deal?.documents.length ? `${deal.documents.length} file${deal.documents.length === 1 ? '' : 's'}` : '',
     ready ? 'Ready' : `${items.filter((i) => !i.ok).length} to go`,
   ];
   const cash = form.fourSquare.purchaseType === 'cash';
-  const skipped = (i: number) => cash && i === 3;
+  // Cash deals skip the Four Square and the credit application.
+  const skipped = (i: number) => cash && (i === 2 || i === 3);
   const canJump = (i: number) => !skipped(i) && (i <= step || !!deal);
-  const prevIdx = skipped(step - 1) ? step - 2 : step - 1;
-  const nextIdx = skipped(step + 1) ? step + 2 : step + 1;
+  let prevIdx = step - 1;
+  while (prevIdx >= 0 && skipped(prevIdx)) prevIdx--;
+  let nextIdx = step + 1;
+  while (nextIdx < STEPS.length && skipped(nextIdx)) nextIdx++;
   const prev = prevIdx >= 0 ? STEPS[prevIdx] : null;
   const next = nextIdx < STEPS.length ? STEPS[nextIdx] : null;
   const liveEstimate = boot?.settings.showLiveEstimate !== false;
   const setDealType = (t: 'cash' | 'finance') => {
     set('fourSquare', 'purchaseType', t);
-    if (t === 'cash' && step === 3) setStep(2);
+    if (t === 'cash' && (step === 2 || step === 3)) setStep(1);
   };
 
   return (
@@ -595,9 +599,67 @@ export function DealForm({ dealId }: { dealId?: string }) {
                       <L label="VIN" className="sm:col-span-6"><Input value={form.tradeIn.vin} onChange={(e) => set('tradeIn', 'vin', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 17))} className="font-mono tracking-wider" /></L>
                     </div>
                   ) : (
-                    <p className="text-sm text-muted-foreground">Turn on if the customer is trading in a vehicle. Values go on the Four Square next.</p>
+                    <p className="text-sm text-muted-foreground">Turn on if the customer is trading in a vehicle. {cash ? 'Its values go in the cash numbers below.' : 'Values go on the Four Square next.'}</p>
                   )}
                 </Group>
+
+                {cash && (
+                  <Group title="Cash deal numbers" icon={<Wallet className="size-4" />} aside={<span className="text-xs text-muted-foreground">No Four Square needed</span>}>
+                    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
+                      <div className="min-w-0 space-y-4">
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                          <L label="Selling price" className="col-span-2"><Input prefix="$" inputMode="decimal" value={form.fourSquare.salePrice} onChange={(e) => set('fourSquare', 'salePrice', e.target.value)} placeholder={form.vehicle.price || ''} /></L>
+                          <L label="Doc fee"><Input prefix="$" inputMode="decimal" value={form.fourSquare.docFee} onChange={(e) => set('fourSquare', 'docFee', e.target.value)} /></L>
+                          <L label="Sales tax"><Input inputMode="decimal" value={form.fourSquare.taxRate} onChange={(e) => set('fourSquare', 'taxRate', e.target.value)} suffix="%" /></L>
+                          <L label="Other fees" hint="Title, registration" className="col-span-2 sm:col-span-2"><Input prefix="$" inputMode="decimal" value={form.fourSquare.otherFees} onChange={(e) => set('fourSquare', 'otherFees', e.target.value)} /></L>
+                          <L label="Products" hint="Optional — warranty, etc." className="col-span-2 sm:col-span-2"><Input prefix="$" inputMode="decimal" value={form.fourSquare.backendProducts} onChange={(e) => set('fourSquare', 'backendProducts', e.target.value)} /></L>
+                        </div>
+                        {form.tradeIn.present && (
+                          <div className="grid grid-cols-2 gap-3 rounded-xl border border-dashed border-border p-3 sm:grid-cols-3">
+                            <L label="Desired trade value"><Input prefix="$" inputMode="decimal" value={form.tradeIn.desiredValue} onChange={(e) => set('tradeIn', 'desiredValue', e.target.value)} /></L>
+                            <L label="Trade allowance"><Input prefix="$" inputMode="decimal" value={form.tradeIn.allowance} onChange={(e) => set('tradeIn', 'allowance', e.target.value)} /></L>
+                            <L label="10-day payoff"><Input prefix="$" inputMode="decimal" value={form.tradeIn.payoff} onChange={(e) => set('tradeIn', 'payoff', e.target.value)} /></L>
+                          </div>
+                        )}
+                        <div className="grid grid-cols-2 gap-3">
+                          <L label="Paid today"><Input prefix="$" inputMode="decimal" value={form.fourSquare.downPayment} onChange={(e) => set('fourSquare', 'downPayment', e.target.value)} /></L>
+                          <L label="When is it available?"><Input value={form.fourSquare.downPaymentWhen} onChange={(e) => set('fourSquare', 'downPaymentWhen', e.target.value)} placeholder="Today, Friday…" /></L>
+                          <G label="Paid by" className="col-span-2">
+                            <Chips
+                              value={form.fourSquare.downPaymentMethod as 'cash'}
+                              onChange={(v) => set('fourSquare', 'downPaymentMethod', v)}
+                              options={[
+                                { value: 'cash', label: 'Cash' },
+                                { value: 'personal_check', label: 'Personal check' },
+                                { value: 'cashiers_check', label: 'Cashier’s check' },
+                                { value: 'card', label: 'Card', hint: '+4% fee' },
+                              ]}
+                            />
+                          </G>
+                          {form.fourSquare.downPaymentMethod === 'card' && (toNum(form.fourSquare.downPayment) || 0) > 0 && (
+                            <div className="col-span-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                              4% card fee on {money(toNum(form.fourSquare.downPayment))} ≈ <b>{money(Math.round((toNum(form.fourSquare.downPayment) || 0) * 0.04))}</b>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="h-fit rounded-xl bg-muted/60 p-3">
+                        <Kicker className="mb-2">Balance due</Kicker>
+                        <div className="mb-2 text-2xl font-bold tabular-nums">{price ? money(est.amount) : '—'}</div>
+                        <dl className="space-y-1 text-sm">
+                          <Row k="Price + fees" v={money((price || 0) + (toNum(form.fourSquare.docFee) || 0) + (toNum(form.fourSquare.otherFees) || 0))} />
+                          <Row k="+ Sales tax" v={money(est.tax)} />
+                          {(toNum(form.fourSquare.backendProducts) || 0) > 0 && <Row k="+ Products" v={money(toNum(form.fourSquare.backendProducts))} />}
+                          {form.tradeIn.present && <Row k={est.netTrade < 0 ? '+ Payoff over value' : '− Trade equity'} v={money(Math.abs(est.netTrade))} />}
+                          {(toNum(form.fourSquare.downPayment) || 0) > 0 && <Row k="− Paid today" v={money(toNum(form.fourSquare.downPayment))} />}
+                        </dl>
+                      </div>
+                    </div>
+                    <div className={cn('mt-4 rounded-xl border p-3', form.worksheet.deliveryToday ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-border bg-muted/30')}>
+                      <Checkbox checked={form.worksheet.deliveryToday} onChange={(v) => set('worksheet', 'deliveryToday', v)} label={<b>Customer will own and take delivery today.</b>} />
+                    </div>
+                  </Group>
+                )}
               </>
             )}
 
@@ -833,15 +895,16 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     [form.vehicle.vin, form.vehicle.mileage && `${Number(form.vehicle.mileage).toLocaleString()} mi`].filter(Boolean).join(' · '),
                     form.tradeIn.present ? `Trade: ${[form.tradeIn.year, form.tradeIn.make, form.tradeIn.model].filter(Boolean).join(' ')}` : 'No trade-in',
                   ]} />
-                  <Summary title="Four Square" onEdit={() => go(2)} lines={[
+                  {!cash && <Summary title="Four Square" onEdit={() => go(2)} lines={[
                     `Price ${money(price)} · Down ${money(toNum(form.fourSquare.downPayment) || 0)}`,
                     form.tradeIn.present ? `Trade ${money(toNum(form.tradeIn.allowance))} − payoff ${money(toNum(form.tradeIn.payoff))}` : '',
                     `Wants ${form.fourSquare.desiredPayment ? `${money(toNum(form.fourSquare.desiredPayment))}/mo` : '—'} · ${form.fourSquare.desiredTerm} mo`,
                     form.worksheet.deliveryToday ? 'Taking delivery today ✓' : '',
-                  ]} />
+                  ]} />}
                   {cash ? (
-                    <Summary title="Payment" onEdit={() => go(2)} lines={[
-                      `Cash deal · balance due ${money(est.amount)}`,
+                    <Summary title="Cash deal" onEdit={() => go(1)} lines={[
+                      `Price ${money(price)} · tax ${money(est.tax)} · balance due ${money(est.amount)}`,
+                      form.tradeIn.present ? `Trade ${money(toNum(form.tradeIn.allowance))} − payoff ${money(toNum(form.tradeIn.payoff))}` : '',
                       form.fourSquare.downPaymentMethod ? `Paying by ${form.fourSquare.downPaymentMethod.replace(/_/g, ' ')}` : 'Payment method not set',
                       form.fourSquare.downPaymentWhen ? `Available ${form.fourSquare.downPaymentWhen}` : '',
                     ]} />

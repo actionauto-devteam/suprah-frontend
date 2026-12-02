@@ -207,6 +207,9 @@ export function useDeals(filters: DealFilters) {
       });
       setFlash((f) => ({ ...f, [deal.id]: Date.now() }));
     },
+    'deal:removed': ({ dealId }: { dealId: string }) => {
+      setDeals((prev) => prev.filter((d) => d.id !== dealId));
+    },
     connect: () => load(),
   });
 

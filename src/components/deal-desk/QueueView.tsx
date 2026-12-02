@@ -13,17 +13,20 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Plus, Search, LayoutGrid, List, Settings2, BarChart3, Inbox, WifiOff, Power, Timer, Hourglass, Rocket, Handshake,
   Flame, Layers, X, AlertTriangle, FileText, ShieldAlert, ChevronRight, Star, SlidersHorizontal, RotateCcw, Rows3, Rows4,
-  ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2,
+  ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2, Trash2,
 } from 'lucide-react';
 import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui';
 import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, ReadinessRing } from './parts';
 import { InsightsView } from './InsightsView';
 import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
-import { OPEN_STAGES, CLOSED_STAGES, STAGE_META, duration, money, cn, slaState } from '@/lib/deal-desk/format';
+import { OPEN_STAGES, STAGE_META, duration, money, cn, slaState } from '@/lib/deal-desk/format';
 import type { DealScope, DealSummary, DealStage } from '@/lib/deal-desk/types';
 
 type View = 'board' | 'list';
+
+/** Managers can delete anyone's draft; everyone else only their own. */
+const ManagerCtx = React.createContext(false);
 type Tab = 'queue' | 'insights';
 
 /* glass surface used across the page */
@@ -287,9 +290,9 @@ export function QueueView() {
                 />
               </div>
             ) : showBoard ? (
-              <Board deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} update={updatePrefs} />
+              <ManagerCtx.Provider value={!!roles?.isManager}><Board deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} update={updatePrefs} /></ManagerCtx.Provider>
             ) : (
-              <DealList deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} />
+              <ManagerCtx.Provider value={!!roles?.isManager}><DealList deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} /></ManagerCtx.Provider>
             )}
           </div>
         </>
@@ -929,6 +932,27 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
   const compact = prefs.density === 'compact';
   const href = `/crm/deal-desk/${deal.id}`;
   const step = nextStep(deal, meId);
+  const isManager = React.useContext(ManagerCtx);
+  const canDelete = deal.stage === 'draft' && (isManager || (!!meId && (deal.createdBy?.id === meId || deal.salesperson?.id === meId)));
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
+  React.useEffect(() => {
+    if (!confirmDelete) return;
+    const t = setTimeout(() => setConfirmDelete(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmDelete]);
+  const doDelete = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!confirmDelete) return setConfirmDelete(true);
+    setBusy(true);
+    try {
+      await dealDeskApi.deleteDraft(deal.id);
+      toast({ title: `Draft #${deal.dealNumber} deleted`, tone: 'success' }, 3000);
+    } catch (err: any) {
+      toast({ title: 'Couldn’t delete the draft', body: err.message, tone: 'error' });
+      setBusy(false);
+    }
+  };
 
   // one-tap action right on the card where it saves a click
   const quick =
@@ -988,7 +1012,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
                   {deal.blockingFlags}
                 </span>
               )}
-              {compact && (CLOSED_STAGES.includes(deal.stage) ? <StageBadge stage={deal.stage} closedAs={deal.closedAs} className="ml-auto" /> : <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} className="ml-auto" />)}
+              {compact && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} className="ml-auto" />}
             </div>
             <div className={cn('truncate font-semibold leading-tight group-hover:text-primary', compact ? 'mt-0.5 text-sm' : 'mt-1 text-[15px]')}>{deal.customerName}</div>
             <div className="mt-0.5 truncate text-xs text-muted-foreground">
@@ -1001,7 +1025,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
 
         {!compact && (
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : CLOSED_STAGES.includes(deal.stage) ? <StageBadge stage={deal.stage} closedAs={deal.closedAs} /> : <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} />}
+            {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} />}
             {prefs.show.amount && deal.amountFinanced != null && <span className="ml-auto text-sm font-bold tabular-nums">{money(deal.amountFinanced)}</span>}
           </div>
         )}
@@ -1017,7 +1041,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
         )}
       </div>
 
-      {(prefs.show.next || prefs.show.people || quick) && (
+      {(prefs.show.next || prefs.show.people || quick || canDelete) && (
         <div className={cn('relative flex items-center justify-between gap-2', compact ? 'mt-1.5' : 'mt-3 border-t border-dashed border-black/10 pt-2.5 dark:border-white/10')}>
           <div className="pointer-events-none flex min-w-0 items-center gap-2">
             {prefs.show.people && !compact && (
@@ -1041,6 +1065,21 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
             >
               {busy ? <Loader2 className="size-3.5 animate-spin" /> : quick.icon}
               {quick.label}
+            </button>
+          ) : canDelete ? (
+            <button
+              type="button"
+              onClick={doDelete}
+              disabled={busy}
+              title={confirmDelete ? 'Click again to delete' : 'Delete draft'}
+              aria-label={confirmDelete ? `Confirm delete draft #${deal.dealNumber}` : `Delete draft #${deal.dealNumber}`}
+              className={cn(
+                'relative z-10 inline-flex h-7 shrink-0 items-center gap-1 rounded-lg text-xs font-semibold transition disabled:opacity-60',
+                confirmDelete ? 'bg-rose-600 px-2.5 text-white shadow-sm shadow-rose-600/30' : 'px-2 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600',
+              )}
+            >
+              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+              {confirmDelete ? 'Delete?' : compact ? null : 'Delete'}
             </button>
           ) : (
             <span className="pointer-events-none flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
@@ -1116,7 +1155,7 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
         <div className="truncate text-xs text-muted-foreground">{d.vehicleLabel || '—'}</div>
       </td>
       <td className="px-3 py-3">
-        <StageBadge stage={d.stage} closedAs={d.closedAs} />
+        <StageBadge stage={d.stage} />
       </td>
       <td className="px-3 py-3">
         {d.stage === 'offered' ? <OfferCountdown expiresAt={d.offer?.expiresAt} offeredAt={d.offer?.offeredAt} /> : ['signed', 'funded', 'cancelled'].includes(d.stage) ? <span className="text-xs text-muted-foreground">—</span> : <SlaTimer stage={d.stage} enteredAt={d.stageEnteredAt} sla={sla} />}
