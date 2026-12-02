@@ -17,7 +17,7 @@ import { SupraLeoReadButton } from "@/components/supra-leo-ai/SupraLeoReadButton
 import { useTeamMembers } from "@/hooks/useTeamPulse";
 import { formatSmsRecipient } from "@/lib/api/leadComposer";
 import { MDT_TZ, isTodayMDT } from "@/lib/timezone";
-import type { ActiveLeadCall } from "@/hooks/useActiveCalls";
+import { liveCallLabel, type ActiveLeadCall } from "@/hooks/useActiveCalls";
 import { campaignKindLabel } from "@/lib/leadType";
 import { notALeadReason } from "@/lib/leadStatus";
 import { NO_CONTACT_HINT, NO_CONTACT_LABEL, leadHasNoContact } from "@/lib/leadContact";
@@ -155,9 +155,11 @@ const inquiryIdentifier = (lead: LeadListIdentity) => {
 
 function AssigneeChip({
   assignedTo,
+  helperReps,
   members,
 }: {
   assignedTo?: string | null;
+  helperReps?: Array<{ userId: string; name?: string }> | null;
   members: Array<{ _id: string; name: string }>;
 }) {
   if (!assignedTo) return null;
@@ -173,11 +175,19 @@ function AssigneeChip({
       .join("")
       .toUpperCase() || "?";
   const firstName = member.name.split(" ")[0] || member.name;
+  const helperNames = (helperReps || [])
+    .map((rep) => members.find((candidate) => candidate._id === rep.userId)?.name || rep.name || "")
+    .filter(Boolean);
+  const helperFirstNames = helperNames.map((name) => name.split(" ")[0] || name);
 
   return (
     <span
-      className="inline-flex min-w-0 max-w-[8rem] shrink items-center gap-1 rounded-full bg-emerald-500/10 py-px pl-px pr-1.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300"
-      title={`Assigned to ${member.name}`}
+      className={cn(
+        "inline-flex min-w-0 shrink items-center gap-1 rounded-full bg-emerald-500/10 py-px pl-px pr-1.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300",
+        helperNames.length ? "max-w-[11rem]" : "max-w-[8rem]",
+      )}
+      title={helperNames.length ? `Assigned to ${member.name}, with ${helperNames.join(", ")}` : `Assigned to ${member.name}`}
+      data-testid={helperNames.length ? "lead-card-two-reps" : undefined}
     >
       <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-[8px] font-bold dark:bg-emerald-400/20">
         {initials}
@@ -185,6 +195,7 @@ function AssigneeChip({
       <span className="truncate">
         <span className="sr-only">Assigned to </span>
         {firstName}
+        {helperFirstNames.length ? ` + ${helperFirstNames.join(" + ")}` : ""}
       </span>
     </span>
   );
@@ -479,7 +490,7 @@ export const LeadsList = React.memo(
                         {activeCalls?.has(lead._id) && (
                           <p className="mt-0.5 flex items-center gap-1 text-[12px] font-semibold text-emerald-600 dark:text-emerald-400">
                             <Phone className="h-3 w-3 shrink-0 motion-safe:animate-pulse" />
-                            Call in Progress...
+                            {liveCallLabel(activeCalls.get(lead._id)?.status)}
                           </p>
                         )}
 
@@ -557,7 +568,7 @@ export const LeadsList = React.memo(
                             </span>
                           )}
                           <StatusDot status={lead?.status} />
-                          <AssigneeChip assignedTo={lead?.assignedTo} members={teamMembers} />
+                          <AssigneeChip assignedTo={lead?.assignedTo} helperReps={lead?.helperReps} members={teamMembers} />
                           {activityAt > 0 && (
                             <span className="text-[10px] text-slate-400 dark:text-slate-500" title={new Date(activityAt).toLocaleString()}>
                               Active {relativeActivity(activityAt)}

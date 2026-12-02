@@ -312,10 +312,7 @@ export function InboundCallsTab() {
   const goLive = () => {
     window.localStorage.setItem(AGENT_STATUS_KEY, "available")
     setAgent((p) => ({ ...p, status: "available", liveAt: new Date().toISOString(), breakReason: undefined }))
-    addToast(
-      "success",
-      softphoneReady ? "You're online — incoming calls will ring here" : "You're online — softphone is connecting",
-    )
+    addToast("success", "You're online — incoming calls will ring here")
   }
 
   const goOffline = () => {
@@ -414,10 +411,6 @@ export function InboundCallsTab() {
 
   const dialOutbound = async (number: string, name?: string) => {
     if (!number || rtcCall) return
-    if (!softphoneReady) {
-      addToast("error", "Softphone is still connecting — try again in a moment")
-      return
-    }
     try {
       await dial(number, { displayName: name })
       setCallMode("outbound")
@@ -489,10 +482,10 @@ export function InboundCallsTab() {
             <span className="inline-flex items-center gap-1.5">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  softphoneReady ? "bg-emerald-500" : "bg-zinc-300 dark:bg-zinc-600 animate-pulse"
+                  softphoneReady ? "bg-emerald-500" : "bg-amber-500"
                 }`}
               />
-              {softphoneReady ? "Softphone ready" : "Softphone connecting"}
+              {softphoneReady ? "Softphone ready" : "Softphone not connected"}
             </span>
           </p>
         </div>

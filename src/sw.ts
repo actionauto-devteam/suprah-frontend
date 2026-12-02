@@ -734,10 +734,12 @@ self.addEventListener("push", (event: any) => {
       // Driver ↔ Dispatcher messages must remain individually visible. All
       // other ordinary notification traffic keeps the existing background
       // burst summary so reconnecting users are not flooded.
+      const isIncomingCall = String(data.tag || "").startsWith("incoming-call-");
       if (
         !needsImmediateAttention &&
         !isSupraSpaceMessage &&
         !isDirectDispatchMessage &&
+        !isIncomingCall &&
         !appActive
       ) {
         await showBurstSummary(data);
@@ -900,9 +902,31 @@ function openOrFocusNotificationTarget(notificationData: any) {
     });
 }
 
+type CallWindow = { url: string; focus?: () => Promise<unknown> };
+
+function focusCallWindow(notificationData: Record<string, unknown>) {
+  const scope = self as unknown as { clients: { matchAll: (options: Record<string, unknown>) => Promise<ReadonlyArray<CallWindow>> } };
+  return scope.clients
+    .matchAll({ type: "window", includeUncontrolled: true })
+    .then((clientList) => {
+      for (const client of clientList) {
+        try {
+          if (new URL(client.url).pathname.startsWith("/crm") && client.focus) return client.focus();
+        } catch {
+          continue;
+        }
+      }
+      return openOrFocusNotificationTarget(notificationData);
+    });
+}
+
 self.addEventListener("notificationclick", (event: any) => {
   event.notification.close();
   const notificationData = event.notification?.data || {};
+  if (!event.action && String(event.notification?.tag || "").startsWith("incoming-call-")) {
+    event.waitUntil(focusCallWindow(notificationData));
+    return;
+  }
 
   if (event.action) {
     // event.reply only exists on browsers that support inline notification

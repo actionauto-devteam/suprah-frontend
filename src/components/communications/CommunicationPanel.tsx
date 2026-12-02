@@ -269,7 +269,7 @@ export default function CommunicationPanel({
               softphoneReady ? "bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.8)]" : "bg-slate-300 dark:bg-slate-600"
             }`}
           />
-          {softphoneReady ? "Softphone ready" : "Softphone connecting"}
+          {softphoneReady ? "Softphone ready" : "Softphone not connected"}
         </span>
       </nav>
 

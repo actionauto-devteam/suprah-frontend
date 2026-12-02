@@ -312,6 +312,13 @@ export function DealForm({ dealId }: { dealId?: string }) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const backToLead = async () => {
+    const leadId = form?.customer.leadId;
+    if (!leadId || submitting) return;
+    if (deal && dirty.current && !(await save())) return;
+    router.push(`/crm/leads?leadId=${encodeURIComponent(leadId)}`);
+  };
+
   const submit = async () => {
     const saved = await save();
     if (!saved) return;
@@ -411,9 +418,22 @@ export function DealForm({ dealId }: { dealId?: string }) {
     <div className="mx-auto w-full max-w-6xl px-3 pb-32 sm:px-6">
       <PageHeader
         back={
-          <Link href={deal ? `/crm/deal-desk/${deal.id}` : '/crm/deal-desk'} className="mb-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-3.5" /> {deal ? `Deal #${deal.dealNumber}` : 'Deal Queue'}
-          </Link>
+          <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <Link href={deal ? `/crm/deal-desk/${deal.id}` : '/crm/deal-desk'} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+              <ArrowLeft className="size-3.5" /> {deal ? `Deal #${deal.dealNumber}` : 'Deal Queue'}
+            </Link>
+            {form?.customer.leadId ? (
+              <button
+                type="button"
+                onClick={() => void backToLead()}
+                disabled={saving || submitting}
+                className="inline-flex min-h-8 items-center gap-1 rounded-full border border-primary/40 px-2.5 text-xs font-medium text-primary hover:bg-primary/10 disabled:opacity-60"
+                data-testid="deal-form-back-to-crm"
+              >
+                <ArrowLeft className="size-3.5" /> Back to CRM lead
+              </button>
+            ) : null}
+          </div>
         }
         kicker="Supra // New Deal"
         title={deal ? (editingSubmitted ? `Edit deal #${deal.dealNumber}` : `Deal #${deal.dealNumber}`) : 'New deal'}

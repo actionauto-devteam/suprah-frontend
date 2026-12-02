@@ -15,6 +15,12 @@ export interface ActiveLeadCall {
 }
 
 export const ACTIVE_CALLS_KEY = ["crm-active-calls"];
+
+export function liveCallLabel(status?: string): string {
+  if (status === "in-progress") return "On a call";
+  if (status === "ivr") return "In phone menu…";
+  return "Ringing…";
+}
 const ACTIVE_CALLS_REFRESH_MS = 8000;
 
 export function useActiveCalls() {

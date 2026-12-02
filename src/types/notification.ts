@@ -35,6 +35,7 @@ export type NotificationType =
   | 'lead_note_mention'
   | 'missed_call'
   | 'lead_message'
+  | 'lead_rep_replied'
   | 'automation_alert'
   | 'new_lead'
   | 'lead_new_inquiry'

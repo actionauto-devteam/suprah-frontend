@@ -12,7 +12,6 @@ import {
 } from "@/components/conversation-workspace/adapters/lead-inbox-adapter";
 import type { WorkspaceActivityItem } from "@/components/conversation-workspace/workspace-types";
 import { useCustomerTimeline, type CustomerTimelineItem } from "@/hooks/useCustomerTimeline";
-import { useTelnyxRTC } from "@/hooks/useTelnyxRTC";
 import { LEAD_STATUS_SELECT_OPTIONS, NOT_A_LEAD_STATUS } from "@/lib/leadStatus";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/providers/AuthProvider";
@@ -119,6 +118,7 @@ interface LeadDetailsPanelProps {
   onAddNote: (note: string) => void | Promise<void>;
   onUpdateDetails: (changes: LeadDetailsUpdate) => void | Promise<void>;
   onAssign?: (userId: string | null) => void | Promise<void>;
+  onRemoveHelperRep?: (userId: string) => Promise<void>;
   composerBeside?: boolean;
   onMerge?: () => void;
 }
@@ -161,6 +161,7 @@ export function LeadDetailsPanel({
   onAddNote,
   onUpdateDetails,
   onAssign,
+  onRemoveHelperRep,
   composerBeside = false,
   onMerge,
 }: LeadDetailsPanelProps) {
@@ -296,7 +297,6 @@ export function LeadDetailsPanel({
   );
 
   const { items: timelineItems } = useCustomerTimeline(lead?._id);
-  useTelnyxRTC();
 
   const activities = React.useMemo(
     () => toWorkspaceActivities(timelineItems),
@@ -391,10 +391,12 @@ export function LeadDetailsPanel({
       overview={
         <>
           <LeadOverview
+            key={String(lead?._id || "")}
             lead={lead}
             statusOptions={STATUS_OPTIONS}
             onStatusChange={onStatusChange}
             onAssign={assignFromOverview}
+            onRemoveHelperRep={onRemoveHelperRep}
             onPickVehicle={pickVehicle}
           />
           {lead?._id && lead?.status !== NOT_A_LEAD_STATUS ? <StartDealButton key={String(lead._id)} leadId={String(lead._id)} /> : null}

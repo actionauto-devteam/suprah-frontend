@@ -159,7 +159,7 @@ export function DialPadDialog({ open, onOpenChange, phone = "", name, leadId }: 
           {calling ? <Loader2 className="h-4 w-4 animate-spin" /> : <Phone className="h-4 w-4" />}
           Call
         </button>
-        {!softphoneReady && !activeCall && <p className="text-center text-xs text-muted-foreground">Connecting your phone line...</p>}
+        {!softphoneReady && !activeCall && <p className="text-center text-xs text-muted-foreground">Phone line not connected — it tries again when you call.</p>}
       </DialogContent>
     </Dialog>
   );

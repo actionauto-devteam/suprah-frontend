@@ -21,7 +21,7 @@ export interface CommMessage {
 }
 
 export interface CommCall {
-  routing?: { selectedLabel?: string; language?: string; stage?: string; type?: string };
+  routing?: { selectedLabel?: string; language?: string; stage?: string; type?: string; revision?: number };
   _id: string;
   customerId?: string | null;
   leadId?: string | null;
@@ -61,6 +61,8 @@ export interface ActiveCallState {
   callLogId?: string;
   fromNumber?: string;
   lineLabel?: string;
+  claiming?: boolean;
+  claimedRevision?: number;
 }
 
 interface CommState {
@@ -77,7 +79,7 @@ let state: CommState = {
   callsByCustomer: {},
   incomingCalls: [],
   activeCall: null,
-  softphoneReady: false,
+  softphoneReady: true,
   callNotice: null,
 };
 
@@ -105,6 +107,19 @@ function saveDismissedCalls() {
 }
 const ringingReceivedAt = new Map<string, number>();
 const ringingClosedAt = new Map<string, number>();
+
+const ringsWhileClaiming = new Map<string, CommCall>();
+
+const dismissKey = (call: Pick<CommCall, "_id" | "routing">) =>
+  typeof call.routing?.revision === "number" ? `${call._id}:${call.routing.revision}` : call._id;
+
+function staleRingForAnswer(active: ActiveCallState | null, call: CommCall): boolean {
+  if (!active || active.kind !== "inbound" || active.callLogId !== call._id || active.phase === "active") return false;
+  if (call.status !== "ringing") return false;
+  if (active.claiming) return true;
+  if (typeof active.claimedRevision !== "number") return false;
+  return typeof call.routing?.revision !== "number" || call.routing.revision <= active.claimedRevision;
+}
 
 const CALL_ENDED_NOTICES: Record<string, string> = {
   missed: "The call couldn't connect to your browser, so it was marked as missed.",
@@ -180,9 +195,18 @@ export const commActions = {
   },
 
   upsertCall(call: CommCall) {
+    const superseded = ringsWhileClaiming.get(call._id);
+    if (superseded && superseded !== call && typeof call.routing?.revision === "number" && call.routing.revision >= (superseded.routing?.revision ?? -1)) {
+      ringsWhileClaiming.delete(call._id);
+    }
+    const staleRing = staleRingForAnswer(state.activeCall, call);
+    if (staleRing && state.activeCall?.claiming && typeof call.routing?.revision === "number") {
+      const held = ringsWhileClaiming.get(call._id);
+      if (!held || (held.routing?.revision ?? -1) < call.routing.revision) ringsWhileClaiming.set(call._id, call);
+    }
     // incoming ringing list
     let incoming = state.incomingCalls.filter((c) => c._id !== call._id);
-    if (call.status === "ringing" && call.direction === "inbound" && !dismissedCalls.has(call._id)) {
+    if (call.status === "ringing" && call.direction === "inbound" && !staleRing && !dismissedCalls.has(dismissKey(call))) {
       incoming = [call, ...incoming];
       ringingClosedAt.delete(call._id);
       if (!ringingReceivedAt.has(call._id)) ringingReceivedAt.set(call._id, Date.now());
@@ -207,7 +231,8 @@ export const commActions = {
       activeCall?.kind === "inbound" &&
       activeCall.callLogId === call._id &&
       activeCall.phase !== "active" &&
-      CALL_ENDED_NOTICES[call.status]
+      CALL_ENDED_NOTICES[call.status] &&
+      !staleRing
     ) {
       activeCall = null;
       callNotice = CALL_ENDED_NOTICES[call.status];
@@ -224,7 +249,8 @@ export const commActions = {
       (call) =>
         call.status === "ringing" &&
         call.direction === "inbound" &&
-        !dismissedCalls.has(call._id) &&
+        !dismissedCalls.has(dismissKey(call)) &&
+        !staleRingForAnswer(state.activeCall, call) &&
         (ringingClosedAt.get(call._id) || 0) < requestedAt
     );
     const serverIds = new Set(fromServer.map((call) => call._id));
@@ -239,11 +265,28 @@ export const commActions = {
     fromServer.forEach((call) => {
       if (!ringingReceivedAt.has(call._id)) ringingReceivedAt.set(call._id, Date.now());
     });
-    setState({ incomingCalls: next });
+    const active = state.activeCall;
+    const rerouted = Boolean(active && active.kind === "inbound" && active.phase !== "active" && fromServer.some((call) => call._id === active.callLogId));
+    setState(rerouted ? { incomingCalls: next, activeCall: null, callNotice: CALL_ENDED_NOTICES.ringing } : { incomingCalls: next });
+  },
+
+  finishClaim(callId: string, revision?: number, replay = true) {
+    const held = ringsWhileClaiming.get(callId);
+    ringsWhileClaiming.delete(callId);
+    const active = state.activeCall;
+    const mine = active?.callLogId === callId;
+    if (active && mine) {
+      setState({ activeCall: { ...active, claiming: false, ...(typeof revision === "number" ? { claimedRevision: revision } : {}) } });
+    }
+    if (!held || !replay) return;
+    if (mine && active?.phase === "active") return;
+    if (typeof revision === "number" && (held.routing?.revision ?? -1) <= revision) return;
+    commActions.upsertCall(held);
   },
 
   dismissIncoming(callId: string) {
-    dismissedCalls.add(callId);
+    const ringing = state.incomingCalls.find((c) => c._id === callId);
+    dismissedCalls.add(ringing ? dismissKey(ringing) : callId);
     saveDismissedCalls();
     ringingReceivedAt.delete(callId);
     setState({ incomingCalls: state.incomingCalls.filter((c) => c._id !== callId) });
