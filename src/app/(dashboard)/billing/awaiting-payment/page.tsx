@@ -7,7 +7,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { apiClient } from "@/lib/api-client";
 import { Payment } from "@/types/billing";
 import { useSuprahPaySettings } from "@/hooks/useSuprahPay";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
 import {
   AlertCircle,
   ChevronLeft,

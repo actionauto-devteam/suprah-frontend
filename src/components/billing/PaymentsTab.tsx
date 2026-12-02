@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Payment, PaymentStats, CreatePaymentData } from "@/types/billing";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent,

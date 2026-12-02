@@ -17,7 +17,7 @@ import { userErrorMessage } from "@/lib/user-error";
 import { Card, FONT, PrimaryButton, StatusBadge, T, numeric } from "@/components/billing/ui";
 import { suprahPayToast } from "@/components/billing/SuprahPayToast";
 import { PaymentResultDialog, type PaymentResultState } from "@/components/billing/PaymentResultDialog";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
 import { useSuprahPayScope } from "@/hooks/useSuprahPay";
 
 interface SuprahBill {

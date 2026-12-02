@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "@/providers/AuthProvider";
 import { getLoadById, confirmLoadDelivery } from "@/lib/api/loads";
 import { Load } from "@/types/load";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
 import {
   ChevronLeft, RefreshCw, Truck, CheckCircle2,
   DollarSign, Loader2, FileCheck, Eye,

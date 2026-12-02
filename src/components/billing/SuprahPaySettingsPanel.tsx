@@ -12,7 +12,7 @@ import { Banknote, Loader2, Percent, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { Card, FONT, GhostButton, PrimaryButton, T, TextInput, numeric } from "@/components/billing/ui";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
 import type { PayoutAccount, SuprahPaySettings } from "@/hooks/useSuprahPay";
 
 const errorText = (e: unknown, fallback: string) => {

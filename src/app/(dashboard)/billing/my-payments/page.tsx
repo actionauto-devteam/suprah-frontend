@@ -12,7 +12,7 @@ import {
 import { useAuth } from "@/providers/AuthProvider";
 import { apiClient } from "@/lib/api-client";
 import { Payment } from "@/types/billing";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
 import {
   AlertCircle,
   CheckCircle2,

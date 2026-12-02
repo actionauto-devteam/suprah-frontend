@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useAuth } from "@/providers/AuthProvider";
 import { apiClient } from "@/lib/api-client";
 import { Payment, PaymentStats } from "@/types/billing";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
 import { disputeLabel, isPartlyRefunded, notRefunded, refundedSoFar, revenueTrend } from "@/lib/payment-refunds";
 import { invoiceMoney, isDiscountLine, savedLineDetail } from "@/lib/invoice-lines";
 import { paymentPurposeLabel } from "@/lib/payment-purpose";

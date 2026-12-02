@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useAuth } from "@/providers/AuthProvider";
 import { apiClient } from "@/lib/api-client";
 import { DriverPayout, DeliverableLoad, DriverPayoutStats } from "@/types/driver-payout";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
 import {
   ChevronLeft,
   RefreshCw,

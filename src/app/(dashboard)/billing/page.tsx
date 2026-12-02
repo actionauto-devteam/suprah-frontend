@@ -22,7 +22,7 @@ import {
   Activity, ArrowRight, CreditCard, Users, AlertCircle, Wallet,
   TrendingUp, Clock, Receipt, Banknote,
 } from "lucide-react";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
 import { payoutDayLabel } from "@/lib/payout-schedule";
 import { toast } from "sonner";
 

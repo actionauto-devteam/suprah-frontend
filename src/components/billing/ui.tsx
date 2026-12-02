@@ -2,7 +2,7 @@
 
 
 import * as React from "react";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
 
 export const BRAND = "#16A34A";
 export const BRAND_HOVER = "#0F7A39";

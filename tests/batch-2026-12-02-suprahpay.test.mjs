@@ -1,11 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 // SuprahPay fixes from testing the new Stripe account (2026-12-02).
+const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 const read = (rel) =>
   fs.readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
+// Runs a small TypeScript library file from src (its @/ imports too).
+function load(file) {
+  const { outputText } = ts.transpileModule(fs.readFileSync(`${file}.ts`, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const cjs = { exports: {} };
+  const require = (id) => (id.startsWith('@/') ? load(path.join(SRC, id.slice(2))) : {});
+  new Function('exports', 'require', 'module', outputText)(cjs.exports, require, cjs);
+  return cjs.exports;
+}
 
 test('Payments page: Send request, Refund and Cancel messages use the app toast at the top right, in plain words', () => {
   const page = read('app/(dashboard)/billing/payments/page.tsx');
@@ -35,4 +48,42 @@ test('Payments page cards: the small labels say what they count, not a growth-lo
   // Neutral colours (not the green "growth" look), and hidden until the numbers load.
   assert.ok(page.includes('{chip && ('));
   assert.ok(!page.includes('background: "rgba(34,197,94,0.14)"'));
+});
+
+test('SuprahPay money always shows cents, the same as customers see', () => {
+  const { formatCurrency } = load(path.join(SRC, 'lib/suprahpay-money'));
+  assert.equal(formatCurrency(25.5), '$25.50');
+  assert.equal(formatCurrency(499.96), '$499.96');
+  assert.equal(formatCurrency(7653.4), '$7,653.40');
+  assert.equal(formatCurrency(96), '$96.00');
+  assert.equal(formatCurrency(-20), '-$20.00');
+  assert.equal(formatCurrency(null), '$0.00');
+  assert.equal(formatCurrency(Number.NaN), '$0.00');
+});
+
+test('every SuprahPay screen uses the money format with cents; the shared whole-dollar one is untouched', () => {
+  const screens = [
+    'app/(admin)/admin/suprahpay/page.tsx',
+    'app/(dashboard)/billing/awaiting-payment/page.tsx',
+    'app/(dashboard)/billing/driver-payouts/[id]/page.tsx',
+    'app/(dashboard)/billing/driver-payouts/page.tsx',
+    'app/(dashboard)/billing/my-payments/page.tsx',
+    'app/(dashboard)/billing/page.tsx',
+    'app/(dashboard)/billing/payments/page.tsx',
+    'components/billing/DriverPayoutsTab.tsx',
+    'components/billing/PaymentsTab.tsx',
+    'components/billing/SuprahBillsCard.tsx',
+    'components/billing/SuprahPaySettingsPanel.tsx',
+    'components/billing/ui.tsx',
+    'components/LeadsTab.tsx',
+    'components/reports/finance/preview/BillingRevenuePreview.tsx',
+  ];
+  for (const screen of screens) {
+    const text = read(screen);
+    assert.ok(text.includes('import { formatCurrency } from "@/lib/suprahpay-money"'), screen);
+    assert.ok(!text.includes('from "@/utils/format"'), screen);
+  }
+  // The team's shared format (dashboards, inventory and other screens) still rounds to whole dollars.
+  const shared = read('utils/format.ts');
+  assert.ok(shared.includes('minimumFractionDigits: 0,') && shared.includes('maximumFractionDigits: 0,'));
 });

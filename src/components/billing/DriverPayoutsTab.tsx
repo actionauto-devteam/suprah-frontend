@@ -6,7 +6,7 @@ import {
   Clock, CheckCircle2, Loader2, RefreshCw, Send, Wallet, UserCheck, AlertTriangle, X,
 } from "lucide-react";
 import { DriverPayout, DeliverableLoad, DriverPayoutStats } from "@/types/driver-payout";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
 import { StatCard, PayoutStatusBadge } from "@/components/billing/StatusBadges";
 import { resolveImageUrl } from "@/lib/utils";
 
