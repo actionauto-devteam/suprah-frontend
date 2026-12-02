@@ -12,6 +12,8 @@ type BookingView = {
   customerFirstName: string;
   repFirstName: string;
   store: { name: string; address: string; mapsUrl: string | null } | null;
+  storeCode: string | null;
+  stores: { code: string; name: string }[];
   vehicle: string;
   slotMinutes: number;
   expired: boolean;
@@ -68,7 +70,8 @@ async function readView(response: Response): Promise<{ view: BookingView | null;
   if (!response.ok || !body?.data) {
     return { view: null, message: typeof body?.message === "string" ? body.message : "Something went wrong. Please try again." };
   }
-  return { view: body.data as BookingView, message: "" };
+  const data = body.data as BookingView;
+  return { view: { ...data, storeCode: data.storeCode ?? null, stores: Array.isArray(data.stores) ? data.stores : [] }, message: "" };
 }
 
 export default function BookVisitPage() {
@@ -81,28 +84,32 @@ export default function BookVisitPage() {
   const [picked, setPicked] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [confirmCancel, setConfirmCancel] = React.useState(false);
+  const [switchingStore, setSwitchingStore] = React.useState(false);
+  const [storeError, setStoreError] = React.useState("");
   const [notice, setNotice] = React.useState("");
   const [error, setError] = React.useState("");
 
   const base = token ? `/api/booking/${encodeURIComponent(token)}` : "";
 
-  const load = React.useCallback(async (change = false) => {
+  const load = React.useCallback(async (change = false, store?: string | null) => {
     if (!base) {
       setState("invalid");
       return null;
     }
+    const query = change ? "?change=1" : store ? `?store=${encodeURIComponent(store)}` : "";
+    const failed = () => {
+      setState((current) => (current === "ready" ? current : "invalid"));
+      setError("We couldn't load the latest times. Please check your connection and try again.");
+      return null;
+    };
     try {
-      const { view: next } = await readView(await fetch(`${base}${change ? "?change=1" : ""}`, { cache: "no-store" }));
-      if (!next) {
-        setState("invalid");
-        return null;
-      }
+      const { view: next } = await readView(await fetch(`${base}${query}`, { cache: "no-store" }));
+      if (!next) return failed();
       setView(next);
       setState("ready");
       return next;
     } catch {
-      setState("invalid");
-      return null;
+      return failed();
     }
   }, [base]);
 
@@ -135,18 +142,41 @@ export default function BookVisitPage() {
     await load();
   };
 
+  const pickStore = async (code: string) => {
+    if (!base || !view || code === view.storeCode || switchingStore || saving) return;
+    setSwitchingStore(true);
+    setError("");
+    setStoreError("");
+    try {
+      const { view: next } = await readView(await fetch(`${base}?store=${encodeURIComponent(code)}`, { cache: "no-store" }));
+      if (!next) {
+        setStoreError("We couldn't load that store's times. Please try again.");
+        return;
+      }
+      setView(next);
+      setPicked(null);
+      setDayIndex(0);
+    } catch {
+      setStoreError("We couldn't load that store's times. Please check your connection and try again.");
+    } finally {
+      setSwitchingStore(false);
+    }
+  };
+
   const submit = async () => {
-    if (!base || !picked) return;
+    if (!base || !picked || switchingStore) return;
     setSaving(true);
     setError("");
+    setStoreError("");
     try {
-      const changing = mode === "change";
-      const result = await post(changing ? "/change" : "", { start: picked });
+      const changing = mode === "change" && Boolean(view?.booked);
+      const store = changing ? null : view?.storeCode || null;
+      const result = await post(changing ? "/change" : "", store ? { start: picked, store } : { start: picked });
       if (!result.view) {
         setError(result.message);
         if (result.status === 409) {
           setPicked(null);
-          await load(changing);
+          await load(changing, store);
         }
         return;
       }
@@ -286,13 +316,50 @@ export default function BookVisitPage() {
               </p>
             )}
 
+            {picking && !changing && view.stores.length > 1 && (
+              <div className="space-y-2">
+                <p className="text-sm font-medium" id="store-choice-label">Which store?</p>
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="store-choice-label">
+                  {view.stores.map((option) => (
+                    <button
+                      key={option.code}
+                      type="button"
+                      role="radio"
+                      aria-checked={view.storeCode === option.code}
+                      disabled={switchingStore || saving}
+                      onClick={() => void pickStore(option.code)}
+                      className={cn(
+                        "min-h-11 rounded-lg border px-3 py-2 text-sm font-medium leading-snug transition [overflow-wrap:anywhere] disabled:opacity-60",
+                        view.storeCode === option.code ? "border-emerald-600 bg-emerald-600 text-white" : "bg-background hover:bg-muted",
+                      )}
+                      data-testid={`store-${option.code}`}
+                    >
+                      {option.name}
+                    </button>
+                  ))}
+                </div>
+                {storeError && (
+                  <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-700 dark:text-red-400" data-testid="store-error">
+                    {storeError}
+                  </p>
+                )}
+              </div>
+            )}
+
             {picking && (
               days.length === 0 ? (
-                <p className="rounded-lg border bg-muted/40 px-3 py-4 text-center text-sm text-muted-foreground">
-                  There are no open times right now. Reply to our text and we&apos;ll find a time with you.
-                </p>
+                <div className="space-y-3">
+                  <p className="rounded-lg border bg-muted/40 px-3 py-4 text-center text-sm text-muted-foreground">
+                    There are no open times right now. Reply to our text and we&apos;ll find a time with you.
+                  </p>
+                  {error && (
+                    <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-700 dark:text-red-400">
+                      {error}
+                    </p>
+                  )}
+                </div>
               ) : (
-                <div className="space-y-4">
+                <div className={cn("space-y-4", switchingStore && "opacity-60")} aria-busy={switchingStore}>
                   <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Day">
                     {days.map((d, index) => (
                       <button
@@ -300,6 +367,7 @@ export default function BookVisitPage() {
                         type="button"
                         role="tab"
                         aria-selected={day?.date === d.date}
+                        disabled={switchingStore}
                         onClick={() => setDayIndex(index)}
                         className={cn(
                           "min-h-11 shrink-0 rounded-lg border px-3 text-sm font-medium transition",
@@ -317,6 +385,7 @@ export default function BookVisitPage() {
                         type="button"
                         role="radio"
                         aria-checked={picked === slot}
+                        disabled={switchingStore}
                         onClick={() => {
                           setPicked(slot);
                           setError("");
@@ -337,7 +406,7 @@ export default function BookVisitPage() {
                   )}
                   <button
                     type="button"
-                    disabled={!picked || saving}
+                    disabled={!picked || saving || switchingStore}
                     onClick={() => void submit()}
                     className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                     data-testid="book-button"
@@ -345,13 +414,14 @@ export default function BookVisitPage() {
                     {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                     {picked && pickedDay ? `${changing ? "Move to" : "Book"} ${pickedDay.label} at ${timeLabel(picked)}` : "Pick a time"}
                   </button>
-                  {changing && (
-                    <button type="button" onClick={() => void stopChange()} className="inline-flex min-h-10 w-full items-center justify-center text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400" data-testid="keep-time">
-                      Keep my current time
-                    </button>
-                  )}
                 </div>
               )
+            )}
+
+            {changing && (
+              <button type="button" onClick={() => void stopChange()} disabled={saving} className="inline-flex min-h-10 w-full items-center justify-center text-sm font-medium text-emerald-700 hover:underline disabled:opacity-60 dark:text-emerald-400" data-testid="keep-time">
+                Keep my current time
+              </button>
             )}
 
             <StoreCard view={view} />

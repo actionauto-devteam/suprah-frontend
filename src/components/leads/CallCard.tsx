@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Download, Headphones, Loader2, PhoneIncoming, PhoneMissed, PhoneOutgoing, Trash2, Voicemail } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CallTimer } from "@/components/communications/CallTimer";
+import { liveCallLabel } from "@/hooks/useActiveCalls";
 import { formatSmsRecipient } from "@/lib/api/leadComposer";
 import { useCallRecordingApi, recordingError, type Recording, type RecordingAccess, type RecordingPermission } from "@/hooks/useCallRecordingApi";
 import { cn } from "@/lib/utils";
@@ -148,11 +149,11 @@ export function CallCard({ call, outbound, customerName, timeLabel, onChanged }:
     const since = new Date(call.answeredAt || call.startedAt || 0).getTime() || undefined;
     return (
       <div className={cn("flex", outbound ? "justify-end" : "justify-start")}>
-        <div role="status" aria-label="Call in progress" className="w-full max-w-xs rounded-2xl bg-slate-900 p-3.5 text-white shadow-md dark:bg-slate-950 dark:ring-1 dark:ring-emerald-400/20">
+        <div role="status" aria-label={liveCallLabel(call.status)} className="w-full max-w-xs rounded-2xl bg-slate-900 p-3.5 text-white shadow-md dark:bg-slate-950 dark:ring-1 dark:ring-emerald-400/20">
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white"><Icon className="h-5 w-5" /></span>
             <div className="min-w-0">
-              <p className="text-sm font-semibold">Call in Progress</p>
+              <p className="text-sm font-semibold">{liveCallLabel(call.status)}</p>
               <p className="break-words text-xs text-slate-300">
                 <CallTimer startedAt={since} />
                 {line ? ` · ${line}` : ""}

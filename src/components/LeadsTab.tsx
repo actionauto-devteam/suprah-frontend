@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { useLeads, useLeadStatusCounts, useLeadLocationCounts, useLeadTypeCounts, useLeadStockCounts, useAssignedNewCount, useNeedsReplyCount, useLeadMentionCount, useCompleteLeadMentions, Lead, type LeadMentionItem, type LeadMentionStatus } from "@/hooks/useLeads"
+import { useLeads, useLeadStatusCounts, useLeadLocationCounts, useLeadTypeCounts, useLeadStockCounts, useAssignedNewCount, useNeedsReplyCount, useLeadMentionCount, useCompleteLeadMentions, Lead, type HelperRep, type LeadMentionItem, type LeadMentionStatus } from "@/hooks/useLeads"
 import { isCampaignLeadType, leadTypeLabel } from "@/lib/leadType"
 import { customerAreaFilterLabel } from "@/lib/customerArea"
 import { needsReplyCountLabel } from "@/lib/needsReply"
@@ -2266,22 +2266,40 @@ export function LeadsTab({
     void queryClient.invalidateQueries({ queryKey: ["leads", "needs-reply"] });
   };
 
-  const showAutoAssignment = (leadId: string, assignment: { assignedTo?: unknown; assignedAt?: unknown } | null | undefined) => {
-    const assignedTo = assignment?.assignedTo ? String(assignment.assignedTo) : "";
-    if (!assignedTo) return;
-    const assignedAt = assignment?.assignedAt ? String(assignment.assignedAt) : new Date().toISOString();
+  const updateLeadEverywhere = (leadId: string, change: (lead: Lead) => Lead) => {
     queryClient.setQueriesData({ queryKey: ["leads"] }, (data: unknown) => {
       const listed = data as { leads?: Lead[] } | null | undefined;
       if (!listed || !Array.isArray(listed.leads)) return data;
-      if (!listed.leads.some((lead) => lead._id === leadId && !lead.assignedTo)) return data;
-      return {
-        ...listed,
-        leads: listed.leads.map((lead) => (lead._id === leadId && !lead.assignedTo ? { ...lead, assignedTo, assignedAt } : lead)),
-      };
+      if (!listed.leads.some((lead) => lead._id === leadId)) return data;
+      return { ...listed, leads: listed.leads.map((lead) => (lead._id === leadId ? change(lead) : lead)) };
     });
-    _setSelectedLead((current) =>
-      current && current._id === leadId && !current.assignedTo ? { ...current, assignedTo, assignedAt } : current,
-    );
+    _setSelectedLead((current) => (current && current._id === leadId ? change(current) : current));
+  };
+
+  const showAutoAssignment = (
+    leadId: string,
+    assignment: { assignedTo?: unknown; assignedAt?: unknown; helperReps?: HelperRep[] } | null | undefined,
+  ) => {
+    const assignedTo = assignment?.assignedTo ? String(assignment.assignedTo) : "";
+    if (!assignedTo) return;
+    const assignedAt = assignment?.assignedAt ? String(assignment.assignedAt) : new Date().toISOString();
+    const helperReps = Array.isArray(assignment?.helperReps) ? assignment.helperReps : null;
+    updateLeadEverywhere(leadId, (lead) => {
+      const assigned = lead.assignedTo ? lead : { ...lead, assignedTo, assignedAt };
+      return helperReps ? { ...assigned, helperReps } : assigned;
+    });
+  };
+
+  const removeHelperRep = async (userId: string) => {
+    const leadId = selectedLead?._id;
+    if (!leadId) return;
+    const token = await getToken();
+    const res = await apiClient.delete(`/api/leads/${leadId}/helper-reps/${userId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const helperReps = (res.data?.data?.helperReps || []) as HelperRep[];
+    updateLeadEverywhere(leadId, (lead) => ({ ...lead, helperReps }));
+    addToast("success", "Second rep removed");
   };
 
   const handleNoReplyNeeded = async () => {
@@ -2941,6 +2959,7 @@ export function LeadsTab({
               assignedTo: userId || null,
               assignedAt: userId ? fresh?.assignedAt ?? new Date().toISOString() : null,
               assignmentHistory: Array.isArray(fresh?.assignmentHistory) ? fresh.assignmentHistory : current.assignmentHistory,
+              helperReps: Array.isArray(fresh?.helperReps) ? (fresh.helperReps as HelperRep[]) : current.helperReps,
             }
           : current,
       );
@@ -4155,6 +4174,7 @@ export function LeadsTab({
                 }}
                 onUpdateDetails={handleUpdateSelectedLeadDetails}
                 onAssign={assignWithConfirm}
+                onRemoveHelperRep={reviewSummary?.canMerge ? removeHelperRep : undefined}
                 composerBeside={viewportMode !== "narrow"}
                 onMerge={
                   (reviewSummary?.canMerge || reviewSummary?.canResolve) &&

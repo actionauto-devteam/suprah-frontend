@@ -48,6 +48,30 @@ const NOTICE_OPTIONS = [
 ]
 const canView = (role?: string) => role === "admin" || role === "manager" || role === "super_admin"
 const fieldClass = "h-10 w-full rounded-lg border border-input bg-background px-2.5 text-sm disabled:opacity-60"
+const TIME_OPTIONS = Array.from({ length: 96 }, (_, index) => {
+  const hours = String(Math.floor(index / 4)).padStart(2, "0")
+  const minutes = String((index % 4) * 15).padStart(2, "0")
+  return `${hours}:${minutes}`
+})
+
+function timeLabel(value: string) {
+  const [hours, minutes] = value.split(":").map(Number)
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return value
+  return `${hours % 12 || 12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}`
+}
+
+function TimeSelect({ value, label, disabled, onChange }: { value: string; label: string; disabled: boolean; onChange: (value: string) => void }) {
+  const options = TIME_OPTIONS.includes(value) ? TIME_OPTIONS : [...TIME_OPTIONS, value].sort()
+  return (
+    <select aria-label={label} className={cn(fieldClass, "w-[7.5rem]")} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)}>
+      {options.map((option) => (
+        <option key={option} value={option}>
+          {timeLabel(option)}
+        </option>
+      ))}
+    </select>
+  )
+}
 
 function errorText(err: unknown, fallback: string) {
   const failure = err as { response?: { data?: { message?: unknown } }; message?: unknown } | null
@@ -273,22 +297,18 @@ export default function OnlineBookingSettingsPage() {
                                   </label>
                                   {hours ? (
                                     <div className="flex items-center gap-2">
-                                      <input
-                                        type="time"
-                                        aria-label={`${label} opens`}
-                                        className={cn(fieldClass, "w-[7.5rem]")}
+                                      <TimeSelect
+                                        label={`${label} opens`}
                                         disabled={!editable}
                                         value={hours.open}
-                                        onChange={(e) => setDay(store.code, day, { ...hours, open: e.target.value })}
+                                        onChange={(open) => setDay(store.code, day, { ...hours, open })}
                                       />
                                       <span className="text-xs text-muted-foreground">to</span>
-                                      <input
-                                        type="time"
-                                        aria-label={`${label} closes`}
-                                        className={cn(fieldClass, "w-[7.5rem]")}
+                                      <TimeSelect
+                                        label={`${label} closes`}
                                         disabled={!editable}
                                         value={hours.close}
-                                        onChange={(e) => setDay(store.code, day, { ...hours, close: e.target.value })}
+                                        onChange={(close) => setDay(store.code, day, { ...hours, close })}
                                       />
                                     </div>
                                   ) : (

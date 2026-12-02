@@ -1,0 +1,433 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+const source = (relative) => ts.transpileModule(fs.readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
+
+const STORE = source('../src/lib/communicationStore.ts');
+const HOOK = source('../src/hooks/useTelnyxRTC.ts');
+
+function memoryStorage() {
+  const items = {};
+  Object.defineProperties(items, {
+    getItem: { value: (key) => (Object.prototype.hasOwnProperty.call(items, key) ? items[key] : null) },
+    setItem: { value: (key, value) => { items[key] = String(value); } },
+    removeItem: { value: (key) => { delete items[key]; } },
+  });
+  return items;
+}
+
+function load(code, deps, globals) {
+  const module = { exports: {} };
+  const require = (name) => {
+    if (name in deps) return deps[name];
+    throw new Error(`unexpected import ${name}`);
+  };
+  const names = Object.keys(globals);
+  new Function('require', 'module', 'exports', ...names, code)(require, module, module.exports, ...names.map((name) => globals[name]));
+  return module.exports;
+}
+
+function harness({ serverTabs = true, claimReplies = [], browser = { localStorage: memoryStorage(), held: new Set() } } = {}) {
+  const sessionStorage = memoryStorage();
+  const listeners = {};
+  const window = {
+    sessionStorage,
+    localStorage: browser.localStorage,
+    addEventListener: (type, listener) => { (listeners[type] ||= []).push(listener); },
+    removeEventListener: () => undefined,
+  };
+  const document = { createElement: () => ({ style: {} }), body: { appendChild: () => undefined } };
+  const navigator = {
+    mediaDevices: { getUserMedia: async () => ({}) },
+    locks: {
+      request: (name, _options, callback) => {
+        if (browser.held.has(name)) return Promise.resolve(callback(null));
+        browser.held.add(name);
+        callback({ name });
+        return Promise.resolve();
+      },
+    },
+  };
+  const posts = [];
+  const clients = [];
+  class FakeRTC {
+    constructor(options) {
+      this.options = options;
+      this.handlers = {};
+      this.connected = false;
+      this.disconnects = 0;
+      this.calls = [];
+      clients.push(this);
+    }
+    on(event, handler) { (this.handlers[event] ||= []).push(handler); }
+    emit(event, data) { (this.handlers[event] || []).forEach((handler) => handler(data)); }
+    async connect() {
+      this.connected = true;
+      setTimeout(() => this.emit('telnyx.ready'), 0);
+    }
+    disconnect() {
+      this.connected = false;
+      this.disconnects += 1;
+    }
+    async setAudioSettings() { return undefined; }
+    newCall(options) {
+      const call = { id: `out-${this.calls.length + 1}`, state: 'new', direction: 'outbound', options, hangup() { this.hungUp = true; }, muteAudio() { this.muted = true; }, unmuteAudio() { this.muted = false; } };
+      this.calls.push(call);
+      return call;
+    }
+  }
+  let tokens = 0;
+  const apiClient = {
+    post: async (url, body) => {
+      posts.push({ url, body });
+      if (url.endsWith('/rtc/token')) {
+        tokens += 1;
+        return { data: { data: { token: `token-${tokens}`, sipUsername: `sip-${tokens}`, callerNumber: '+18015550100', tabKey: serverTabs ? body?.tabKey ?? null : null } } };
+      }
+      if (url.endsWith('/claim')) {
+        const reply = claimReplies.shift();
+        if (reply) return reply(url, body);
+        return claimOk(url, body, 5);
+      }
+      return { data: { data: {} } };
+    },
+  };
+  const effects = [];
+  const store = load(STORE, { react: { useSyncExternalStore: () => undefined }, '@/lib/socket.client': { getSocket: () => null } }, { window });
+  const hook = load(HOOK, {
+    react: { useCallback: (fn) => fn, useEffect: (fn) => { effects.push(fn); } },
+    '@telnyx/webrtc': { TelnyxRTC: FakeRTC },
+    sonner: { toast: { info: () => undefined } },
+    '@/lib/api-client': { apiClient },
+    '@/lib/timezone': { fmtShortDateTimeMDT: () => '' },
+    '@/lib/communicationStore': store,
+    '@/lib/callMicrophone': {
+      MICROPHONE_PROBLEM_MESSAGES: { blocked: 'Microphone blocked.' },
+      microphoneProblem: () => 'blocked',
+      openMicrophone: async () => ({ stream: { getTracks: () => [] }, deviceId: '', fellBack: false }),
+      rememberMicrophone: () => undefined,
+      savedMicrophoneId: () => '',
+    },
+  }, { window, document, navigator, crypto: globalThis.crypto });
+  const api = hook.useTelnyxRTC();
+  effects.forEach((effect) => effect());
+  return { api, store, posts, clients, listeners, sessionStorage, state: () => store.getCommState() };
+}
+
+const claimOk = (url, body, revision) => ({ data: { data: { call: { _id: url.split('/calls/')[1].split('/')[0], status: 'answering', routing: { revision } }, tabKey: body?.tabKey ?? null } } });
+const ringing = (revision = 4, id = 'call-1') => ({ _id: id, status: 'ringing', direction: 'inbound', from: '+18015550111', to: '+13855100468', routing: { revision }, createdAt: new Date().toISOString() });
+const meta = { phoneNumber: '+18015550111', displayName: 'Pat' };
+const invite = () => ({ state: 'ringing', direction: 'inbound', answered: false, answer() { this.answered = true; }, hangup() { this.hungUp = true; } });
+const tokenPosts = (h) => h.posts.filter((post) => post.url.endsWith('/rtc/token'));
+const claimPosts = (h) => h.posts.filter((post) => post.url.endsWith('/claim'));
+const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+async function until(check) {
+  for (let i = 0; i < 100 && !check(); i += 1) await flush();
+}
+
+test('opening the CRM does not log the phone line in; answering logs this tab in with its own key and claims with it', async () => {
+  const h = harness();
+  assert.equal(tokenPosts(h).length, 0);
+  h.store.commActions.upsertCall(ringing());
+  await h.api.answerInbound('call-1', meta);
+  const [token] = tokenPosts(h);
+  assert.match(token.body.tabKey, /^[a-z0-9]{12,40}:0$/);
+  assert.deepEqual(claimPosts(h)[0].body, { tabKey: token.body.tabKey });
+  assert.equal(h.state().incomingCalls.length, 0);
+  assert.equal(h.sessionStorage.getItem('suprah-dismissed-calls'), null);
+  assert.equal(h.state().activeCall.claimedRevision, 5);
+  assert.equal(h.state().activeCall.claiming, false);
+});
+
+test('the call that arrives is answered, and the browser reports the pick-up for the claimed round', async () => {
+  const h = harness();
+  h.store.commActions.upsertCall(ringing());
+  await h.api.answerInbound('call-1', meta);
+  const call = invite();
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call });
+  assert.equal(call.answered, true);
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(call, { state: 'active' }) });
+  await flush();
+  assert.deepEqual(h.posts.find((post) => post.url.endsWith('/calls/call-1/answered')).body, { revision: 5 });
+  assert.equal(h.state().activeCall.phase, 'active');
+});
+
+test('an old ringing update while answering, or for the claimed round, does not drop the call; a real re-route does', async () => {
+  let release = () => undefined;
+  const h = harness({
+    claimReplies: [(url, body) => new Promise((resolve) => {
+      release = () => resolve(claimOk(url, body, 5));
+    })],
+  });
+  h.store.commActions.upsertCall(ringing(4));
+  const answering = h.api.answerInbound('call-1', meta);
+  await until(() => claimPosts(h).length > 0);
+  h.store.commActions.upsertCall(ringing(4));
+  assert.equal(h.state().activeCall?.callLogId, 'call-1');
+  assert.equal(h.state().incomingCalls.length, 0);
+  release();
+  await answering;
+  h.store.commActions.upsertCall(ringing(5));
+  assert.equal(h.state().activeCall?.callLogId, 'call-1');
+  assert.equal(h.state().incomingCalls.length, 0);
+  h.store.commActions.upsertCall(ringing(7));
+  assert.equal(h.state().activeCall, null);
+  assert.match(h.state().callNotice, /ringing for your teammates again/);
+  assert.equal(h.state().incomingCalls[0]._id, 'call-1');
+});
+
+test('a dismissed call rings again after it is sent to the next team', () => {
+  const h = harness();
+  h.store.commActions.upsertCall(ringing(4));
+  h.store.commActions.dismissIncoming('call-1');
+  h.store.commActions.upsertCall(ringing(4));
+  assert.equal(h.state().incomingCalls.length, 0);
+  h.store.commActions.upsertCall(ringing(6));
+  assert.equal(h.state().incomingCalls.length, 1);
+});
+
+test('a lost phone-line connection during a call keeps the call; when idle the line is dropped and the next answer reconnects', async () => {
+  const h = harness();
+  h.store.commActions.upsertCall(ringing());
+  await h.api.answerInbound('call-1', meta);
+  const call = invite();
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call });
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(call, { state: 'active' }) });
+  h.clients[0].emit('telnyx.socket.close');
+  assert.equal(h.clients[0].disconnects, 0);
+  assert.equal(h.state().activeCall.phase, 'active');
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(call, { state: 'hangup' }) });
+  assert.equal(h.state().activeCall, null);
+  h.clients[0].emit('telnyx.socket.close');
+  assert.equal(h.clients[0].disconnects, 1);
+  h.store.commActions.upsertCall(ringing(9, 'call-2'));
+  await h.api.answerInbound('call-2', meta);
+  assert.equal(h.clients.length, 2);
+});
+
+test('with its own tab line the next answer reuses the line; on the shared line it logs in again like before', async () => {
+  const h = harness();
+  h.store.commActions.upsertCall(ringing(4, 'call-1'));
+  await h.api.answerInbound('call-1', meta);
+  h.api.hangup();
+  h.store.commActions.upsertCall(ringing(4, 'call-2'));
+  await h.api.answerInbound('call-2', meta);
+  assert.equal(tokenPosts(h).length, 1);
+
+  const shared = harness({ serverTabs: false });
+  shared.store.commActions.upsertCall(ringing(4, 'call-1'));
+  await shared.api.answerInbound('call-1', meta);
+  shared.api.hangup();
+  shared.store.commActions.upsertCall(ringing(4, 'call-2'));
+  await shared.api.answerInbound('call-2', meta);
+  assert.equal(tokenPosts(shared).length, 2);
+  assert.equal(shared.clients[0].disconnects, 1);
+  assert.deepEqual(claimPosts(shared)[1].body, {});
+});
+
+test('a claim refused because the tab line is gone gets a new line and tries once more', async () => {
+  const h = harness({ claimReplies: [() => Promise.reject(Object.assign(new Error('gone'), { response: { status: 428 } }))] });
+  h.store.commActions.upsertCall(ringing());
+  await h.api.answerInbound('call-1', meta);
+  assert.equal(tokenPosts(h).length, 2);
+  assert.equal(claimPosts(h).length, 2);
+  assert.equal(h.clients[0].disconnects, 1);
+  assert.equal(h.state().activeCall.claimedRevision, 5);
+});
+
+test('signing out drops an idle phone line', async () => {
+  const h = harness();
+  h.store.commActions.upsertCall(ringing());
+  await h.api.answerInbound('call-1', meta);
+  h.api.hangup();
+  h.listeners['suprah:clear-private-cache'].forEach((listener) => listener());
+  assert.equal(h.clients[0].disconnects, 1);
+});
+
+test('a phone session copied by Duplicate tab is cleared before logging in, and two tabs in one browser get different lines', async () => {
+  const browser = { localStorage: memoryStorage(), held: new Set() };
+  const one = harness({ browser });
+  const two = harness({ browser });
+  two.sessionStorage.setItem('telnyx-voice-sdk-session-id', 'copied');
+  two.sessionStorage.setItem('other-key', 'keep');
+  one.store.commActions.upsertCall(ringing());
+  two.store.commActions.upsertCall(ringing());
+  await one.api.answerInbound('call-1', meta);
+  await two.api.answerInbound('call-1', meta);
+  const [first] = tokenPosts(one);
+  const [second] = tokenPosts(two);
+  assert.equal(first.body.tabKey.split(':')[0], second.body.tabKey.split(':')[0]);
+  assert.notEqual(first.body.tabKey, second.body.tabKey);
+  assert.equal(two.sessionStorage.getItem('telnyx-voice-sdk-session-id'), null);
+  assert.equal(two.sessionStorage.getItem('other-key'), 'keep');
+});
+
+test('pressing Call twice while the line connects places only one call', async () => {
+  const h = harness();
+  const first = h.api.dial('+18015550123', { displayName: 'Pat' });
+  await assert.rejects(h.api.dial('+18015550123', { displayName: 'Pat' }), /already starting/);
+  await first;
+  assert.equal(h.clients[0].calls.length, 1);
+});
+
+test('a line that reports an error while idle is dropped, and the next answer logs in again', async () => {
+  const h = harness();
+  h.store.commActions.upsertCall(ringing(4, 'call-1'));
+  await h.api.answerInbound('call-1', meta);
+  h.api.hangup();
+  h.clients[0].emit('telnyx.error', new Error('Fail to register the user'));
+  assert.equal(h.clients[0].disconnects, 1);
+  h.store.commActions.upsertCall(ringing(4, 'call-2'));
+  await h.api.answerInbound('call-2', meta);
+  assert.equal(h.clients.length, 2);
+});
+
+test('a late call from an answer the rep gave up on is not reported as the next call', async () => {
+  const h = harness();
+  h.store.commActions.upsertCall(ringing(4, 'call-1'));
+  await h.api.answerInbound('call-1', meta);
+  h.api.hangup();
+  h.store.commActions.upsertCall(ringing(4, 'call-2'));
+  await h.api.answerInbound('call-2', meta);
+  const late = invite();
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: late });
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(late, { state: 'active' }) });
+  await flush();
+  assert.equal(h.posts.some((post) => post.url.endsWith('/answered')), false);
+});
+
+test('if the call moves to the next team while Answer is still connecting, the tab stops connecting and shows it ringing again', async () => {
+  let release = () => undefined;
+  const h = harness({ claimReplies: [(url, body) => new Promise((resolve) => { release = () => resolve(claimOk(url, body, 5)); })] });
+  h.store.commActions.upsertCall(ringing(4));
+  const answering = h.api.answerInbound('call-1', meta);
+  await until(() => claimPosts(h).length > 0);
+  h.store.commActions.upsertCall(ringing(7));
+  assert.equal(h.state().activeCall?.callLogId, 'call-1');
+  release();
+  await answering;
+  assert.equal(h.state().activeCall, null);
+  assert.match(h.state().callNotice, /ringing for your teammates again/);
+  assert.equal(h.state().incomingCalls[0]?._id, 'call-1');
+});
+
+test('the regular ringing check also clears a call stuck on connecting after it moved on', async () => {
+  const h = harness();
+  h.store.commActions.upsertCall(ringing(4));
+  await h.api.answerInbound('call-1', meta);
+  h.store.commActions.replaceRinging([ringing(5)], Date.now() + 1);
+  assert.equal(h.state().activeCall?.callLogId, 'call-1');
+  h.store.commActions.replaceRinging([ringing(8)], Date.now() + 1);
+  assert.equal(h.state().activeCall, null);
+  assert.equal(h.state().incomingCalls[0]?._id, 'call-1');
+});
+
+test('after a reconnect during a call, the call keeps its timer and its records', async () => {
+  const h = harness();
+  await h.api.dial('+18015550123', { displayName: 'Pat' });
+  const original = h.clients[0].calls[0];
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(original, { state: 'active' }) });
+  const startedAt = h.state().activeCall.startedAt;
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  const recovered = { id: original.id, state: 'active', direction: 'outbound', hangup() { return undefined; } };
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: recovered });
+  assert.equal(h.state().activeCall.startedAt, startedAt);
+  assert.equal(recovered.__clientCallId, original.__clientCallId);
+  const reports = (event) => h.posts.filter((post) => post.url.endsWith('/calls/log') && post.body?.event === event);
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(original, { state: 'destroy' }) });
+  assert.equal(h.state().activeCall?.phase, 'active');
+  assert.equal(reports('end').length, 0);
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(recovered, { state: 'hangup' }) });
+  await flush();
+  assert.equal(reports('end').length, 1);
+  assert.equal(reports('answered').length, 1);
+  assert.equal(h.state().activeCall, null);
+});
+
+test('if the server did not send the call to this tab line, the tab goes back to the shared line', async () => {
+  const h = harness({ claimReplies: [(url) => ({ data: { data: { call: { _id: url.split('/calls/')[1].split('/')[0], status: 'answering', routing: { revision: 5 } } } } })] });
+  h.store.commActions.upsertCall(ringing(4, 'call-1'));
+  await h.api.answerInbound('call-1', meta);
+  assert.equal(h.clients[0].disconnects, 1);
+});
+
+test('a call that comes back on hold after a reconnect is taken over, so mute and hang-up still reach it', async () => {
+  const h = harness();
+  await h.api.dial('+18015550123', { displayName: 'Pat' });
+  const original = h.clients[0].calls[0];
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(original, { state: 'active' }) });
+  const recovered = { id: original.id, state: 'recovering', direction: 'outbound', hangup() { this.hungUp = true; }, muteAudio() { this.muted = true; }, unmuteAudio() { this.muted = false; } };
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: recovered });
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(recovered, { state: 'held' }) });
+  h.api.toggleMute();
+  assert.equal(recovered.muted, true);
+  h.api.hangup();
+  assert.equal(recovered.hungUp, true);
+  assert.equal(original.hungUp, undefined);
+});
+
+test('after a teammate takes the call, an old ringing update seen while answering does not bring the card back', async () => {
+  let reject = () => undefined;
+  const h = harness({ claimReplies: [() => new Promise((_resolve, fail) => { reject = () => fail(Object.assign(new Error('taken'), { response: { status: 409 } })); })] });
+  h.store.commActions.upsertCall(ringing(4));
+  const answering = h.api.answerInbound('call-1', meta).catch((error) => error);
+  await until(() => claimPosts(h).length > 0);
+  h.store.commActions.upsertCall(ringing(6));
+  reject();
+  const error = await answering;
+  assert.equal(error?.response?.status, 409);
+  assert.equal(h.state().incomingCalls.length, 0);
+
+  let fail502 = () => undefined;
+  const other = harness({ claimReplies: [() => new Promise((_resolve, fail) => { fail502 = () => fail(Object.assign(new Error('bridge'), { response: { status: 502 } })); })] });
+  other.store.commActions.upsertCall(ringing(4));
+  const second = other.api.answerInbound('call-1', meta).catch((problem) => problem);
+  await until(() => claimPosts(other).length > 0);
+  other.store.commActions.upsertCall(ringing(6));
+  other.store.commActions.upsertCall({ ...ringing(7), status: 'answering' });
+  fail502();
+  await second;
+  assert.equal(other.state().incomingCalls.length, 0);
+});
+
+test('if a rep gives up on a call whose answer then fails, the next call still reports its pick-up', async () => {
+  let reject = () => undefined;
+  const h = harness({ claimReplies: [() => new Promise((_resolve, fail) => { reject = () => fail(Object.assign(new Error('taken'), { response: { status: 409 } })); })] });
+  h.store.commActions.upsertCall(ringing(4, 'call-1'));
+  const first = h.api.answerInbound('call-1', meta).catch(() => undefined);
+  await until(() => claimPosts(h).length > 0);
+  h.api.hangup();
+  reject();
+  await first;
+  h.store.commActions.upsertCall(ringing(4, 'call-2'));
+  await h.api.answerInbound('call-2', meta);
+  const call = invite();
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call });
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(call, { state: 'active' }) });
+  await flush();
+  assert.equal(h.posts.some((post) => post.url.endsWith('/calls/call-2/answered')), true);
+});
+
+test('a short connection error while a call is being answered keeps the line', async () => {
+  const h = harness();
+  h.store.commActions.upsertCall(ringing(4));
+  await h.api.answerInbound('call-1', meta);
+  h.clients[0].emit('telnyx.error', new Error('offline'));
+  h.clients[0].emit('telnyx.socket.close');
+  assert.equal(h.clients[0].disconnects, 0);
+});
+
+test('pressing Answer while a call is still starting gets a clear message instead of being ignored', async () => {
+  const h = harness();
+  const starting = h.api.dial('+18015550123', { displayName: 'Pat' });
+  h.store.commActions.upsertCall(ringing(4, 'call-9'));
+  await assert.rejects(h.api.answerInbound('call-9', meta), /already starting/);
+  await starting;
+  assert.equal(h.clients[0].calls.length, 1);
+});

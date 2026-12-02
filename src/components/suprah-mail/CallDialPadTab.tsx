@@ -156,13 +156,7 @@ function DialPad({
         onClick={onCall}
         disabled={!canCall}
         className="sm5-btn flex h-12 w-12 items-center justify-center !rounded-full disabled:opacity-40"
-        title={
-          !softphoneReady
-            ? "Softphone connecting…"
-            : !canCall
-              ? "Enter a number to call"
-              : "Call"
-        }
+        title={!canCall ? "Enter a number to call" : "Call"}
         aria-label="Call"
       >
         <Phone className="h-4.5 w-4.5" />
@@ -173,7 +167,7 @@ function DialPad({
           className="h-1.5 w-1.5 rounded-full"
           style={{ background: softphoneReady ? "var(--accent)" : "var(--text-tertiary)" }}
         />
-        {softphoneReady ? "Softphone ready — calls use the company number" : "Softphone connecting…"}
+        {softphoneReady ? "Softphone ready — calls use the company number" : "Softphone not connected — it tries again when you call"}
       </p>
     </div>
   );
@@ -557,10 +551,6 @@ export function CallDialPadTab({ token }: { token: string }) {
       toast.error("You're already on a call.");
       return;
     }
-    if (!softphoneReady) {
-      toast.error("Softphone is still connecting — try again in a moment.");
-      return;
-    }
     try {
       await dial(target, { displayName: contactName || nameFor(target) });
       setDialPadMinimized(false);
@@ -723,7 +713,7 @@ export function CallDialPadTab({ token }: { token: string }) {
           calls={recentCalls}
           onCallEntry={handleCallEntry}
           onCall={() => void startCall()}
-          canCall={Boolean(toE164(number)) && !activeCall && softphoneReady}
+          canCall={Boolean(toE164(number)) && !activeCall}
           softphoneReady={softphoneReady}
           inCall={Boolean(activeCall)}
           onMute={toggleMute}

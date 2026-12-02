@@ -6,6 +6,12 @@ import type { LeadStatus } from "@/lib/leadStatus";
 import type { Lead as LinkedLead } from "@/types/lead";
 import type { CustomerArea } from "@/lib/customerArea";
 
+export interface HelperRep {
+  userId: string;
+  name?: string;
+  addedAt?: string;
+}
+
 export interface Lead {
   _id: string;
   combinedInto?: { leadId?: string; at?: string; via?: "combine" | "link" } | null;
@@ -72,6 +78,7 @@ export interface Lead {
   assignedAt?: string | null;
   identityEmailExcluded?: boolean | null;
   assignmentUnseenBy?: string | null;
+  helperReps?: HelperRep[] | null;
   openedBy?: Array<{ userId: string; name?: string; at: string }> | null;
   firstContactBy?: "customer" | "team" | null;
   firstContactVia?: "team_text" | "team_call" | "added_by_team" | null;

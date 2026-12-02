@@ -146,9 +146,20 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
   return (
     <div className="relative isolate pt-4 sm:pt-5">
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-48 bg-[radial-gradient(ellipse_at_top_right,color-mix(in_oklab,var(--primary)_14%,transparent),transparent_60%)]" />
-      <Link href="/crm/deal-desk" className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-3.5" /> Deal Queue
-      </Link>
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+        <Link href="/crm/deal-desk" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="size-3.5" /> Deal Queue
+        </Link>
+        {deal.customer?.leadId ? (
+          <Link
+            href={`/crm/leads?leadId=${encodeURIComponent(deal.customer.leadId)}`}
+            className="inline-flex min-h-8 items-center gap-1 rounded-full border border-primary/40 px-2.5 text-xs font-medium text-primary hover:bg-primary/10"
+            data-testid="deal-back-to-crm"
+          >
+            <ArrowLeft className="size-3.5" /> Back to CRM lead
+          </Link>
+        ) : null}
+      </div>
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
