@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { formatCurrency } from "@/lib/suprahpay-money";
 import { payoutDayLabel } from "@/lib/payout-schedule";
+import { disputeLabel, isPartlyRefunded } from "@/lib/payment-refunds";
 import { toast } from "sonner";
 
 // 2026-11-21: the dealership business wallet (Wise, Send, Receive) is not part
@@ -51,7 +52,10 @@ function TxRow({ payment, hidden }: { payment: Payment; hidden: boolean }) {
         <p style={{ fontSize: 14, fontWeight: 700, color: T.text, margin: 0, ...numeric }}>
           {hidden ? "$ •••••" : formatCurrency(payment.amount)}
         </p>
-        <div style={{ marginTop: 4 }}><StatusBadge status={payment.status} /></div>
+        <div style={{ marginTop: 4 }}>
+          {/* Disputed, Dispute lost and Partly refunded show here too (2026-12-02). */}
+          <StatusBadge status={payment.status} partlyRefunded={isPartlyRefunded(payment)} dispute={disputeLabel(payment)} />
+        </div>
       </div>
     </div>
   );

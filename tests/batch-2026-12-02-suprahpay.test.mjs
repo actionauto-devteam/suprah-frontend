@@ -87,3 +87,21 @@ test('every SuprahPay screen uses the money format with cents; the shared whole-
   const shared = read('utils/format.ts');
   assert.ok(shared.includes('minimumFractionDigits: 0,') && shared.includes('maximumFractionDigits: 0,'));
 });
+
+test('Recent activity shows Disputed, Dispute lost and Partly refunded like the Payments page', () => {
+  const overview = read('app/(dashboard)/billing/page.tsx');
+  assert.ok(overview.includes('<StatusBadge status={payment.status} partlyRefunded={isPartlyRefunded(payment)} dispute={disputeLabel(payment)} />'));
+  assert.ok(overview.includes('import { disputeLabel, isPartlyRefunded } from "@/lib/payment-refunds";'));
+  const ui = read('components/billing/ui.tsx');
+  // Other screens that pass only a status are unchanged (both extras default off).
+  assert.ok(ui.includes('partlyRefunded = false,') && ui.includes('dispute = null,'));
+  assert.ok(ui.includes('if (dispute) cfg = { ...(dispute === "Disputed" ? STATUS.pending : STATUS.failed), label: dispute };'));
+  assert.ok(ui.includes('else if (partlyRefunded) cfg = { ...STATUS.refunded, label: "Partly refunded" };'));
+  // Disputed and partly refunded payments are told apart the same way on both screens.
+  const { disputeLabel, isPartlyRefunded } = load(path.join(SRC, 'lib/payment-refunds'));
+  assert.equal(disputeLabel({ disputeStatus: 'open' }), 'Disputed');
+  assert.equal(disputeLabel({ disputeStatus: 'lost' }), 'Dispute lost');
+  assert.equal(disputeLabel({ disputeStatus: 'won' }), null);
+  assert.equal(isPartlyRefunded({ status: 'succeeded', amount: 25, refundedAmount: 10 }), true);
+  assert.equal(isPartlyRefunded({ status: 'refunded', amount: 25, refundedAmount: 25 }), false);
+});

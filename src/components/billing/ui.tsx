@@ -293,8 +293,20 @@ const STATUS: Record<string, { c: string; bg: string; label: string }> = {
   cancelled: { c: T.slate, bg: T.slateBg, label: "Cancelled" },
 };
 
-export function StatusBadge({ status }: { status: string }) {
-  const cfg = STATUS[status] ?? STATUS.cancelled;
+export function StatusBadge({
+  status,
+  partlyRefunded = false,
+  dispute = null,
+}: {
+  status: string;
+  partlyRefunded?: boolean;
+  dispute?: "Disputed" | "Dispute lost" | null;
+}) {
+  // A disputed or partly refunded payment is still paid; it says how it
+  // differs, the same as on the Payments page (2026-12-02).
+  let cfg = STATUS[status] ?? STATUS.cancelled;
+  if (dispute) cfg = { ...(dispute === "Disputed" ? STATUS.pending : STATUS.failed), label: dispute };
+  else if (partlyRefunded) cfg = { ...STATUS.refunded, label: "Partly refunded" };
   return (
     <span
       style={{
