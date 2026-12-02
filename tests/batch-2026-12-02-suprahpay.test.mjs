@@ -152,3 +152,18 @@ test("My payments card form uses Suprah's light or dark colours and follows a th
     assert.equal(oklchHex(token(selector, 'input'), colours.background), colours.border, `${mode} input border`);
   }
 });
+
+test("Revenue Trend's months end at the server's newest month (Utah), not today's month in UTC", () => {
+  const { revenueTrend } = load(path.join(SRC, 'lib/payment-refunds'));
+  // 10 PM on November 30 in Utah is already December 1 in UTC; the server still says November.
+  const utahEvening = new Date('2026-12-01T05:00:00Z');
+  const server = [6, 7, 8, 9, 10, 11].map((month) => ({ year: 2026, month, revenue: month === 11 ? 80 : 0 }));
+  const trend = revenueTrend(server, utahEvening);
+  assert.deepEqual(trend.map((m) => m.label), ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov']);
+  assert.deepEqual(trend.map((m) => m.value), [0, 0, 0, 0, 0, 80]);
+  // Across a new year, and an older server that sends nothing.
+  const newYear = revenueTrend([{ year: 2026, month: 12, revenue: 5 }, { year: 2027, month: 1, revenue: 7 }], new Date('2027-01-10T00:00:00Z'));
+  assert.deepEqual(newYear.map((m) => m.label), ['Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan']);
+  assert.deepEqual(newYear.map((m) => m.value), [0, 0, 0, 0, 5, 7]);
+  assert.deepEqual(revenueTrend(undefined, utahEvening).map((m) => m.label), ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
+});
