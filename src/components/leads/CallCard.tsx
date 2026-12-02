@@ -20,6 +20,13 @@ const ENDED_TITLES: Record<string, string> = {
   failed: "Call Failed",
   canceled: "Call Not Connected",
 };
+const OUTBOUND_OUTCOME_TITLES: Record<string, string> = {
+  "no-answer": "No Answer",
+  busy: "Line Busy",
+  rejected: "Call Declined",
+  "bad-number": "Number Not Reachable",
+  "rep-ended": "Call Not Connected",
+};
 const FAILED_STATUSES = ["missed", "failed", "canceled"];
 const SETTLING_STATES = ["waiting", "disclosing", "starting", "start-pending", "recording", "pausing", "paused", "resuming", "processing"];
 const STATE_LABELS: Record<string, string> = {
@@ -175,7 +182,7 @@ export function CallCard({ call, outbound, customerName, timeLabel, onChanged }:
         <div className="flex items-center gap-3">
           <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white", voicemail ? "bg-violet-600" : failed ? "bg-red-500" : "bg-blue-600")}><Icon className="h-5 w-5" /></span>
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{voicemail ? "Voicemail" : ENDED_TITLES[call.status] || call.label}</p>
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{voicemail ? "Voicemail" : (outbound && call.outcome && OUTBOUND_OUTCOME_TITLES[call.outcome]) || ENDED_TITLES[call.status] || call.label}</p>
             <p className="break-words text-xs text-slate-500 dark:text-slate-400">{[duration, line].filter(Boolean).join(" · ")}</p>
           </div>
         </div>

@@ -29,7 +29,7 @@ import {
   type CommCall,
 } from "@/lib/communicationStore";
 import { useTelnyxRTC } from "@/hooks/useTelnyxRTC";
-import { DIAL_KEYS, last10, toE164 } from "@/lib/phoneDialing";
+import { DIAL_KEYS, last10, toDialable } from "@/lib/phoneDialing";
 import { Avatar, EmptyState } from "./Shared";
 import { SaveContactModal } from "./SaveContactModal";
 import { getErrorMessage } from "./utils";
@@ -542,7 +542,7 @@ export function CallDialPadTab({ token }: { token: string }) {
   /* -------------------------------- actions ------------------------------- */
 
   const startCall = async () => {
-    const target = toE164(number);
+    const target = toDialable(number);
     if (!target) {
       toast.error("Enter a valid phone number first.");
       return;
@@ -571,7 +571,7 @@ export function CallDialPadTab({ token }: { token: string }) {
     } catch (error: any) {
       toast.error(
         error?.response?.status === 409
-          ? "Another teammate answered this call."
+          ? error?.response?.data?.message || "Another teammate answered this call."
           : getErrorMessage(error, "Couldn't answer the call."),
       );
     }
@@ -713,7 +713,7 @@ export function CallDialPadTab({ token }: { token: string }) {
           calls={recentCalls}
           onCallEntry={handleCallEntry}
           onCall={() => void startCall()}
-          canCall={Boolean(toE164(number)) && !activeCall}
+          canCall={Boolean(toDialable(number)) && !activeCall}
           softphoneReady={softphoneReady}
           inCall={Boolean(activeCall)}
           onMute={toggleMute}

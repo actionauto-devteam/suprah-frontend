@@ -38,6 +38,8 @@ main { max-width: 560px; margin: 0 auto; padding: 28px 16px 40px; }
 h1 { font-size: 1.5rem; margin: 0 0 8px; }
 .lead { margin: 0 0 6px; color: var(--muted); }
 .tip { margin: 0 0 20px; font-size: 0.875rem; color: var(--muted); }
+.status { margin: -8px 0 16px; font-size: 0.875rem; font-weight: 600; color: var(--text); }
+.status:empty { display: none; }
 ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 li { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
 .num { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-weight: 700; background: var(--badge); color: var(--badge-text); }
@@ -54,7 +56,8 @@ footer { margin-top: 24px; font-size: 0.8rem; color: var(--muted); text-align: c
 <main>
 <h1>Pick a ringtone</h1>
 <p class="lead">This is the sound the team will hear in Suprah when a customer calls. Tap Play to listen to each one, then reply with the number you like.</p>
-<p class="tip">Turn your sound on first. Each one plays for a few seconds.</p>
+<p class="tip">Tap Play, then turn the volume up while it plays. Each one plays for a few seconds. No sound? Open this link in Safari or Chrome instead of inside a chat app.</p>
+<p id="status" class="status" role="status" aria-live="polite"></p>
 <ol id="list"></ol>
 <footer>Suprah</footer>
 </main>
@@ -258,53 +261,142 @@ function renderRingtone(id, rate) {
   }
   return rtNormalize(buf, rate);
 }
+function wavBlob(samples, rate) {
+  var bytes = new ArrayBuffer(44 + samples.length * 2);
+  var view = new DataView(bytes);
+  function text(offset, value) {
+    for (var i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+  }
+  text(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  for (var i = 0; i < samples.length; i++) {
+    var s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, Math.round(s < 0 ? s * 32768 : s * 32767), true);
+  }
+  return new Blob([bytes], { type: "audio/wav" });
+}
 (function () {
   var list = document.getElementById("list");
+  var status = document.getElementById("status");
+  var RATE = 44100;
+  var useWebAudio = false;
+  var player = null;
   var context = null;
   var playing = null;
   var cache = {};
+  var files = {};
   function label(button, word) {
     button.textContent = word;
     button.setAttribute("aria-label", word + " ringtone " + button.getAttribute("data-number") + ", " + button.getAttribute("data-name"));
   }
+  function fileFor(id) {
+    if (!files[id]) files[id] = URL.createObjectURL(wavBlob(renderRingtone(id, RATE), RATE));
+    return files[id];
+  }
+  function canUseFiles() {
+    return typeof window.Audio === "function" && typeof window.Blob === "function" && window.URL && typeof URL.createObjectURL === "function";
+  }
   function stop() {
     if (!playing) return;
-    try {
-      playing.source.stop();
-    } catch (error) {
-      playing.source.disconnect();
+    if (playing.source) {
+      try {
+        playing.source.stop();
+      } catch (error) {
+        playing.source.disconnect();
+      }
     }
+    if (player) player.pause();
     label(playing.button, "Play");
     playing.button.setAttribute("aria-pressed", "false");
     clearTimeout(playing.timer);
     playing = null;
   }
+  function started(button, source) {
+    label(button, "Stop");
+    button.setAttribute("aria-pressed", "true");
+    playing = { source: source, button: button, timer: setTimeout(stop, 12000) };
+  }
+  function preferPlayback() {
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = "playback";
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+  function playWithWebAudio(tone, button) {
+    try {
+      var AudioCtx = window.AudioContext || window.webkitAudioContext;
+      preferPlayback();
+      if (!context) context = new AudioCtx();
+      if (context.state !== "running") Promise.resolve(context.resume()).catch(function () { return null; });
+      var key = tone.id + ":" + context.sampleRate;
+      if (!cache[key]) {
+        var samples = renderRingtone(tone.id, context.sampleRate);
+        var audio = context.createBuffer(1, samples.length, context.sampleRate);
+        audio.getChannelData(0).set(samples);
+        cache[key] = audio;
+      }
+      var source = context.createBufferSource();
+      source.buffer = cache[key];
+      source.loop = true;
+      source.connect(context.destination);
+      source.start();
+      started(button, source);
+    } catch (error) {
+      label(button, "No sound");
+      button.setAttribute("aria-pressed", "false");
+    }
+  }
   function play(tone, button) {
     var same = playing && playing.button === button;
     stop();
     if (same) return;
-    var AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) {
-      button.textContent = "No sound";
+    status.textContent = "";
+    if (useWebAudio || !canUseFiles()) {
+      playWithWebAudio(tone, button);
       return;
     }
-    if (!context) context = new AudioCtx();
-    if (context.state === "suspended") context.resume();
-    var key = tone.id + ":" + context.sampleRate;
-    if (!cache[key]) {
-      var samples = renderRingtone(tone.id, context.sampleRate);
-      var audio = context.createBuffer(1, samples.length, context.sampleRate);
-      audio.getChannelData(0).set(samples);
-      cache[key] = audio;
+    if (!player) {
+      player = new Audio();
+      player.loop = true;
+      player.preload = "auto";
     }
-    var source = context.createBufferSource();
-    source.buffer = cache[key];
-    source.loop = true;
-    source.connect(context.destination);
-    source.start();
-    label(button, "Stop");
-    button.setAttribute("aria-pressed", "true");
-    playing = { source: source, button: button, timer: setTimeout(stop, 12000) };
+    player.src = fileFor(tone.id);
+    started(button, null);
+    var attempt;
+    try {
+      attempt = player.play();
+    } catch (error) {
+      attempt = Promise.reject(error);
+    }
+    if (attempt && typeof attempt.catch === "function") {
+      attempt.catch(function (error) {
+        if (error && error.name === "AbortError") return;
+        if (!playing || playing.button !== button || playing.source) return;
+        useWebAudio = true;
+        stop();
+        status.textContent = "Tap Play again to hear it.";
+      });
+    }
+  }
+  function warmUp(index) {
+    if (index >= RINGTONES.length || !canUseFiles()) return;
+    setTimeout(function () {
+      fileFor(RINGTONES[index].id);
+      warmUp(index + 1);
+    }, 60);
   }
   RINGTONES.forEach(function (tone, index) {
     var item = document.createElement("li");
@@ -333,6 +425,7 @@ function renderRingtone(id, rate) {
     item.appendChild(button);
     list.appendChild(item);
   });
+  warmUp(0);
 })();
 </script>
 </body>

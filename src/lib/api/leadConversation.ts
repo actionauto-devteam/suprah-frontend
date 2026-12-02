@@ -17,6 +17,7 @@ export interface ConversationItem {
     id: string;
     status: string;
     label: string;
+    outcome?: string | null;
     live: boolean;
     durationSec?: number | null;
     answeredBy?: string | null;

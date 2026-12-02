@@ -352,7 +352,7 @@ export function InboundCallsTab() {
         "error",
         err?.userMessage ||
           (err?.response?.status === 409
-            ? "Another teammate answered this call"
+            ? err?.response?.data?.message || "Another teammate answered this call"
             : err?.response?.data?.message || "Couldn't answer the call"),
       )
     }
@@ -373,7 +373,7 @@ export function InboundCallsTab() {
         "error",
         err?.userMessage ||
           (err?.response?.status === 409
-            ? "Another teammate answered this call"
+            ? err?.response?.data?.message || "Another teammate answered this call"
             : err?.response?.data?.message || "Couldn't pick up the call"),
       )
     }

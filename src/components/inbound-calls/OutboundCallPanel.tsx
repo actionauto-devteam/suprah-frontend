@@ -172,7 +172,7 @@ export function OutboundCallPanel({
           <input
             type="tel"
             value={dialInput}
-            onChange={(e) => setDialInput(e.target.value.replace(/[^\d+*#\-() ]/g, "").slice(0, 15))}
+            onChange={(e) => setDialInput(e.target.value.replace(/[^\d+*#\-() ]/g, "").slice(0, 20))}
             placeholder="+1 (555) 000-0000"
             className="flex-1 bg-transparent text-sm font-mono font-medium text-zinc-800 dark:text-zinc-100 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 outline-none"
           />

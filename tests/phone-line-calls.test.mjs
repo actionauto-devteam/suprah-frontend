@@ -32,12 +32,13 @@ function load(code, deps, globals) {
   return module.exports;
 }
 
-function harness({ serverTabs = true, claimReplies = [], browser = { localStorage: memoryStorage(), held: new Set() } } = {}) {
+function harness({ serverTabs = true, claimReplies = [], logReplies = [], answeredReplies = [], browser = { localStorage: memoryStorage(), held: new Set() } } = {}) {
   const sessionStorage = memoryStorage();
   const listeners = {};
   const window = {
     sessionStorage,
     localStorage: browser.localStorage,
+    __AUTH_TOKEN__: 'token-abc',
     addEventListener: (type, listener) => { (listeners[type] ||= []).push(listener); },
     removeEventListener: () => undefined,
   };
@@ -54,6 +55,7 @@ function harness({ serverTabs = true, claimReplies = [], browser = { localStorag
     },
   };
   const posts = [];
+  const fetches = [];
   const clients = [];
   class FakeRTC {
     constructor(options) {
@@ -63,6 +65,12 @@ function harness({ serverTabs = true, claimReplies = [], browser = { localStorag
       this.disconnects = 0;
       this.calls = [];
       clients.push(this);
+      window.addEventListener('beforeunload', () => {
+        this.calls.filter((call) => call.state !== 'hangup').forEach((call) => {
+          Object.assign(call, { state: 'hangup', cause: 'USER_BUSY' });
+          this.emit('telnyx.notification', { type: 'callUpdate', call });
+        });
+      });
     }
     on(event, handler) { (this.handlers[event] ||= []).push(handler); }
     emit(event, data) { (this.handlers[event] || []).forEach((handler) => handler(data)); }
@@ -94,6 +102,15 @@ function harness({ serverTabs = true, claimReplies = [], browser = { localStorag
         if (reply) return reply(url, body);
         return claimOk(url, body, 5);
       }
+      if (url.endsWith('/calls/log')) {
+        const reply = logReplies.shift();
+        if (reply) return reply(url, body);
+        if (body?.event === 'start') return { data: { data: { call: { _id: `log-${posts.length}`, from: '+18015550100' } } } };
+      }
+      if (url.endsWith('/answered')) {
+        const reply = answeredReplies.shift();
+        if (reply) return reply(url, body);
+      }
       return { data: { data: {} } };
     },
   };
@@ -106,6 +123,7 @@ function harness({ serverTabs = true, claimReplies = [], browser = { localStorag
     '@/lib/api-client': { apiClient },
     '@/lib/timezone': { fmtShortDateTimeMDT: () => '' },
     '@/lib/communicationStore': store,
+    '@/lib/phoneDialing': load(source('../src/lib/phoneDialing.ts'), {}, {}),
     '@/lib/callMicrophone': {
       MICROPHONE_PROBLEM_MESSAGES: { blocked: 'Microphone blocked.' },
       microphoneProblem: () => 'blocked',
@@ -113,10 +131,10 @@ function harness({ serverTabs = true, claimReplies = [], browser = { localStorag
       rememberMicrophone: () => undefined,
       savedMicrophoneId: () => '',
     },
-  }, { window, document, navigator, crypto: globalThis.crypto });
+  }, { window, document, navigator, crypto: globalThis.crypto, fetch: async (url, init) => { fetches.push({ url, init }); return { ok: true }; } });
   const api = hook.useTelnyxRTC();
   effects.forEach((effect) => effect());
-  return { api, store, posts, clients, listeners, sessionStorage, state: () => store.getCommState() };
+  return { api, store, posts, fetches, clients, listeners, sessionStorage, state: () => store.getCommState() };
 }
 
 const claimOk = (url, body, revision) => ({ data: { data: { call: { _id: url.split('/calls/')[1].split('/')[0], status: 'answering', routing: { revision } }, tabKey: body?.tabKey ?? null } } });
@@ -430,4 +448,217 @@ test('pressing Answer while a call is still starting gets a clear message instea
   await assert.rejects(h.api.answerInbound('call-9', meta), /already starting/);
   await starting;
   assert.equal(h.clients[0].calls.length, 1);
+});
+
+const answeredPosts = (h) => h.posts.filter((post) => post.url.endsWith('/answered'));
+const logPosts = (h, event) => h.posts.filter((post) => post.url.endsWith('/calls/log') && post.body?.event === event);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const httpError = (status, message = 'failed') => Object.assign(new Error(message), { response: status ? { status, data: { message } } : undefined });
+
+test('Phase 92: the pick-up note is sent again when it fails, and stops once the server has it', async () => {
+  const h = harness({ answeredReplies: [async () => { throw httpError(undefined, 'Network Error'); }] });
+  h.store.commActions.upsertCall(ringing());
+  await h.api.answerInbound('call-1', meta);
+  const call = invite();
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call });
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(call, { state: 'active' }) });
+  await flush();
+  assert.equal(answeredPosts(h).length, 1);
+  await sleep(1700);
+  assert.equal(answeredPosts(h).length, 2);
+  assert.deepEqual(answeredPosts(h)[1].body, { revision: 5 });
+  await sleep(1700);
+  assert.equal(answeredPosts(h).length, 2);
+});
+
+test('Phase 92: if the answer request fails after the call already reached this tab, the call stays on screen', async () => {
+  let h;
+  const live = invite();
+  h = harness({
+    claimReplies: [async () => {
+      h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: live });
+      h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(live, { state: 'active' }) });
+      throw httpError(undefined, 'Network Error');
+    }],
+  });
+  h.store.commActions.upsertCall(ringing());
+  await h.api.answerInbound('call-1', meta);
+  assert.equal(live.answered, true);
+  assert.equal(live.hungUp, undefined);
+  assert.equal(h.state().activeCall?.phase, 'active');
+  assert.equal(h.state().activeCall?.claiming, false);
+  h.api.hangup();
+  assert.equal(live.hungUp, true);
+});
+
+test('Phase 92: a number typed with spaces and dashes is dialed in full; a short number is refused before calling', async () => {
+  const h = harness();
+  await h.api.dial('(801) 555-0123', { displayName: 'Pat' });
+  assert.equal(h.clients[0].calls[0].options.destinationNumber, '+18015550123');
+  assert.equal(logPosts(h, 'start')[0].body.toPhone, '+18015550123');
+  assert.equal(h.state().activeCall.phoneNumber, '+18015550123');
+  const short = harness();
+  await assert.rejects(short.api.dial('555-0123'), /area code/);
+  await assert.rejects(short.api.dial('*67 801 555 1234'), /area code/);
+  await assert.rejects(short.api.dial('801-555-1234#12'), /area code/);
+  await assert.rejects(short.api.dial('+1 801 555 123'), /area code/);
+  await assert.rejects(short.api.dial('801-555-1234 x22'), /area code/);
+  await assert.rejects(short.api.dial('801-555-123 x4'), /area code/);
+  assert.equal(short.clients.length, 0);
+  assert.equal(logPosts(short, 'start').length, 0);
+  const abroad = harness();
+  await abroad.api.dial('+44 20 7946 0958');
+  assert.equal(abroad.clients[0].calls[0].options.destinationNumber, '+442079460958');
+});
+
+test('Phase 92: a call is only placed once its record is saved; a brief failure is tried once more', async () => {
+  const down = harness({ logReplies: [async () => { throw httpError(500); }, async () => { throw httpError(500); }] });
+  await assert.rejects(down.api.dial('+18015550123'), /Couldn't start the call/);
+  assert.equal(down.clients[0].calls.length, 0);
+  assert.equal(down.state().activeCall, null);
+  const blip = harness({ logReplies: [async () => { throw httpError(502); }] });
+  await blip.api.dial('+18015550123');
+  assert.equal(blip.clients[0].calls.length, 1);
+  const starts = logPosts(blip, 'start');
+  assert.equal(starts.length, 2);
+  assert.equal(starts[0].body.clientCallId, starts[1].body.clientCallId);
+  const blocked = harness({ logReplies: [async () => { throw httpError(403, 'This customer is marked Do Not Contact.'); }] });
+  await assert.rejects(blocked.api.dial('+18015550123'), /Do Not Contact/);
+  assert.equal(logPosts(blocked, 'start').length, 1);
+  assert.equal(blocked.clients[0].calls.length, 0);
+});
+
+test('Phase 92: pressing End marks the call as ended by the rep; closing the page still sends one end report', async () => {
+  const h = harness();
+  await h.api.dial('+18015550123');
+  const call = h.clients[0].calls[0];
+  h.api.hangup();
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(call, { state: 'hangup', cause: 'USER_BUSY', sipCode: 486 }) });
+  await flush();
+  const [end] = logPosts(h, 'end');
+  assert.equal(end.body.localHangup, true);
+  assert.equal(end.body.hangupCause, 'USER_BUSY');
+  assert.equal(end.body.sipCode, 486);
+  assert.equal(end.body.talkMs, undefined);
+
+  const page = harness();
+  await page.api.dial('+18015550123');
+  const live = page.clients[0].calls[0];
+  page.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(live, { state: 'active' }) });
+  await sleep(30);
+  page.listeners.beforeunload.forEach((listener) => listener());
+  page.listeners.pagehide.forEach((listener) => listener());
+  assert.equal(page.fetches.length, 1);
+  const sent = JSON.parse(page.fetches[0].init.body);
+  assert.equal(sent.event, 'end');
+  assert.equal(sent.localHangup, true);
+  assert.equal(sent.hangupCause, 'page-closed');
+  assert.equal(typeof sent.talkMs, 'number');
+  assert.ok(sent.talkMs >= 20);
+  assert.equal(sent.answeredAt, undefined);
+  assert.equal(page.fetches[0].init.keepalive, true);
+  assert.equal(page.fetches[0].init.headers.Authorization, 'Bearer token-abc');
+  assert.equal(page.fetches[0].init.headers['x-impersonate-org-id'], undefined);
+  assert.match(page.fetches[0].url, /\/api\/crm\/communications\/calls\/log$/);
+  page.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(live, { state: 'hangup' }) });
+  await flush();
+  assert.equal(logPosts(page, 'end').length, 0);
+});
+
+test('Phase 92: a caller who hangs up while the rep is connecting is explained as the caller leaving', async () => {
+  const h = harness();
+  h.store.commActions.upsertCall(ringing());
+  await h.api.answerInbound('call-1', meta);
+  h.store.commActions.upsertCall({ ...ringing(6), status: 'missed', abandonedAt: new Date().toISOString() });
+  assert.equal(h.state().activeCall, null);
+  assert.equal(h.state().callNotice, 'The caller hung up before you were connected.');
+  const other = harness();
+  other.store.commActions.upsertCall(ringing());
+  await other.api.answerInbound('call-1', meta);
+  other.store.commActions.upsertCall({ ...ringing(6), status: 'missed' });
+  assert.equal(other.state().callNotice, "The call couldn't connect to your browser, so it was marked as missed.");
+});
+
+test('Phase 92: pressing End while the call record is still saving does not place the call', async () => {
+  let release = () => undefined;
+  const h = harness({
+    logReplies: [(url, body) => new Promise((resolve) => {
+      release = () => resolve({ data: { data: { call: { _id: 'log-slow', from: '+18015550100' } } } });
+    })],
+  });
+  const dialing = h.api.dial('+18015550123');
+  await until(() => logPosts(h, 'start').length === 1);
+  h.api.hangup();
+  assert.equal(h.state().activeCall, null);
+  release();
+  await assert.rejects(dialing, /canceled/);
+  await flush();
+  assert.equal(h.clients[0].calls.length, 0);
+  const [end] = logPosts(h, 'end');
+  assert.equal(end.body.hangupCause, 'ended-before-dial');
+  assert.equal(end.body.localHangup, true);
+});
+
+test('Phase 92: the page-close report keeps the dealership an admin is viewing', async () => {
+  const browser = { localStorage: memoryStorage(), held: new Set() };
+  browser.localStorage.setItem('admin_impersonate_org_id', 'org-viewed');
+  const h = harness({ browser });
+  await h.api.dial('+18015550123');
+  h.listeners.pagehide.forEach((listener) => listener());
+  assert.equal(h.fetches.length, 1);
+  assert.equal(h.fetches[0].init.headers['x-impersonate-org-id'], 'org-viewed');
+  assert.equal(JSON.parse(h.fetches[0].init.body).talkMs, undefined);
+});
+
+test('Phase 92: a call that fails in the browser before it reaches the phone company is saved as failed, not busy', async () => {
+  const h = harness();
+  await h.api.dial('+18015550123');
+  const call = h.clients[0].calls[0];
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(call, { state: 'hangup', cause: 'USER_BUSY', sipCode: null }) });
+  await flush();
+  const [failed] = logPosts(h, 'failed');
+  assert.equal(failed.body.hangupCause, 'call-not-started');
+  assert.equal(logPosts(h, 'end').length, 0);
+  assert.equal(h.state().callNotice, "The call couldn't start. Please try again.");
+  assert.equal(h.state().activeCall, null);
+
+  const busy = harness();
+  await busy.api.dial('+18015550123');
+  const rung = busy.clients[0].calls[0];
+  busy.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(rung, { state: 'trying' }) });
+  busy.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(rung, { state: 'hangup', cause: 'USER_BUSY', sipCode: 486 }) });
+  await flush();
+  const [end] = logPosts(busy, 'end');
+  assert.equal(end.body.hangupCause, 'USER_BUSY');
+  assert.equal(end.body.sipCode, 486);
+  assert.equal(logPosts(busy, 'failed').length, 0);
+  assert.equal(busy.state().callNotice, null);
+});
+
+test('Phase 92: when the call record cannot be saved, a failed note closes any record the first try saved', async () => {
+  const lost = () => Promise.reject(new Error('Network Error'));
+  const h = harness({ logReplies: [lost, lost] });
+  await assert.rejects(h.api.dial('+18015550123'), /Couldn't start the call/);
+  assert.equal(h.clients[0].calls.length, 0);
+  assert.equal(logPosts(h, 'start').length, 2);
+  const [failed] = logPosts(h, 'failed');
+  assert.equal(failed.body.hangupCause, 'not-logged');
+  assert.equal(failed.body.clientCallId, logPosts(h, 'start')[0].body.clientCallId);
+  assert.equal(h.state().activeCall, null);
+});
+
+test('Phase 92: leaving the page during a call also hangs the call up, with one end report', async () => {
+  const h = harness();
+  await h.api.dial('+18015550123');
+  const call = h.clients[0].calls[0];
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(call, { state: 'active' }) });
+  h.listeners.pagehide.forEach((listener) => listener({ type: 'pagehide', persisted: true }));
+  assert.equal(call.hungUp, true);
+  assert.equal(h.fetches.length, 1);
+  assert.equal(JSON.parse(h.fetches[0].init.body).hangupCause, 'page-closed');
+  h.clients[0].emit('telnyx.notification', { type: 'callUpdate', call: Object.assign(call, { state: 'hangup', cause: 'NORMAL_CLEARING' }) });
+  await flush();
+  assert.equal(logPosts(h, 'end').length, 0);
+  assert.equal(logPosts(h, 'failed').length, 0);
+  assert.equal(h.fetches.length, 1);
 });
