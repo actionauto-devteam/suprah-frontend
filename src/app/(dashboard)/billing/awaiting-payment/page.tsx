@@ -7,6 +7,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { apiClient } from "@/lib/api-client";
 import { Payment } from "@/types/billing";
 import { useSuprahPaySettings } from "@/hooks/useSuprahPay";
+import { useSuprahPayLiveRefresh } from "@/hooks/useSuprahPayLiveRefresh";
 import { formatCurrency } from "@/lib/suprahpay-money";
 import {
   AlertCircle,
@@ -202,6 +203,8 @@ export default function AwaitingPaymentPage() {
   React.useEffect(() => {
     fetchData();
   }, [fetchData]);
+  // Paid or cancelled elsewhere: reload by itself (2026-12-02).
+  useSuprahPayLiveRefresh(fetchData);
 
   const handleRequest = async (payment: Payment) => {
     setRequestStates((prev) => ({ ...prev, [payment._id]: "loading" }));

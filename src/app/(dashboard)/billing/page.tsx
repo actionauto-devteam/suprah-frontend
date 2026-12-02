@@ -26,6 +26,7 @@ import { formatCurrency } from "@/lib/suprahpay-money";
 import { payoutDayLabel } from "@/lib/payout-schedule";
 import { disputeLabel, isPartlyRefunded } from "@/lib/payment-refunds";
 import { toast } from "sonner";
+import { useSuprahPayLiveRefresh } from "@/hooks/useSuprahPayLiveRefresh";
 
 // 2026-11-21: the dealership business wallet (Wise, Send, Receive) is not part
 // of the launch (decision A1); its code stays in components/billing for later.
@@ -169,6 +170,8 @@ function BillingDashboardInner() {
   }, [extractPayments, getToken, normalizeStats]);
 
   React.useEffect(() => { load(); }, [load]);
+  // Paid, refunded, disputed or cancelled elsewhere: reload by itself (2026-12-02).
+  useSuprahPayLiveRefresh(load);
 
   // Back from Stripe's payout account setup: refresh and say what happened.
   React.useEffect(() => {

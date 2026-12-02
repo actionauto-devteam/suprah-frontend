@@ -167,3 +167,22 @@ test("Revenue Trend's months end at the server's newest month (Utah), not today'
   assert.deepEqual(newYear.map((m) => m.value), [0, 0, 0, 0, 5, 7]);
   assert.deepEqual(revenueTrend(undefined, utahEvening).map((m) => m.label), ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
 });
+
+test('open SuprahPay screens reload by themselves when the server says a payment changed', () => {
+  const hook = read('hooks/useSuprahPayLiveRefresh.ts');
+  // The same signal the server sends; it carries nothing, so the screen reloads its own data.
+  assert.ok(hook.includes('export const SUPRAHPAY_CHANGED = "suprahpay:changed";'));
+  assert.ok(hook.includes('socket.on(SUPRAHPAY_CHANGED, onChange);'));
+  assert.ok(hook.includes('socket?.off(SUPRAHPAY_CHANGED, onChange);'), 'stops listening when the screen closes');
+  assert.ok(hook.includes('window.clearTimeout(timer);') && hook.includes('const RELOAD_AFTER_MS = 1000;'), 'several changes reload once');
+  assert.ok(hook.includes('void latest.current.refreshQueries();'), 'settings, payouts and bills refresh too');
+  for (const [screen, reload] of [
+    ['app/(dashboard)/billing/payments/page.tsx', 'fetchData'],
+    ['app/(dashboard)/billing/page.tsx', 'load'],
+    ['app/(dashboard)/billing/awaiting-payment/page.tsx', 'fetchData'],
+  ]) {
+    const text = read(screen);
+    assert.ok(text.includes(`useSuprahPayLiveRefresh(${reload});`), screen);
+    assert.ok(text.includes('import { useSuprahPayLiveRefresh } from "@/hooks/useSuprahPayLiveRefresh";'), screen);
+  }
+});

@@ -11,6 +11,7 @@ import { disputeLabel, isPartlyRefunded, notRefunded, refundedSoFar, revenueTren
 import { invoiceMoney, isDiscountLine, savedLineDetail } from "@/lib/invoice-lines";
 import { paymentPurposeLabel } from "@/lib/payment-purpose";
 import { useSuprahPaySettings } from "@/hooks/useSuprahPay";
+import { useSuprahPayLiveRefresh } from "@/hooks/useSuprahPayLiveRefresh";
 import { toast } from "sonner";
 import {
   ChartConfig,
@@ -1135,6 +1136,8 @@ export default function PaymentsPage() {
   React.useEffect(() => {
     fetchData();
   }, [fetchData]);
+  // Paid, refunded, disputed or cancelled elsewhere: reload by itself (2026-12-02).
+  useSuprahPayLiveRefresh(fetchData);
 
   // Escape closes the filter panel, like the payment details panel.
   React.useEffect(() => {
