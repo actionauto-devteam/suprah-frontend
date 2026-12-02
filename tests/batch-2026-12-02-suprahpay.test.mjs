@@ -105,3 +105,50 @@ test('Recent activity shows Disputed, Dispute lost and Partly refunded like the 
   assert.equal(isPartlyRefunded({ status: 'succeeded', amount: 25, refundedAmount: 10 }), true);
   assert.equal(isPartlyRefunded({ status: 'refunded', amount: 25, refundedAmount: 25 }), false);
 });
+
+// Suprah's theme colours are oklch(); Stripe needs plain colour codes.
+function oklchHex(value, over) {
+  const m = /oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*(?:\/\s*([\d.]+)%)?\s*\)/.exec(value);
+  assert.ok(m, `not an oklch colour: ${value}`);
+  const [L, C, H] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const h = (H * Math.PI) / 180, a = C * Math.cos(h), b = C * Math.sin(h);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const mm = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  let rgb = [4.0767416621 * l - 3.3077115913 * mm + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * mm - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * mm + 1.707614701 * s]
+    .map((x) => Math.round(Math.min(1, Math.max(0, x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055)) * 255));
+  if (m[4] && over) {
+    const alpha = Number(m[4]) / 100;
+    const base = over.match(/[0-9a-f]{2}/gi).map((x) => parseInt(x, 16));
+    rgb = rgb.map((c, i) => Math.round(c * alpha + base[i] * (1 - alpha)));
+  }
+  return '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+test("My payments card form uses Suprah's light or dark colours and follows a theme switch", () => {
+  const page = read('app/(dashboard)/billing/my-payments/page.tsx');
+  assert.ok(page.includes('const { theme } = useTheme();'));
+  assert.ok(page.includes('const appearance = React.useMemo(() => stripeFormAppearance(theme), [theme]);'));
+  assert.ok(page.includes('options={{ clientSecret, appearance }}'));
+  assert.ok(!page.includes('theme: "stripe" as const'), 'no fixed light look');
+
+  const { STRIPE_FORM_COLORS, stripeFormAppearance } = load(path.join(SRC, 'lib/stripe-appearance'));
+  const dark = stripeFormAppearance('dark');
+  assert.equal(dark.theme, 'night');
+  assert.equal(stripeFormAppearance('light').theme, 'stripe');
+  assert.equal(dark.variables.colorBackground, STRIPE_FORM_COLORS.dark.background);
+  assert.equal(dark.rules['.Label'].color, STRIPE_FORM_COLORS.dark.text);
+  assert.equal(dark.variables.fontSizeBase, '14px');
+
+  // The colours still match Suprah's theme colours in globals.css.
+  const css = read('app/globals.css');
+  const block = (selector) => css.slice(css.indexOf(`${selector} {`), css.indexOf('}', css.indexOf(`${selector} {`)));
+  const token = (selector, name) => new RegExp(`--${name}:\s*([^;]+);`).exec(block(selector))[1];
+  for (const [mode, selector] of [['light', ':root'], ['dark', '.dark']]) {
+    const colours = STRIPE_FORM_COLORS[mode];
+    assert.equal(oklchHex(token(selector, 'popover')), colours.background, `${mode} background`);
+    assert.equal(oklchHex(token(selector, 'popover-foreground')), colours.text, `${mode} text`);
+    assert.equal(oklchHex(token(selector, 'muted-foreground')), colours.textSecondary, `${mode} secondary text`);
+    assert.equal(oklchHex(token(selector, 'input'), colours.background), colours.border, `${mode} input border`);
+  }
+});
