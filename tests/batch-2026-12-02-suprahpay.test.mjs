@@ -22,3 +22,17 @@ test('Payments page: Send request, Refund and Cancel messages use the app toast 
   assert.ok(page.includes('toast("error", errMsg || notice.failed);'));
   assert.ok(page.includes('toast={notify}'));
 });
+
+test('Payments page cards: the small labels say what they count, not a growth-looking "+8.7%"', () => {
+  const page = read('app/(dashboard)/billing/payments/page.tsx');
+  assert.ok(page.includes('chip: stats ? `${succeededCount} paid` : null,'));
+  assert.ok(page.includes('chip: stats ? `${waitingCount} waiting` : null,'));
+  assert.ok(page.includes('chip: stats ? "All statuses" : null,'));
+  assert.ok(page.includes('chip: stats ? `${successRate} of all` : null,'));
+  assert.ok(!/chip: `\+\$\{/.test(page), 'no "+" growth labels left');
+  // Waiting = the same invoices the Pending Amount adds up.
+  for (const status of ['pending', 'failed', 'processing']) assert.ok(page.includes(`stats?.byStatus?.${status}?.count ?? 0`), status);
+  // Neutral colours (not the green "growth" look), and hidden until the numbers load.
+  assert.ok(page.includes('{chip && ('));
+  assert.ok(!page.includes('background: "rgba(34,197,94,0.14)"'));
+});

@@ -1182,15 +1182,15 @@ export default function PaymentsPage() {
   );
 
   const succeededCount = stats?.byStatus?.succeeded?.count ?? 0;
-  const pendingCount = stats?.byStatus?.pending?.count ?? 0;
+  // Every invoice still waiting: the same ones the Pending Amount adds up.
+  const waitingCount =
+    (stats?.byStatus?.pending?.count ?? 0) +
+    (stats?.byStatus?.failed?.count ?? 0) +
+    (stats?.byStatus?.processing?.count ?? 0);
   const totalCount = stats?.totalCount ?? 0;
   const successRate =
     totalCount > 0
       ? `${((succeededCount / totalCount) * 100).toFixed(1)}%`
-      : "0.0%";
-  const pendingRate =
-    totalCount > 0
-      ? `${((pendingCount / totalCount) * 100).toFixed(1)}%`
       : "0.0%";
 
   return (
@@ -1261,34 +1261,35 @@ export default function PaymentsPage() {
               marginBottom: 16,
             }}
           >
+            {/* The small labels say what they count (2026-12-02); they used to look like growth (+8.7%). */}
             {[
               {
                 label: "Total Revenue",
                 val: formatCurrency(stats?.totalRevenue ?? 0),
                 icon: DollarSign,
                 iconColor: "#3B82F6",
-                chip: `+${successRate}`,
+                chip: stats ? `${succeededCount} paid` : null,
               },
               {
                 label: "Pending Amount",
                 val: formatCurrency(stats?.pendingAmount ?? 0),
                 icon: Clock3,
                 iconColor: "#D97706",
-                chip: `+${pendingRate}`,
+                chip: stats ? `${waitingCount} waiting` : null,
               },
               {
                 label: "Total Volume",
                 val: String(stats?.totalCount ?? 0),
                 icon: TrendingUp,
                 iconColor: "#A855F7",
-                chip: `+${totalCount}`,
+                chip: stats ? "All statuses" : null,
               },
               {
                 label: "Successful Transactions",
                 val: String(succeededCount),
                 icon: CheckCircle2,
                 iconColor: "#22C55E",
-                chip: `+${successRate}`,
+                chip: stats ? `${successRate} of all` : null,
               },
             ].map(({ label, val, icon: Icon, iconColor, chip }) => (
               <div
@@ -1321,18 +1322,23 @@ export default function PaymentsPage() {
                   >
                     <Icon style={{ width: 14, height: 14, color: iconColor }} />
                   </div>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 600,
-                      color: "#22C55E",
-                      background: "rgba(34,197,94,0.14)",
-                      borderRadius: 999,
-                      padding: "2px 8px",
-                    }}
-                  >
-                    {chip}
-                  </span>
+                  {chip && (
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: T.textSub,
+                        background: T.hi,
+                        border: `0.5px solid ${T.border}`,
+                        borderRadius: 999,
+                        padding: "2px 8px",
+                        overflowWrap: "anywhere",
+                        textAlign: "right",
+                      }}
+                    >
+                      {chip}
+                    </span>
+                  )}
                 </div>
                 <p style={{ fontSize: 12, color: T.textSub, margin: 0 }}>
                   {label}
