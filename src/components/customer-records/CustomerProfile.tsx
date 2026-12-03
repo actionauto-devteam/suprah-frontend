@@ -45,6 +45,7 @@ import { CustomerDealsTab } from "./CustomerDealsTab";
 import { CustomerFeedbackTab } from "./CustomerFeedbackTab";
 import { CustomerSupportTab } from "./CustomerSupportTab";
 import { CustomerOwnedVehicles, CustomerPurchasesTab } from "./CustomerPurchasesTab";
+import { OneRoomLink } from "@/components/one-room/OneRoomLink";
 import { cn } from "@/lib/utils";
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -498,6 +499,7 @@ export function CustomerProfile({ customerId }: { customerId: string }) {
                 </Link>
               </div>
             )}
+            <OneRoomLink customerId={customerId} />
           </div>
         </div>
       </header>
