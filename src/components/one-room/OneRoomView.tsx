@@ -1,0 +1,104 @@
+"use client";
+
+import * as React from "react";
+import { useSearchParams } from "next/navigation";
+import { CalendarDays, Car, Handshake, Loader2, MessagesSquare } from "lucide-react";
+import { toast } from "sonner";
+import { roomRequest, useOneRoomAccess, useRoomUpdates } from "@/lib/one-room";
+import { userErrorMessage } from "@/lib/user-error";
+import { cn } from "@/lib/utils";
+import { Chat } from "./Chat";
+import { ChatList } from "./ChatList";
+import { Problem } from "./Problem";
+
+const STEPS = [
+  { icon: CalendarDays, title: "A customer books an appointment", text: "Their chat opens here with the visit and the vehicle." },
+  { icon: Car, title: "A lot tech preps the vehicle", text: "One press of Ready for Appointment tells everyone on the visit." },
+  { icon: Handshake, title: "Deal Desk structures the deal", text: "Its progress shows here for people who can see the deal." },
+  { icon: MessagesSquare, title: "Everyone follows it in one chat", text: "Only your team sees these messages. Customers never do." },
+];
+
+export function OneRoomView() {
+  const params = useSearchParams();
+  const access = useOneRoomAccess();
+  useRoomUpdates();
+  // Unsent messages stay while you look at other chats.
+  const [drafts] = React.useState(() => new Map<string, string>());
+
+  const threadId = params.get("thread");
+  const leadId = params.get("lead");
+  const customerId = params.get("customer");
+  const openChat = (id: string | null, kind: "thread" | "lead" = "thread") => {
+    window.history.pushState(null, "", id ? `/crm/one-room?${kind}=${id}` : "/crm/one-room");
+  };
+
+  const canEnter = Boolean(access.data?.features.length);
+  // Opened from a lead or a customer record: find their chat.
+  React.useEffect(() => {
+    if (!canEnter || !(leadId || customerId)) return;
+    let stopped = false;
+    roomRequest<{ id: string }>("/threads", "post", { leadId, customerId })
+      .then(({ id }) => `/crm/one-room?thread=${id}`)
+      .catch((error) => {
+        if (!stopped) toast.error(userErrorMessage(error, "open this customer's chat"));
+        return "/crm/one-room";
+      })
+      .then((url) => {
+        if (!stopped) window.history.replaceState(null, "", url);
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [canEnter, leadId, customerId]);
+
+  if (!canEnter) {
+    if (access.isFetching) return <Waiting />;
+    return access.isError ? (
+      <Problem message={userErrorMessage(access.error, "open One Room")} onRetry={() => void access.refetch()} />
+    ) : (
+      <Problem message={access.data?.open ? "You don't have access to One Room. Ask one of your dealership's admins if you need it." : "One Room is being tested and isn't open to everyone yet."} />
+    );
+  }
+  const me = access.data!;
+
+  return (
+    <div className="flex h-full min-h-0">
+      <div className={cn("flex w-full min-w-0 flex-col border-r border-border md:w-72 md:shrink-0 xl:w-80", threadId && "max-md:hidden")}>
+        <ChatList me={me} openId={threadId} onOpen={openChat} />
+      </div>
+      <div className={cn("relative min-w-0 flex-1", !threadId && "max-md:hidden")}>
+        {threadId ? (
+          <Chat key={threadId} id={threadId} me={me} drafts={drafts} onBack={() => openChat(null)} />
+        ) : leadId || customerId ? (
+          <Waiting />
+        ) : (
+          <div className="h-full overflow-y-auto p-6">
+            <div className="mx-auto max-w-2xl py-6">
+              <h2 className="text-xl font-semibold">Every team, one conversation</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Choose a chat to see the customer&apos;s visit, vehicle and deal, and talk with your team.</p>
+              <ol className="mt-6 grid gap-3 lg:grid-cols-2">
+                {STEPS.map(({ icon: Icon, title, text }, index) => (
+                  <li key={title} className="rounded-xl border border-border bg-card p-4">
+                    <span className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                      <Icon className="size-4" aria-hidden /> Step {index + 1}
+                    </span>
+                    <p className="mt-2 text-sm font-semibold">{title}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">{text}</p>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Waiting() {
+  return (
+    <p role="status" className="flex h-full items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+      <Loader2 className="size-4 animate-spin" aria-hidden /> Opening One Room…
+    </p>
+  );
+}
