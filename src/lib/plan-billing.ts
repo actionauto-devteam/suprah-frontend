@@ -25,7 +25,32 @@ export interface PlanView {
   /** Online plan buying is on (a super admin's switch, 2026-11-28); missing counts as off. */
   buyingOpen?: boolean
   plans: Array<{ id: PlanTierId; name: string; price: number; seatLimit: number | null; purchasable: boolean }>
+  /** Seats and locations in use, and what the plan locks (2026-11-27, Phase 2a). Null if they couldn't be counted. */
+  limits?: PlanLimits | null
 }
+
+export interface PlanLimits {
+  active: boolean
+  startsAt: string | null
+  seats: { used: number; limit: number | null }
+  locations: { used: number; limit: number | null }
+  /** Counted caps (Phase 2b, 2026-11-28); missing on an older server. */
+  leads?: { used: number; limit: number | null }
+  projects?: { used: number; limit: number | null }
+  channels?: { used: number; limit: number | null }
+  /** Cars ready for sale and how many customers see in Shop. */
+  listings?: { ready: number; limit: number | null; shown: number }
+  lockedFeatures: Array<{ feature: string; label: string }>
+}
+
+/** Whether the dealership has more of something than its plan allows. */
+export function overPlan(limits: PlanLimits): boolean {
+  const over = (count?: { used: number; limit: number | null }) => !!count && count.limit !== null && count.used > count.limit
+  return over(limits.seats) || over(limits.locations) || over(limits.leads) || over(limits.projects) || over(limits.channels)
+}
+
+/** "3 of 5", or "3 (unlimited)". */
+export const usedOf = (used: number, limit: number | null) => (limit === null ? `${used} (unlimited)` : `${used} of ${limit}`)
 
 export interface PlanPreview {
   tier: PlanTierId

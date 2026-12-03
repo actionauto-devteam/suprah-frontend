@@ -9,6 +9,8 @@ import { HeaderDrawer } from "@/components/layout/HeaderDrawer";
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn, resolveImageUrl } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
+import { toast } from '@/lib/readable-toast';
+import { userErrorMessage } from '@/lib/user-error';
 import { getSupraSpaceConversationPreview } from '@/lib/supra-space-conversation-preview';
 import { runSupraSpaceBulkOperation } from '@/lib/supraspace-bulk-operations';
 import { filterSupraSpaceConversations } from '@/lib/supraspace-conversation-search';
@@ -247,7 +249,9 @@ export function MessengerDropdown({ open: controlledOpen, onOpenChange }: { open
           headers: { Authorization: `Bearer ${crmToken}` },
         });
         setUsers(r.data?.data || r.data || []);
-      } catch { } finally {
+      } catch (error) {
+        toast.error(userErrorMessage(error, 'load your team'));
+      } finally {
         setUsersLoading(false);
       }
     }
@@ -279,7 +283,9 @@ export function MessengerDropdown({ open: controlledOpen, onOpenChange }: { open
           openChatPopup(conv._id);
         }
       }
-    } catch { } finally {
+    } catch (error) {
+      toast.error(userErrorMessage(error, 'start this chat'));
+    } finally {
       setCreating(false);
     }
   };
@@ -304,7 +310,9 @@ export function MessengerDropdown({ open: controlledOpen, onOpenChange }: { open
           openChatPopup(conv._id);
         }
       }
-    } catch { } finally {
+    } catch (error) {
+      toast.error(userErrorMessage(error, 'create this group'));
+    } finally {
       setCreating(false);
     }
   };

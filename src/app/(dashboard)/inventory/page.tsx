@@ -9,6 +9,8 @@ import { DeferredInventoryModal } from "@/components/inventory/DeferredInventory
 import { VehicleVideoDialog } from "@/components/inventory/VehicleVideoDialog";
 import { VehicleShippingTag } from "@/components/inventory/VehicleShippingTag";
 import { VehicleStatusControl } from "@/components/inventory/VehicleStatusControl";
+import { PlanListingNotice, PlanWaitingTag, usePlanListings } from "@/components/inventory/PlanListingNotice";
+import { waitingForPlan } from "@/lib/plan-features";
 import { isVehicleOnTheWay } from "@/lib/vehicle-status";
 import { getVehicleShipping } from "@/lib/api/vehicleShipping";
 import { checkableVins, inventoryShippingStates, type VehicleShippingResult } from "@/lib/vehicle-shipping";
@@ -439,6 +441,9 @@ function InventoryContent() {
   const { getToken } = useAuth();
   const { isCustomer } = useOrg();
   const isMobile = useIsMobile();
+  // Staff only (2026-11-28): the cars the dealership's plan doesn't show customers yet.
+  const planListings = usePlanListings(!isCustomer);
+  const cappedListings = isCustomer ? null : planListings.data ?? null;
 
   // Keep the complete filtered inventory in memory. Sorting and pagination are
   // derived locally, so choosing a sort option never performs a second request
@@ -965,13 +970,24 @@ function InventoryContent() {
     () => inventoryShippingStates(shippingResult, visibleVehicles),
     [shippingResult, visibleVehicles],
   );
+  const waitingIds = React.useMemo(
+    () =>
+      new Set(
+        inventoryView === "active"
+          ? visibleVehicles.filter((vehicle) => waitingForPlan(vehicle, cappedListings)).map((vehicle) => vehicle.id)
+          : [],
+      ),
+    [cappedListings, inventoryView, visibleVehicles],
+  );
   const withShippingTag = (vehicleId: string, card: React.ReactElement) => {
     const state = shippingStates.get(vehicleId);
-    if (!state) return card;
+    const waiting = waitingIds.has(vehicleId);
+    if (!state && !waiting) return card;
     return (
       <div key={vehicleId} className="flex h-full min-w-0 flex-col gap-1.5">
         <div className="min-h-0 flex-1">{card}</div>
-        <VehicleShippingTag state={state} />
+        {state ? <VehicleShippingTag state={state} /> : null}
+        {waiting ? <PlanWaitingTag /> : null}
       </div>
     );
   };
@@ -1396,6 +1412,8 @@ function InventoryContent() {
         </div>
       </div>
 
+      {cappedListings && inventoryView === "active" ? <PlanListingNotice capped={cappedListings} /> : null}
+
       <div className="min-h-5 text-xs text-muted-foreground" role="status" aria-live="polite">
         {error && !isInitialLoading ? error : pendingInventoryView
           ? "Loading selected inventory; current vehicles remain visible…"
@@ -1507,6 +1525,7 @@ function InventoryContent() {
                       />
                       <div className="min-w-0 pt-1.5 empty:hidden">
                         {shippingState ? <VehicleShippingTag state={shippingState} /> : null}
+                        {waitingIds.has(vehicle.id) ? <PlanWaitingTag className={shippingState ? "mt-1.5" : undefined} /> : null}
                       </div>
                     </div>
                   );

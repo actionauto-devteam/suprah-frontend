@@ -21,6 +21,7 @@ import { PageHeader } from "@/components/admin/PageHeader"
 import { useAlert } from "@/components/AlertDialog"
 import { formatCurrency } from "@/utils/format"
 import { fmtDateMDT } from "@/lib/timezone"
+import { PlanLimitsStartCard } from "@/components/admin/PlanLimitsStartCard"
 import { PlanBuyingCard } from "@/components/admin/PlanBuyingCard"
 
 interface PlatformSettings {
@@ -353,6 +354,9 @@ export default function AdminSuprahPayPage() {
             {/* Online plan buying (2026-11-28): off until a super admin turns it on */}
             <PlanBuyingCard />
 
+            {/* The day plan limits start (2026-11-27) */}
+            <PlanLimitsStartCard />
+
             {/* Suprah's fee and payment limit */}
             <Card className="space-y-4 p-4 sm:p-5">
                 <div>
@@ -402,12 +406,14 @@ export default function AdminSuprahPayPage() {
                                 </div>
                                 <div className="flex items-center gap-2">
                                     <Badge variant={row.suprahPayOn ? "default" : "secondary"}>{row.suprahPayOn ? "On" : "Off"}</Badge>
-                                    <Switch
-                                        checked={row.suprahPayOn}
-                                        disabled={switchingId === row._id}
-                                        onCheckedChange={(checked) => setSuprahPay(row, checked)}
-                                        aria-label={`SuprahPay for ${row.name}`}
-                                    />
+                                    <label className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+                                        <Switch
+                                            checked={row.suprahPayOn}
+                                            disabled={switchingId === row._id}
+                                            onCheckedChange={(checked) => setSuprahPay(row, checked)}
+                                            aria-label={`SuprahPay for ${row.name}`}
+                                        />
+                                    </label>
                                 </div>
                             </li>
                         ))}

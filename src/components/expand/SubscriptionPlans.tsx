@@ -48,7 +48,9 @@ import {
   planActionFor,
   planButtonLabel,
   planDate,
+  overPlan,
   planMoney,
+  usedOf,
   type PlanAction,
   type PlanPreview,
   type PlanView,
@@ -141,13 +143,16 @@ function SubscriptionPlansView() {
     void queryClient.invalidateQueries({ queryKey: PLAN_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ["org-context"] });
     void queryClient.invalidateQueries({ queryKey: ["organization"] });
+    void queryClient.invalidateQueries({ queryKey: ["plan-access"] });
   }, [queryClient]);
 
   const currentTierId: SubscriptionTierId = (view?.tier ?? organization?.subscription?.tier ?? "suprah_go") as SubscriptionTierId;
   const currentTier = getTierDefinition(currentTierId);
   const isOnOrigin = currentTierId === "suprah_origin";
-  const seatsUsed = organization?.members?.length ?? 0;
-  const seatLimit = view ? view.seatLimit : organization?.subscription?.seatLimit ?? currentTier.seatLimit;
+  // Seats are counted by the server, one per person (2026-11-27).
+  const limits = view?.limits ?? null;
+  const seatsUsed = limits ? limits.seats.used : organization?.members?.length ?? 0;
+  const seatLimit = limits ? limits.seats.limit : view ? view.seatLimit : organization?.subscription?.seatLimit ?? currentTier.seatLimit;
   const priceOf = (id: SubscriptionTierId) => view?.plans.find((p) => p.id === id)?.price ?? getTierDefinition(id).price;
   const nameOf = (id: SubscriptionTierId) => getTierDefinition(id).name;
 
@@ -483,6 +488,69 @@ function SubscriptionPlansView() {
                     </div>
                   )}
                 </div>
+                {limits && (
+                  <div className="grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Seats used</p>
+                      <p className="text-base font-bold">{usedOf(limits.seats.used, limits.seats.limit)}</p>
+                      <p className="text-xs text-muted-foreground wrap-break-word">
+                        Staff, the owner and invites still waiting. Someone with both a website and a CRM account counts once; drivers and customers never count.
+                      </p>
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Locations</p>
+                      <p className="text-base font-bold">{usedOf(limits.locations.used, limits.locations.limit)}</p>
+                    </div>
+                    {limits.leads && (
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Active leads</p>
+                        <p className="text-base font-bold">{usedOf(limits.leads.used, limits.leads.limit)}</p>
+                        <p className="text-xs text-muted-foreground wrap-break-word">
+                          Leads still being worked. Customers&apos; inquiries always come in; only adding a lead by hand stops at the limit.
+                        </p>
+                      </div>
+                    )}
+                    {limits.listings && (
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Cars shown in Shop</p>
+                        <p className="text-base font-bold">
+                          {limits.listings.shown} of {limits.listings.ready} ready for sale
+                        </p>
+                        <p className="text-xs text-muted-foreground wrap-break-word">
+                          {limits.listings.limit === null
+                            ? "Every car ready for sale shows to customers."
+                            : limits.active
+                              ? `Your plan shows up to ${limits.listings.limit}: the ones listed longest. The rest wait and show as listed cars sell or are removed.`
+                              : `Every car shows for now. Once plan limits start, your plan shows up to ${limits.listings.limit}: the ones listed longest, and the rest wait.`}
+                        </p>
+                      </div>
+                    )}
+                    {limits.projects && (
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Projects</p>
+                        <p className="text-base font-bold">{usedOf(limits.projects.used, limits.projects.limit)}</p>
+                        <p className="text-xs text-muted-foreground wrap-break-word">Project groups in Project Management.</p>
+                      </div>
+                    )}
+                    {limits.channels && (
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Suprah Space channels</p>
+                        <p className="text-base font-bold">{usedOf(limits.channels.used, limits.channels.limit)}</p>
+                        <p className="text-xs text-muted-foreground wrap-break-word">Group chats your staff made. Direct messages aren&apos;t limited.</p>
+                      </div>
+                    )}
+                    {overPlan(limits) && (
+                      <p className="text-sm text-amber-800 dark:text-amber-300 wrap-break-word sm:col-span-2">
+                        Your dealership has more than this plan allows. Everyone and everything already there keeps working, but no one new (and no new location, lead added by hand, project or channel) can be added past the limit until you remove some or upgrade.
+                      </p>
+                    )}
+                    {limits.lockedFeatures.length > 0 && (
+                      <p className="text-sm text-muted-foreground wrap-break-word sm:col-span-2">
+                        Not on your plan: {limits.lockedFeatures.map((f) => f.label).join(", ")}.
+                      </p>
+                    )}
+                  </div>
+                )}
                 {view.paymentFailedAt && (
                   <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
                     <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -525,8 +593,12 @@ function SubscriptionPlansView() {
               <p className="text-sm font-black uppercase tracking-widest text-primary">{view?.buyingOpen === true ? "How plans are paid" : "How plans will be paid"}</p>
               <p className="text-xs sm:text-sm text-muted-foreground font-medium">
                 Pick a plan to pay by card, Apple Pay or Google Pay on Stripe&apos;s secure page; it renews every month until
-                you cancel. Upgrades start right away; smaller plans start when your paid month ends. Seat and feature limits
-                aren&apos;t applied yet, and Suprah will tell you before they start.
+                you cancel. Upgrades start right away; smaller plans start when your paid month ends.{" "}
+                {limits?.active
+                  ? "Plan limits are on: features your plan doesn't include are locked, and seats, locations, leads added by hand, projects, channels and the cars shown in Shop stop at your plan's limits."
+                  : limits?.startsAt
+                    ? `Plan limits start on ${planDate(limits.startsAt)}: features your plan doesn't include will be locked, and seats, locations, leads added by hand, projects, channels and the cars shown in Shop will stop at your plan's limits. Everyone already on your team keeps working.`
+                    : "Seat and feature limits aren't applied yet, and Suprah will tell you before they start."}
               </p>
             </div>
           </CardContent>

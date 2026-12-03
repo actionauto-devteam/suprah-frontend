@@ -14,8 +14,11 @@ export interface AiAgentDraft {
 export const AI_DRAFT_FAILED_MESSAGE = "Couldn't generate a reply right now. Please try again.";
 export const AI_DRAFT_TIMEOUT_MS = 45_000;
 
+// PLAN_LOCKED: the dealership's plan doesn't include Autrix AI (2026-11-29); the
+// server's message says which plan has it.
 const KEEP_SERVER_MESSAGE = new Set([
   AI_AGENT_NAME_REQUIRED_CODE,
+  "PLAN_LOCKED",
   "AI_DRAFT_IN_PROGRESS",
   "AI_DRAFT_WRONG_CHANNEL",
   "AI_DRAFT_RATE_LIMITED",
@@ -26,6 +29,7 @@ const KEEP_SERVER_MESSAGE = new Set([
 
 const NOT_RETRYABLE = new Set([
   AI_AGENT_NAME_REQUIRED_CODE,
+  "PLAN_LOCKED",
   "AI_DRAFT_WRONG_CHANNEL",
   "CONTACT_RESTRICTED",
   "lead_closed",

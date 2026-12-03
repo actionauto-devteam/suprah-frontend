@@ -78,12 +78,14 @@ export function PlanBuyingCard() {
         ) : buying.isError ? null : (
           <div className="flex items-center gap-2">
             <Badge variant={open ? "default" : "secondary"}>{open ? "On" : "Off"}</Badge>
-            <Switch
-              checked={open}
-              disabled={saving}
-              onCheckedChange={(checked) => void change(checked)}
-              aria-label="Online plan buying"
-            />
+            <label className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+              <Switch
+                checked={open}
+                disabled={saving}
+                onCheckedChange={(checked) => void change(checked)}
+                aria-label="Online plan buying"
+              />
+            </label>
           </div>
         )}
       </div>

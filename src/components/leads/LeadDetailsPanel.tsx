@@ -22,6 +22,8 @@ import { CustomerRecordLink } from "./CustomerRecordLink";
 import { LeadHandlersCard } from "./LeadHandlersCard";
 import { StartDealButton } from "./StartDealButton";
 import { LeadShippingCard } from "@/components/transportation/LeadShippingCard";
+import { toast } from "@/lib/readable-toast";
+import { userErrorMessage } from "@/lib/user-error";
 
 function timelineItemKind(item: CustomerTimelineItem): WorkspaceActivityItem["kind"] {
   if (item.id.endsWith(":created") && item.id.startsWith("lead:")) return "inquiry";
@@ -219,6 +221,7 @@ export function LeadDetailsPanel({
       }
     } catch (error) {
       console.error("Failed to regenerate AI summary:", error);
+      toast.error(userErrorMessage(error, "make a new AI summary"));
     } finally {
       setSummaryLoading(false);
     }
