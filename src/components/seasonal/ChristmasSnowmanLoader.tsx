@@ -3,8 +3,10 @@
 /* ────────────────────────────────────────────────────────────────────────────
  * 🎄 ChristmasSnowmanLoader
  *
- * Holiday edition of the dashboard's "Preparing your workspace" screen:
- * a snowman driving a red convertible (tree in the back seat) with falling snow, a candy-cane progress bar, and a short
+ * Holiday edition of the dashboard's loading screen: a full-screen, text-free
+ * snowy-night scene of a snowman driving a red convertible (tree in the back
+ * seat) past scrolling hills and pines, under a moon, twinkling stars and a
+ * shooting star, with snow falling across the whole screen, plus a short
  * (~6s) Jingle Bells jingle (public-domain melody, 1857).
  *
  * The jingle is synthesized with the Web Audio API, so there's no audio asset
@@ -15,6 +17,8 @@
  *    that happens, the notes stay queued on a suspended AudioContext and start
  *    on the user's first tap or keypress. If the loader goes away before then,
  *    the queued jingle is thrown away, so it never starts at random later on.
+ *  - No visible text: the loading message is only exposed to screen readers
+ *    (aria-label), so assistive tech still announces what's happening.
  *  - Once it starts, it is allowed to finish after the loader unmounts. It's
  *    short, and cutting it off after half a second sounds broken.
  *  - The mute button is remembered in localStorage.
@@ -24,22 +28,17 @@
 
 import * as React from "react";
 import { Volume2, VolumeX } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 type LoaderVariant = "preparing" | "reconnecting";
 
-const COPY: Record<LoaderVariant, { title: string; body: string; festiveBody: string }> = {
+const COPY: Record<LoaderVariant, { title: string; body: string }> = {
   preparing: {
     title: "Preparing your workspace",
     body: "Loading your account and organization access before opening the dashboard.",
-    festiveBody:
-      "Driving your account and organization access over before opening the dashboard.",
   },
   reconnecting: {
     title: "Reconnecting to your workspace",
     body: "Your session is still being verified. We’ll keep trying without signing you out.",
-    festiveBody:
-      "Your session is still being verified. We’ll keep trying without signing you out. Just a little snow on the road.",
   },
 };
 
@@ -302,23 +301,23 @@ function startJingle(opts: { onBlocked?: () => void; onStarted?: () => void } = 
 /* ─── Visuals ──────────────────────────────────────────────────────────────── */
 
 // Deterministic so server and client render the same markup.
-const FLAKES = Array.from({ length: 18 }, (_, i) => ({
+const FLAKES = Array.from({ length: 44 }, (_, i) => ({
   left: (i * 37 + 11) % 100,
-  delay: (i * 0.73) % 6,
-  duration: 5 + ((i * 1.3) % 4),
-  size: 3 + (i % 3) * 2,
-  drift: i % 2 === 0 ? 14 : -14,
+  delay: (i * 0.71) % 9,
+  duration: 7 + ((i * 1.3) % 6),
+  size: 3 + (i % 4) * 1.5,
+  drift: i % 2 === 0 ? 26 : -26,
 }));
 
+const STARS: Array<[number, number, number]> = [
+  [36, 30, 0], [88, 16, 0.6], [146, 42, 1.2], [212, 14, 0.3], [262, 36, 1.6],
+  [372, 22, 0.9], [120, 74, 1.9], [24, 88, 1.1], [304, 84, 0.4], [184, 62, 2.2],
+];
+
 const CSS = `
-.xsl-card {
-  background:
-    radial-gradient(120% 80% at 50% 0%, rgba(14,165,233,0.10), transparent 60%),
-    var(--card);
-}
 .xsl-flake {
   position: absolute;
-  top: -12px;
+  top: -14px;
   border-radius: 9999px;
   background: #bfdbfe;
   box-shadow: 0 0 6px rgba(147,197,253,0.9);
@@ -334,29 +333,78 @@ const CSS = `
 }
 @keyframes xsl-fall {
   0%   { transform: translate3d(0, 0, 0); }
-  50%  { transform: translate3d(var(--xsl-drift), 240px, 0); }
-  100% { transform: translate3d(0, 500px, 0); }
+  50%  { transform: translate3d(var(--xsl-drift), 55vh, 0); }
+  100% { transform: translate3d(0, 112vh, 0); }
+}
+
+/* sky */
+.xsl-hill-back { fill: #dbeafe; }
+.dark .xsl-hill-back { fill: #1e3a5f; }
+.xsl-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: xsl-twinkle 2.4s ease-in-out infinite;
+}
+@keyframes xsl-twinkle {
+  0%, 100% { transform: scale(0.5); opacity: 0.35; }
+  50%      { transform: scale(1.15); opacity: 1; }
+}
+.xsl-moonglow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: xsl-glow 3.5s ease-in-out infinite alternate;
+}
+@keyframes xsl-glow {
+  from { transform: scale(0.92); opacity: 0.55; }
+  to   { transform: scale(1.08); opacity: 0.9; }
+}
+.xsl-shoot {
+  animation: xsl-shoot 7s ease-in infinite;
+  animation-delay: 1.5s;
+  opacity: 0;
+}
+@keyframes xsl-shoot {
+  0%, 82% { transform: translate(0, 0); opacity: 0; }
+  84%     { opacity: 1; }
+  96%     { transform: translate(-170px, 70px); opacity: 0; }
+  100%    { transform: translate(-170px, 70px); opacity: 0; }
+}
+
+/* parallax scrolling (each layer's art repeats every 400 units) */
+.xsl-scroll-slow { animation: xsl-scroll 16s linear infinite; }
+.xsl-scroll-mid  { animation: xsl-scroll 9s linear infinite; }
+.xsl-scroll-fast { animation: xsl-scroll 4.5s linear infinite; }
+@keyframes xsl-scroll {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-400px); }
+}
+.xsl-road { animation: xsl-road 0.5s linear infinite; }
+@keyframes xsl-road {
+  to { stroke-dashoffset: 38; }
+}
+
+/* car */
+.xsl-drive {
+  animation: xsl-drive 5s ease-in-out infinite;
+}
+@keyframes xsl-drive {
+  0%, 100% { transform: translateX(-6px); }
+  50%      { transform: translateX(8px); }
 }
 .xsl-bounce {
-  animation: xsl-bounce 0.45s ease-in-out infinite alternate;
+  animation: xsl-bounce 0.42s ease-in-out infinite alternate;
 }
 @keyframes xsl-bounce {
-  from { transform: translateY(0); }
-  to   { transform: translateY(-2px); }
+  from { transform: translateY(0) rotate(0deg); }
+  to   { transform: translateY(-2.5px) rotate(-0.6deg); }
 }
 .xsl-spin {
   transform-box: fill-box;
   transform-origin: center;
-  animation: xsl-spin 0.5s linear infinite;
+  animation: xsl-spin 0.45s linear infinite;
 }
 @keyframes xsl-spin {
   to { transform: rotate(360deg); }
-}
-.xsl-road {
-  animation: xsl-road 0.45s linear infinite;
-}
-@keyframes xsl-road {
-  to { stroke-dashoffset: 32; }
 }
 .xsl-speed {
   animation: xsl-speed 0.6s linear infinite;
@@ -364,7 +412,7 @@ const CSS = `
 @keyframes xsl-speed {
   0%   { transform: translateX(14px); opacity: 0; }
   30%  { opacity: 1; }
-  100% { transform: translateX(-10px); opacity: 0; }
+  100% { transform: translateX(-12px); opacity: 0; }
 }
 .xsl-puff {
   transform-box: fill-box;
@@ -372,16 +420,45 @@ const CSS = `
   animation: xsl-puff 1.8s ease-out infinite;
 }
 @keyframes xsl-puff {
-  0%   { transform: translate(0, 0) scale(0.6); opacity: 0.8; }
-  100% { transform: translate(-22px, -10px) scale(1.8); opacity: 0; }
+  0%   { transform: translate(0, 0) scale(0.6); opacity: 0.85; }
+  100% { transform: translate(-26px, -12px) scale(1.9); opacity: 0; }
+}
+.xsl-spray {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: xsl-spray 0.9s ease-out infinite;
+}
+@keyframes xsl-spray {
+  0%   { transform: translate(0, 0) scale(1); opacity: 0.9; }
+  100% { transform: translate(-22px, -14px) scale(0.4); opacity: 0; }
 }
 .xsl-beam {
   animation: xsl-beam 1.4s ease-in-out infinite alternate;
 }
 @keyframes xsl-beam {
-  from { opacity: 0.25; }
-  to   { opacity: 0.45; }
+  from { opacity: 0.22; }
+  to   { opacity: 0.48; }
 }
+.xsl-nose {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: xsl-nose 1s ease-in-out infinite alternate;
+}
+@keyframes xsl-nose {
+  from { opacity: 0.35; transform: scale(0.8); }
+  to   { opacity: 0.9; transform: scale(1.25); }
+}
+.xsl-tree-sway {
+  transform-box: view-box;
+  transform-origin: 56px 120px;
+  animation: xsl-tree-sway 0.8s ease-in-out infinite alternate;
+}
+@keyframes xsl-tree-sway {
+  from { transform: rotate(-3deg); }
+  to   { transform: rotate(2deg); }
+}
+
+/* snowman */
 .xsl-wave {
   transform-box: view-box;
   transform-origin: 100px 98px;
@@ -394,11 +471,21 @@ const CSS = `
 .xsl-scarf {
   transform-box: view-box;
   transform-origin: 104px 88px;
-  animation: xsl-scarf 0.35s ease-in-out infinite alternate;
+  animation: xsl-scarf 0.3s ease-in-out infinite alternate;
 }
 @keyframes xsl-scarf {
-  from { transform: rotate(-5deg); }
-  to   { transform: rotate(5deg); }
+  from { transform: rotate(-6deg); }
+  to   { transform: rotate(6deg); }
+}
+.xsl-hat {
+  transform-box: view-box;
+  transform-origin: 116px 48px;
+  animation: xsl-hat 1.6s ease-in-out infinite;
+}
+@keyframes xsl-hat {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  40%      { transform: rotate(-8deg) translateY(-3px); }
+  60%      { transform: rotate(-5deg) translateY(-2px); }
 }
 .xsl-eye {
   transform-box: fill-box;
@@ -409,52 +496,54 @@ const CSS = `
   0%, 92%, 100% { transform: scaleY(1); }
   95%           { transform: scaleY(0.1); }
 }
-.xsl-candy {
-  background: repeating-linear-gradient(45deg, #dc2626 0 8px, #ffffff 8px 16px);
-  background-size: 22.63px 22.63px;
-  animation: xsl-candy 0.9s linear infinite, xsl-grow 2.6s ease-in-out infinite;
-}
-@keyframes xsl-candy {
-  from { background-position: 0 0; }
-  to   { background-position: 22.63px 0; }
-}
-@keyframes xsl-grow {
-  0%   { width: 18%; }
-  50%  { width: 82%; }
-  100% { width: 18%; }
-}
+
 @media (prefers-reduced-motion: reduce) {
   .xsl-anim { animation: none !important; }
-  .xsl-candy { width: 60%; }
+  .xsl-shoot { display: none; }
   .xsl-flake { display: none; }
 }
 `;
 
-function Snowman() {
+function Star({ x, y, delay }: { x: number; y: number; delay: number }) {
   return (
-    <svg
-      viewBox="0 0 270 200"
-      className="mx-auto h-44 w-60 drop-shadow-sm"
-      aria-hidden="true"
-      focusable="false"
-    >
+    <polygon
+      className="xsl-twinkle xsl-anim"
+      style={{ animationDelay: `-${delay}s` }}
+      points={`${x},${y - 4} ${x + 1.2},${y - 1.2} ${x + 4},${y} ${x + 1.2},${y + 1.2} ${x},${y + 4} ${x - 1.2},${y + 1.2} ${x - 4},${y} ${x - 1.2},${y - 1.2}`}
+      fill="#facc15"
+    />
+  );
+}
+
+function PineTree({ x, scale = 1 }: { x: number; scale?: number }) {
+  const s = scale;
+  const base = 214;
+  return (
+    <g>
+      <rect x={x - 2 * s} y={base - 8 * s} width={4 * s} height={8 * s} fill="#78350f" />
+      <polygon points={`${x},${base - 46 * s} ${x - 12 * s},${base - 26 * s} ${x + 12 * s},${base - 26 * s}`} fill="#166534" />
+      <polygon points={`${x},${base - 36 * s} ${x - 16 * s},${base - 8 * s} ${x + 16 * s},${base - 8 * s}`} fill="#14532d" />
+      <path
+        d={`M${x - 7 * s} ${base - 34 * s} L${x} ${base - 46 * s} L${x + 7 * s} ${base - 34 * s} M${x - 10 * s} ${base - 16 * s} L${x - 4 * s} ${base - 24 * s} M${x + 10 * s} ${base - 16 * s} L${x + 4 * s} ${base - 24 * s}`}
+        stroke="#f8fafc"
+        strokeWidth={2.2 * s}
+        strokeLinecap="round"
+        fill="none"
+      />
+    </g>
+  );
+}
+
+/** The car + snowman, drawn in a 270×200 box (road contact at y≈175). */
+function SnowmanCar() {
+  return (
+    <g>
       {/* speed lines */}
       <g stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" className="xsl-speed xsl-anim">
         <path d="M2 112 H22" />
         <path d="M8 128 H26" />
         <path d="M0 140 H14" />
       </g>
-
-      {/* snowy roadside + road */}
-      <rect x="0" y="170" width="270" height="6" rx="3" fill="#f1f5f9" stroke="#cbd5e1" strokeWidth="1" />
-      <rect x="0" y="175" width="270" height="22" fill="#475569" />
-      <path
-        className="xsl-road xsl-anim"
-        d="M0 186 H270"
-        stroke="#f8fafc"
-        strokeWidth="3"
-        strokeDasharray="18 14"
-      />
 
       {/* exhaust puffs */}
       <g fill="#cbd5e1">
@@ -463,28 +552,36 @@ function Snowman() {
         <circle className="xsl-puff xsl-anim" cx="24" cy="152" r="5" style={{ animationDelay: "-1.2s" }} />
       </g>
 
+      {/* snow kicked up by the back wheel */}
+      <g fill="#f8fafc" stroke="#cbd5e1" strokeWidth="0.6">
+        {[0, 0.22, 0.45, 0.67].map((d, i) => (
+          <circle
+            key={i}
+            className="xsl-spray xsl-anim"
+            cx={58 - i * 2}
+            cy={170 - (i % 2) * 3}
+            r={2.2 - (i % 2) * 0.6}
+            style={{ animationDelay: `-${d}s` }}
+          />
+        ))}
+      </g>
+
       {/* everything that bounces on the suspension */}
       <g className="xsl-bounce xsl-anim">
         {/* Christmas tree in the back seat */}
-        <g>
+        <g className="xsl-tree-sway xsl-anim">
           <polygon points="56,66 44,88 68,88" fill="#16a34a" />
           <polygon points="56,78 40,102 72,102" fill="#15803d" />
           <polygon points="56,92 36,120 76,120" fill="#166534" />
           <polygon points="56,57 58,62 63,62 59,65 61,70 56,67 51,70 53,65 49,62 54,62" fill="#facc15" />
-          <circle cx="52" cy="84" r="2" fill="#ef4444" />
-          <circle cx="61" cy="96" r="2" fill="#facc15" />
-          <circle cx="48" cy="108" r="2" fill="#60a5fa" />
-          <circle cx="64" cy="112" r="2" fill="#ef4444" />
+          <circle className="xsl-twinkle xsl-anim" cx="52" cy="84" r="2" fill="#ef4444" />
+          <circle className="xsl-twinkle xsl-anim" style={{ animationDelay: "-0.8s" }} cx="61" cy="96" r="2" fill="#facc15" />
+          <circle className="xsl-twinkle xsl-anim" style={{ animationDelay: "-1.6s" }} cx="48" cy="108" r="2" fill="#60a5fa" />
+          <circle className="xsl-twinkle xsl-anim" style={{ animationDelay: "-0.4s" }} cx="64" cy="112" r="2" fill="#ef4444" />
         </g>
 
         {/* waving arm (behind the body) */}
-        <g
-          className="xsl-wave xsl-anim"
-          stroke="#7c4a24"
-          strokeWidth="3.5"
-          strokeLinecap="round"
-          fill="none"
-        >
+        <g className="xsl-wave xsl-anim" stroke="#7c4a24" strokeWidth="3.5" strokeLinecap="round" fill="none">
           <path d="M100 98 L84 70" />
           <path d="M88 77 L80 78" />
           <path d="M87 75 L88 66" />
@@ -516,14 +613,16 @@ function Snowman() {
         </g>
         <circle cx="106" cy="66" r="3" fill="#fda4af" opacity="0.6" />
 
-        {/* top hat */}
-        <g stroke="#64748b" strokeWidth="1.5">
-          <rect x="103" y="24" width="26" height="23" rx="3" fill="#1f2937" />
-          <rect x="96" y="45" width="40" height="5" rx="2" fill="#1f2937" />
+        {/* top hat, lifting in the wind */}
+        <g className="xsl-hat xsl-anim">
+          <g stroke="#64748b" strokeWidth="1.5">
+            <rect x="103" y="24" width="26" height="23" rx="3" fill="#1f2937" />
+            <rect x="96" y="45" width="40" height="5" rx="2" fill="#1f2937" />
+          </g>
+          <rect x="103" y="39" width="26" height="5" fill="#dc2626" />
+          <circle cx="124" cy="41" r="1.8" fill="#ef4444" />
+          <ellipse cx="120" cy="40" rx="4" ry="2" fill="#16a34a" transform="rotate(-25 120 40)" />
         </g>
-        <rect x="103" y="39" width="26" height="5" fill="#dc2626" />
-        <circle cx="124" cy="41" r="1.8" fill="#ef4444" />
-        <ellipse cx="120" cy="40" rx="4" ry="2" fill="#16a34a" transform="rotate(-25 120 40)" />
 
         {/* steering wheel + driving arm */}
         <path d="M150 118 L146 108" stroke="#1f2937" strokeWidth="3" strokeLinecap="round" />
@@ -548,11 +647,13 @@ function Snowman() {
         {/* windshield */}
         <polygon points="150,118 160,92 165,92 157,118" fill="#bae6fd" opacity="0.7" stroke="#94a3b8" strokeWidth="1" />
 
-        {/* lights + bumpers */}
-        <polygon className="xsl-beam xsl-anim" points="233,128 270,118 270,150 233,138" fill="#fde68a" opacity="0.35" />
+        {/* lights, red-nose grille, bumpers */}
+        <polygon className="xsl-beam xsl-anim" points="233,128 300,112 300,156 233,138" fill="#fde68a" />
         <ellipse cx="229" cy="133" rx="4" ry="5" fill="#fde68a" stroke="#f59e0b" strokeWidth="1" />
+        <circle className="xsl-nose xsl-anim" cx="233" cy="146" r="7" fill="#f87171" />
+        <circle cx="233" cy="146" r="3.5" fill="#ef4444" />
         <rect x="30" y="128" width="4" height="9" rx="1.5" fill="#f87171" />
-        <rect x="226" y="148" width="12" height="6" rx="3" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1" />
+        <rect x="226" y="150" width="12" height="6" rx="3" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1" />
         <rect x="24" y="148" width="10" height="6" rx="3" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1" />
       </g>
 
@@ -569,24 +670,117 @@ function Snowman() {
           <circle cx={cx} cy="158" r="2.5" fill="#475569" />
         </g>
       ))}
+    </g>
+  );
+}
+
+function SnowyNightScene() {
+  // Hill outlines that repeat every 400 units so the scroll loops seamlessly.
+  const backHills =
+    "M0 196 Q50 150 100 178 Q150 136 200 172 Q250 146 300 180 Q350 140 400 196 " +
+    "Q450 150 500 178 Q550 136 600 172 Q650 146 700 180 Q750 140 800 196 L800 232 L0 232 Z";
+  const frontHills =
+    "M0 206 Q40 182 80 198 Q120 176 160 200 Q200 184 240 198 Q280 178 320 200 Q360 184 400 206 " +
+    "Q440 182 480 198 Q520 176 560 200 Q600 184 640 198 Q680 178 720 200 Q760 184 800 206 L800 232 L0 232 Z";
+
+  return (
+    <svg
+      viewBox="0 0 400 260"
+      className="h-auto w-[min(94vw,760px)]"
+      // Feather the left/right/bottom edges so the scene melts into the page
+      // instead of ending in a hard rectangle.
+      style={{
+        maskImage:
+          "linear-gradient(to right, transparent, #000 14%, #000 86%, transparent), linear-gradient(to bottom, #000 80%, transparent)",
+        WebkitMaskImage:
+          "linear-gradient(to right, transparent, #000 14%, #000 86%, transparent), linear-gradient(to bottom, #000 80%, transparent)",
+        maskComposite: "intersect",
+        WebkitMaskComposite: "source-in",
+      }}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <radialGradient id="xsl-moon-glow">
+          <stop offset="0%" stopColor="#fef9c3" stopOpacity="0.9" />
+          <stop offset="100%" stopColor="#fef9c3" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="xsl-shoot-tail" x1="0" x2="1">
+          <stop offset="0%" stopColor="#fde68a" stopOpacity="1" />
+          <stop offset="100%" stopColor="#fde68a" stopOpacity="0" />
+        </linearGradient>
+        <clipPath id="xsl-frame">
+          <rect x="0" y="0" width="400" height="260" />
+        </clipPath>
+      </defs>
+
+      <g clipPath="url(#xsl-frame)">
+        {/* moon */}
+        <circle className="xsl-moonglow xsl-anim" cx="340" cy="50" r="36" fill="url(#xsl-moon-glow)" />
+        <circle cx="340" cy="50" r="17" fill="#fef3c7" />
+        <circle cx="334" cy="45" r="3" fill="#fde68a" />
+        <circle cx="345" cy="56" r="2.2" fill="#fde68a" />
+        <circle cx="347" cy="44" r="1.5" fill="#fde68a" />
+
+        {/* stars */}
+        {STARS.map(([x, y, d]) => (
+          <Star key={`${x}-${y}`} x={x} y={y} delay={d} />
+        ))}
+
+        {/* shooting star */}
+        <g className="xsl-shoot xsl-anim">
+          <path d="M300 18 L340 2" stroke="url(#xsl-shoot-tail)" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="300" cy="18" r="2.4" fill="#fef3c7" />
+        </g>
+
+        {/* far hills (slow) */}
+        <g className="xsl-scroll-slow xsl-anim">
+          <path d={backHills} className="xsl-hill-back" />
+        </g>
+
+        {/* near hills (medium) */}
+        <g className="xsl-scroll-mid xsl-anim">
+          <path d={frontHills} fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1" />
+        </g>
+
+        {/* roadside pines (fast) */}
+        <g className="xsl-scroll-fast xsl-anim">
+          {[30, 140, 230, 330, 430, 540, 630, 730].map((x, i) => (
+            <PineTree key={x} x={x} scale={i % 2 === 0 ? 1 : 0.75} />
+          ))}
+        </g>
+
+        {/* road */}
+        <rect x="0" y="210" width="400" height="7" rx="3" fill="#f1f5f9" stroke="#cbd5e1" strokeWidth="1" />
+        <rect x="0" y="216" width="400" height="44" fill="#475569" />
+        <path
+          className="xsl-road xsl-anim"
+          d="M0 236 H400"
+          stroke="#f8fafc"
+          strokeWidth="3.5"
+          strokeDasharray="22 16"
+        />
+
+        {/* the car, cruising in place with a gentle drift */}
+        <g transform="translate(62 54)">
+          <g className="xsl-drive xsl-anim">
+            <SnowmanCar />
+          </g>
+        </g>
+      </g>
     </svg>
   );
 }
 
 function SnowmanLoader({ variant }: { variant: LoaderVariant }) {
-  const copy = COPY[variant];
   const [soundOn, setSoundOn] = React.useState(true);
-  const [awaitingTap, setAwaitingTap] = React.useState(false);
   const cleanupRef = React.useRef<(() => void) | null>(null);
 
   React.useEffect(() => {
     const on = readSoundPref();
     setSoundOn(on);
     if (on && !hasPlayedThisSession()) {
-      cleanupRef.current = startJingle({
-        onBlocked: () => setAwaitingTap(true),
-        onStarted: () => setAwaitingTap(false),
-      });
+      cleanupRef.current = startJingle();
     }
     return () => {
       cleanupRef.current?.();
@@ -600,10 +794,9 @@ function SnowmanLoader({ variant }: { variant: LoaderVariant }) {
     writeSoundPref(next);
     cleanupRef.current?.();
     cleanupRef.current = null;
-    setAwaitingTap(false);
     if (next) {
       // The click is a user gesture, so this plays right away.
-      cleanupRef.current = startJingle({ onStarted: () => setAwaitingTap(false) });
+      cleanupRef.current = startJingle();
     } else {
       stopJingle();
     }
@@ -611,75 +804,45 @@ function SnowmanLoader({ variant }: { variant: LoaderVariant }) {
 
   return (
     <div
-      className="min-h-screen bg-background px-4 py-8"
+      className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background"
       role="status"
       aria-live="polite"
-      aria-label={copy.title}
+      // Screen readers still hear what's happening; nothing is shown on screen.
+      aria-label={COPY[variant].title}
     >
       <style>{CSS}</style>
-      <div className="mx-auto flex min-h-[70vh] max-w-xl items-center justify-center">
-        <div className="xsl-card relative w-full overflow-hidden rounded-2xl border border-border/40 px-6 pb-8 pt-6 text-center shadow-sm">
-          {/* falling snow */}
-          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-            {FLAKES.map((f, i) => (
-              <span
-                key={i}
-                className="xsl-flake xsl-anim"
-                style={
-                  {
-                    left: `${f.left}%`,
-                    width: f.size,
-                    height: f.size,
-                    animationDuration: `${f.duration}s`,
-                    animationDelay: `-${f.delay}s`,
-                    "--xsl-drift": `${f.drift}px`,
-                  } as React.CSSProperties
-                }
-              />
-            ))}
-          </div>
 
-          <button
-            type="button"
-            onClick={toggleSound}
-            aria-pressed={soundOn}
-            aria-label={soundOn ? "Mute holiday jingle" : "Play holiday jingle"}
-            title={soundOn ? "Mute holiday jingle" : "Play holiday jingle"}
-            className="absolute right-3 top-3 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full border border-border/50 bg-card/80 text-muted-foreground backdrop-blur transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-          </button>
-
-          <div className="relative">
-            <Snowman />
-
-            <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.2em] text-red-600 dark:text-red-400">
-              Happy Holidays
-            </p>
-            <p className="mt-1 text-sm font-black text-foreground">{copy.title}</p>
-            <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-              {copy.festiveBody}
-            </p>
-
-            <div
-              className="mx-auto mt-6 h-2.5 w-full max-w-xs overflow-hidden rounded-full border border-border/50 bg-muted"
-              aria-hidden="true"
-            >
-              <div className="xsl-candy xsl-anim h-full rounded-full" />
-            </div>
-
-            <p
-              className={cn(
-                "mt-3 text-[11px] text-muted-foreground transition-opacity",
-                awaitingTap && soundOn ? "opacity-100" : "opacity-0",
-              )}
-              aria-hidden={!(awaitingTap && soundOn)}
-            >
-              🔔 Tap anywhere for a little jingle
-            </p>
-          </div>
-        </div>
+      {/* falling snow across the whole screen */}
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+        {FLAKES.map((f, i) => (
+          <span
+            key={i}
+            className="xsl-flake xsl-anim"
+            style={
+              {
+                left: `${f.left}%`,
+                width: f.size,
+                height: f.size,
+                animationDuration: `${f.duration}s`,
+                animationDelay: `-${f.delay}s`,
+                "--xsl-drift": `${f.drift}px`,
+              } as React.CSSProperties
+            }
+          />
+        ))}
       </div>
+
+      <SnowyNightScene />
+
+      <button
+        type="button"
+        onClick={toggleSound}
+        aria-pressed={soundOn}
+        aria-label={soundOn ? "Mute holiday jingle" : "Play holiday jingle"}
+        className="absolute right-4 top-[calc(env(safe-area-inset-top)+1rem)] z-10 inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/50 bg-card/80 text-muted-foreground backdrop-blur transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+      </button>
     </div>
   );
 }
