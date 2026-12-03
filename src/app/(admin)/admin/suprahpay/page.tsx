@@ -3,13 +3,14 @@
 /**
  * Admin → SuprahPay (2026-11-21), for Suprah super admins: Suprah's fee and
  * the largest payment (decisions A5 and B3), which dealerships have SuprahPay
- * (decision A3), and the weekly payouts to dealerships (decision A4). Every
- * action is checked again on the server; this page only asks first.
+ * (decision A3), and the payouts to dealerships (decision A4), each on its own
+ * payout schedule (Phase 3, 2026-12-01). Every action is checked again on the
+ * server; this page only asks first.
  */
 import * as React from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { Loader2, RefreshCw, Send, ShieldCheck } from "lucide-react"
+import { CalendarClock, Loader2, RefreshCw, Send, ShieldCheck } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -19,10 +20,12 @@ import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
 import { PageHeader } from "@/components/admin/PageHeader"
 import { useAlert } from "@/components/AlertDialog"
-import { formatCurrency } from "@/utils/format"
+import { formatCurrency } from "@/lib/suprahpay-money"
 import { fmtDateMDT } from "@/lib/timezone"
 import { PlanLimitsStartCard } from "@/components/admin/PlanLimitsStartCard"
 import { PlanBuyingCard } from "@/components/admin/PlanBuyingCard"
+import { PayoutScheduleDialog } from "@/components/admin/PayoutScheduleDialog"
+import { payoutDayLabel, type PayoutScheduleView } from "@/lib/payout-schedule"
 
 interface PlatformSettings {
     feePercent: number
@@ -55,6 +58,10 @@ interface PayoutRow {
     adjustments: number
     paymentCount: number
     heldCount: number
+    /** The dealership's payout schedule and payout days (2026-12-01); missing from an older server. */
+    schedule?: PayoutScheduleView
+    /** Money from an earlier payout day still waiting to be sent. */
+    overdue?: boolean
 }
 
 type PayoutAccountHold = "new" | "replaced" | "bank_changed"
@@ -184,7 +191,13 @@ export default function AdminSuprahPayPage() {
         )
     }
 
-    /* ── Weekly payouts ──────────────────────────────────────────────────── */
+    /* ── Payouts, each on the dealership's payout schedule (2026-12-01) ───── */
+    const [scheduleRow, setScheduleRow] = React.useState<PayoutRow | null>(null)
+    // Stable while the dialog is open, so a background refresh never resets the choice.
+    const scheduleDealership = React.useMemo(
+        () => (scheduleRow?.schedule ? { _id: scheduleRow._id, name: scheduleRow.name, schedule: scheduleRow.schedule } : null),
+        [scheduleRow],
+    )
     const [sendingId, setSendingId] = React.useState<string | null>(null)
     const sendPayout = async (row: PayoutRow) => {
         await confirm(
@@ -235,7 +248,7 @@ export default function AdminSuprahPayPage() {
             : "the bank account the dealership added in Stripe (Stripe doesn't show its details to Suprah)"
         await confirm(
             `Confirm ${row.name}'s payout account?`,
-            `Weekly payouts will go to ${bank}${check.businessName ? `, for ${check.businessName}` : ""}. Check these details with the dealership (for example, call their admin) before you confirm.`,
+            `Payouts will go to ${bank}${check.businessName ? `, for ${check.businessName}` : ""}. Check these details with the dealership (for example, call their admin) before you confirm.`,
             async () => {
                 setConfirmingId(row._id)
                 try {
@@ -271,13 +284,12 @@ export default function AdminSuprahPayPage() {
     }
 
     const payouts = payoutsQuery.data
-    const weekEnding = payouts ? fmtDateMDT(new Date(new Date(payouts.cutoff).getTime() - 60_000).toISOString()) : ""
 
     return (
         <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
             <PageHeader
                 title="SuprahPay"
-                description="Suprah's fee and payment limit, which dealerships have SuprahPay, and the weekly payouts to dealerships."
+                description="Suprah's fee and payment limit, which dealerships have SuprahPay, and the payouts to dealerships."
                 actions={
                     <Button variant="outline" size="sm" onClick={refresh} className="gap-1.5">
                         <RefreshCw className="h-3.5 w-3.5" /> Refresh
@@ -285,12 +297,12 @@ export default function AdminSuprahPayPage() {
                 }
             />
 
-            {/* Weekly payouts */}
+            {/* Payouts to dealerships, each on its own payout schedule (2026-12-01) */}
             <Card className="space-y-4 p-4 sm:p-5">
                 <div>
-                    <h2 className="text-base font-semibold">This week&apos;s payouts</h2>
+                    <h2 className="text-base font-semibold">Payouts to dealerships</h2>
                     <p className="text-sm text-muted-foreground">
-                        {payouts ? `Card payments paid up to the end of ${weekEnding} (Utah time), less Suprah's fee and any refunds.` : "Loading…"}
+                        Each dealership is paid on its own payout day (Utah time), for card payments paid before that day, less Suprah&apos;s fee and any refunds. Send appears on the payout day and stays until the payout is sent.
                     </p>
                 </div>
                 {payoutsQuery.isError ? (
@@ -308,15 +320,34 @@ export default function AdminSuprahPayPage() {
                                 : row.sending
                                     ? "A payout is being sent"
                                     : row.amount <= 0
-                                        ? row.amount < 0 ? "Refunds are more than this week's payments: carried to next week" : "Nothing to send this week"
+                                        ? row.amount < 0
+                                            ? "Refunds are more than the payments: carried to the next payout"
+                                            : row.schedule
+                                                ? `Nothing to send until ${payoutDayLabel(row.schedule.nextPayoutDay)}`
+                                                : "Nothing to send yet"
                                         : null
+                            const schedule = row.schedule
+                            const dueToday = !!schedule?.payoutDayToday && row.amount > 0
                             return (
                                 <li key={row._id} className="flex flex-wrap items-start justify-between gap-3 py-3">
                                     <div className="min-w-0 flex-1 basis-56">
                                         <p className="flex flex-wrap items-center gap-2 font-medium [overflow-wrap:anywhere]">
                                             {row.name}
                                             {row.archived && <Badge variant="secondary">Archived</Badge>}
+                                            {dueToday && (
+                                                <Badge variant="outline" className="border-emerald-600/40 text-emerald-700 dark:text-emerald-400">Payout day today</Badge>
+                                            )}
+                                            {row.overdue && schedule && (
+                                                <Badge variant="outline" className="border-amber-600/40 text-amber-700 dark:text-amber-400">
+                                                    Waiting since {payoutDayLabel(schedule.lastPayoutDay)}
+                                                </Badge>
+                                            )}
                                         </p>
+                                        {schedule && (
+                                            <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                                                {schedule.label} · next payout day {payoutDayLabel(schedule.nextPayoutDay)}
+                                            </p>
+                                        )}
                                         <p className="text-xs text-muted-foreground">
                                             {row.paymentCount} payment{row.paymentCount === 1 ? "" : "s"} · Suprah&apos;s fee {formatCurrency(row.suprahFee)}
                                             {row.adjustments ? ` · refunds and disputes ${formatCurrency(row.adjustments)}` : ""}
@@ -330,6 +361,18 @@ export default function AdminSuprahPayPage() {
                                     </div>
                                     <div className="flex flex-wrap items-center gap-3">
                                         <span className="font-mono text-base font-semibold tabular-nums">{formatCurrency(row.amount)}</span>
+                                        {schedule && (
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-10 gap-1.5"
+                                                onClick={() => setScheduleRow(row)}
+                                                aria-label={`Change the payout schedule for ${row.name}`}
+                                            >
+                                                <CalendarClock className="h-3.5 w-3.5" />
+                                                Schedule
+                                            </Button>
+                                        )}
                                         {hold ? (
                                             <Button size="sm" variant="outline" className="h-10 gap-1.5" disabled={confirmingId === row._id} onClick={() => confirmAccount(row)}>
                                                 {confirmingId === row._id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
@@ -457,6 +500,7 @@ export default function AdminSuprahPayPage() {
             </Card>
 
             <AlertComponent />
+            <PayoutScheduleDialog dealership={scheduleDealership} onClose={() => setScheduleRow(null)} onSaved={refresh} />
         </div>
     )
 }

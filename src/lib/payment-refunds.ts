@@ -55,20 +55,29 @@ export function disputeLabel(payment: DisputablePayment): "Disputed" | "Dispute 
 }
 
 /**
- * The Payments page's Revenue Trend: the last 6 months (UTC, like the
- * server's totals), oldest first, with the money kept in each. Months the
- * server didn't send count as 0.
+ * The Payments page's Revenue Trend: the last 6 months, oldest first, with
+ * the money kept in each. Months the server didn't send count as 0.
+ *
+ * The months end at the newest one the server sent (2026-12-02): the server
+ * counts payments in Utah months, so on a Utah evening at the end of a month
+ * it's still that month even though UTC has moved on. An older server that
+ * sends nothing falls back to this month in UTC.
  */
 export function revenueTrend(
   monthly: Array<{ year: number; month: number; revenue: number }> | undefined,
   now: Date,
 ): Array<{ label: string; value: number }> {
-  const byKey = new Map((monthly ?? []).map((m) => [`${m.year}-${m.month}`, Number(m.revenue) || 0]));
+  const rows = monthly ?? [];
+  const byKey = new Map(rows.map((m) => [`${m.year}-${m.month}`, Number(m.revenue) || 0]));
+  const newest = rows.reduce((best, m) => Math.max(best, m.year * 12 + (m.month - 1)), -1);
+  const last = newest >= 0 ? newest : now.getUTCFullYear() * 12 + now.getUTCMonth();
   return Array.from({ length: 6 }, (_, i) => {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (5 - i), 1));
+    const index = last - (5 - i);
+    const year = Math.floor(index / 12);
+    const month = (index % 12) + 1;
     return {
-      label: d.toLocaleString("en-US", { month: "short", timeZone: "UTC" }),
-      value: byKey.get(`${d.getUTCFullYear()}-${d.getUTCMonth() + 1}`) ?? 0,
+      label: new Date(Date.UTC(year, month - 1, 1)).toLocaleString("en-US", { month: "short", timeZone: "UTC" }),
+      value: byKey.get(`${year}-${month}`) ?? 0,
     };
   });
 }

@@ -12,7 +12,9 @@ import {
 import { useAuth } from "@/providers/AuthProvider";
 import { apiClient } from "@/lib/api-client";
 import { Payment } from "@/types/billing";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
+import { stripeFormAppearance } from "@/lib/stripe-appearance";
+import { useTheme } from "@/context/ThemeContext";
 import {
   AlertCircle,
   CheckCircle2,
@@ -425,14 +427,9 @@ function PayModal({
     };
   }, [getToken, payment._id]);
 
-  const appearance = {
-    theme: "stripe" as const,
-    variables: {
-      colorPrimary: "#2563EB",
-      borderRadius: "8px",
-      fontSizeBase: "14px",
-    },
-  };
+  // Stripe's card form in Suprah's light or dark colours, following a theme switch (2026-12-02).
+  const { theme } = useTheme();
+  const appearance = React.useMemo(() => stripeFormAppearance(theme), [theme]);
 
   return (
     <div

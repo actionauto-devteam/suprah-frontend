@@ -6,11 +6,13 @@ import Link from "next/link";
 import { useAuth } from "@/providers/AuthProvider";
 import { apiClient } from "@/lib/api-client";
 import { Payment, PaymentStats } from "@/types/billing";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
 import { disputeLabel, isPartlyRefunded, notRefunded, refundedSoFar, revenueTrend } from "@/lib/payment-refunds";
 import { invoiceMoney, isDiscountLine, savedLineDetail } from "@/lib/invoice-lines";
 import { paymentPurposeLabel } from "@/lib/payment-purpose";
 import { useSuprahPaySettings } from "@/hooks/useSuprahPay";
+import { useSuprahPayLiveRefresh } from "@/hooks/useSuprahPayLiveRefresh";
+import { toast } from "sonner";
 import {
   ChartConfig,
   ChartContainer,
@@ -29,7 +31,6 @@ import {
   Ban,
   Download,
   Loader2,
-  AlertCircle,
   Receipt,
   DollarSign,
   Clock3,
@@ -54,112 +55,13 @@ const T = {
   redBg: "var(--color-background-danger, rgba(220,38,38,0.12))",
 };
 
-type ToastType = "success" | "error" | "info";
-interface ToastItem {
-  id: number;
-  type: ToastType;
-  msg: string;
-}
-
-function ToastContainer({
-  toasts,
-  onDismiss,
-}: {
-  toasts: ToastItem[];
-  onDismiss: (id: number) => void;
-}) {
-  if (!toasts.length) return null;
-  return (
-    // Fits narrow phones: toasts stay inside the screen edges.
-    <div
-      style={{
-        position: "fixed",
-        bottom: "calc(24px + env(safe-area-inset-bottom, 0px))",
-        right: 16,
-        left: 16,
-        zIndex: 2000,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "flex-end",
-        gap: 8,
-        pointerEvents: "none",
-      }}
-    >
-      {toasts.map((t) => (
-        <div
-          key={t.id}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            padding: "12px 16px",
-            background: T.hi,
-            border: `0.5px solid ${t.type === "success"
-                ? T.green
-                : t.type === "error"
-                  ? T.red
-                  : T.borderHi
-              }`,
-            borderRadius: "var(--border-radius-lg)",
-            boxShadow: "0 4px 24px rgba(0,0,0,0.15)",
-            animation: "slideIn 0.2s ease both",
-            maxWidth: "min(340px, 100%)",
-            pointerEvents: "auto",
-          }}
-        >
-          {t.type === "success" && (
-            <CheckCircle2
-              style={{ width: 14, height: 14, color: T.green, flexShrink: 0 }}
-            />
-          )}
-          {t.type === "error" && (
-            <AlertCircle
-              style={{ width: 14, height: 14, color: T.red, flexShrink: 0 }}
-            />
-          )}
-          <p style={{ fontSize: 13, color: T.text, margin: 0, flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
-            {t.msg}
-          </p>
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => onDismiss(t.id)}
-            style={{
-              background: "none",
-              border: "none",
-              cursor: "pointer",
-              color: T.textMute,
-              padding: 2,
-              display: "flex",
-            }}
-          >
-            <X style={{ width: 12, height: 12 }} />
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function useToast() {
-  const [toasts, setToasts] = React.useState<ToastItem[]>([]);
-  const idRef = React.useRef(0);
-
-  const push = React.useCallback((type: ToastType, msg: string) => {
-    const id = ++idRef.current;
-    setToasts((prev) => [...prev, { id, type, msg }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 3500);
-  }, []);
-
-  const dismiss = React.useCallback(
-    (id: number) => setToasts((prev) => prev.filter((item) => item.id !== id)),
-    [],
-  );
-
-  return { toasts, push, dismiss };
-}
+/** What staff are told after each payment action (2026-12-02): the app's own messages, top right. */
+type PaymentNotice = "success" | "error";
+const ACTION_NOTICES: Record<string, { done: string; failed: string }> = {
+  "Send request": { done: "Payment request sent", failed: "The payment request wasn't sent. Please try again." },
+  Refund: { done: "Refund successful", failed: "The refund didn't go through. Please try again." },
+  Cancel: { done: "Payment cancelled", failed: "The payment wasn't cancelled. Please try again." },
+};
 
 /** What the payment details say about a card dispute (2026-11-20). */
 function disputeText(payment: Payment): string {
@@ -318,7 +220,7 @@ function DetailDrawer({
   onClose: () => void;
   onRefresh: () => void;
   getToken: () => Promise<string | null>;
-  toast: (type: ToastType, msg: string) => void;
+  toast: (type: PaymentNotice, msg: string) => void;
 }) {
   const [loading, setLoading] = React.useState<string | null>(null);
   const [hoveredAction, setHoveredAction] = React.useState<"send" | "refund" | "cancel" | null>(
@@ -391,12 +293,14 @@ function DetailDrawer({
 
   const action = async (label: string, fn: () => Promise<void>) => {
     setLoading(label);
+    const notice = ACTION_NOTICES[label] ?? { done: "Done", failed: "That didn't go through. Please try again." };
     try {
       await fn();
       onRefresh();
       onClose();
-      toast("success", `${label} successful`);
+      toast("success", notice.done);
     } catch (error: unknown) {
+      // The server's reason when it gave one, otherwise a plain message.
       const errMsg =
         typeof error === "object" &&
         error !== null &&
@@ -404,8 +308,8 @@ function DetailDrawer({
         typeof (error as { response?: { data?: { message?: unknown } } }).response?.data?.message ===
           "string"
           ? (error as { response?: { data?: { message?: string } } }).response?.data?.message
-          : `${label} failed`;
-      toast("error", errMsg ?? `${label} failed`);
+          : undefined;
+      toast("error", errMsg || notice.failed);
     } finally {
       setLoading(null);
     }
@@ -1168,7 +1072,11 @@ export default function PaymentsPage() {
   const [draftFilters, setDraftFilters] = React.useState<AdvancedPaymentFilters>(defaultAdvancedFilters);
   const [totalRecords, setTotalRecords] = React.useState(0);
   const [page, setPage] = React.useState(1);
-  const { toasts, push, dismiss } = useToast();
+  // The app's toast, top right like the rest of Suprah (2026-12-02).
+  const notify = React.useCallback((type: PaymentNotice, msg: string) => {
+    if (type === "success") toast.success(msg);
+    else toast.error(msg);
+  }, []);
   const pageSize = 10;
 
   const hasAdvancedFilters = React.useMemo(
@@ -1228,6 +1136,8 @@ export default function PaymentsPage() {
   React.useEffect(() => {
     fetchData();
   }, [fetchData]);
+  // Paid, refunded, disputed or cancelled elsewhere: reload by itself (2026-12-02).
+  useSuprahPayLiveRefresh(fetchData);
 
   // Escape closes the filter panel, like the payment details panel.
   React.useEffect(() => {
@@ -1275,15 +1185,15 @@ export default function PaymentsPage() {
   );
 
   const succeededCount = stats?.byStatus?.succeeded?.count ?? 0;
-  const pendingCount = stats?.byStatus?.pending?.count ?? 0;
+  // Every invoice still waiting: the same ones the Pending Amount adds up.
+  const waitingCount =
+    (stats?.byStatus?.pending?.count ?? 0) +
+    (stats?.byStatus?.failed?.count ?? 0) +
+    (stats?.byStatus?.processing?.count ?? 0);
   const totalCount = stats?.totalCount ?? 0;
   const successRate =
     totalCount > 0
       ? `${((succeededCount / totalCount) * 100).toFixed(1)}%`
-      : "0.0%";
-  const pendingRate =
-    totalCount > 0
-      ? `${((pendingCount / totalCount) * 100).toFixed(1)}%`
       : "0.0%";
 
   return (
@@ -1291,7 +1201,6 @@ export default function PaymentsPage() {
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Epilogue:wght@500;600;700;800&display=swap');
         @keyframes spin{to{transform:rotate(360deg)}}
-        @keyframes slideIn{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:translateX(0)}}
         @keyframes drawerIn{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:translateX(0)}}
         @keyframes modalIn{from{opacity:0;transform:scale(0.97)}to{opacity:1;transform:scale(1)}}
         @keyframes skeletonShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
@@ -1355,34 +1264,35 @@ export default function PaymentsPage() {
               marginBottom: 16,
             }}
           >
+            {/* The small labels say what they count (2026-12-02); they used to look like growth (+8.7%). */}
             {[
               {
                 label: "Total Revenue",
                 val: formatCurrency(stats?.totalRevenue ?? 0),
                 icon: DollarSign,
                 iconColor: "#3B82F6",
-                chip: `+${successRate}`,
+                chip: stats ? `${succeededCount} paid` : null,
               },
               {
                 label: "Pending Amount",
                 val: formatCurrency(stats?.pendingAmount ?? 0),
                 icon: Clock3,
                 iconColor: "#D97706",
-                chip: `+${pendingRate}`,
+                chip: stats ? `${waitingCount} waiting` : null,
               },
               {
                 label: "Total Volume",
                 val: String(stats?.totalCount ?? 0),
                 icon: TrendingUp,
                 iconColor: "#A855F7",
-                chip: `+${totalCount}`,
+                chip: stats ? "All statuses" : null,
               },
               {
                 label: "Successful Transactions",
                 val: String(succeededCount),
                 icon: CheckCircle2,
                 iconColor: "#22C55E",
-                chip: `+${successRate}`,
+                chip: stats ? `${successRate} of all` : null,
               },
             ].map(({ label, val, icon: Icon, iconColor, chip }) => (
               <div
@@ -1415,18 +1325,23 @@ export default function PaymentsPage() {
                   >
                     <Icon style={{ width: 14, height: 14, color: iconColor }} />
                   </div>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 600,
-                      color: "#22C55E",
-                      background: "rgba(34,197,94,0.14)",
-                      borderRadius: 999,
-                      padding: "2px 8px",
-                    }}
-                  >
-                    {chip}
-                  </span>
+                  {chip && (
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: T.textSub,
+                        background: T.hi,
+                        border: `0.5px solid ${T.border}`,
+                        borderRadius: 999,
+                        padding: "2px 8px",
+                        overflowWrap: "anywhere",
+                        textAlign: "right",
+                      }}
+                    >
+                      {chip}
+                    </span>
+                  )}
                 </div>
                 <p style={{ fontSize: 12, color: T.textSub, margin: 0 }}>
                   {label}
@@ -2068,10 +1983,9 @@ export default function PaymentsPage() {
           onClose={closePayment}
           onRefresh={fetchData}
           getToken={getToken}
-          toast={push}
+          toast={notify}
         />
       )}
-      <ToastContainer toasts={toasts} onDismiss={dismiss} />
     </>
   );
 }

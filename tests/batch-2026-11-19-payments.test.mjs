@@ -203,11 +203,12 @@ test('the Payments page fits phones: cards, wrapping text, no sideways scrolling
   // Status filters wrap; rows and icon buttons can be used with a keyboard or screen reader.
   assert.match(staffPayments, /aria-label="Filter by status"[\s\S]{0,80}flexWrap: "wrap"/);
   assert.match(staffPayments, /<button\n\s+type="button"\n\s+onClick=\{onSelect\}/);
-  for (const label of ['Refresh payments', 'Close payment details', 'Close filters', 'Dismiss', 'Search payments']) {
+  for (const label of ['Refresh payments', 'Close payment details', 'Close filters', 'Search payments']) {
     assert.match(staffPayments, new RegExp(`aria-label="${label}"`), label);
   }
-  // Toasts stay inside the screen on narrow phones.
-  assert.match(staffPayments, /maxWidth: "min\(340px, 100%\)"/);
+  // Messages use the app's own toast since 2026-12-02 (top right, fits phones, closes itself),
+  // so the page no longer has its own message box or Dismiss button.
+  assert.match(staffPayments, /import \{ toast \} from "sonner";/);
 });
 
 // ── Suprah Pay screens: no loose `any` types ───────────────────────────────

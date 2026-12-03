@@ -23,7 +23,7 @@ import {
 import { DriverPayout } from "@/types/driver-payout";
 import { Payment } from "@/types/billing";
 import { fmtDate } from "@/lib/transportation-reports";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency } from "@/lib/suprahpay-money";
 import ReportAnalyticsPanel from "@/components/reports/analytics/ReportAnalyticsPanel";
 import {
   buildPaymentStatusSummary,
