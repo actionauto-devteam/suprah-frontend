@@ -16,13 +16,14 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import {
   Car, KeyRound, MapPin, Plus, Settings2, WifiOff, ChevronUp, ChevronDown, Zap, X, Check, Undo2, Hand, Timer, Hourglass,
   Truck, ListOrdered, BarChart3, UserPlus, ChevronsUp, Users, Trash2, Search, Bell, Inbox, Loader2, CircleCheck,
+  History, MessageSquare, Pin, PinOff, AlertTriangle, StickyNote, Megaphone, Pencil, Send,
 } from 'lucide-react';
 import { Button, Modal, Input, Textarea, Select, Switch, Avatar, LiveDot, Skeleton, ErrorBanner, Segmented } from './ui';
-import { useNow, useSocketConnected, toast } from '@/lib/deal-desk/hooks';
-import { cn } from '@/lib/deal-desk/format';
+import { useNow, useSocketConnected, useDealDeskEvents, toast } from '@/lib/deal-desk/hooks';
+import { cn, timeAgo } from '@/lib/deal-desk/format';
 import {
-  transfersApi, useTransferBoard, clockFor, clockTone, mmss,
-  type Transfer, type TransferBoard, type TransferStats, type TransferSettings,
+  transfersApi, useTransferBoard, clockFor, clockTone, mmss, requestDraft,
+  type Transfer, type TransferBoard, type TransferStats, type TransferSettings, type TransferNote, type TransferNoteKind,
 } from '@/lib/deal-desk/transfers';
 
 /* glass surface — same look as the Deal Queue */
@@ -32,6 +33,7 @@ const glass =
 const TONE_TEXT = { ok: 'text-emerald-600 dark:text-emerald-400', warn: 'text-amber-600 dark:text-amber-400', late: 'text-rose-600 dark:text-rose-400' } as const;
 const TONE_BAR = { ok: 'before:bg-emerald-500', warn: 'before:bg-amber-500', late: 'before:bg-rose-500' } as const;
 const LOC_KEY = 'transfers:location:v1';
+const DEFAULT_LOTS = ['Orem', 'Lehi', 'Orem Overflow', 'Lehi Overflow/Ranch'];
 const REQ_LOC_KEY = 'transfers:request-location:v1';
 
 const clockTime = (iso?: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '—');
@@ -54,7 +56,7 @@ async function run<T>(p: Promise<T>, okMsg?: string): Promise<T | null> {
 /* ───────────────────────── page ───────────────────────── */
 
 export function TransfersView() {
-  const { board, error, reload, apply, flash } = useTransferBoard();
+  const { board, error, reload, apply, applyNote, flash } = useTransferBoard();
   const connected = useSocketConnected();
   const params = useSearchParams();
   const router = useRouter();
@@ -63,6 +65,24 @@ export function TransfersView() {
   const [requestOpen, setRequestOpen] = React.useState(false);
   const [prefill, setPrefill] = React.useState<{ ref?: string; label?: string; dealId?: string } | null>(null);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [draftRef, setDraftRef] = React.useState<string | null>(null);
+  const autoOpened = React.useRef(false);
+
+  // Came back after leaving to look something up? Bring the half-done request back.
+  React.useEffect(() => {
+    if (!board || autoOpened.current) return;
+    autoOpened.current = true;
+    if (params.get('request')) return;
+    const d = requestDraft.load();
+    if (!d) return;
+    setDraftRef(d.ref || 'your request');
+    if (Date.now() - d.savedAt < 30 * 60_000) setRequestOpen(true);
+  }, [board, params]);
+  const closeRequest = () => {
+    setRequestOpen(false);
+    const d = requestDraft.load();
+    setDraftRef(d ? d.ref || 'your request' : null);
+  };
 
   React.useEffect(() => {
     const saved = store.get(LOC_KEY);
@@ -131,8 +151,8 @@ export function TransfersView() {
                 <span className="hidden sm:inline">Settings</span>
               </Button>
             )}
-            <Button className="h-10 px-5 shadow-lg shadow-primary/30 max-sm:flex-1" icon={<Plus className="size-4" />} onClick={() => { setPrefill(null); setRequestOpen(true); }} disabled={!board}>
-              Request a vehicle
+            <Button className="h-10 px-5 shadow-lg shadow-primary/30 max-sm:flex-1" icon={draftRef ? <History className="size-4" /> : <Plus className="size-4" />} onClick={() => { setPrefill(null); setRequestOpen(true); }} disabled={!board}>
+              {draftRef ? `Finish request${draftRef !== 'your request' ? ` · ${draftRef}` : ''}` : 'Request a vehicle'}
             </Button>
           </div>
         </div>
@@ -151,6 +171,7 @@ export function TransfersView() {
         <>
           {(roles?.isTech || roles?.isManager) && <TechConsole board={board} myActive={myActive} apply={apply} techOnly={!!roles?.isTech} />}
           <LineStats board={board} />
+          <NotesBoard board={board} applyNote={applyNote} location={validLoc} />
 
           <div className="sticky top-2 z-30 mt-5">
             <div className={cn(glass, 'flex flex-col gap-2 p-2 sm:flex-row sm:items-center sm:justify-between')}>
@@ -182,7 +203,7 @@ export function TransfersView() {
       {board && (
         <RequestModal
           open={requestOpen}
-          onClose={() => setRequestOpen(false)}
+          onClose={closeRequest}
           board={board}
           prefill={prefill}
           defaultLocation={validLoc !== 'all' ? validLoc : undefined}
@@ -231,6 +252,7 @@ function TechConsole({ board, myActive, apply, techOnly }: { board: TransferBoar
                 <span className="text-base font-medium text-muted-foreground">→ {myActive.locationName}</span>
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+                {myActive.vehicleLot && <span className="inline-flex items-center gap-1 font-semibold text-foreground"><MapPin className="size-3.5" />Car at {myActive.vehicleLot}</span>}
                 <span className="inline-flex items-center gap-1"><KeyRound className="size-3.5" />{myActive.keySource}</span>
                 {myActive.vehicleLabel && <span className="inline-flex items-center gap-1"><Car className="size-3.5" />{myActive.vehicleLabel}</span>}
                 <span>for {myActive.requestedBy?.name || '—'}</span>
@@ -309,6 +331,216 @@ function TechConsole({ board, myActive, apply, techOnly }: { board: TransferBoar
   );
 }
 
+/* ───────────────────────── notes board ─────────────────────────
+ * Anyone can leave a note, a message for the lot, or a disclosure.
+ * Managers pin the ones everyone needs to see.
+ */
+
+const NOTE_KINDS: { value: TransferNoteKind; label: string; icon: React.ReactNode; chip: string; card: string }[] = [
+  { value: 'note', label: 'Note', icon: <StickyNote className="size-3.5" />, chip: 'bg-foreground/[0.06] text-foreground/80', card: '' },
+  { value: 'message', label: 'Message', icon: <Megaphone className="size-3.5" />, chip: 'bg-sky-500/15 text-sky-700 dark:text-sky-300', card: '' },
+  { value: 'disclosure', label: 'Disclosure', icon: <AlertTriangle className="size-3.5" />, chip: 'bg-amber-500/15 text-amber-700 dark:text-amber-300', card: 'border-amber-500/30 bg-amber-500/[0.05]' },
+];
+const kindMeta = (k: TransferNoteKind) => NOTE_KINDS.find((x) => x.value === k) || NOTE_KINDS[0];
+
+function NoteComposer({ board, transferId, onPosted, compact }: { board: TransferBoard; transferId?: string; onPosted: (n: TransferNote) => void; compact?: boolean }) {
+  const [body, setBody] = React.useState('');
+  const [kind, setKind] = React.useState<TransferNoteKind>('note');
+  const [loc, setLoc] = React.useState('');
+  const [pin, setPin] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const post = async () => {
+    const text = body.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    const r = await run(transfersApi.postNote({ body: text, kind, transferId, locationKey: loc || undefined, pinned: pin || undefined }));
+    setBusy(false);
+    if (!r) return;
+    onPosted(r.note);
+    setBody('');
+    setPin(false);
+  };
+  return (
+    <div className="rounded-xl border border-border/70 bg-background/60 p-2.5">
+      <Textarea
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); post(); } }}
+        rows={compact ? 2 : 2}
+        maxLength={2000}
+        placeholder={transferId ? 'Add a note about this car — damage, where it’s parked, what the customer said…' : 'Leave a note, a message for the lot, or a disclosure everyone should see…'}
+        className="border-0 bg-transparent shadow-none focus-visible:ring-0"
+        aria-label="Note"
+      />
+      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-0.5 rounded-lg bg-muted/60 p-0.5" role="radiogroup" aria-label="Kind">
+          {NOTE_KINDS.map((k) => (
+            <button key={k.value} type="button" role="radio" aria-checked={kind === k.value} onClick={() => setKind(k.value)} className={cn('inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition', kind === k.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+              {k.icon}{k.label}
+            </button>
+          ))}
+        </div>
+        {!transferId && (
+          <select value={loc} onChange={(e) => setLoc(e.target.value)} aria-label="Which store" className="h-8 rounded-lg border border-border bg-background px-2 text-xs">
+            <option value="">All stores</option>
+            {board.locations.map((l) => <option key={l.key} value={l.key}>{l.name}</option>)}
+          </select>
+        )}
+        {!transferId && board.roles.isManager && (
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+            <input type="checkbox" className="size-3.5 accent-[var(--primary)]" checked={pin} onChange={(e) => setPin(e.target.checked)} />
+            Pin to top
+          </label>
+        )}
+        <Button size="sm" className="ml-auto" icon={<Send className="size-3.5" />} loading={busy} disabled={!body.trim()} onClick={post}>Post</Button>
+      </div>
+    </div>
+  );
+}
+
+function NoteItem({ n, board, onChanged, onRemoved }: { n: TransferNote; board: TransferBoard; onChanged: (n: TransferNote) => void; onRemoved: (n: TransferNote) => void }) {
+  const now = useNow();
+  const [editing, setEditing] = React.useState(false);
+  const [text, setText] = React.useState(n.body);
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [confirmDel, setConfirmDel] = React.useState(false);
+  const mine = n.author?.id === board.actor.id;
+  const canEdit = mine || board.roles.isManager;
+  const meta = kindMeta(n.kind);
+  const loc = n.locationKey ? board.settings.locations.find((l) => l.key === n.locationKey)?.name || n.locationKey : null;
+  React.useEffect(() => { if (!confirmDel) return; const t = setTimeout(() => setConfirmDel(false), 4000); return () => clearTimeout(t); }, [confirmDel]);
+  return (
+    <li className={cn('group rounded-xl border border-border/60 bg-background/50 p-3', meta.card, n.pinned && 'ring-1 ring-primary/30')}>
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold', meta.chip)}>{meta.icon}{meta.label}</span>
+        {n.pinned && <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-2 py-0.5 font-semibold text-primary"><Pin className="size-3" />Pinned</span>}
+        {loc && <span className="inline-flex items-center gap-0.5 rounded-full bg-foreground/[0.05] px-2 py-0.5 font-medium"><MapPin className="size-3" />{loc}</span>}
+        <span className="ml-auto inline-flex items-center gap-1 text-muted-foreground">
+          <Avatar name={n.author?.name} size="xs" />
+          <span className="font-medium text-foreground/80">{n.author?.name || '—'}</span>
+          · <time dateTime={n.createdAt} title={new Date(n.createdAt).toLocaleString()}>{timeAgo(n.createdAt, now)}</time>
+          {n.editedAt && <span title={`Edited ${new Date(n.editedAt).toLocaleString()}`}>· edited</span>}
+        </span>
+      {!editing && (canEdit || (board.roles.isManager && !n.transferId)) && (
+        <div className="flex items-center gap-0.5 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+          {board.roles.isManager && !n.transferId && (
+            <button type="button" onClick={async () => { setBusy('pin'); const r = await run(transfersApi.updateNote(n.id, { pinned: !n.pinned })); setBusy(null); if (r) onChanged(r.note); }} className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground">
+              {busy === 'pin' ? <Loader2 className="size-3.5 animate-spin" /> : n.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}{n.pinned ? 'Unpin' : 'Pin'}
+            </button>
+          )}
+          {canEdit && (
+            <>
+              <button type="button" onClick={() => { setText(n.body); setEditing(true); }} className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"><Pencil className="size-3.5" />Edit</button>
+              <button
+                type="button"
+                onClick={async () => { if (!confirmDel) return setConfirmDel(true); setBusy('del'); const r = await run(transfersApi.deleteNote(n.id)); setBusy(null); if (r) onRemoved(n); }}
+                className={cn('inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium transition', confirmDel ? 'bg-rose-600 text-white' : 'text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600')}
+              >
+                {busy === 'del' ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}{confirmDel ? 'Delete?' : 'Delete'}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      </div>
+      {editing ? (
+        <div className="mt-2 space-y-2">
+          <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={2000} aria-label="Edit note" />
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="outline" onClick={() => { setEditing(false); setText(n.body); }}>Cancel</Button>
+            <Button size="sm" loading={busy === 'save'} disabled={!text.trim()} onClick={async () => { setBusy('save'); const r = await run(transfersApi.updateNote(n.id, { body: text.trim() })); setBusy(null); if (r) { onChanged(r.note); setEditing(false); } }}>Save</Button>
+          </div>
+        </div>
+      ) : (
+        <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed">{n.body}</p>
+      )}
+    </li>
+  );
+}
+
+function NotesBoard({ board, applyNote, location }: { board: TransferBoard; applyNote: (n: TransferNote | null, removed?: { id: string; transferId: string | null }) => void; location: string }) {
+  const [open, setOpen] = React.useState(true);
+  const [showAll, setShowAll] = React.useState(false);
+  const notes = (board.notes || []).filter((n) => location === 'all' || !n.locationKey || n.locationKey === location);
+  const pinned = notes.filter((n) => n.pinned);
+  const rest = notes.filter((n) => !n.pinned);
+  const shown = [...pinned, ...(showAll ? rest : rest.slice(0, Math.max(0, 3 - Math.min(pinned.length, 3))))];
+  const hidden = notes.length - shown.length;
+  const disclosures = notes.filter((n) => n.kind === 'disclosure').length;
+  return (
+    <section className={cn(glass, 'mt-4 overflow-hidden')} aria-label="Lot board">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left sm:px-5">
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><StickyNote className="size-4" /></span>
+          <span className="min-w-0">
+            <span className="block font-semibold">Lot board</span>
+            <span className="block truncate text-xs text-muted-foreground">Notes, messages and disclosures for everyone{notes.length ? ` · ${notes.length} posted` : ''}{disclosures ? ` · ${disclosures} disclosure${disclosures === 1 ? '' : 's'}` : ''}</span>
+          </span>
+        </span>
+        <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="grid gap-3 border-t border-black/[0.05] p-3 sm:p-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] dark:border-white/[0.05]">
+          <div className="self-start"><NoteComposer board={board} onPosted={(n) => applyNote(n)} /></div>
+          <div className="min-w-0">
+            {shown.length ? (
+              <ul className="grid gap-2">
+                {shown.map((n) => (
+                  <NoteItem key={n.id} n={n} board={board} onChanged={(x) => applyNote(x)} onRemoved={(x) => applyNote(null, { id: x.id, transferId: x.transferId })} />
+                ))}
+              </ul>
+            ) : (
+              <p className="grid h-full min-h-20 place-items-center rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">Nothing posted yet. Gate codes, lot closures, damage to disclose — put it here so everyone sees it.</p>
+            )}
+            {(hidden > 0 || showAll) && rest.length > 0 && (
+              <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-2 text-xs font-semibold text-primary hover:underline">
+                {showAll ? 'Show less' : `Show ${hidden} more`}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function TransferThread({ t, board, onClose }: { t: Transfer; board: TransferBoard; onClose: () => void }) {
+  const [notes, setNotes] = React.useState<TransferNote[] | null>(null);
+  const listRef = React.useRef<HTMLUListElement>(null);
+  React.useEffect(() => {
+    let live = true;
+    transfersApi.notes(t.id).then((r) => live && setNotes(r.notes)).catch(() => live && setNotes([]));
+    return () => { live = false; };
+  }, [t.id]);
+  // live: someone else adds/removes a note while this is open
+  useDealDeskEvents({
+    'transfer:note': ({ note }: { note: TransferNote }) => {
+      if (note.transferId === t.id) setNotes((xs) => (xs ? [...xs.filter((x) => x.id !== note.id), note].sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt)) : xs));
+    },
+    'transfer:note-removed': ({ id }: { id: string }) => setNotes((xs) => (xs ? xs.filter((x) => x.id !== id) : xs)),
+  });
+  React.useEffect(() => { listRef.current?.lastElementChild?.scrollIntoView({ block: 'nearest' }); }, [notes?.length]);
+  return (
+    <Modal open onClose={onClose} title={`Notes · #${t.number} ${t.vehicleRef}`} description={`${t.vehicleLabel ? `${t.vehicleLabel} · ` : ''}${t.vehicleLot ? `at ${t.vehicleLot} → ` : '→ '}${t.locationName}. Everyone can read and add.`}>
+      <div className="space-y-3">
+        {!notes ? (
+          <Skeleton className="h-24" />
+        ) : notes.length ? (
+          <ul ref={listRef} className="grid max-h-[45vh] gap-2 overflow-y-auto pr-1">
+            {notes.map((n) => (
+              <NoteItem key={n.id} n={n} board={board} onChanged={(x) => setNotes((xs) => xs!.map((y) => (y.id === x.id ? x : y)))} onRemoved={(x) => setNotes((xs) => xs!.filter((y) => y.id !== x.id))} />
+            ))}
+          </ul>
+        ) : (
+          <p className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">No notes on this car yet.</p>
+        )}
+        <NoteComposer board={board} transferId={t.id} compact onPosted={(n) => setNotes((xs) => [...(xs || []).filter((x) => x.id !== n.id), n])} />
+        <p className="text-xs text-muted-foreground">The rep who asked and the lot tech on it get a heads-up.</p>
+      </div>
+    </Modal>
+  );
+}
+
 /* ───────────────────────── stats strip ───────────────────────── */
 
 function LineStats({ board }: { board: TransferBoard }) {
@@ -346,6 +578,7 @@ function LineStats({ board }: { board: TransferBoard }) {
 function OrderLine({ board, items, flash, apply }: { board: TransferBoard; items: Transfer[]; flash: Record<string, number>; apply: (t: Transfer) => void }) {
   const [cancelFor, setCancelFor] = React.useState<Transfer | null>(null);
   const [handFor, setHandFor] = React.useState<Transfer | null>(null);
+  const [threadFor, setThreadFor] = React.useState<Transfer | null>(null);
   // place in line per location (1 = next up)
   const place = React.useMemo(() => {
     const m: Record<string, number> = {};
@@ -364,7 +597,7 @@ function OrderLine({ board, items, flash, apply }: { board: TransferBoard; items
     );
   }
 
-  const rowProps = { board, place, apply, onCancel: setCancelFor, onHand: setHandFor };
+  const rowProps = { board, place, apply, onCancel: setCancelFor, onHand: setHandFor, onThread: setThreadFor };
   return (
     <>
       {/* phones: cards */}
@@ -375,13 +608,13 @@ function OrderLine({ board, items, flash, apply }: { board: TransferBoard; items
       {/* desktop: the order table */}
       <div className={cn(glass, 'mt-3 hidden overflow-hidden md:block')}>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[960px] text-sm">
+          <table className="w-full min-w-[1080px] text-sm">
             <thead>
-              <tr className="border-b border-black/[0.06] text-left font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground dark:border-white/[0.06]">
+              <tr className="whitespace-nowrap border-b border-black/[0.06] text-left font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground dark:border-white/[0.06]">
                 <th className="py-3 pl-5 pr-2 font-medium">Order</th>
                 <th className="px-3 py-3 font-medium">Vehicle</th>
-                <th className="px-3 py-3 font-medium">Keys</th>
-                <th className="px-3 py-3 font-medium">For</th>
+                <th className="px-3 py-3 font-medium">Pick up</th>
+                <th className="px-3 py-3 font-medium">Bring to</th>
                 <th className="px-3 py-3 font-medium">Requested by</th>
                 <th className="px-3 py-3 font-medium">Time</th>
                 <th className="px-3 py-3 font-medium">Lot tech</th>
@@ -408,11 +641,29 @@ function OrderLine({ board, items, flash, apply }: { board: TransferBoard; items
         onConfirm={async (reason) => { const r = await run(transfersApi.cancel(cancelFor!.id, reason), 'Request cancelled'); if (r) apply(r.transfer); return !!r; }}
       />
       {handFor && <HandToTech t={handFor} board={board} onClose={() => setHandFor(null)} apply={apply} />}
+      {threadFor && <TransferThread t={threadFor} board={board} onClose={() => setThreadFor(null)} />}
     </>
   );
 }
 
-type RowProps = { t: Transfer; board: TransferBoard; place: Record<string, number>; flashAt?: number; apply: (t: Transfer) => void; onCancel: (t: Transfer) => void; onHand: (t: Transfer) => void };
+type RowProps = { t: Transfer; board: TransferBoard; place: Record<string, number>; flashAt?: number; apply: (t: Transfer) => void; onCancel: (t: Transfer) => void; onHand: (t: Transfer) => void; onThread: (t: Transfer) => void };
+
+/** Notes on one transfer — anyone can open and add to it. */
+function NotesButton({ t, board, onThread }: { t: Transfer; board: TransferBoard; onThread: (t: Transfer) => void }) {
+  const n = board.noteCounts?.[t.id] || 0;
+  return (
+    <button
+      type="button"
+      onClick={(e) => { e.stopPropagation(); onThread(t); }}
+      title={n ? `${n} note${n === 1 ? '' : 's'}` : 'Add a note'}
+      aria-label={n ? `${n} notes on #${t.number}` : `Add a note to #${t.number}`}
+      className={cn('inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition', n ? 'bg-sky-500/10 text-sky-700 hover:bg-sky-500/20 dark:text-sky-300' : 'text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground')}
+    >
+      <MessageSquare className="size-3.5" />
+      {n > 0 && <span className="tabular-nums">{n}</span>}
+    </button>
+  );
+}
 
 function useRowActions({ t, board, apply, onCancel, onHand }: RowProps) {
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -526,15 +777,18 @@ function OrderRow(p: RowProps) {
       </td>
       <td className="px-3 py-3">
         <div className="font-mono text-[15px] font-bold tracking-wide">{t.vehicleRef}</div>
-        <div className="max-w-[14rem] truncate text-xs text-muted-foreground">{t.refType === 'vin' ? 'VIN' : 'Stock #'}{t.vehicleLabel ? ` · ${t.vehicleLabel}` : ''}</div>
-        {t.notes && <div className="mt-0.5 max-w-[14rem] truncate text-xs italic text-muted-foreground" title={t.notes}>“{t.notes}”</div>}
+        <div className="max-w-[11rem] truncate text-xs text-muted-foreground">{t.refType === 'vin' ? 'VIN' : 'Stock #'}{t.vehicleLabel ? ` · ${t.vehicleLabel}` : ''}</div>
+        {t.notes && <div className="mt-0.5 max-w-[11rem] truncate text-xs italic text-muted-foreground" title={t.notes}>“{t.notes}”</div>}
       </td>
-      <td className="px-3 py-3"><span className="inline-flex items-center gap-1 text-sm"><KeyRound className="size-3.5 text-muted-foreground" />{t.keySource}</span></td>
+      <td className="px-3 py-3">
+        {t.vehicleLot && <div className="flex max-w-[9.5rem] items-start gap-1 text-sm font-semibold leading-snug"><Car className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />{t.vehicleLot}</div>}
+        <div className={cn('flex items-center gap-1', t.vehicleLot ? 'text-xs text-muted-foreground' : 'text-sm')}><KeyRound className="size-3.5 text-muted-foreground" />{t.keySource}</div>
+      </td>
       <td className="px-3 py-3"><span className="inline-flex items-center gap-1 rounded-lg bg-foreground/[0.05] px-2 py-1 text-xs font-semibold"><MapPin className="size-3" />{t.locationName}</span></td>
       <td className="px-3 py-3">
         <div className="flex items-center gap-2">
           <Avatar name={t.requestedBy?.name} size="xs" />
-          <span className="max-w-[9rem] truncate">{t.requestedBy?.name || '—'}</span>
+          <span className="max-w-[7rem] truncate">{t.requestedBy?.name || '—'}</span>
         </div>
       </td>
       <td className="whitespace-nowrap px-3 py-3 font-mono text-xs tabular-nums text-muted-foreground">
@@ -543,13 +797,13 @@ function OrderRow(p: RowProps) {
       </td>
       <td className="px-3 py-3">
         {t.tech ? (
-          <div className="flex items-center gap-2"><Avatar name={t.tech.name} size="xs" /><span className="max-w-[8rem] truncate font-medium">{t.tech.name}</span></div>
+          <div className="flex items-center gap-2"><Avatar name={t.tech.name} size="xs" /><span className="max-w-[7rem] truncate font-medium">{t.tech.name}</span></div>
         ) : (
           <span className="text-xs text-muted-foreground">—</span>
         )}
       </td>
       <td className="px-3 py-3"><Clock t={t} board={board} /></td>
-      <td className="py-3 pl-3 pr-5"><ActionButtons {...ra} /></td>
+      <td className="py-3 pl-2 pr-4"><div className="ml-auto flex w-max items-center justify-end gap-1"><NotesButton t={t} board={board} onThread={p.onThread} /><ActionButtons {...ra} /></div></td>
     </tr>
   );
 }
@@ -576,13 +830,17 @@ function OrderCard(p: RowProps) {
         <Clock t={t} board={board} />
       </div>
       <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-        <div className="flex min-w-0 items-center gap-1"><KeyRound className="size-3.5 shrink-0 text-muted-foreground" /><span className="truncate">{t.keySource}</span></div>
-        <div className="flex min-w-0 items-center gap-1"><MapPin className="size-3.5 shrink-0 text-muted-foreground" /><b className="truncate">{t.locationName}</b></div>
+        <div className="flex min-w-0 items-center gap-1"><Car className="size-3.5 shrink-0 text-muted-foreground" /><span className="truncate">{t.vehicleLot ? <b>{t.vehicleLot}</b> : 'Lot not given'}</span></div>
+        <div className="flex min-w-0 items-center gap-1"><MapPin className="size-3.5 shrink-0 text-muted-foreground" /><span className="truncate">to <b>{t.locationName}</b></span></div>
+        <div className="col-span-2 flex min-w-0 items-center gap-1"><KeyRound className="size-3.5 shrink-0 text-muted-foreground" /><span className="truncate">{t.keySource}</span></div>
         <div className="min-w-0 truncate text-muted-foreground">By {t.requestedBy?.name || '—'} · {clockTime(t.requestedAt)}</div>
         <div className="min-w-0 truncate text-muted-foreground">{t.tech ? `Tech: ${t.tech.name}` : 'No tech yet'}</div>
       </dl>
       {t.notes && <p className="mt-2 rounded-lg bg-foreground/[0.04] px-2.5 py-1.5 text-xs">{t.notes}</p>}
-      {ra.actions.length > 0 && <div className="mt-2.5 border-t border-dashed border-black/10 pt-2.5 dark:border-white/10"><ActionButtons {...ra} compact /></div>}
+      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-dashed border-black/10 pt-2.5 dark:border-white/10">
+        <NotesButton t={t} board={board} onThread={p.onThread} />
+        {ra.actions.length > 0 && <ActionButtons {...ra} compact />}
+      </div>
     </article>
   );
 }
@@ -790,6 +1048,10 @@ function Coaching({ board }: { board: TransferBoard }) {
 
 function RequestModal({ open, onClose, board, prefill, defaultLocation, onDone }: { open: boolean; onClose: () => void; board: TransferBoard; prefill: { ref?: string; label?: string; dealId?: string } | null; defaultLocation?: string; onDone: (t: Transfer) => void }) {
   const [ref, setRef] = React.useState('');
+  const [lot, setLot] = React.useState('');
+  const [dealId, setDealId] = React.useState<string | undefined>(undefined);
+  const [restored, setRestored] = React.useState(false);
+  const ready = React.useRef(false);
   const [refType, setRefType] = React.useState<'auto' | 'vin' | 'stock'>('auto');
   const [label, setLabel] = React.useState('');
   const [keys, setKeys] = React.useState('');
@@ -799,19 +1061,51 @@ function RequestModal({ open, onClose, board, prefill, defaultLocation, onDone }
   const [busy, setBusy] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
 
+  // Open: pick up where they left off (they often leave to look up the stock #),
+  // unless a deal just sent a fresh vehicle in.
+  // Only (re)fill the form when it OPENS. It used to also re-run whenever the board
+  // reloaded — which happens every time you switch back to this tab — and that
+  // wiped what the rep had typed while they were off looking up the stock #.
+  const locationsRef = React.useRef(board.locations);
+  locationsRef.current = board.locations;
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      ready.current = false;
+      return;
+    }
+    const locations = locationsRef.current;
     const saved = store.get(REQ_LOC_KEY);
-    const pickLoc = [defaultLocation, saved, board.locations[0]?.key].find((k) => k && board.locations.some((l) => l.key === k)) || '';
-    setRef(prefill?.ref || '');
-    setLabel(prefill?.label || '');
-    setRefType('auto');
-    setKeys('');
-    setNotes('');
-    setUrgent(false);
+    const draft = requestDraft.load();
+    const useDraft = !!draft && (!prefill?.ref || prefill.ref === draft.ref);
+    const okLoc = (k?: string | null) => !!k && locations.some((l) => l.key === k);
+    const pickLoc = [useDraft ? draft!.location : null, defaultLocation, saved, locations[0]?.key].find(okLoc) || '';
+    setRef(prefill?.ref || (useDraft ? draft!.ref : ''));
+    setLabel(prefill?.label || (useDraft ? draft!.label : ''));
+    setRefType(useDraft ? draft!.refType : 'auto');
+    setKeys(useDraft ? draft!.keys : '');
+    setLot(useDraft ? draft!.lot : '');
+    setNotes(useDraft ? draft!.notes : '');
+    setUrgent(useDraft ? draft!.urgent : false);
+    setDealId(prefill?.dealId || (useDraft ? draft!.dealId : undefined));
     setLocation(pickLoc);
-    setTimeout(() => inputRef.current?.focus(), 50);
-  }, [open, prefill, defaultLocation, board.locations]);
+    setRestored(useDraft);
+    setTimeout(() => {
+      ready.current = true;
+      inputRef.current?.focus();
+    }, 50);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, prefill]);
+
+  // keep every keystroke in this browser until it's sent or discarded
+  React.useEffect(() => {
+    if (!open || !ready.current) return;
+    requestDraft.save({ ref, refType, label, keys, lot, location, notes, urgent, dealId });
+  }, [open, ref, refType, label, keys, lot, location, notes, urgent, dealId]);
+
+  const discard = () => {
+    requestDraft.clear();
+    onClose();
+  };
 
   const clean = ref.toUpperCase().replace(/[^A-Z0-9-]/g, '');
   const guess: 'vin' | 'stock' = clean.length === 17 || /^\d{6}$/.test(clean) ? 'vin' : 'stock';
@@ -827,13 +1121,14 @@ function RequestModal({ open, onClose, board, prefill, defaultLocation, onDone }
     // ask once so the "someone's on it" ping can reach them on another tab
     try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); } catch { /* ignore */ }
     const r = await run(
-      transfersApi.request({ vehicleRef: clean, refType: refType === 'auto' ? undefined : refType, vehicleLabel: label.trim() || undefined, keySource: keys.trim(), locationKey: location, notes: notes.trim() || undefined, urgent: urgent || undefined, dealId: prefill?.dealId }),
+      transfersApi.request({ vehicleRef: clean, refType: refType === 'auto' ? undefined : refType, vehicleLabel: label.trim() || undefined, keySource: keys.trim(), vehicleLot: lot.trim() || undefined, locationKey: location, notes: notes.trim() || undefined, urgent: urgent || undefined, dealId }),
     );
     setBusy(false);
     if (!r) return;
     onDone(r.transfer);
     const locName = board.locations.find((l) => l.key === location)?.name;
     toast({ title: `#${r.transfer.number} is in line for ${locName}`, body: inLine ? `${inLine} ahead of you. We’ll ping you when a lot tech takes it.` : 'You’re next. We’ll ping you when a lot tech takes it.', tone: 'success' }, 6000);
+    requestDraft.clear();
     onClose();
   };
 
@@ -842,15 +1137,22 @@ function RequestModal({ open, onClose, board, prefill, defaultLocation, onDone }
       open={open}
       onClose={onClose}
       title="Request a vehicle"
-      description="It goes straight into line for the store you pick."
+      description="It goes straight into line for the store you pick. What you type is kept if you leave to look something up."
       footer={
         <>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button variant="outline" onClick={discard} title="Clear this request">Discard</Button>
+          <Button variant="ghost" onClick={onClose} className="max-sm:hidden" title="Close and keep what you typed">Keep for later</Button>
           <Button onClick={submit} loading={busy} disabled={!valid} icon={<Plus className="size-4" />}>Put in line</Button>
         </>
       }
     >
       <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="space-y-4">
+        {restored && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-medium text-primary"><History className="size-3.5" />Picked up where you left off.</span>
+            <button type="button" onClick={() => { requestDraft.clear(); setRef(''); setLabel(''); setKeys(''); setLot(''); setNotes(''); setUrgent(false); setRefType('auto'); setDealId(prefill?.dealId); setRestored(false); inputRef.current?.focus(); }} className="font-semibold text-muted-foreground hover:text-foreground">Start over</button>
+          </div>
+        )}
         <div>
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <label htmlFor="tr-ref" className="text-sm font-medium">Last 6 of VIN or stock #</label>
@@ -884,6 +1186,16 @@ function RequestModal({ open, onClose, board, prefill, defaultLocation, onDone }
           <span className="mb-1.5 block text-sm font-medium">Vehicle <span className="font-normal text-muted-foreground">(optional)</span></span>
           <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="2021 Toyota Tacoma, white" maxLength={120} />
         </label>
+
+        <div>
+          <span className="mb-1.5 flex items-center gap-1 text-sm font-medium"><Car className="size-3.5" />Where’s the car now?</span>
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {(board.settings.vehicleLots?.length ? board.settings.vehicleLots : DEFAULT_LOTS).map((k) => (
+              <button key={k} type="button" onClick={() => setLot(lot === k ? '' : k)} aria-pressed={lot === k} className={cn('rounded-full border px-3 py-1.5 text-xs font-medium transition', lot === k ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:border-primary/40 hover:bg-primary/5')}>{k}</button>
+            ))}
+          </div>
+          <Input value={lot} onChange={(e) => setLot(e.target.value)} placeholder="Or type it — back row, detail bay…" maxLength={80} />
+        </div>
 
         <div>
           <span className="mb-1.5 flex items-center gap-1 text-sm font-medium"><KeyRound className="size-3.5" />Where are the keys?</span>
@@ -955,6 +1267,7 @@ function SettingsModal({ open, onClose, board, onSaved }: { open: boolean; onClo
   const [people, setPeople] = React.useState<{ id: string; name: string; role?: string; department?: string }[] | null>(null);
   const [q, setQ] = React.useState('');
   const [newKey, setNewKey] = React.useState('');
+  const [newLot, setNewLot] = React.useState('');
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
@@ -977,6 +1290,7 @@ function SettingsModal({ open, onClose, board, onSaved }: { open: boolean; onClo
         locations: draft.locations.filter((l) => l.name.trim()).map((l) => ({ key: l.key || undefined, name: l.name.trim(), active: l.active })),
         techIds: draft.techIds,
         keySources: draft.keySources.filter((k) => k.trim()),
+        vehicleLots: (draft.vehicleLots || []).filter((k) => k.trim()),
         targetWaitMinutes: draft.targetWaitMinutes,
         targetTransferMinutes: draft.targetTransferMinutes,
       }),
@@ -1039,6 +1353,23 @@ function SettingsModal({ open, onClose, board, onSaved }: { open: boolean; onClo
             ))}
             <Button variant="outline" size="sm" icon={<Plus className="size-3.5" />} onClick={() => set('locations', [...draft.locations, { key: '', name: '', active: true }])}>Add location</Button>
           </div>
+        </section>
+
+        <section>
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold"><Car className="size-4" />Vehicle lots</h3>
+          <p className="mb-2 text-xs text-muted-foreground">Where cars can be sitting — reps pick one for “Where’s the car now?”.</p>
+          <div className="flex flex-wrap gap-1.5">
+            {(draft.vehicleLots || []).map((k) => (
+              <span key={k} className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 py-1 pl-3 pr-1.5 text-xs font-medium">
+                {k}
+                <button type="button" onClick={() => set('vehicleLots', (draft.vehicleLots || []).filter((x) => x !== k))} aria-label={`Remove ${k}`} className="rounded-full p-0.5 hover:bg-foreground/10"><X className="size-3" /></button>
+              </span>
+            ))}
+          </div>
+          <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); const v = newLot.trim(); if (v && !(draft.vehicleLots || []).includes(v)) set('vehicleLots', [...(draft.vehicleLots || []), v]); setNewLot(''); }}>
+            <Input value={newLot} onChange={(e) => setNewLot(e.target.value)} placeholder="Add one — e.g. American Fork Overflow" maxLength={80} />
+            <Button type="submit" variant="outline" disabled={!newLot.trim()}>Add</Button>
+          </form>
         </section>
 
         <section>
