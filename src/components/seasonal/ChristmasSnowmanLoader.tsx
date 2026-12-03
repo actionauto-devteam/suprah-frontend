@@ -4,7 +4,7 @@
  * 🎄 ChristmasSnowmanLoader
  *
  * Holiday edition of the dashboard's "Preparing your workspace" screen:
- * a waving snowman with falling snow, a candy-cane progress bar, and a short
+ * a snowman driving a red convertible (tree in the back seat) with falling snow, a candy-cane progress bar, and a short
  * (~6s) Jingle Bells jingle (public-domain melody, 1857).
  *
  * The jingle is synthesized with the Web Audio API, so there's no audio asset
@@ -33,13 +33,13 @@ const COPY: Record<LoaderVariant, { title: string; body: string; festiveBody: st
     title: "Preparing your workspace",
     body: "Loading your account and organization access before opening the dashboard.",
     festiveBody:
-      "Rolling up your account and organization access before opening the dashboard.",
+      "Driving your account and organization access over before opening the dashboard.",
   },
   reconnecting: {
     title: "Reconnecting to your workspace",
     body: "Your session is still being verified. We’ll keep trying without signing you out.",
     festiveBody:
-      "Your session is still being verified. We’ll keep trying without signing you out, so stay cozy.",
+      "Your session is still being verified. We’ll keep trying without signing you out. Just a little snow on the road.",
   },
 };
 
@@ -320,45 +320,85 @@ const CSS = `
   position: absolute;
   top: -12px;
   border-radius: 9999px;
-  background: #ffffff;
-  box-shadow: 0 0 0 1px rgba(148,163,184,0.35), 0 0 6px rgba(186,230,253,0.8);
-  opacity: 0.9;
+  background: #bfdbfe;
+  box-shadow: 0 0 6px rgba(147,197,253,0.9);
+  opacity: 0.95;
   animation-name: xsl-fall;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
   pointer-events: none;
+}
+.dark .xsl-flake {
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(186,230,253,0.8);
 }
 @keyframes xsl-fall {
   0%   { transform: translate3d(0, 0, 0); }
   50%  { transform: translate3d(var(--xsl-drift), 240px, 0); }
   100% { transform: translate3d(0, 500px, 0); }
 }
-.xsl-bob {
-  transform-box: view-box;
-  transform-origin: 100px 205px;
-  animation: xsl-bob 3.2s ease-in-out infinite;
+.xsl-bounce {
+  animation: xsl-bounce 0.45s ease-in-out infinite alternate;
 }
-@keyframes xsl-bob {
-  0%, 100% { transform: rotate(-2deg); }
-  50%      { transform: rotate(2deg) translateY(-2px); }
+@keyframes xsl-bounce {
+  from { transform: translateY(0); }
+  to   { transform: translateY(-2px); }
+}
+.xsl-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: xsl-spin 0.5s linear infinite;
+}
+@keyframes xsl-spin {
+  to { transform: rotate(360deg); }
+}
+.xsl-road {
+  animation: xsl-road 0.45s linear infinite;
+}
+@keyframes xsl-road {
+  to { stroke-dashoffset: 32; }
+}
+.xsl-speed {
+  animation: xsl-speed 0.6s linear infinite;
+}
+@keyframes xsl-speed {
+  0%   { transform: translateX(14px); opacity: 0; }
+  30%  { opacity: 1; }
+  100% { transform: translateX(-10px); opacity: 0; }
+}
+.xsl-puff {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: xsl-puff 1.8s ease-out infinite;
+}
+@keyframes xsl-puff {
+  0%   { transform: translate(0, 0) scale(0.6); opacity: 0.8; }
+  100% { transform: translate(-22px, -10px) scale(1.8); opacity: 0; }
+}
+.xsl-beam {
+  animation: xsl-beam 1.4s ease-in-out infinite alternate;
+}
+@keyframes xsl-beam {
+  from { opacity: 0.25; }
+  to   { opacity: 0.45; }
 }
 .xsl-wave {
   transform-box: view-box;
-  transform-origin: 128px 102px;
-  animation: xsl-wave 0.9s ease-in-out infinite alternate;
+  transform-origin: 100px 98px;
+  animation: xsl-wave 0.8s ease-in-out infinite alternate;
 }
 @keyframes xsl-wave {
-  from { transform: rotate(-14deg); }
-  to   { transform: rotate(16deg); }
+  from { transform: rotate(-16deg); }
+  to   { transform: rotate(14deg); }
 }
 .xsl-scarf {
   transform-box: view-box;
-  transform-origin: 112px 80px;
-  animation: xsl-scarf 1.6s ease-in-out infinite alternate;
+  transform-origin: 104px 88px;
+  animation: xsl-scarf 0.35s ease-in-out infinite alternate;
 }
 @keyframes xsl-scarf {
-  from { transform: rotate(-6deg); }
-  to   { transform: rotate(9deg); }
+  from { transform: rotate(-5deg); }
+  to   { transform: rotate(5deg); }
 }
 .xsl-eye {
   transform-box: fill-box;
@@ -393,22 +433,51 @@ const CSS = `
 function Snowman() {
   return (
     <svg
-      viewBox="0 0 200 220"
-      className="mx-auto h-44 w-40 drop-shadow-sm"
+      viewBox="0 0 270 200"
+      className="mx-auto h-44 w-60 drop-shadow-sm"
       aria-hidden="true"
       focusable="false"
     >
-      {/* snow ground */}
-      <ellipse cx="100" cy="206" rx="86" ry="11" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.5" />
+      {/* speed lines */}
+      <g stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" className="xsl-speed xsl-anim">
+        <path d="M2 112 H22" />
+        <path d="M8 128 H26" />
+        <path d="M0 140 H14" />
+      </g>
 
-      <g className="xsl-bob xsl-anim">
-        {/* left arm (static) */}
-        <g stroke="#7c4a24" strokeWidth="3.5" strokeLinecap="round" fill="none">
-          <path d="M72 102 L38 80" />
-          <path d="M48 87 L40 94" />
-          <path d="M46 86 L44 74" />
+      {/* snowy roadside + road */}
+      <rect x="0" y="170" width="270" height="6" rx="3" fill="#f1f5f9" stroke="#cbd5e1" strokeWidth="1" />
+      <rect x="0" y="175" width="270" height="22" fill="#475569" />
+      <path
+        className="xsl-road xsl-anim"
+        d="M0 186 H270"
+        stroke="#f8fafc"
+        strokeWidth="3"
+        strokeDasharray="18 14"
+      />
+
+      {/* exhaust puffs */}
+      <g fill="#cbd5e1">
+        <circle className="xsl-puff xsl-anim" cx="24" cy="152" r="5" />
+        <circle className="xsl-puff xsl-anim" cx="24" cy="152" r="5" style={{ animationDelay: "-0.6s" }} />
+        <circle className="xsl-puff xsl-anim" cx="24" cy="152" r="5" style={{ animationDelay: "-1.2s" }} />
+      </g>
+
+      {/* everything that bounces on the suspension */}
+      <g className="xsl-bounce xsl-anim">
+        {/* Christmas tree in the back seat */}
+        <g>
+          <polygon points="56,66 44,88 68,88" fill="#16a34a" />
+          <polygon points="56,78 40,102 72,102" fill="#15803d" />
+          <polygon points="56,92 36,120 76,120" fill="#166534" />
+          <polygon points="56,57 58,62 63,62 59,65 61,70 56,67 51,70 53,65 49,62 54,62" fill="#facc15" />
+          <circle cx="52" cy="84" r="2" fill="#ef4444" />
+          <circle cx="61" cy="96" r="2" fill="#facc15" />
+          <circle cx="48" cy="108" r="2" fill="#60a5fa" />
+          <circle cx="64" cy="112" r="2" fill="#ef4444" />
         </g>
-        {/* right arm (waving) */}
+
+        {/* waving arm (behind the body) */}
         <g
           className="xsl-wave xsl-anim"
           stroke="#7c4a24"
@@ -416,59 +485,90 @@ function Snowman() {
           strokeLinecap="round"
           fill="none"
         >
-          <path d="M128 102 L164 78" />
-          <path d="M154 85 L162 92" />
-          <path d="M156 84 L156 71" />
+          <path d="M100 98 L84 70" />
+          <path d="M88 77 L80 78" />
+          <path d="M87 75 L88 66" />
         </g>
 
-        {/* body */}
-        <circle cx="100" cy="164" r="42" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
-        <circle cx="100" cy="106" r="30" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
-        <circle cx="100" cy="58" r="23" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
+        {/* snowman */}
+        <circle cx="116" cy="106" r="22" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
+        <circle cx="116" cy="98" r="2.6" fill="#1f2937" />
+        <circle cx="116" cy="109" r="2.6" fill="#1f2937" />
+        <circle cx="116" cy="64" r="17" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
 
-        {/* buttons */}
-        <circle cx="100" cy="96" r="3" fill="#1f2937" />
-        <circle cx="100" cy="109" r="3" fill="#1f2937" />
-        <circle cx="100" cy="122" r="3" fill="#1f2937" />
-        <circle cx="100" cy="150" r="3.4" fill="#1f2937" />
-        <circle cx="100" cy="166" r="3.4" fill="#1f2937" />
-
-        {/* scarf */}
-        <path
-          d="M77 76 Q100 88 123 76 L124 84 Q100 96 76 84 Z"
-          fill="#dc2626"
-          stroke="#b91c1c"
-          strokeWidth="1"
-        />
+        {/* scarf, tail streaming back in the wind */}
         <g className="xsl-scarf xsl-anim">
-          <rect x="106" y="80" width="11" height="30" rx="2.5" fill="#dc2626" stroke="#b91c1c" strokeWidth="1" />
-          <rect x="106" y="90" width="11" height="4" fill="#16a34a" />
-          <rect x="106" y="99" width="11" height="4" fill="#16a34a" />
+          <path d="M103 84 Q88 79 70 86 L72 94 Q88 88 104 92 Z" fill="#dc2626" stroke="#b91c1c" strokeWidth="1" />
+          <path d="M84 83 L86 91" stroke="#16a34a" strokeWidth="3" />
+          <path d="M77 85 L79 92" stroke="#16a34a" strokeWidth="3" />
         </g>
+        <path d="M100 78 Q116 88 132 78 L133 85 Q116 95 99 85 Z" fill="#dc2626" stroke="#b91c1c" strokeWidth="1" />
 
-        {/* face */}
-        <ellipse className="xsl-eye xsl-anim" cx="92" cy="53" rx="2.8" ry="3" fill="#111827" />
-        <ellipse className="xsl-eye xsl-anim" cx="108" cy="53" rx="2.8" ry="3" fill="#111827" />
-        <path d="M100 59 L124 63 L100 66 Z" fill="#f97316" stroke="#ea580c" strokeWidth="1" strokeLinejoin="round" />
+        {/* face (looking at the road ahead) */}
+        <ellipse className="xsl-eye xsl-anim" cx="112" cy="60" rx="2.4" ry="2.6" fill="#111827" />
+        <ellipse className="xsl-eye xsl-anim" cx="124" cy="60" rx="2.4" ry="2.6" fill="#111827" />
+        <path d="M120 65 L140 68 L120 71 Z" fill="#f97316" stroke="#ea580c" strokeWidth="1" strokeLinejoin="round" />
         <g fill="#374151">
-          <circle cx="90" cy="68" r="1.5" />
-          <circle cx="94.5" cy="71.5" r="1.5" />
-          <circle cx="100" cy="73" r="1.5" />
-          <circle cx="105.5" cy="71.5" r="1.5" />
-          <circle cx="110" cy="68" r="1.5" />
+          <circle cx="109" cy="71" r="1.3" />
+          <circle cx="113" cy="74" r="1.3" />
+          <circle cx="118" cy="75" r="1.3" />
+          <circle cx="123" cy="73.5" r="1.3" />
         </g>
-        {/* rosy cheeks */}
-        <circle cx="86" cy="62" r="3.5" fill="#fda4af" opacity="0.6" />
-        <circle cx="114" cy="62" r="3.5" fill="#fda4af" opacity="0.6" />
+        <circle cx="106" cy="66" r="3" fill="#fda4af" opacity="0.6" />
 
-        {/* top hat with holly */}
-        <rect x="74" y="34" width="52" height="6" rx="2" fill="#1f2937" />
-        <rect x="83" y="8" width="34" height="28" rx="3" fill="#1f2937" />
-        <rect x="83" y="27" width="34" height="6" fill="#dc2626" />
-        <ellipse cx="110" cy="28" rx="5" ry="2.6" fill="#16a34a" transform="rotate(-25 110 28)" />
-        <ellipse cx="117" cy="27" rx="5" ry="2.6" fill="#15803d" transform="rotate(25 117 27)" />
-        <circle cx="113" cy="30" r="2" fill="#ef4444" />
+        {/* top hat */}
+        <g stroke="#64748b" strokeWidth="1.5">
+          <rect x="103" y="24" width="26" height="23" rx="3" fill="#1f2937" />
+          <rect x="96" y="45" width="40" height="5" rx="2" fill="#1f2937" />
+        </g>
+        <rect x="103" y="39" width="26" height="5" fill="#dc2626" />
+        <circle cx="124" cy="41" r="1.8" fill="#ef4444" />
+        <ellipse cx="120" cy="40" rx="4" ry="2" fill="#16a34a" transform="rotate(-25 120 40)" />
+
+        {/* steering wheel + driving arm */}
+        <path d="M150 118 L146 108" stroke="#1f2937" strokeWidth="3" strokeLinecap="round" />
+        <path d="M134 100 L146 104" stroke="#7c4a24" strokeWidth="3.5" strokeLinecap="round" />
+        <ellipse cx="146" cy="104" rx="4" ry="10" fill="none" stroke="#1f2937" strokeWidth="3" />
+
+        {/* car body */}
+        <path
+          d="M30 148 C30 130 38 120 56 119 L150 118 C176 116 204 118 220 124 C230 128 234 136 234 146 L234 150 C234 155 230 158 225 158 L38 158 C33 158 30 154 30 148 Z"
+          fill="#dc2626"
+          stroke="#991b1b"
+          strokeWidth="1.5"
+        />
+        <path d="M40 128 H226" stroke="#fecaca" strokeWidth="2" opacity="0.7" />
+        <path d="M108 122 V152" stroke="#991b1b" strokeWidth="1.5" />
+        <rect x="114" y="132" width="10" height="3" rx="1.5" fill="#fecaca" />
+        {/* holly on the hood */}
+        <ellipse cx="196" cy="124" rx="5" ry="2.4" fill="#16a34a" transform="rotate(-20 196 124)" />
+        <ellipse cx="204" cy="124" rx="5" ry="2.4" fill="#15803d" transform="rotate(20 204 124)" />
+        <circle cx="200" cy="126" r="2" fill="#fef08a" />
+
+        {/* windshield */}
+        <polygon points="150,118 160,92 165,92 157,118" fill="#bae6fd" opacity="0.7" stroke="#94a3b8" strokeWidth="1" />
+
+        {/* lights + bumpers */}
+        <polygon className="xsl-beam xsl-anim" points="233,128 270,118 270,150 233,138" fill="#fde68a" opacity="0.35" />
+        <ellipse cx="229" cy="133" rx="4" ry="5" fill="#fde68a" stroke="#f59e0b" strokeWidth="1" />
+        <rect x="30" y="128" width="4" height="9" rx="1.5" fill="#f87171" />
+        <rect x="226" y="148" width="12" height="6" rx="3" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1" />
+        <rect x="24" y="148" width="10" height="6" rx="3" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1" />
       </g>
+
+      {/* wheels (stay on the road, spokes spin) */}
+      {[74, 192].map((cx) => (
+        <g key={cx}>
+          <circle cx={cx} cy="158" r="17" fill="#111827" />
+          <circle cx={cx} cy="158" r="9" fill="#cbd5e1" />
+          <g className="xsl-spin xsl-anim" stroke="#64748b" strokeWidth="2" strokeLinecap="round">
+            <path d={`M${cx - 8} 158 H${cx + 8}`} />
+            <path d={`M${cx - 4} ${158 - 7} L${cx + 4} ${158 + 7}`} />
+            <path d={`M${cx + 4} ${158 - 7} L${cx - 4} ${158 + 7}`} />
+          </g>
+          <circle cx={cx} cy="158" r="2.5" fill="#475569" />
+        </g>
+      ))}
     </svg>
   );
 }
