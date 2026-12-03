@@ -76,6 +76,9 @@ import { PlanGuard } from "@/components/billing/PlanLockedScreen";
 // 🎄 Holiday layer — snowfall + per-user toggle. Self-gated by season and the
 // user's preference (singleton store, no provider needed).
 import { ChristmasSnow, ChristmasToggle } from "@/components/seasonal";
+// 🎄 Holiday loading screen — waving snowman + short Jingle Bells jingle.
+// Falls back to the regular loader outside Dec 1 – Jan 6.
+import { ChristmasSnowmanLoader } from "@/components/seasonal/ChristmasSnowmanLoader";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -297,44 +300,12 @@ function DashboardLayoutContent({
     isRedirecting ||
     authIndeterminate
   ) {
+    // 🎄 Snowman holiday loader (with a short Jingle Bells jingle) during
+    // Dec 1 – Jan 6; the regular "Preparing your workspace" card otherwise.
     return (
-      <div
-        className="min-h-screen bg-background px-4 py-8"
-        role="status"
-        aria-live="polite"
-        aria-label={
-          authIndeterminate
-            ? "Reconnecting to your workspace"
-            : "Preparing your workspace"
-        }
-      >
-        <div className="mx-auto flex min-h-[70vh] max-w-xl items-center justify-center">
-          <div className="w-full rounded-2xl border border-border/40 bg-card/80 px-6 py-10 text-center shadow-sm">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/20 bg-primary/8">
-              <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary/25 border-t-primary" />
-            </div>
-
-            <div className="mt-5">
-              <p className="text-sm font-black text-foreground">
-                {authIndeterminate
-                  ? "Reconnecting to your workspace"
-                  : "Preparing your workspace"}
-              </p>
-              <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                {authIndeterminate
-                  ? "Your session is still being verified. We’ll keep trying without signing you out."
-                  : "Loading your account and organization access before opening the dashboard."}
-              </p>
-            </div>
-
-            <div className="mt-6 grid grid-cols-3 gap-2" aria-hidden="true">
-              <div className="h-2 animate-pulse rounded-full bg-primary/30" />
-              <div className="h-2 animate-pulse rounded-full bg-muted" />
-              <div className="h-2 animate-pulse rounded-full bg-muted/60" />
-            </div>
-          </div>
-        </div>
-      </div>
+      <ChristmasSnowmanLoader
+        variant={authIndeterminate ? "reconnecting" : "preparing"}
+      />
     );
   }
 
