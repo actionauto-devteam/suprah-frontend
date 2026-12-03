@@ -155,11 +155,11 @@ const inquiryIdentifier = (lead: LeadListIdentity) => {
 
 function AssigneeChip({
   assignedTo,
-  helperReps,
+  splitRep,
   members,
 }: {
   assignedTo?: string | null;
-  helperReps?: Array<{ userId: string; name?: string }> | null;
+  splitRep?: { userId: string; name?: string } | null;
   members: Array<{ _id: string; name: string }>;
 }) {
   if (!assignedTo) return null;
@@ -175,19 +175,19 @@ function AssigneeChip({
       .join("")
       .toUpperCase() || "?";
   const firstName = member.name.split(" ")[0] || member.name;
-  const helperNames = (helperReps || [])
-    .map((rep) => members.find((candidate) => candidate._id === rep.userId)?.name || rep.name || "")
-    .filter(Boolean);
-  const helperFirstNames = helperNames.map((name) => name.split(" ")[0] || name);
+  const partnerName = splitRep?.userId && splitRep.userId !== assignedTo
+    ? members.find((candidate) => candidate._id === splitRep.userId)?.name || splitRep.name || "Team member"
+    : "";
+  const partnerFirstName = partnerName ? partnerName.split(" ")[0] || partnerName : "";
 
   return (
     <span
       className={cn(
         "inline-flex min-w-0 shrink items-center gap-1 rounded-full bg-emerald-500/10 py-px pl-px pr-1.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300",
-        helperNames.length ? "max-w-[11rem]" : "max-w-[8rem]",
+        partnerName ? "max-w-[12rem]" : "max-w-[8rem]",
       )}
-      title={helperNames.length ? `Assigned to ${member.name}, with ${helperNames.join(", ")}` : `Assigned to ${member.name}`}
-      data-testid={helperNames.length ? "lead-card-two-reps" : undefined}
+      title={partnerName ? `Split deal: ${member.name} and ${partnerName} each get half a sale` : `Assigned to ${member.name}`}
+      data-testid={partnerName ? "lead-card-split" : undefined}
     >
       <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-[8px] font-bold dark:bg-emerald-400/20">
         {initials}
@@ -195,7 +195,7 @@ function AssigneeChip({
       <span className="truncate">
         <span className="sr-only">Assigned to </span>
         {firstName}
-        {helperFirstNames.length ? ` + ${helperFirstNames.join(" + ")}` : ""}
+        {partnerFirstName ? ` + ${partnerFirstName} · Split` : ""}
       </span>
     </span>
   );
@@ -568,7 +568,7 @@ export const LeadsList = React.memo(
                             </span>
                           )}
                           <StatusDot status={lead?.status} />
-                          <AssigneeChip assignedTo={lead?.assignedTo} helperReps={lead?.helperReps} members={teamMembers} />
+                          <AssigneeChip assignedTo={lead?.assignedTo} splitRep={lead?.splitRep} members={teamMembers} />
                           {activityAt > 0 && (
                             <span className="text-[10px] text-slate-400 dark:text-slate-500" title={new Date(activityAt).toLocaleString()}>
                               Active {relativeActivity(activityAt)}

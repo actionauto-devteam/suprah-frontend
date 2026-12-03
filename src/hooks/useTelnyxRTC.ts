@@ -8,6 +8,21 @@ import { fmtShortDateTimeMDT } from "@/lib/timezone";
 import { commActions, getCommState } from "@/lib/communicationStore";
 import { MICROPHONE_PROBLEM_MESSAGES, microphoneProblem, openMicrophone, rememberMicrophone, savedMicrophoneId } from "@/lib/callMicrophone";
 import { toDialable } from "@/lib/phoneDialing";
+import {
+  CALL_FAILED_HERE_NOTICE,
+  HIDDEN_SLEEP_GAP_MS,
+  LINE_STALE_AFTER_HIDDEN_MS,
+  MICROPHONE_FAILED_NOTICE,
+  RESUMED_WINDOW_MS,
+  SLEEP_GAP_MS,
+  answerTimings,
+  isMicrophoneFailure,
+  legCallId,
+  lineLooksStale,
+  matchLeg,
+  summarizeCallQuality,
+  type AnswerMarks,
+} from "@/lib/incomingCallPhone";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 const CALL_LOG_PATH = "/api/crm/communications/calls/log";
@@ -21,6 +36,10 @@ const NETWORK_STATES = ["trying", "recovering", "early", "ringing", "answering",
 const CLIENT_MAX_AGE_MS = 23 * 60 * 60 * 1000;
 const SLOT_COUNT = 6;
 const BROWSER_ID_KEY = "suprah-phone-browser-id";
+const LATE_LEG_REFUSE_MS = 30_000;
+const PREPARE_RETRY_MS = 10_000;
+const QUALITY_SAMPLE_SECONDS = [5, 30];
+const LINE_WATCH_TICK_MS = 5_000;
 
 let client: TelnyxRTC | null = null;
 let clientTabKey: string | null = null;
@@ -28,6 +47,7 @@ let clientStartedAt = 0;
 let connecting: Promise<TelnyxRTC> | null = null;
 let callerNumber = "";
 let currentCall: any = null;
+type SdkCall = typeof currentCall;
 let pendingAnswer: { callLogId: string; until: number } | null = null;
 let refuseInvitesUntil = 0;
 let remoteAudioEl: HTMLAudioElement | null = null;
@@ -36,6 +56,15 @@ let copiedSessionCleared = false;
 let answerReport: { callLogId: string; revision?: number | null; active: boolean; sent: boolean; sending?: boolean } | null = null;
 let dialing = false;
 let abandonedAnswer: string | null = null;
+let clientReadyAt = 0;
+let lineWatchInstalled = false;
+let pageHiddenAt = 0;
+let pageShownAt = 0;
+let lastLongHideAt = 0;
+let lastSleepAt = 0;
+let lastTickAt = 0;
+let prepareFailedAt = 0;
+let answerMarks: (AnswerMarks & { callLogId: string; reused: boolean; resumed: boolean }) | null = null;
 
 const newClientCallId = () =>
   `cc_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -113,6 +142,66 @@ function clearCopiedSession() {
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function touchScreen(): boolean {
+  return typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
+}
+
+function installLineWatch() {
+  if (lineWatchInstalled || typeof window === "undefined") return;
+  lineWatchInstalled = true;
+  lastTickAt = Date.now();
+  document.addEventListener("visibilitychange", () => {
+    const now = Date.now();
+    if (document.visibilityState === "hidden") {
+      pageHiddenAt = now;
+      return;
+    }
+    if (pageHiddenAt && now - pageHiddenAt >= LINE_STALE_AFTER_HIDDEN_MS) lastLongHideAt = now;
+    if (lastTickAt && now - lastTickAt >= HIDDEN_SLEEP_GAP_MS) lastSleepAt = now;
+    if (pageHiddenAt) pageShownAt = now;
+    pageHiddenAt = 0;
+    lastTickAt = now;
+  });
+  setInterval(() => {
+    const now = Date.now();
+    if (now - lastTickAt >= (document.visibilityState === "visible" ? SLEEP_GAP_MS : HIDDEN_SLEEP_GAP_MS)) lastSleepAt = now;
+    lastTickAt = now;
+  }, LINE_WATCH_TICK_MS);
+}
+
+function lineIsStale(): boolean {
+  return lineLooksStale({ readyAt: clientReadyAt, longHideAt: lastLongHideAt, sleptAt: lastSleepAt, touch: touchScreen() });
+}
+
+function lineNeedsRefresh(): boolean {
+  return Boolean(client) && (!clientTabKey || lineIsStale() || Date.now() - clientStartedAt > CLIENT_MAX_AGE_MS);
+}
+
+function networkType(): string {
+  const connection = (navigator as Navigator & { connection?: { type?: unknown; effectiveType?: unknown } }).connection;
+  return [connection?.type, connection?.effectiveType]
+    .filter((part): part is string => typeof part === "string" && /^[a-z0-9-]{1,20}$/i.test(part))
+    .join("-");
+}
+
+function refuseLeg(call: SdkCall) {
+  call.__localHangup = true;
+  try {
+    void Promise.resolve(call.hangup()).catch(() => undefined);
+  } catch {
+    return;
+  }
+}
+
+function hangupFailedLeg(call: SdkCall) {
+  if (!call.__failure) call.__failure = "connection";
+  try {
+    void Promise.resolve(call.hangup()).catch(() => undefined);
+  } catch {
+    return;
+  }
+}
 
 async function reportCall(body: Record<string, unknown>, retry = true): Promise<unknown> {
   try {
@@ -202,7 +291,7 @@ function reportAnswered(retry = 0) {
   if (report.sending && retry === 0) return;
   report.sending = true;
   void apiClient
-    .post(`/api/crm/communications/calls/${report.callLogId}/answered`, report.revision === null ? {} : { revision: report.revision })
+    .post(`/api/crm/communications/calls/${report.callLogId}/answered`, answeredBody(report))
     .then(() => {
       report.sent = true;
       report.sending = false;
@@ -214,6 +303,62 @@ function reportAnswered(retry = 0) {
       }
       setTimeout(() => reportAnswered(retry + 1), ANSWERED_RETRY_MS);
     });
+}
+
+function answeredBody(report: { callLogId: string; revision?: number | null }): Record<string, unknown> {
+  const body: Record<string, unknown> = typeof report.revision === "number" ? { revision: report.revision } : {};
+  const marks = answerMarks;
+  if (!marks || marks.callLogId !== report.callLogId) return body;
+  const network = networkType();
+  const legId = currentCall?.__callLogId === report.callLogId ? currentCall?.telnyxIDs?.telnyxLegId : undefined;
+  return {
+    ...body,
+    timings: answerTimings(marks),
+    lineReused: marks.reused,
+    resumed: marks.resumed,
+    ...(network ? { network } : {}),
+    ...(typeof legId === "string" && legId ? { legId } : {}),
+  };
+}
+
+function scheduleQualityReports(call: SdkCall) {
+  if (call.__qualityScheduled || typeof window === "undefined") return;
+  call.__qualityScheduled = true;
+  for (const seconds of QUALITY_SAMPLE_SECONDS) setTimeout(() => void sendCallQuality(call, seconds), seconds * 1000);
+}
+
+async function sendCallQuality(call: SdkCall, seconds: number) {
+  if (["hangup", "destroy"].includes(call.state)) return;
+  const callLogId = call.__callLogId || (currentCall === call ? getCommState().activeCall?.callLogId : undefined);
+  const peer = call.peer?.instance;
+  if (!callLogId || typeof peer?.getStats !== "function") return;
+  try {
+    const report = await peer.getStats();
+    const summary = summarizeCallQuality(Array.from(report.values()));
+    if (!summary) return;
+    const network = networkType();
+    await apiClient.post(`/api/crm/communications/calls/${callLogId}/quality`, {
+      at: seconds,
+      direction: call.direction === "outbound" ? "outbound" : "inbound",
+      ...summary,
+      ...(network ? { network } : {}),
+    });
+  } catch {
+    return;
+  }
+}
+
+function watchForLeg(pending: { callLogId: string; until: number }) {
+  setTimeout(() => {
+    if (pendingAnswer !== pending) return;
+    pendingAnswer = null;
+    if (answerReport?.callLogId === pending.callLogId) answerReport = null;
+    refuseInvitesUntil = Date.now() + LATE_LEG_REFUSE_MS;
+    const active = getCommState().activeCall;
+    if (active?.callLogId !== pending.callLogId || active.phase === "active") return;
+    commActions.setActiveCall(null);
+    commActions.showCallNotice(CALL_FAILED_HERE_NOTICE);
+  }, Math.max(0, pending.until - Date.now()) + 500);
 }
 
 interface LoggedCall {
@@ -275,23 +420,38 @@ function handleNotification(notification: any) {
       if (call.direction && call.direction !== "inbound") break;
       if (call.__recovered) break;
       const active = getCommState().activeCall;
+      const headers = call.options?.customHeaders;
       if (pendingAnswer && Date.now() < pendingAnswer.until && active?.callLogId === pendingAnswer.callLogId) {
-        call.__callLogId = Date.now() < refuseInvitesUntil ? null : pendingAnswer.callLogId;
+        const match = matchLeg(headers, pendingAnswer.callLogId);
+        if (match === "other") {
+          refuseLeg(call);
+          break;
+        }
+        call.__callLogId = match === "match" || Date.now() >= refuseInvitesUntil ? pendingAnswer.callLogId : null;
+        if (answerMarks?.callLogId === pendingAnswer.callLogId) answerMarks.leg = Date.now();
         pendingAnswer = null;
         currentCall = call;
-        call.answer();
+        try {
+          void Promise.resolve(call.answer()).catch(() => hangupFailedLeg(call));
+        } catch {
+          hangupFailedLeg(call);
+        }
         commActions.patchActiveCall({ phase: "connecting" });
       } else if (pendingAnswer || Date.now() < refuseInvitesUntil) {
         pendingAnswer = null;
         refuseInvitesUntil = 0;
         abandonedAnswer = null;
         call.hangup();
+      } else if (legCallId(headers)) {
+        refuseLeg(call);
       }
       break;
     }
     case "active": {
       currentCall = call;
       if (!call.__activeAt) call.__activeAt = Date.now();
+      if (answerMarks && call.__callLogId && answerMarks.callLogId === call.__callLogId && !answerMarks.active) answerMarks.active = call.__activeAt;
+      scheduleQualityReports(call);
       commActions.patchActiveCall({ phase: "active", startedAt: getCommState().activeCall?.startedAt ?? Date.now() });
       const ccid = (call as any).__clientCallId;
       if (ccid && !call.__reportedAnswered) {
@@ -308,10 +468,14 @@ function handleNotification(notification: any) {
     case "hangup":
     case "destroy": {
       const ccid = (call as any).__clientCallId;
+      const failedHere = currentCall === call && Boolean(call.__callLogId) && !call.__activeAt && !call.__localHangup && !call.__replaced
+        && getCommState().activeCall?.callLogId === call.__callLogId;
       if (currentCall === call) {
         currentCall = null;
         commActions.setActiveCall(null);
       }
+      if (failedHere && call.__failure) commActions.showCallNotice(call.__failure === "microphone" ? MICROPHONE_FAILED_NOTICE : CALL_FAILED_HERE_NOTICE);
+      else if (failedHere) commActions.endedBeforeConnect(String(call.__callLogId));
       if (call.__replaced) break;
       if (call.__callLogId && answerReport?.callLogId === call.__callLogId) answerReport = null;
       if (ccid && !(call as any).__reportedEnd) {
@@ -339,11 +503,14 @@ async function disconnectClient(c: TelnyxRTC | null) {
   }
 }
 
-async function dropClient() {
+function dropClient() {
   const old = client;
   client = null;
   clientTabKey = null;
-  await disconnectClient(old);
+  clientReadyAt = 0;
+  if (!old) return;
+  old.off("telnyx.notification", handleNotification);
+  void disconnectClient(old);
 }
 
 async function createClient(): Promise<TelnyxRTC> {
@@ -373,9 +540,15 @@ async function createClient(): Promise<TelnyxRTC> {
 
   c.on("telnyx.ready", () => {
     gate.settle?.();
-    if (client === c) commActions.setSoftphoneReady(true);
+    if (client !== c) return;
+    clientReadyAt = Date.now();
+    commActions.setSoftphoneReady(true);
   });
-  c.on("telnyx.error", () => {
+  c.on("telnyx.error", (event: { callId?: string; error?: { code?: unknown } } | undefined) => {
+    if (event?.callId) {
+      if (currentCall?.id === event.callId) currentCall.__failure = isMicrophoneFailure(event.error?.code) ? "microphone" : "connection";
+      return;
+    }
     gate.settle?.(softphoneError("SOFTPHONE_NOT_READY", "Your phone line couldn't connect."));
     if (client !== c) return;
     commActions.setSoftphoneReady(false);
@@ -403,6 +576,7 @@ async function createClient(): Promise<TelnyxRTC> {
   client = c;
   clientTabKey = typeof payload.tabKey === "string" && payload.tabKey ? payload.tabKey : null;
   clientStartedAt = Date.now();
+  clientReadyAt = clientStartedAt;
   commActions.setSoftphoneReady(true);
   const micId = savedMicrophoneId();
   if (micId) await c.setAudioSettings({ micId }).catch(() => undefined);
@@ -419,16 +593,24 @@ export async function switchCallMicrophone(micId: string) {
 
 async function ensureClient(fresh = false): Promise<TelnyxRTC> {
   if (connecting) return connecting;
-  if (client && !currentCall && (fresh || !client.connected || Date.now() - clientStartedAt > CLIENT_MAX_AGE_MS)) {
-    await dropClient();
-  }
+  if (client && !currentCall && (fresh || !client.connected || Date.now() - clientStartedAt > CLIENT_MAX_AGE_MS)) dropClient();
   if (client) return client;
-  if (!connecting) {
-    connecting = createClient().finally(() => {
-      connecting = null;
-    });
-  }
+  connecting = createClient().finally(() => {
+    connecting = null;
+  });
   return connecting;
+}
+
+export function prepareCallLine(): void {
+  if (typeof window === "undefined") return;
+  installLineWatch();
+  if (currentCall || dialing || connecting || getCommState().activeCall) return;
+  if (Date.now() - prepareFailedAt < PREPARE_RETRY_MS) return;
+  const refresh = lineNeedsRefresh();
+  if (client && client.connected && !refresh) return;
+  void ensureClient(refresh).catch(() => {
+    prepareFailedAt = Date.now();
+  });
 }
 
 async function claimCall(callLogId: string) {
@@ -471,9 +653,10 @@ async function ensureMicrophone(outbound = false): Promise<string> {
 export function useTelnyxRTC() {
   useEffect(() => {
     const signedOut = () => {
-      if (!currentCall) void dropClient();
+      if (!currentCall) dropClient();
     };
     installUnloadReport();
+    installLineWatch();
     window.addEventListener("suprah:clear-private-cache", signedOut);
     return () => window.removeEventListener("suprah:clear-private-cache", signedOut);
   }, []);
@@ -563,6 +746,15 @@ export function useTelnyxRTC() {
   const answerInbound = useCallback(async (callLogId: string, meta: { phoneNumber: string; displayName?: string; fromNumber?: string; lineLabel?: string }) => {
     if (getCommState().activeCall) throw softphoneError("ALREADY_ON_CALL", "You're already on a call.");
     if (dialing) throw softphoneError("ALREADY_ON_CALL", "Your call is already starting.");
+    installLineWatch();
+    const tappedAt = Date.now();
+    const marks: NonNullable<typeof answerMarks> = {
+      callLogId,
+      tap: tappedAt,
+      reused: false,
+      resumed: pageShownAt > 0 && tappedAt - pageShownAt < RESUMED_WINDOW_MS,
+    };
+    answerMarks = marks;
     commActions.setActiveCall({
       kind: "inbound",
       phase: "connecting",
@@ -576,13 +768,17 @@ export function useTelnyxRTC() {
     });
     try {
       const workingMicId = await ensureMicrophone();
-      const line = await ensureClient(Boolean(client) && !clientTabKey).catch(() => {
+      marks.mic = Date.now();
+      const refresh = lineNeedsRefresh();
+      marks.reused = Boolean(client?.connected) && !refresh && !connecting;
+      const line = await ensureClient(refresh).catch(() => {
         commActions.setSoftphoneReady(false);
         throw softphoneError(
           "SOFTPHONE_NOT_READY",
           "Your phone line couldn't connect. Check your internet connection and try again. The call is still ringing for your teammates."
         );
       });
+      marks.line = Date.now();
       if (workingMicId && workingMicId !== savedMicrophoneId()) {
         await line.setAudioSettings({ micId: workingMicId }).catch(() => undefined);
       }
@@ -595,12 +791,15 @@ export function useTelnyxRTC() {
       commActions.finishClaim(callLogId);
       return;
     }
-    pendingAnswer = { callLogId, until: Date.now() + ANSWER_WINDOW_MS };
+    const pending = { callLogId, until: Date.now() + ANSWER_WINDOW_MS };
+    pendingAnswer = pending;
     answerReport = { callLogId, active: false, sent: false };
+    watchForLeg(pending);
     try {
       const claim = await claimCall(callLogId);
+      marks.claim = Date.now();
       const revision = claim.call?.routing?.revision;
-      if (claim.sentTabKey && claim.usedTabKey !== claim.sentTabKey && !currentCall) void dropClient();
+      if (claim.sentTabKey && claim.usedTabKey !== claim.sentTabKey && !currentCall) dropClient();
       if (answerReport?.callLogId === callLogId) {
         answerReport.revision = typeof revision === "number" ? revision : null;
         reportAnswered();

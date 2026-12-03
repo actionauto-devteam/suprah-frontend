@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { useLeads, useLeadStatusCounts, useLeadLocationCounts, useLeadTypeCounts, useLeadStockCounts, useAssignedNewCount, useNeedsReplyCount, useLeadMentionCount, useCompleteLeadMentions, Lead, type HelperRep, type LeadMentionItem, type LeadMentionStatus } from "@/hooks/useLeads"
+import { useLeads, useLeadStatusCounts, useLeadLocationCounts, useLeadTypeCounts, useLeadStockCounts, useAssignedNewCount, useNeedsReplyCount, useLeadMentionCount, useCompleteLeadMentions, Lead, type SplitRep, type LeadMentionItem, type LeadMentionStatus } from "@/hooks/useLeads"
 import { isCampaignLeadType, leadTypeLabel } from "@/lib/leadType"
 import { customerAreaFilterLabel } from "@/lib/customerArea"
 import { needsReplyCountLabel } from "@/lib/needsReply"
@@ -2278,28 +2278,24 @@ export function LeadsTab({
 
   const showAutoAssignment = (
     leadId: string,
-    assignment: { assignedTo?: unknown; assignedAt?: unknown; helperReps?: HelperRep[] } | null | undefined,
+    assignment: { assignedTo?: unknown; assignedAt?: unknown } | null | undefined,
   ) => {
     const assignedTo = assignment?.assignedTo ? String(assignment.assignedTo) : "";
     if (!assignedTo) return;
     const assignedAt = assignment?.assignedAt ? String(assignment.assignedAt) : new Date().toISOString();
-    const helperReps = Array.isArray(assignment?.helperReps) ? assignment.helperReps : null;
-    updateLeadEverywhere(leadId, (lead) => {
-      const assigned = lead.assignedTo ? lead : { ...lead, assignedTo, assignedAt };
-      return helperReps ? { ...assigned, helperReps } : assigned;
-    });
+    updateLeadEverywhere(leadId, (lead) => (lead.assignedTo ? lead : { ...lead, assignedTo, assignedAt }));
   };
 
-  const removeHelperRep = async (userId: string) => {
+  const saveSplit = async (userId: string | null) => {
     const leadId = selectedLead?._id;
     if (!leadId) return;
     const token = await getToken();
-    const res = await apiClient.delete(`/api/leads/${leadId}/helper-reps/${userId}`, {
+    const res = await apiClient.patch(`/api/leads/${leadId}/split`, { userId }, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    const helperReps = (res.data?.data?.helperReps || []) as HelperRep[];
-    updateLeadEverywhere(leadId, (lead) => ({ ...lead, helperReps }));
-    addToast("success", "Second rep removed");
+    const splitRep = (res.data?.data?.splitRep || null) as SplitRep | null;
+    updateLeadEverywhere(leadId, (lead) => ({ ...lead, splitRep }));
+    if (res.data?.message !== "No change") addToast("success", splitRep ? "Split deal saved" : "Split deal removed");
   };
 
   const handleNoReplyNeeded = async () => {
@@ -2391,10 +2387,13 @@ export function LeadsTab({
         addToast("success", "Chat message sent");
         showLeadAnswered(sendingLeadId);
 
-        await updateLeadStatus({
-          id: selectedLead._id,
-          status: "Contacted",
-        });
+        if (!LEAD_STATUS_CATEGORIES.Sold.includes(String(selectedLead.status || ""))) {
+          await updateLeadStatus({
+            id: selectedLead._id,
+            status: "Contacted",
+            afterReply: true,
+          });
+        }
 
         await refetch();
         return;
@@ -2464,10 +2463,13 @@ export function LeadsTab({
         showLeadAnswered(sendingLeadId);
         showAutoAssignment(sendingLeadId, smsResponse.data?.data?.assignment);
 
-        await updateLeadStatus({
-          id: selectedLead._id,
-          status: "Contacted",
-        });
+        if (!LEAD_STATUS_CATEGORIES.Sold.includes(String(selectedLead.status || ""))) {
+          await updateLeadStatus({
+            id: selectedLead._id,
+            status: "Contacted",
+            afterReply: true,
+          });
+        }
 
         await refetch();
         return;
@@ -2526,10 +2528,13 @@ export function LeadsTab({
       showLeadAnswered(sendingLeadId);
       showAutoAssignment(sendingLeadId, emailResponse.data?.data);
 
-      await updateLeadStatus({
-        id: selectedLead._id,
-        status: "Contacted",
-      });
+      if (!LEAD_STATUS_CATEGORIES.Sold.includes(String(selectedLead.status || ""))) {
+        await updateLeadStatus({
+          id: selectedLead._id,
+          status: "Contacted",
+          afterReply: true,
+        });
+      }
 
       window.setTimeout(() => {
         void fetchThread(selectedLead);
@@ -2959,7 +2964,7 @@ export function LeadsTab({
               assignedTo: userId || null,
               assignedAt: userId ? fresh?.assignedAt ?? new Date().toISOString() : null,
               assignmentHistory: Array.isArray(fresh?.assignmentHistory) ? fresh.assignmentHistory : current.assignmentHistory,
-              helperReps: Array.isArray(fresh?.helperReps) ? (fresh.helperReps as HelperRep[]) : current.helperReps,
+              splitRep: fresh ? ((fresh.splitRep || null) as SplitRep | null) : current.splitRep,
             }
           : current,
       );
@@ -2968,6 +2973,9 @@ export function LeadsTab({
   );
   const confirmedAssign = useConfirmedAssign(selectedLead?.assignedTo, assignSelectedLead);
   const assignWithConfirm = confirmedAssign.assign;
+  const soldAssignLocked = Boolean(
+    selectedLead && LEAD_STATUS_CATEGORIES.Sold.includes(String(selectedLead.status || "")) && !reviewSummary?.canMerge,
+  );
   const assignSelectedLeadToMe = React.useMemo(
     () =>
       currentUserId && selectedLeadId && !confirmedAssign.isMine
@@ -3868,6 +3876,7 @@ export function LeadsTab({
                           assignedTo={selectedLead.assignedTo}
                           onStatusChange={handleDetailsStatus}
                           onAssign={assignWithConfirm}
+                          assignDisabled={soldAssignLocked}
                           onSchedule={() => setApptOpen(true)}
                           onNote={replyComposerShown ? () => setNoteToggleRequest((value) => value + 1) : undefined}
                           noteActive={replyComposerShown && composerNoteMode}
@@ -4029,7 +4038,7 @@ export function LeadsTab({
                       showSavedNote(noteLeadId, saved);
                     }}
                     isSavingNote={isAddingNote}
-                    onAssignToMe={assignSelectedLeadToMe}
+                    onAssignToMe={soldAssignLocked ? undefined : assignSelectedLeadToMe}
                     hideBarActions={narrowActions}
                     noteToggleRequest={noteToggleRequest}
                     onComposerModeChange={handleComposerModeChange}
@@ -4173,8 +4182,9 @@ export function LeadsTab({
                   showSavedNote(noteLeadId, saved);
                 }}
                 onUpdateDetails={handleUpdateSelectedLeadDetails}
-                onAssign={assignWithConfirm}
-                onRemoveHelperRep={reviewSummary?.canMerge ? removeHelperRep : undefined}
+                onAssign={soldAssignLocked ? undefined : assignWithConfirm}
+                onSplit={selectedLead && selectedLead.status !== NOT_A_LEAD_STATUS && !selectedLead.combinedInto?.leadId ? saveSplit : undefined}
+                canManageSplit={Boolean(reviewSummary?.canMerge)}
                 composerBeside={viewportMode !== "narrow"}
                 onMerge={
                   (reviewSummary?.canMerge || reviewSummary?.canResolve) &&

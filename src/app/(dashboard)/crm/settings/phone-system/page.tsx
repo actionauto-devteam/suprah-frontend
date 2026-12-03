@@ -11,20 +11,17 @@ import { HowItWorks } from "@/components/crm/phone-system/HowItWorks";
 import { PHONE_SYSTEM_HELP, type PhoneSystemTab } from "@/components/crm/phone-system/help";
 import { PhoneNumbersPanel } from "@/components/crm/phone-system/PhoneNumbersPanel";
 import { PhoneMenuPanel } from "@/components/crm/phone-system/PhoneMenuPanel";
-import { MyCallsPanel } from "@/components/crm/phone-system/MyCallsPanel";
 import { RecordingsPanel } from "@/components/crm/phone-system/RecordingsPanel";
 
 const TABS: { value: PhoneSystemTab; label: string; title: string; description: string }[] = [
   { value: "numbers", label: "Numbers", title: "Phone numbers", description: "Your dealership's phone numbers and who answers each one." },
   { value: "menu", label: "Phone Menu", title: "Phone menu", description: "What callers hear and where each key sends them." },
-  { value: "my-calls", label: "My Calls", title: "My calls", description: "Make customer calls ring your own phone too." },
   { value: "recordings", label: "Recordings", title: "Call recordings", description: "Calls your team recorded, ready to listen to and review." },
 ];
 
 const PANELS: Record<PhoneSystemTab, () => ReactNode> = {
   numbers: () => <PhoneNumbersPanel />,
   menu: () => <PhoneMenuPanel />,
-  "my-calls": () => <MyCallsPanel />,
   recordings: () => <RecordingsPanel />,
 };
 
@@ -35,8 +32,8 @@ function PhoneSystem() {
   const access = useQuery({ queryKey: ["call-recording-access", orgId, authKey], retry: false, queryFn: () => request<RecordingAccess>("get", "/recording-access") });
   const admin = Boolean(access.data?.admin);
   const canListen = admin || Boolean(access.data?.permissions.includes("view"));
-  const allowed = TABS.filter((tab) => tab.value === "my-calls" || (tab.value === "recordings" ? canListen : admin));
-  const current = allowed.find((tab) => tab.value === params.get("tab"))?.value || allowed[0].value;
+  const allowed = TABS.filter((tab) => (tab.value === "recordings" ? canListen : admin));
+  const current = allowed.find((tab) => tab.value === params.get("tab"))?.value || allowed[0]?.value || "numbers";
 
   return (
     <main className="mx-auto w-full min-w-0 max-w-5xl space-y-6 p-4 sm:p-6">
@@ -49,11 +46,19 @@ function PhoneSystem() {
             <PhoneCall className="h-5 w-5 text-emerald-500" />
             Phone System
           </h1>
-          <p className="text-sm text-muted-foreground">Your dealership&apos;s phone numbers, phone menu, call recordings and your own phone setting, in one place.</p>
+          <p className="text-sm text-muted-foreground">Your dealership&apos;s phone numbers, phone menu and call recordings, in one place.</p>
         </div>
       </header>
       {access.isPending ? (
         <Loader2 aria-label="Loading phone system" className="h-5 w-5 animate-spin" />
+      ) : access.isError ? (
+        <p className="rounded-lg border p-4 text-sm text-muted-foreground" data-testid="phone-system-load-error">
+          Couldn&apos;t load the phone system. Refresh the page to try again.
+        </p>
+      ) : !allowed.length ? (
+        <p className="rounded-lg border p-4 text-sm text-muted-foreground" data-testid="phone-system-no-access">
+          Only admins can change the phone system. Ask an admin if something needs to change.
+        </p>
       ) : (
         <Tabs value={current} onValueChange={(value) => window.history.replaceState(null, "", `${pathname}?tab=${value}`)} className="min-w-0 space-y-5">
           <TabsList aria-label="Phone system sections" className="flex h-auto w-full flex-wrap justify-start gap-1 sm:w-auto">

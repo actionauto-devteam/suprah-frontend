@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { Socket } from "socket.io-client";
 import { getSocket } from "@/lib/socket.client";
+import { CALL_ENDED_EARLY_NOTICE, CALL_MOVED_NOTICE, ENDED_EARLY_REFINE_MS, connectingCallNotice, registerCallBusyCheck } from "@/lib/incomingCallPhone";
 
 export type MessageStatus = "queued" | "sent" | "delivered" | "failed" | "received";
 
@@ -85,6 +86,7 @@ let state: CommState = {
 };
 
 const listeners = new Set<() => void>();
+registerCallBusyCheck(() => Boolean(state.activeCall) || state.incomingCalls.length > 0);
 const DISMISSED_CALLS_KEY = "suprah-dismissed-calls";
 const dismissedCalls = new Set<string>(readDismissedCalls());
 
@@ -131,6 +133,12 @@ const CALL_ENDED_NOTICES: Record<string, string> = {
 };
 
 const CALLER_LEFT_NOTICE = "The caller hung up before you were connected.";
+const REFINED_STATUSES = new Set(["missed", "canceled", "failed", "ringing"]);
+
+let endedEarly: { callId: string; at: number } | null = null;
+
+const endedEarlyFor = (callId: string) =>
+  Boolean(endedEarly && endedEarly.callId === callId && Date.now() - endedEarly.at < ENDED_EARLY_REFINE_MS);
 
 function emitChange() {
   listeners.forEach((l) => l());
@@ -239,6 +247,16 @@ export const commActions = {
     ) {
       activeCall = null;
       callNotice = call.status === "missed" && call.abandonedAt ? CALLER_LEFT_NOTICE : CALL_ENDED_NOTICES[call.status];
+    } else {
+      const moved = connectingCallNotice(activeCall, call);
+      if (moved) {
+        activeCall = null;
+        callNotice = moved;
+      }
+    }
+    if (!activeCall && REFINED_STATUSES.has(call.status) && endedEarlyFor(call._id)) {
+      callNotice = call.status === "missed" && call.abandonedAt ? CALLER_LEFT_NOTICE : CALL_ENDED_NOTICES[call.status];
+      endedEarly = null;
     }
 
     setState({ incomingCalls: incoming, callsByCustomer, activeCall, callNotice });
@@ -287,9 +305,9 @@ export const commActions = {
     commActions.upsertCall(held);
   },
 
-  dismissIncoming(callId: string) {
+  dismissIncoming(callId: string, revision?: number) {
     const ringing = state.incomingCalls.find((c) => c._id === callId);
-    dismissedCalls.add(ringing ? dismissKey(ringing) : callId);
+    dismissedCalls.add(typeof revision === "number" ? `${callId}:${revision}` : ringing ? dismissKey(ringing) : callId);
     saveDismissedCalls();
     ringingReceivedAt.delete(callId);
     setState({ incomingCalls: state.incomingCalls.filter((c) => c._id !== callId) });
@@ -302,6 +320,22 @@ export const commActions = {
     setState({ incomingCalls: state.incomingCalls.filter((c) => c._id !== callId) });
   },
 
+  callMovedAway(callId: string) {
+    const active = state.activeCall;
+    if (active && active.kind === "inbound" && active.callLogId === callId && active.phase !== "active" && !active.claiming) {
+      setState({ activeCall: null, callNotice: CALL_MOVED_NOTICE });
+      return;
+    }
+    if (active || !endedEarlyFor(callId)) return;
+    endedEarly = null;
+    setState({ callNotice: CALL_MOVED_NOTICE });
+  },
+
+  endedBeforeConnect(callId: string) {
+    endedEarly = { callId, at: Date.now() };
+    setState({ callNotice: CALL_ENDED_EARLY_NOTICE });
+  },
+
   showCallNotice(callNotice: string) {
     setState({ callNotice });
   },
@@ -311,6 +345,7 @@ export const commActions = {
   },
 
   setActiveCall(activeCall: ActiveCallState | null) {
+    if (activeCall) endedEarly = null;
     setState({ activeCall });
   },
 
@@ -367,7 +402,9 @@ export function connectCommunicationSocket(socket: any, orgId: string) {
       if (mine(data) && data?.call) commActions.upsertCall(data.call);
     },
     "comm:call:removed": (data: { orgId?: string; callId?: string }) => {
-      if (mine(data) && data.callId) commActions.removeIncoming(data.callId);
+      if (!mine(data) || !data.callId) return;
+      commActions.removeIncoming(data.callId);
+      commActions.callMovedAway(data.callId);
     },
     connect: () => {
       reconnectListeners.forEach((listener) => listener());

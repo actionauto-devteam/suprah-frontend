@@ -250,6 +250,7 @@ export default function CrmDashboardPage() {
   const [quickOrder, setQuickOrder] = React.useState<string[]>(DEFAULT_QUICK_ORDER);
   const [arrangeDraft, setArrangeDraft] = React.useState<string[] | null>(null);
   const [savingOrder, setSavingOrder] = React.useState(false);
+  const [leaderboardAccess, setLeaderboardAccess] = React.useState(false);
   const denverToday = useDenverDayPeriod();
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -294,13 +295,15 @@ export default function CrmDashboardPage() {
       const t = localStorage.getItem("crm_token");
       if (!t) { router.replace("/crm"); return; }
       try {
-        const [res, profileRes, quickRes] = await Promise.all([
+        const [res, profileRes, quickRes, accessRes] = await Promise.all([
           apiClient.get("/api/crm/me", { headers: { Authorization: `Bearer ${t}` } }),
           apiClient.get("/api/profile").catch(() => null),
           apiClient.get("/api/crm/me/quick-actions", { headers: { Authorization: `Bearer ${t}` } }).catch(() => null),
+          apiClient.get("/api/analytics/access", { headers: { Authorization: `Bearer ${t}` } }).catch(() => null),
         ]);
         const savedOrder = quickRes?.data?.data?.order;
         if (Array.isArray(savedOrder)) setQuickOrder(orderQuickActions(savedOrder).map((action) => action.key));
+        setLeaderboardAccess(Boolean(accessRes?.data?.data?.canView));
         const data = res.data?.data || res.data;
         const profile = profileRes?.data?.data || profileRes?.data;
         const profileAvatar = profile?.avatarUrl || profile?.avatar;
@@ -341,7 +344,7 @@ export default function CrmDashboardPage() {
     weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
   })} · ${denverToday.zone}`;
 
-  const quickActions = orderQuickActions(arrangeDraft ?? quickOrder);
+  const quickActions = orderQuickActions(arrangeDraft ?? quickOrder).filter((action) => action.key !== "leaderboard" || leaderboardAccess);
   const arranging = arrangeDraft !== null;
   const smallButton = "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors disabled:opacity-50";
 

@@ -16,6 +16,7 @@ export function LeadActionBar({
   assignedTo,
   onStatusChange,
   onAssign,
+  assignDisabled,
   onSchedule,
   onNote,
   noteActive,
@@ -26,6 +27,7 @@ export function LeadActionBar({
   assignedTo: unknown;
   onStatusChange: (status: string) => void;
   onAssign: (userId: string | null) => Promise<void>;
+  assignDisabled?: boolean;
   onSchedule: () => void;
   onNote?: () => void;
   noteActive: boolean;
@@ -52,6 +54,7 @@ export function LeadActionBar({
         key={owner || "none"}
         currentAssignedTo={owner}
         onAssign={onAssign}
+        disabled={assignDisabled}
         className={cn(cell, "py-0 text-[10px] font-medium [&>span]:max-w-full")}
       />
       <button type="button" onClick={onSchedule} className={cell} data-testid="action-bar-schedule">

@@ -6,10 +6,11 @@ import type { LeadStatus } from "@/lib/leadStatus";
 import type { Lead as LinkedLead } from "@/types/lead";
 import type { CustomerArea } from "@/lib/customerArea";
 
-export interface HelperRep {
+export interface SplitRep {
   userId: string;
   name?: string;
-  addedAt?: string;
+  markedAt?: string;
+  markedBy?: { userId?: string; name?: string } | null;
 }
 
 export interface Lead {
@@ -78,7 +79,7 @@ export interface Lead {
   assignedAt?: string | null;
   identityEmailExcluded?: boolean | null;
   assignmentUnseenBy?: string | null;
-  helperReps?: HelperRep[] | null;
+  splitRep?: SplitRep | null;
   openedBy?: Array<{ userId: string; name?: string; at: string }> | null;
   firstContactBy?: "customer" | "team" | null;
   firstContactVia?: "team_text" | "team_call" | "added_by_team" | null;
@@ -347,15 +348,17 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
       id,
       status,
       reason,
+      afterReply,
     }: {
       id: string;
       status: string;
       reason?: string;
+      afterReply?: boolean;
     }) => {
       const headers = await getAuthHeaders();
       const response = await apiClient.patch(
         `/api/leads/${id}`,
-        { status, reason },
+        afterReply ? { status, reason, afterReply } : { status, reason },
         headers,
       );
       return response.data;
