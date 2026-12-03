@@ -17,12 +17,18 @@ function load(file) {
 }
 const {
   DEFAULT_TOAST_LIFETIME,
+  WAITING_LIFETIME,
+  clearableToasts,
   countingDownIds,
   deckIndexAfterChange,
   deckPositionLabel,
   deckSwitchLabel,
   nextDeckIndex,
+  swipeAxis,
+  swipeCloses,
+  swipeShift,
   toastLifetime,
+  waitingLifetime,
 } = load(path.join(SRC, 'lib/toast-deck'));
 
 test('the switch goes 1 → 2 → 3 → back to 1, and so on', () => {
@@ -32,7 +38,7 @@ test('the switch goes 1 → 2 → 3 → back to 1, and so on', () => {
     index = nextDeckIndex(index, 3);
     seen.push(deckPositionLabel(index, 3));
   }
-  assert.deepEqual(seen, ['2/3', '3/3', '1/3', '2/3', '3/3']);
+  assert.deepEqual(seen, ['2 of 3', '3 of 3', '1 of 3', '2 of 3', '3 of 3']);
   assert.equal(nextDeckIndex(0, 1), 0);
   assert.equal(nextDeckIndex(0, 0), 0);
 });
@@ -94,4 +100,33 @@ test('while the toast on screen is loading, the waiting ones count down and clos
   assert.deepEqual(countingDownIds(list, 0), ['saved', 'err']);
   // Looking at a waiting toast: only that one counts down.
   assert.deepEqual(countingDownIds(list, 1), ['saved']);
+});
+
+test('waiting toasts close by themselves, and never before their own time', () => {
+  assert.equal(WAITING_LIFETIME, 30000);
+  assert.equal(waitingLifetime({ type: 'success' }), WAITING_LIFETIME);
+  assert.equal(waitingLifetime({ type: 'info', duration: 60000 }), 60000);
+  assert.equal(waitingLifetime({ type: 'loading' }), Infinity);
+});
+
+test('"Clear all" leaves what is still loading or can not be closed', () => {
+  const list = [{ id: 'a' }, { id: 'up', type: 'loading' }, { id: 'stay', dismissible: false }, { id: 'b', type: 'error' }];
+  assert.deepEqual(clearableToasts(list).map((toast) => toast.id), ['a', 'b']);
+});
+
+test('a swipe closes a toast sideways or towards its edge of the screen; a tap that slips does not', () => {
+  const closes = (dx, dy, edge = 'top') => {
+    const axis = swipeAxis(dx, dy);
+    return axis !== null && swipeCloses(axis, swipeShift(axis, dx, dy, edge));
+  };
+  assert.equal(swipeAxis(3, -6), null);
+  assert.equal(closes(0, -45), true);
+  assert.equal(closes(-90, 10), true);
+  assert.equal(closes(90, 0), true);
+  // Not far enough, or away from the edge the toasts sit at.
+  assert.equal(closes(40, 0), false);
+  assert.equal(closes(0, -20), false);
+  assert.equal(closes(0, 90), false);
+  assert.equal(closes(0, 45, 'bottom'), true);
+  assert.equal(closes(0, -45, 'bottom'), false);
 });
