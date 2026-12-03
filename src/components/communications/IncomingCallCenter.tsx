@@ -1,10 +1,18 @@
 "use client";
 
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Grid3x3, Phone, PhoneOff, Mic, MicOff, Pause, Play, PhoneIncoming, Loader2 } from "lucide-react";
-import { useCommStore, commActions, type ActiveCallState } from "@/lib/communicationStore";
-import { useTelnyxRTC } from "@/hooks/useTelnyxRTC";
+import { useCommStore, commActions, getCommState, type ActiveCallState, type CommCall } from "@/lib/communicationStore";
+import { prepareCallLine, useTelnyxRTC } from "@/hooks/useTelnyxRTC";
+import { apiClient } from "@/lib/api-client";
+import {
+  CALL_NO_LONGER_RINGING_NOTICE,
+  noteCallIntent,
+  readIncomingCallIntent,
+  readIncomingCallMessage,
+  withoutIncomingCallParams,
+} from "@/lib/incomingCallPhone";
 import { formatSmsRecipient } from "@/lib/api/leadComposer";
 import { DIAL_KEYS } from "@/lib/phoneDialing";
 import { CallRecordingControls } from './CallRecordingControls';
@@ -12,7 +20,7 @@ import { CallTimer } from './CallTimer';
 import { CallMicrophoneControl } from './CallMicrophoneControl';
 import { useCallWakeLock } from "@/hooks/useCallWakeLock";
 
-const RINGTONE_SRC = "/sounds/ringtone.wav";
+const RINGTONE_SRC = "/sounds/ringtone-classic.wav";
 
 const COARSE_POINTER = "(pointer: coarse)";
 
@@ -138,29 +146,11 @@ export default function IncomingCallCenter() {
   );
 
   const ringing = incomingCalls.length > 0 && !onCall;
+  const claimingRef = useRef<string | null>(null);
 
-  useEffect(() => setMounted(true), []);
-  useEffect(() => {
-    if (!ringing) return;
-    const tone = new Audio(RINGTONE_SRC);
-    tone.loop = true;
-    tone.volume = 0.7;
-    void tone.play().catch(() => undefined);
-    return () => {
-      tone.pause();
-      tone.removeAttribute("src");
-      tone.load();
-    };
-  }, [ringing]);
-  useEffect(() => {
-    if (!callNotice) return;
-    const timer = setTimeout(() => commActions.clearCallNotice(), 6000);
-    return () => clearTimeout(timer);
-  }, [callNotice]);
-  if (!mounted) return null;
-
-  const answer = async (call: (typeof incomingCalls)[number]) => {
-    if (claiming) return;
+  const answer = useCallback(async (call: CommCall) => {
+    if (claimingRef.current) return;
+    claimingRef.current = call._id;
     setClaiming(call._id);
     setClaimError(null);
     try {
@@ -180,9 +170,84 @@ export default function IncomingCallCenter() {
       );
       setTimeout(() => setClaimError(null), 6000);
     } finally {
+      claimingRef.current = null;
       setClaiming(null);
     }
-  };
+  }, [answerInbound]);
+  const answerRef = useRef(answer);
+
+  useEffect(() => {
+    answerRef.current = answer;
+  }, [answer]);
+
+  useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    if (!ringing) return;
+    const prepare = () => {
+      if (document.visibilityState === "visible") prepareCallLine();
+    };
+    prepare();
+    document.addEventListener("visibilitychange", prepare);
+    return () => document.removeEventListener("visibilitychange", prepare);
+  }, [ringing]);
+  useEffect(() => {
+    const open = async (intent: { callId: string; answer: boolean } | null) => {
+      if (!intent) return;
+      noteCallIntent();
+      prepareCallLine();
+      const requestedAt = Date.now();
+      try {
+        const res = await apiClient.get("/api/crm/communications/calls/ringing");
+        commActions.replaceRinging(res.data?.data?.items || [], requestedAt);
+      } catch {
+        return;
+      }
+      const current = getCommState();
+      if (current.activeCall?.callLogId === intent.callId) return;
+      const call = current.incomingCalls.find((item) => item._id === intent.callId);
+      if (!call) {
+        commActions.showCallNotice(CALL_NO_LONGER_RINGING_NOTICE);
+        return;
+      }
+      if (intent.answer && !current.activeCall) void answerRef.current(call);
+    };
+    const fromUrl = readIncomingCallIntent(window.location.search);
+    if (fromUrl) {
+      window.history.replaceState(null, "", withoutIncomingCallParams(window.location.href));
+      void open(fromUrl);
+    }
+    const onMessage = (event: MessageEvent) => {
+      const intent = readIncomingCallMessage(event.data);
+      if (intent) {
+        void open(intent);
+        return;
+      }
+      if (event.data?.type === "SUPRAH_INCOMING_CALL_DECLINE" && typeof event.data.callId === "string") {
+        commActions.dismissIncoming(event.data.callId, Number.isInteger(event.data.revision) ? event.data.revision : undefined);
+      }
+    };
+    const worker = typeof navigator !== "undefined" ? navigator.serviceWorker : undefined;
+    worker?.addEventListener("message", onMessage);
+    return () => worker?.removeEventListener("message", onMessage);
+  }, []);
+  useEffect(() => {
+    if (!ringing) return;
+    const tone = new Audio(RINGTONE_SRC);
+    tone.loop = true;
+    tone.volume = 0.7;
+    void tone.play().catch(() => undefined);
+    return () => {
+      tone.pause();
+      tone.removeAttribute("src");
+      tone.load();
+    };
+  }, [ringing]);
+  useEffect(() => {
+    if (!callNotice) return;
+    const timer = setTimeout(() => commActions.clearCallNotice(), 6000);
+    return () => clearTimeout(timer);
+  }, [callNotice]);
+  if (!mounted) return null;
 
   return createPortal(
     <>
@@ -247,7 +312,7 @@ export default function IncomingCallCenter() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => answer(call)}
+                        onClick={() => void answer(call)}
                         disabled={claiming === call._id || onCall}
                         className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-emerald-500 px-4 text-sm font-semibold text-white shadow-md shadow-emerald-500/40 transition hover:bg-emerald-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:opacity-50"
                         aria-label="Answer call"

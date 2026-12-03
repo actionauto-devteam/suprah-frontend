@@ -778,8 +778,10 @@ self.addEventListener("push", (event: any) => {
           alertType: data.data?.alertType,
           priority: data.data?.priority,
           soundProfile: data.data?.soundProfile,
+          callId: data.data?.callId,
+          callRevision: data.data?.callRevision,
         },
-        actions: data.actions || [],
+        actions: data.actions || (isIncomingCall ? data.callActions : undefined) || [],
         ...(vibrationPattern ? { vibrate: vibrationPattern } : {}),
         ...(
           priority === "normal" ||
@@ -902,29 +904,59 @@ function openOrFocusNotificationTarget(notificationData: any) {
     });
 }
 
-type CallWindow = { url: string; focus?: () => Promise<unknown> };
+type CallWindow = { url: string; focus?: () => Promise<unknown>; postMessage?: (message: unknown) => void };
 
-function focusCallWindow(notificationData: Record<string, unknown>) {
+function crmWindows(): Promise<CallWindow[]> {
   const scope = self as unknown as { clients: { matchAll: (options: Record<string, unknown>) => Promise<ReadonlyArray<CallWindow>> } };
   return scope.clients
     .matchAll({ type: "window", includeUncontrolled: true })
-    .then((clientList) => {
-      for (const client of clientList) {
-        try {
-          if (new URL(client.url).pathname.startsWith("/crm") && client.focus) return client.focus();
-        } catch {
-          continue;
-        }
+    .then((clientList) => clientList.filter((client) => {
+      try {
+        return new URL(client.url).pathname.startsWith("/crm");
+      } catch {
+        return false;
       }
-      return openOrFocusNotificationTarget(notificationData);
-    });
+    }));
+}
+
+function callNotificationUrl(notificationData: Record<string, unknown>, answer: boolean): string {
+  try {
+    const url = new URL(String(notificationData.url || "/crm/leads"), self.location.origin);
+    if (answer) url.searchParams.set("answer", "1");
+    return `${url.pathname}${url.search}`;
+  } catch {
+    return "/crm/leads";
+  }
+}
+
+function openCallFromNotification(notificationData: Record<string, unknown>, answer: boolean) {
+  const callId = typeof notificationData.callId === "string" ? notificationData.callId : "";
+  return crmWindows().then((windows) => {
+    const target = windows.find((client) => client.focus);
+    if (target?.focus) {
+      if (callId) target.postMessage?.({ type: "SUPRAH_INCOMING_CALL", callId, answer });
+      return target.focus();
+    }
+    return openOrFocusNotificationTarget({ ...notificationData, url: callNotificationUrl(notificationData, answer) });
+  });
+}
+
+function declineCallFromNotification(notificationData: Record<string, unknown>) {
+  const callId = typeof notificationData.callId === "string" ? notificationData.callId : "";
+  if (!callId) return Promise.resolve();
+  const revision = Number.isInteger(notificationData.callRevision) ? notificationData.callRevision : undefined;
+  return crmWindows().then((windows) => {
+    windows.forEach((client) => client.postMessage?.({ type: "SUPRAH_INCOMING_CALL_DECLINE", callId, ...(revision !== undefined ? { revision } : {}) }));
+  });
 }
 
 self.addEventListener("notificationclick", (event: any) => {
   event.notification.close();
   const notificationData = event.notification?.data || {};
-  if (!event.action && String(event.notification?.tag || "").startsWith("incoming-call-")) {
-    event.waitUntil(focusCallWindow(notificationData));
+  if (String(event.notification?.tag || "").startsWith("incoming-call-")) {
+    event.waitUntil(event.action === "decline"
+      ? declineCallFromNotification(notificationData)
+      : openCallFromNotification(notificationData, event.action === "answer"));
     return;
   }
 

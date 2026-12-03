@@ -588,8 +588,8 @@ export const ReplySection = React.memo(
           ref={composerRef}
           className={
             composerMode === "note"
-              ? "relative overflow-visible rounded-2xl border border-amber-400/60 bg-amber-50/30 shadow-sm transition focus-within:border-amber-500/60 focus-within:ring-2 focus-within:ring-amber-500/15 dark:border-amber-500/30 dark:bg-amber-950/10"
-              : "relative overflow-visible rounded-2xl border border-slate-200 bg-white shadow-sm transition focus-within:border-emerald-500/50 focus-within:ring-2 focus-within:ring-emerald-500/15 dark:border-emerald-400/15 dark:bg-[#0f1f19]"
+              ? "@container relative overflow-visible rounded-2xl border border-amber-400/60 bg-amber-50/30 shadow-sm transition focus-within:border-amber-500/60 focus-within:ring-2 focus-within:ring-amber-500/15 dark:border-amber-500/30 dark:bg-amber-950/10"
+              : "@container relative overflow-visible rounded-2xl border border-slate-200 bg-white shadow-sm transition focus-within:border-emerald-500/50 focus-within:ring-2 focus-within:ring-emerald-500/15 dark:border-emerald-400/15 dark:bg-[#0f1f19]"
           }
         >
           {composerMode === "reply" && channelSelector && (
@@ -626,7 +626,7 @@ export const ReplySection = React.memo(
                   );
                 })}
               </div>
-              <span className="min-w-0 flex-1 text-[12px] max-sm:text-[11px] leading-snug text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300">
+              <span className="order-last min-w-0 basis-full text-[12px] max-sm:text-[11px] leading-snug text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300 @min-[36rem]:order-none @min-[36rem]:flex-1 @min-[36rem]:basis-0">
                 {channelSelector.loading
                   ? "Checking how this customer can be reached…"
                   : channelSelector[channelSelector.value].recipientLabel
@@ -648,14 +648,14 @@ export const ReplySection = React.memo(
                     )
                     : null}
               </span>
-              {aiStatusChip}
+              {aiStatusChip ? <span className="ml-auto flex min-w-0 shrink-0">{aiStatusChip}</span> : null}
               {(["sms", "email"] as const)
                 .filter((channel) => channel !== channelSelector.value)
                 .map((channel) => {
                   const option = channelSelector[channel];
                   if (channelSelector.loading || option.available || !option.reason || option.reason === replyUnavailableReason) return null;
                   return (
-                    <p key={channel} className="w-full text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                    <p key={channel} className="order-last w-full text-[11px] leading-snug text-slate-500 dark:text-slate-400">
                       {CHANNEL_LABELS[channel]} isn&apos;t available: {option.reason}
                     </p>
                   );
@@ -972,8 +972,8 @@ export const ReplySection = React.memo(
             </p>
           )}
 
-          <div className="flex select-none items-center gap-2 border-t border-slate-100 px-2 py-1.5 dark:border-emerald-400/10 sm:flex-wrap sm:px-2.5 sm:py-2">
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-wrap">
+          <div className="flex select-none items-center gap-2 border-t border-slate-100 px-2 py-1.5 dark:border-emerald-400/10 @min-[32rem]:flex-wrap sm:px-2.5 sm:py-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 @min-[32rem]:flex-wrap">
               {!hideBarActions && (
                 <LeadStatusSelect
                   value={selectedLeadStatus}
@@ -993,7 +993,7 @@ export const ReplySection = React.memo(
                   type="button"
                   onClick={() => void assignToMe()}
                   disabled={assigningToMe}
-                  className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-500/40 bg-emerald-500/[0.06] px-2 text-[11px] font-medium text-emerald-700 transition hover:bg-emerald-500/15 disabled:opacity-50 dark:border-emerald-400/30 dark:text-emerald-300 sm:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
+                  className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-500/40 bg-emerald-500/[0.06] px-2 text-[11px] font-medium text-emerald-700 transition hover:bg-emerald-500/15 disabled:opacity-50 dark:border-emerald-400/30 dark:text-emerald-300 @min-[32rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
                   data-testid="composer-assign-to-me"
                 >
                   {assigningToMe ? <Loader2 className="h-3 w-3 animate-spin" /> : <UserPlus className="h-3 w-3" />}
@@ -1005,7 +1005,7 @@ export const ReplySection = React.memo(
                 <button
                   type="button"
                   onClick={onApptOpen}
-                  className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 sm:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
+                  className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 @min-[32rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
                 >
                   <Calendar className="h-3 w-3" />
                   Schedule
@@ -1016,7 +1016,7 @@ export const ReplySection = React.memo(
                 <button
                   type="button"
                   onClick={onReschedule}
-                  className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 sm:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
+                  className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 @min-[32rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
                 >
                   <CalendarClock className="h-3 w-3" />
                   Reschedule
@@ -1034,14 +1034,14 @@ export const ReplySection = React.memo(
                   }
                 >
                   <StickyNote className="h-3 w-3" />
-                  <span className="max-[359px]:sr-only">Note</span>
+                  <span className="max-[359px]:sr-only sm:@max-[25rem]:sr-only">Note</span>
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={onQuoteShipping}
-                className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 sm:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
+                className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 @min-[32rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
               >
                 <Truck className="h-3 w-3" />
                 Quote
@@ -1050,7 +1050,7 @@ export const ReplySection = React.memo(
               <button
                 type="button"
                 onClick={() => setReasonModal({ kind: "status", status: "Closed" })}
-                className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[11px] font-medium text-red-500/80 transition hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 sm:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
+                className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[11px] font-medium text-red-500/80 transition hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 @min-[32rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
               >
                 <XCircle className="h-3 w-3" />
                 Close
@@ -1060,7 +1060,7 @@ export const ReplySection = React.memo(
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 sm:hidden"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 sm:h-7 sm:w-7 @min-[32rem]:hidden"
                     title="More actions"
                     aria-label="More actions"
                   >
@@ -1111,7 +1111,7 @@ export const ReplySection = React.memo(
               </DropdownMenu>
             </div>
 
-            <div className="flex shrink-0 items-center justify-end gap-1 self-stretch sm:ml-auto sm:self-auto">
+            <div className="flex shrink-0 items-center justify-end gap-1 self-stretch @min-[32rem]:ml-auto @min-[32rem]:self-auto">
               {composerMode === "reply" && (
                 <>
                   <BookingLinkButton
@@ -1170,7 +1170,7 @@ export const ReplySection = React.memo(
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={isSending || replyBlocked}
-                    className="hidden h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-emerald-400/10 dark:hover:text-slate-300 sm:inline-flex sm:h-7 sm:w-7"
+                    className="hidden h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-emerald-400/10 dark:hover:text-slate-300 @min-[32rem]:inline-flex sm:h-7 sm:w-7"
                     title={smsSelected ? "Attach a photo or PDF (up to 5 MB each)" : "Attach file (maximum 5 MB per file)"}
                     aria-label="Attach file"
                   >

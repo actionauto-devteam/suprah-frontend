@@ -13,6 +13,12 @@ interface AssigneePickerProps {
   onAssign: (userId: string | null) => void | Promise<void>;
   disabled?: boolean;
   className?: string;
+  excludeIds?: Array<string | null | undefined>;
+  hideQuickActions?: boolean;
+  emptyLabel?: string;
+  triggerLabel?: string;
+  errorMessage?: string;
+  testId?: string;
 }
 
 export function AssigneePicker({
@@ -20,18 +26,29 @@ export function AssigneePicker({
   onAssign,
   disabled,
   className,
+  excludeIds,
+  hideQuickActions,
+  emptyLabel = "Unassigned",
+  triggerLabel,
+  errorMessage = "Couldn't save the assignment. Please try again.",
+  testId,
 }: AssigneePickerProps) {
   const [open, setOpen] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const { data: teamMembers = [] } = useTeamMembers();
   const { userId: currentUserId } = useAuth();
+  const excluded = (excludeIds || []).filter(Boolean).join(",");
   const members = React.useMemo(
-    () =>
-      [...teamMembers].sort((a, b) =>
-        String(a.name || a.email || "").localeCompare(String(b.name || b.email || ""), "en", { sensitivity: "base" })
-      ),
-    [teamMembers]
+    () => {
+      const skip = new Set(excluded ? excluded.split(",") : []);
+      return [...teamMembers]
+        .filter((member) => !skip.has(member._id))
+        .sort((a, b) =>
+          String(a.name || a.email || "").localeCompare(String(b.name || b.email || ""), "en", { sensitivity: "base" })
+        );
+    },
+    [teamMembers, excluded]
   );
 
   const currentMember = React.useMemo(
@@ -66,7 +83,7 @@ export function AssigneePicker({
       handleOpenChange(false);
     } catch (error) {
       const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      toast.error(message || "Couldn't save the assignment. Please try again.");
+      toast.error(message || errorMessage);
     } finally {
       setSaving(false);
     }
@@ -78,13 +95,14 @@ export function AssigneePicker({
         <button
           type="button"
           disabled={disabled}
+          data-testid={testId}
           className={cn(
             "inline-flex items-center gap-1.5 rounded-md border border-border bg-transparent px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted/60 disabled:opacity-50",
             className
           )}
         >
           <UserRound className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">{currentMember ? currentMember.name : "Unassigned"}</span>
+          <span className="truncate">{triggerLabel || (currentMember ? currentMember.name : emptyLabel)}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent className="z-200 w-64 p-1.5" align="start">
@@ -102,7 +120,7 @@ export function AssigneePicker({
           />
         </div>
         <div className="max-h-64 overflow-y-auto">
-          {!needle && currentUserId ? (
+          {!needle && currentUserId && !hideQuickActions ? (
             <button
               type="button"
               onClick={() => void handlePick(currentUserId)}
@@ -117,7 +135,7 @@ export function AssigneePicker({
             </button>
           ) : null}
 
-          {!needle && currentAssignedTo ? (
+          {!needle && currentAssignedTo && !hideQuickActions ? (
             <button
               type="button"
               onClick={() => void handlePick(null)}
@@ -129,7 +147,7 @@ export function AssigneePicker({
             </button>
           ) : null}
 
-          {!needle ? <div className="my-1 border-t border-border" /> : null}
+          {!needle && !hideQuickActions ? <div className="my-1 border-t border-border" /> : null}
 
           {shownMembers.map((member) => (
             <button

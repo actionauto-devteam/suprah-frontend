@@ -118,7 +118,8 @@ interface LeadDetailsPanelProps {
   onAddNote: (note: string) => void | Promise<void>;
   onUpdateDetails: (changes: LeadDetailsUpdate) => void | Promise<void>;
   onAssign?: (userId: string | null) => void | Promise<void>;
-  onRemoveHelperRep?: (userId: string) => Promise<void>;
+  onSplit?: (userId: string | null) => Promise<void>;
+  canManageSplit?: boolean;
   composerBeside?: boolean;
   onMerge?: () => void;
 }
@@ -161,7 +162,8 @@ export function LeadDetailsPanel({
   onAddNote,
   onUpdateDetails,
   onAssign,
-  onRemoveHelperRep,
+  onSplit,
+  canManageSplit,
   composerBeside = false,
   onMerge,
 }: LeadDetailsPanelProps) {
@@ -391,15 +393,16 @@ export function LeadDetailsPanel({
       overview={
         <>
           <LeadOverview
-            key={String(lead?._id || "")}
+            key={`overview-${String(lead?._id || "")}`}
             lead={lead}
             statusOptions={STATUS_OPTIONS}
             onStatusChange={onStatusChange}
             onAssign={assignFromOverview}
-            onRemoveHelperRep={onRemoveHelperRep}
+            onSplit={onSplit}
+            canManageSplit={canManageSplit}
             onPickVehicle={pickVehicle}
           />
-          {lead?._id && lead?.status !== NOT_A_LEAD_STATUS ? <StartDealButton key={String(lead._id)} leadId={String(lead._id)} /> : null}
+          {lead?._id && lead?.status !== NOT_A_LEAD_STATUS ? <StartDealButton key={`start-deal-${String(lead._id)}`} leadId={String(lead._id)} /> : null}
         </>
       }
       quickActionColumns={actions.length}

@@ -9,12 +9,14 @@ import { VehiclePicker } from "./VehiclePicker";
 import { WorkspaceStatusSelect } from "@/components/conversation-workspace/ContactDetailsPanel";
 import type { WorkspaceStatusOption } from "@/components/conversation-workspace/workspace-types";
 import { useAuth } from "@/providers/AuthProvider";
+import { useTeamMembers } from "@/hooks/useTeamPulse";
+import { LEAD_STATUS_CATEGORIES } from "@/lib/leadStatus";
 
 type OverviewLead = {
   _id?: string;
   status?: string;
   assignedTo?: unknown;
-  helperReps?: Array<{ userId: string; name?: string; addedAt?: string }> | null;
+  splitRep?: { userId: string; name?: string; markedAt?: string; markedBy?: { userId?: string; name?: string } | null } | null;
   vehicleId?: unknown;
   vehicle?: { year?: string | number; make?: string; model?: string; stock?: string } | null;
 };
@@ -26,38 +28,47 @@ export function LeadOverview({
   statusOptions,
   onStatusChange,
   onAssign,
-  onRemoveHelperRep,
+  onSplit,
+  canManageSplit,
   onPickVehicle,
 }: {
   lead: OverviewLead | null | undefined;
   statusOptions: WorkspaceStatusOption[];
   onStatusChange: (status: string) => void;
   onAssign?: (userId: string | null) => Promise<void>;
-  onRemoveHelperRep?: (userId: string) => Promise<void>;
+  onSplit?: (userId: string | null) => Promise<void>;
+  canManageSplit?: boolean;
   onPickVehicle?: (vehicleId: string) => Promise<void>;
 }) {
   const { userId: me } = useAuth();
+  const { data: teamMembers = [] } = useTeamMembers();
   const owner = assigneeIdOf(lead?.assignedTo);
   const [taking, setTaking] = React.useState(false);
-  const [confirmingRemove, setConfirmingRemove] = React.useState<string | null>(null);
+  const [confirmingRemove, setConfirmingRemove] = React.useState(false);
   const [removing, setRemoving] = React.useState(false);
-  const helpers = (lead?.helperReps || []).filter((rep) => rep?.userId);
-  const addedOn = (value?: string) => {
-    const at = value ? new Date(value) : null;
+  const split = lead?.splitRep?.userId ? lead.splitRep : null;
+  const sold = LEAD_STATUS_CATEGORIES.Sold.includes(String(lead?.status || ""));
+  const isOwner = Boolean(me) && Boolean(owner) && owner === me;
+  const canEditSplit = Boolean(onSplit) && Boolean(owner) && (Boolean(canManageSplit) || (isOwner && !sold));
+  const ownerName = teamMembers.find((member) => member._id === owner)?.name || "";
+  const partnerName = split?.name || teamMembers.find((member) => member._id === split?.userId)?.name || "Team member";
+  const markedOn = (() => {
+    const at = split?.markedAt ? new Date(split.markedAt) : null;
     return at && !Number.isNaN(at.getTime())
       ? at.toLocaleDateString("en-US", { timeZone: "America/Denver", month: "short", day: "numeric" })
       : "";
-  };
+  })();
+  const markedLine = [markedOn ? `Marked ${markedOn}` : "", split?.markedBy?.name ? `by ${split.markedBy.name}` : ""].filter(Boolean).join(" ");
 
-  const removeHelper = async (userId: string) => {
-    if (!onRemoveHelperRep) return;
+  const removeSplit = async () => {
+    if (!onSplit) return;
     setRemoving(true);
     try {
-      await onRemoveHelperRep(userId);
-      setConfirmingRemove(null);
+      await onSplit(null);
+      setConfirmingRemove(false);
     } catch (error) {
       const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      toast.error(message || "Couldn't remove the second rep. Please try again.");
+      toast.error(message || "Couldn't remove the split. Please try again.");
     } finally {
       setRemoving(false);
     }
@@ -108,8 +119,13 @@ export function LeadOverview({
             className="h-8 w-full min-w-0"
           />
         ) : (
-          <span className="truncate text-xs">{owner ? "Assigned" : "Unassigned"}</span>
+          <span className="truncate text-xs">{owner ? ownerName || "Assigned" : "Unassigned"}</span>
         )}
+        {!onAssign && sold ? (
+          <span className="text-[11px] leading-snug" style={{ color: "var(--text-tertiary)" }} data-testid="overview-assign-locked">
+            Ask a manager to change the rep on a sold lead.
+          </span>
+        ) : null}
         {me && onAssign && owner !== me ? (
           <button
             type="button"
@@ -124,59 +140,98 @@ export function LeadOverview({
         ) : null}
       </div>
 
-      {helpers.length ? (
+      {split || canEditSplit || (onSplit && canManageSplit && !owner) || (onSplit && isOwner && sold) ? (
         <>
           <span className={`${labelClass} self-start pt-0.5`} style={{ color: "var(--text-tertiary)" }}>
-            2nd rep
+            Split deal
           </span>
-          <div className="flex min-w-0 flex-col items-start gap-1.5">
-            {helpers.map((rep) => (
-              <div key={rep.userId} className="flex min-w-0 max-w-full flex-col items-start gap-1" data-testid="overview-second-rep">
+          <div className="flex min-w-0 max-w-full flex-col items-start gap-1.5" data-testid="overview-split">
+            {split ? (
+              <>
                 <span className="flex min-w-0 max-w-full items-start gap-1.5 text-xs">
                   <Users className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-tertiary)" }} />
-                  <span className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]">{rep.name || "Team member"}</span>
+                  <span className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]" data-testid="overview-split-name">{partnerName}</span>
                 </span>
-                <span className="text-[11px] leading-snug" style={{ color: "var(--text-tertiary)" }}>
-                  {addedOn(rep.addedAt) ? `Added ${addedOn(rep.addedAt)} after replying to the customer` : "Added after replying to the customer"}
+                <span className="text-[11px] leading-snug [overflow-wrap:anywhere]" style={{ color: "var(--text-tertiary)" }}>
+                  {ownerName ? `${ownerName} and ${partnerName} each get half a sale` : "Each rep gets half a sale"}
                 </span>
-                {onRemoveHelperRep ? (
-                  confirmingRemove === rep.userId ? (
-                    <span className="flex flex-wrap items-center gap-1.5 text-[11px]" data-testid="overview-remove-confirm">
-                      <span>Remove {rep.name || "this rep"} from this lead?</span>
+                {markedLine ? (
+                  <span className="text-[11px] leading-snug [overflow-wrap:anywhere]" style={{ color: "var(--text-tertiary)" }}>
+                    {markedLine}
+                  </span>
+                ) : null}
+                {canEditSplit && onSplit ? (
+                  confirmingRemove ? (
+                    <span className="flex flex-wrap items-center gap-1.5 text-[11px]" data-testid="overview-split-remove-confirm">
+                      <span>Remove the split? {ownerName || "The main rep"} gets the full sale.</span>
                       <button
                         type="button"
-                        onClick={() => void removeHelper(rep.userId)}
+                        onClick={() => void removeSplit()}
                         disabled={removing}
-                        className="inline-flex h-7 items-center gap-1 rounded-md border border-red-500/40 bg-red-500/10 px-2 font-semibold text-red-700 transition hover:bg-red-500/20 disabled:opacity-50 dark:text-red-300"
-                        data-testid="overview-remove-yes"
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-red-500/40 bg-red-500/10 px-2 font-semibold text-red-700 transition hover:bg-red-500/20 disabled:opacity-50 max-lg:h-11 dark:text-red-300"
+                        data-testid="overview-split-remove-yes"
                       >
                         {removing ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
                         Remove
                       </button>
                       <button
                         type="button"
-                        onClick={() => setConfirmingRemove(null)}
+                        onClick={() => setConfirmingRemove(false)}
                         disabled={removing}
-                        className="inline-flex h-7 items-center rounded-md border px-2 font-semibold transition hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/5"
+                        className="inline-flex h-7 items-center rounded-md border px-2 font-semibold transition hover:bg-black/5 disabled:opacity-50 max-lg:h-11 dark:hover:bg-white/5"
                         style={{ borderColor: "var(--border-1)" }}
                       >
                         Keep
                       </button>
                     </span>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmingRemove(rep.userId)}
-                      className="inline-flex h-7 items-center rounded-md border px-2 text-[11px] font-semibold transition hover:bg-black/5 dark:hover:bg-white/5"
-                      style={{ borderColor: "var(--border-1)" }}
-                      data-testid="overview-remove-second-rep"
-                    >
-                      Remove 2nd rep
-                    </button>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <AssigneePicker
+                        key={`split:${lead?._id || ""}:${split.userId}`}
+                        currentAssignedTo={split.userId}
+                        excludeIds={[owner]}
+                        hideQuickActions
+                        triggerLabel="Change"
+                        errorMessage="Couldn't save the split deal. Please try again."
+                        onAssign={onSplit}
+                        className="h-7 max-lg:h-11"
+                        testId="overview-split-change"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingRemove(true)}
+                        className="inline-flex h-7 items-center rounded-md border px-2 text-[11px] font-semibold transition hover:bg-black/5 max-lg:h-11 dark:hover:bg-white/5"
+                        style={{ borderColor: "var(--border-1)" }}
+                        data-testid="overview-split-remove"
+                      >
+                        Remove split
+                      </button>
+                    </span>
                   )
                 ) : null}
-              </div>
-            ))}
+                {!canEditSplit && isOwner && sold && onSplit ? (
+                  <span className="text-[11px] leading-snug" style={{ color: "var(--text-tertiary)" }}>
+                    Ask a manager to change the split on a sold lead.
+                  </span>
+                ) : null}
+              </>
+            ) : canEditSplit && onSplit ? (
+              <AssigneePicker
+                key={`split:${lead?._id || ""}:none`}
+                currentAssignedTo={null}
+                excludeIds={[owner]}
+                hideQuickActions
+                emptyLabel="Split with…"
+                errorMessage="Couldn't save the split deal. Please try again."
+                onAssign={onSplit}
+                className="h-7 max-lg:h-11"
+                testId="overview-split-with"
+              />
+            ) : (
+              <span className="text-[11px] leading-snug" style={{ color: "var(--text-tertiary)" }}>
+                {owner ? "Ask a manager to split a sold lead." : "Assign the lead first to split it."}
+              </span>
+            )}
           </div>
         </>
       ) : null}

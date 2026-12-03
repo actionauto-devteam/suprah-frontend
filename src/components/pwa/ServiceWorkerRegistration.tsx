@@ -2,8 +2,109 @@
 
 import { useEffect } from "react";
 import { playPingSound, playShiftAlertSound } from "@/lib/notification-sound";
+import { APP_REOPEN_HIDDEN_MS, UPDATE_SETTLE_MS, autoUpdateAllowed, callBusy, lastCallIntentAt, readIncomingCallIntent } from "@/lib/incomingCallPhone";
 
 const ENABLE_SW_DEV = process.env.NEXT_PUBLIC_ENABLE_SW_DEV === "true";
+
+function standaloneApp(): boolean {
+    return window.matchMedia?.("(display-mode: standalone)").matches === true
+        || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
+function hasTypedText(): boolean {
+    const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        "textarea, input:not([type]), input[type=text], input[type=search], input[type=email], input[type=tel], input[type=url], input[type=number]",
+    );
+    if (Array.from(fields).some((field) => !field.disabled && !field.readOnly && field.value.trim() !== "")) return true;
+    return Array.from(document.querySelectorAll<HTMLElement>("[contenteditable='true'], [contenteditable='']"))
+        .some((node) => (node.textContent || "").trim() !== "");
+}
+
+function hasLiveMedia(): boolean {
+    if (typeof MediaStream === "undefined") return false;
+    return Array.from(document.querySelectorAll<HTMLMediaElement>("audio, video")).some((media) => {
+        const stream = media.srcObject;
+        return stream instanceof MediaStream && stream.getTracks().some((track) => track.readyState === "live");
+    });
+}
+
+function watchForAppUpdates() {
+    let registration: ServiceWorkerRegistration | null = null;
+    let openedAt = Date.now();
+    let hiddenAt = 0;
+    let applying = false;
+    let settleTimer = 0;
+    let editedAt = 0;
+
+    const onEdit = (event: Event) => {
+        const target = event.target as Element | null;
+        if (event.type === "change" || target?.matches?.("input[type=file]")) editedAt = Date.now();
+    };
+    const consider = () => {
+        window.clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(() => {
+            const waiting = registration?.waiting;
+            if (!waiting || !navigator.serviceWorker.controller || applying) return;
+            if (!window.location.pathname.startsWith("/crm") || registration?.active !== navigator.serviceWorker.controller) return;
+            const allowed = autoUpdateAllowed({
+                standalone: true,
+                visible: document.visibilityState === "visible",
+                openedAt,
+                now: Date.now(),
+                callBusy: callBusy(),
+                callIntentAt: lastCallIntentAt() || (readIncomingCallIntent(window.location.search) ? Date.now() : 0),
+                typing: hasTypedText(),
+                editedAt,
+                liveMedia: hasLiveMedia(),
+            });
+            if (!allowed) return;
+            applying = true;
+            waiting.postMessage({ type: "SKIP_WAITING" });
+        }, UPDATE_SETTLE_MS);
+    };
+    const onControllerChange = () => {
+        if (applying) window.location.reload();
+    };
+    const onVisibility = () => {
+        if (document.visibilityState === "hidden") {
+            hiddenAt = Date.now();
+            return;
+        }
+        if (hiddenAt && Date.now() - hiddenAt >= APP_REOPEN_HIDDEN_MS) {
+            openedAt = Date.now();
+            void registration?.update().catch(() => undefined);
+            consider();
+        }
+        hiddenAt = 0;
+    };
+    const onUpdateFound = () => {
+        const installing = registration?.installing;
+        installing?.addEventListener("statechange", () => {
+            if (installing.state === "installed") consider();
+        });
+    };
+
+    navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+    document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("change", onEdit, true);
+    document.addEventListener("click", onEdit, true);
+
+    return {
+        use(next: ServiceWorkerRegistration) {
+            registration = next;
+            next.addEventListener("updatefound", onUpdateFound);
+            consider();
+        },
+        stop() {
+            window.clearTimeout(settleTimer);
+            navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+            document.removeEventListener("visibilitychange", onVisibility);
+            document.removeEventListener("change", onEdit, true);
+            document.removeEventListener("click", onEdit, true);
+            registration?.removeEventListener("updatefound", onUpdateFound);
+        },
+    };
+}
 
 export function ServiceWorkerRegistration() {
     useEffect(() => {
@@ -28,6 +129,7 @@ export function ServiceWorkerRegistration() {
         }
 
         let cancelled = false;
+        const updates = standaloneApp() && window.location.hostname !== "space.suprah-app.com" ? watchForAppUpdates() : null;
 
         const registerServiceWorker = async () => {
             try {
@@ -36,6 +138,7 @@ export function ServiceWorkerRegistration() {
                 });
                 if (!cancelled) {
                     console.log("[SW] Registered:", registration.scope);
+                    updates?.use(registration);
                 }
             } catch (error) {
                 if (!cancelled) {
@@ -62,6 +165,7 @@ export function ServiceWorkerRegistration() {
 
         return () => {
             cancelled = true;
+            updates?.stop();
             navigator.serviceWorker.removeEventListener("message", handleSwMessage);
         };
     }, []);

@@ -1,5 +1,5 @@
 export type HelpTopic = { title: string; intro: string; steps: string[]; goodToKnow: string[] };
-export type PhoneSystemTab = "numbers" | "menu" | "my-calls" | "recordings";
+export type PhoneSystemTab = "numbers" | "menu" | "recordings";
 
 export const PHONE_SYSTEM_HELP: Record<PhoneSystemTab, HelpTopic> = {
   numbers: {
@@ -38,21 +38,6 @@ export const PHONE_SYSTEM_HELP: Record<PhoneSystemTab, HelpTopic> = {
       "If nobody answers, Reception gets the call. You can also let it ring everyone.",
       "If still nobody answers, the caller gets a text back.",
       "A store key also rings the department chosen in Sales calls for all locations, on the Numbers tab.",
-    ],
-  },
-  "my-calls": {
-    title: "My Calls",
-    intro: "Customer calls always pop up in Suprah. Here you can make them ring your own cell phone too.",
-    steps: [
-      "Type your cell phone number.",
-      "Check Also ring my phone for customer calls, then press Save.",
-      "Press Confirm with a test call. Your phone rings. Answer it and press 1.",
-      "That's it. Customer calls now ring your phone and Suprah at the same time.",
-    ],
-    goodToKnow: [
-      "When a customer call rings your phone, you hear who is calling. Press 1 to take it.",
-      "The first person who answers gets the call. Everyone else stops ringing.",
-      "Only you can see and change this.",
     ],
   },
   recordings: {

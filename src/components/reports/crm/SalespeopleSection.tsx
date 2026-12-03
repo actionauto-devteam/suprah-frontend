@@ -33,6 +33,7 @@ export interface SalespersonLeadRow {
   status: string
   location: string
   createdAt: string
+  splitWith?: string
 }
 
 export interface SalespeopleReport {
@@ -51,7 +52,7 @@ const COLUMNS: Array<{ key: keyof SalespersonCounts; label: string; help: string
   { key: "notWorked", label: "Not worked yet", help: "Still New or Viewed" },
   { key: "working", label: "Working", help: "Contacted, appointment, follow-up and other open statuses" },
   { key: "appointments", label: "Appointments", help: "Leads with an appointment that was not cancelled" },
-  { key: "sold", label: "Sold", help: "Sold, In Finance or Online Financing" },
+  { key: "sold", label: "Sold", help: "Sold, In Finance or Online Financing. A split deal counts half for each rep." },
   { key: "lost", label: "Lost", help: "Missed Opportunity, Bought Elsewhere, Bad Lead, Do Not Contact or Closed" },
   { key: "textsSent", label: "Texts sent", help: "Texts this person sent in this period, on any lead" },
   { key: "callsMade", label: "Calls made", help: "Calls this person made in this period" },
@@ -64,19 +65,22 @@ function displayPhone(value: string): string {
   return local.length === 10 ? `(${local.slice(0, 3)}) ${local.slice(3, 6)}-${local.slice(6)}` : value
 }
 
-export function soldRate(row: SalespersonCounts): string {
-  return row.leads > 0 ? `${Math.round((row.sold / row.leads) * 100)}%` : "—"
+const soldShare = (row: SalespersonCounts & { soldLeads?: number }): number => (row.leads > 0 ? (row.soldLeads ?? row.sold) / row.leads : 0)
+
+export function soldRate(row: SalespersonCounts & { soldLeads?: number }): string {
+  return row.leads > 0 ? `${Math.round(soldShare(row) * 100)}%` : "—"
 }
 
 export const salespersonExcelColumns = [
   { label: "Salesperson", width: 26, value: (row: SalespersonRow) => (row.key !== UNASSIGNED && !row.active ? `${row.name} (inactive)` : row.name) },
   { label: "Email", width: 30, value: (row: SalespersonRow) => row.email },
-  ...COLUMNS.map((column) => ({ label: column.label, width: 14, value: (row: SalespersonRow) => row[column.key], type: "number" as const })),
-  { label: "Sold rate", width: 12, value: (row: SalespersonRow) => (row.leads > 0 ? row.sold / row.leads : 0), type: "percentage" as const },
+  ...COLUMNS.map((column) => ({ label: column.label, width: 14, value: (row: SalespersonRow) => row[column.key], type: "count" as const })),
+  { label: "Sold rate", width: 12, value: (row: SalespersonRow) => soldShare(row), type: "percentage" as const },
 ]
 
 export const salespersonLeadExcelColumns = [
   { label: "Salesperson", width: 26, value: (row: SalespersonLeadRow) => row.salesperson },
+  { label: "Split with", width: 22, value: (row: SalespersonLeadRow) => row.splitWith || "" },
   { label: "First name", width: 18, value: (row: SalespersonLeadRow) => row.firstName },
   { label: "Last name", width: 18, value: (row: SalespersonLeadRow) => row.lastName },
   { label: "Phone", width: 18, value: (row: SalespersonLeadRow) => displayPhone(row.phone) },
@@ -142,7 +146,7 @@ export function SalespeopleSection({ report, loading, error }: { report: Salespe
                   {COLUMNS.map((column) => (
                     <th key={column.key} scope="col" title={column.help} className="px-3 py-2.5 text-right">{column.label}</th>
                   ))}
-                  <th scope="col" title="Sold divided by Leads" className="px-3 py-2.5 text-right">Sold rate</th>
+                  <th scope="col" title="How many of this person's leads were sold" className="px-3 py-2.5 text-right">Sold rate</th>
                 </tr>
               </thead>
               <tbody>
@@ -195,7 +199,7 @@ export function SalespeopleSection({ report, loading, error }: { report: Salespe
           </ul>
 
           <p className="mt-2 text-xs text-muted-foreground">
-            Leads are the new leads that came in during this period, counted under the person they are assigned to now. Texts and calls are what each person did in this period on any lead. Texts from the AI agent and automatic messages are not counted, and combined duplicate cards are not counted. Export Excel adds this table and the list of leads behind it.
+            Leads are the new leads that came in during this period, counted under the person they are assigned to now. Texts and calls are what each person did in this period on any lead. Texts from the AI agent and automatic messages are not counted, and combined duplicate cards are not counted. A split deal counts half a sale for each of its two reps. Sold rate counts a split deal as one sold lead for the rep who owns it. Export Excel adds this table and the list of leads behind it.
           </p>
         </>
       )}

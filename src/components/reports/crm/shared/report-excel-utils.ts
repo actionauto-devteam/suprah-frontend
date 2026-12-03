@@ -175,6 +175,7 @@ function statusColors(status: string): { fill: string; font: string } {
 export type ExcelValueType =
   | "text"
   | "number"
+  | "count"
   | "currency"
   | "percentage"
   | "date"
@@ -201,6 +202,7 @@ function resolveColumnAlignment<T>(
   if (!shouldStayLeft && shouldCenter) return "center";
 
   switch (column.type) {
+    case "count":
     case "number":
     case "currency":
     case "percentage":
@@ -252,7 +254,7 @@ function normalizeExcelValue(value: unknown, type: ExcelValueType): unknown {
   if (type === "date" || type === "datetime") {
     return toExcelDate(value) ?? "—";
   }
-  if (type === "number" || type === "currency" || type === "percentage") {
+  if (type === "number" || type === "count" || type === "currency" || type === "percentage") {
     const number = Number(value ?? 0);
     return Number.isFinite(number) ? number : 0;
   }
@@ -262,7 +264,7 @@ function normalizeExcelValue(value: unknown, type: ExcelValueType): unknown {
 function numberFormatFor(type: ExcelValueType): string | undefined {
   if (type === "currency") return "$#,##0.00;[Red]-$#,##0.00";
   if (type === "percentage") return "0.0%";
-  if (type === "number") return "#,##0";
+  if (type === "number" || type === "count") return "#,##0";
   if (type === "date") return "mmm d, yyyy";
   if (type === "datetime") return "mmm d, yyyy h:mm AM/PM";
   return undefined;
@@ -446,7 +448,7 @@ export function createDataSheet<T>(
       const cell = sheet[address];
       if (!cell) return;
       const format = numberFormatFor(column.type ?? "text");
-      if (format) cell.z = format;
+      if (format) cell.z = column.type === "count" && typeof cell.v === "number" && !Number.isInteger(cell.v) ? "#,##0.0" : format;
     });
   }
 
