@@ -24,6 +24,7 @@ import { BookedTab } from "@/components/BookedTab";
 import { CreateAppointmentModal } from "@/components/CreateAppointmentModal";
 import { AppointmentDetailsModal } from "@/components/AppointmentDetailsModal";
 import { CrmCalendarConnect } from "@/components/CrmCalendarConnect";
+import { CrmTeamCalendarStatus } from "@/components/CrmTeamCalendarStatus";
 import { CrmCalendarSyncButton } from "@/components/CrmCalendarSyncButton";
 import { CustomerCredentialsTab } from "@/components/CustomerCredentialsTab";
 import type { LeadNavParams } from "@/components/CustomerCredentialsTab";
@@ -817,11 +818,11 @@ function AppointmentsPageInner() {
   );
 
   const handleCancelAppointment = React.useCallback(
-    async (id: string) => {
+    async (id: string, options?: { textCustomer?: boolean }) => {
       const headers = await getAuthHeaders();
       await apiClient.post(
         `/api/crm/calendar/appointments/${id}/cancel`,
-        {},
+        { textCustomer: options?.textCustomer === true },
         headers
       );
       await Promise.all([
@@ -1087,7 +1088,10 @@ function AppointmentsPageInner() {
           ) : (
             <div className="space-y-6">
               {/* Calendar connect banner */}
-              <CrmCalendarConnect />
+              <div className="flex flex-wrap items-center gap-2">
+                <CrmCalendarConnect />
+                <CrmTeamCalendarStatus />
+              </div>
 
               {/* Stats grid */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">

@@ -152,6 +152,38 @@ const LEADS_PER_PAGE = 20;
 const THREAD_POLL_INTERVAL_MS = 15_000;
 
 type LeadNote = NonNullable<Lead["notes"]>[number];
+type LeadDetails = {
+  updatedAt?: string;
+  fields: Pick<Lead, "parsedContent" | "comments" | "notes" | "statusHistory" | "aiSummary">;
+};
+const LEAD_DETAILS_KEPT = 20;
+
+function leadDetails(lead: Lead): LeadDetails {
+  return {
+    updatedAt: lead.updatedAt,
+    fields: {
+      parsedContent: lead.parsedContent,
+      comments: lead.comments,
+      notes: lead.notes,
+      statusHistory: lead.statusHistory,
+      aiSummary: lead.aiSummary,
+    },
+  };
+}
+
+function rememberLeadDetails(kept: Map<string, LeadDetails>, leadId: string, details: LeadDetails) {
+  kept.delete(leadId);
+  kept.set(leadId, details);
+  if (kept.size > LEAD_DETAILS_KEPT) kept.delete(kept.keys().next().value as string);
+}
+
+function withLeadDetails(lead: Lead, details: LeadDetails | undefined, savedNotes: LeadNote[] = []) {
+  const base = details ? { ...lead, ...details.fields } : lead;
+  const notes = Array.isArray(base.notes) ? base.notes : [];
+  const pendingNotes = savedNotes.filter((note) => !notes.some((item) => String(item?._id) === String(note?._id)));
+  return { lead: pendingNotes.length ? { ...base, notes: [...notes, ...pendingNotes] } : base, pendingNotes };
+}
+
 const LIVE_THREAD_REFRESH_DELAY_MS = 400;
 const LEADS_LIVE_REFRESH_MS = 30_000;
 
@@ -1284,6 +1316,7 @@ export function LeadsTab({
   }, []);
 
   const savedNotesRef = React.useRef<Map<string, LeadNote[]>>(new Map());
+  const leadDetailsRef = React.useRef<Map<string, LeadDetails>>(new Map());
 
   const showSavedNote = React.useCallback((leadId: string, saved: { data?: { note?: LeadNote } } | undefined) => {
     const note = saved?.data?.note;
@@ -1312,19 +1345,47 @@ export function LeadsTab({
       return;
     }
     listedSelectedIdRef.current = listed._id;
-    const listedNotes = Array.isArray(listed.notes) ? listed.notes : [];
-    const pendingNotes = (savedNotesRef.current.get(listed._id) || []).filter(
-      (note) => !listedNotes.some((item) => String(item?._id) === String(note?._id)),
+    const { lead: updated, pendingNotes } = withLeadDetails(
+      listed,
+      leadDetailsRef.current.get(listed._id),
+      savedNotesRef.current.get(listed._id),
     );
     if (pendingNotes.length) savedNotesRef.current.set(listed._id, pendingNotes);
     else savedNotesRef.current.delete(listed._id);
-    const updated = pendingNotes.length ? { ...listed, notes: [...listedNotes, ...pendingNotes] } : listed;
     if (JSON.stringify(updated) !== JSON.stringify(selectedLead)) {
       _setSelectedLead(updated);
       if (updated.status === "Closed") setIsClosed(true);
       else if ((updated.status as string) !== "Closed") setIsClosed(false);
     }
   }, [leads, selectedLead]);
+
+  const selectedLeadUpdatedAt = selectedLead?.updatedAt;
+  React.useEffect(() => {
+    if (!selectedLeadId) return;
+    const kept = leadDetailsRef.current.get(selectedLeadId);
+    if (kept && new Date(kept.updatedAt || 0).getTime() >= new Date(selectedLeadUpdatedAt || 0).getTime()) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const token = await getToken();
+        const response = await apiClient.get(`/api/leads/${selectedLeadId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const fresh: Lead | undefined = response.data?.data;
+        if (cancelled || fresh?._id !== selectedLeadId) return;
+        const details = leadDetails(fresh);
+        rememberLeadDetails(leadDetailsRef.current, selectedLeadId, details);
+        _setSelectedLead((current) =>
+          current && current._id === selectedLeadId
+            ? withLeadDetails(current, details, savedNotesRef.current.get(selectedLeadId)).lead
+            : current,
+        );
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedLeadId, selectedLeadUpdatedAt, getToken]);
 
   // 1b-ii. Auto-select if email search produces exactly one result
   React.useEffect(() => {
@@ -1394,6 +1455,7 @@ export function LeadsTab({
             savedNotesRef.current.set(lead._id, [...kept, ...fetchedNotes.filter((item) => item?._id && !keptIds.has(String(item._id)))]);
           }
           setPendingLeadId(null);
+          rememberLeadDetails(leadDetailsRef.current, lead._id, leadDetails(lead));
           setSelectedLead(lead); // eslint-disable-line react-hooks/exhaustive-deps
         } else {
           notFound();

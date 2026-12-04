@@ -25,12 +25,15 @@ const REASONS: Record<string, string> = {
   reply_after_lead_closed: "The customer replied to an email from a lead that is closed.",
   reply_without_open_lead: "An email reply arrived, but no open lead matches it.",
   email_after_lead_closed: "A customer whose lead is closed sent a new email.",
+  sms_after_lead_closed: "The customer texted within 7 days after their lead was closed.",
   context_conflicts_with_contact: "The email thread and the contact details point to different leads.",
   context_differs_from_contact_match: "The email thread and the contact details point to different leads.",
   unknown_lead_status: "A matching lead has a status we don't recognize.",
   processing_failed: "We couldn't file this inquiry automatically after several tries.",
   unverified_contact_kept_separate: "A website chat visitor typed contact details that match an open lead. They weren't verified, so the chat was kept separate.",
 };
+
+const CLOSED_LEAD_REASONS = new Set(["reply_after_lead_closed", "email_after_lead_closed", "sms_after_lead_closed"]);
 
 const RESOLUTION_LABELS: Record<string, string> = {
   associated: "Added to a lead",
@@ -142,7 +145,7 @@ function ReviewCard({
           {item.candidates.length > 0 && (
             <div className="space-y-1">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                {possibleMatch ? "Possible match" : "Matching open leads"}
+                {possibleMatch ? "Possible match" : CLOSED_LEAD_REASONS.has(item.review.reason || "") ? "Matching leads" : "Matching open leads"}
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {item.candidates.map((candidate) => (
@@ -161,6 +164,9 @@ function ReviewCard({
                   </button>
                 ))}
               </div>
+              {item.review.reason === "sms_after_lead_closed" && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Adding the text to a closed lead keeps the lead closed.</p>
+              )}
             </div>
           )}
           <LeadSearchPicker value={target} onChange={setTarget} excludeIds={excludeIds} />
@@ -219,7 +225,7 @@ function ReviewCard({
 
 const MODE_OPTIONS: Array<{ value: IntakeMode; label: string; help: string }> = [
   { value: "off", label: "Off", help: "Leads are handled the way they are today." },
-  { value: "active", label: "On", help: "An inquiry with the same email or phone joins the customer's newest open lead. Closed leads get a fresh lead. Unclear cases come here." },
+  { value: "active", label: "On", help: "An inquiry with the same email or phone joins the customer's newest open lead. In the first 7 days after a lead is closed, a short thank-you text stays on that lead and any other text comes here. After that, closed leads get a fresh lead. Unclear cases come here." },
   { value: "paused", label: "Paused", help: "New inquiries are saved and held. They are filed when you turn this back on." },
 ];
 

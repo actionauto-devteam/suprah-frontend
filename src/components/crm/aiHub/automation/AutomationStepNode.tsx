@@ -207,7 +207,7 @@ function StepEditor({ step, options, readOnly, onChange }: {
     )
   }
   if (step.type === "send_appointment_confirmation") {
-    return <p className="text-xs text-muted-foreground">Texts the time of the customer&apos;s next appointment and asks them to reply YES to confirm or CANCEL to change it. Skipped when they have no upcoming appointment.</p>
+    return <p className="text-xs text-muted-foreground">Texts the time of the customer&apos;s next appointment and asks them to reply YES to confirm, RESCHEDULE to change it, or CANCEL to cancel. Skipped when they have no upcoming appointment.</p>
   }
   if (step.type === "unassign_team_member") {
     return <p className="text-xs text-muted-foreground">The lead goes back to unassigned.</p>

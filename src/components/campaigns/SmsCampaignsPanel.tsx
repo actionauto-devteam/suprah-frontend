@@ -8,6 +8,7 @@ import {
   CalendarClock,
   ChevronDown,
   ChevronUp,
+  Layers,
   Loader2,
   Megaphone,
   MessageSquareText,
@@ -27,11 +28,23 @@ import { cn } from "@/lib/utils"
 import { fmtLongDateTimeMDT, parseDatetimeLocalAsMdt } from "@/lib/timezone"
 import { COUNTED_LEAD_STATUS_VALUES } from "@/lib/leadStatus"
 import { MultiSelectFilter } from "@/components/calendar/MultiSelectFilter"
+import {
+  CAMPAIGN_BATCH_SIZE,
+  batchConfirmText,
+  batchCountFor,
+  batchPlanText,
+  campaignBatchLine,
+  isBatchedCampaign,
+  isOverCampaignMax,
+  overMaxText,
+  readAudienceCount,
+  repeatedNote,
+  type AudienceCount,
+} from "@/lib/campaign-batches"
 
 const STATUS_OPTIONS = COUNTED_LEAD_STATUS_VALUES.map((status) => ({ value: status, label: status }))
 const OPT_OUT_LINE = "Reply STOP to opt out."
 const MAX_MESSAGE_LENGTH = 1000
-const MAX_RECIPIENTS = 500
 
 interface Campaign {
   _id: string
@@ -47,6 +60,9 @@ interface Campaign {
   createdByName: string
   createdAt: string
   completedAt?: string
+  batchCount?: number
+  currentBatch?: number
+  nextBatchAt?: string | null
 }
 
 interface CampaignDetail {
@@ -148,6 +164,11 @@ function CampaignRow({
             <Badge variant="outline" className={cn("shrink-0", STATUS_STYLE[campaign.status])}>
               {STATUS_LABEL[campaign.status]}
             </Badge>
+            {isBatchedCampaign(campaign) && (
+              <Badge variant="outline" className="shrink-0 text-[10px] text-muted-foreground">
+                Daily batches
+              </Badge>
+            )}
           </div>
           <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{campaign.message}</p>
           <p className="mt-1.5 text-[11px] text-muted-foreground">
@@ -160,12 +181,18 @@ function CampaignRow({
               Scheduled for {fmtLongDateTimeMDT(campaign.scheduledAt)} (Mountain Time)
             </p>
           )}
+          {isBatchedCampaign(campaign) && (
+            <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+              <Layers className="h-3 w-3 shrink-0" />
+              {campaignBatchLine(campaign)}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 items-center justify-between gap-3 sm:flex-col sm:items-end sm:justify-start sm:gap-2">
           <div className="text-left text-xs sm:text-right">
-            <p className="font-semibold">{campaign.sentCount}/{campaign.totalRecipients} sent</p>
-            {campaign.failedCount > 0 && <p className="text-red-600 dark:text-red-400">{campaign.failedCount} failed</p>}
-            {campaign.skippedCount > 0 && <p className="text-muted-foreground">{campaign.skippedCount} skipped</p>}
+            <p className="font-semibold">{campaign.sentCount.toLocaleString("en-US")}/{campaign.totalRecipients.toLocaleString("en-US")} sent</p>
+            {campaign.failedCount > 0 && <p className="text-red-600 dark:text-red-400">{campaign.failedCount.toLocaleString("en-US")} failed</p>}
+            {campaign.skippedCount > 0 && <p className="text-muted-foreground">{campaign.skippedCount.toLocaleString("en-US")} skipped</p>}
           </div>
           <div className="flex gap-1.5">
             {canReschedule && (
@@ -318,7 +345,9 @@ export function SmsCampaignsPanel({ hideHeader = false }: { hideHeader?: boolean
   const [message, setMessage] = React.useState(`\n\n${OPT_OUT_LINE}`)
   const [statuses, setStatuses] = React.useState<string[]>([])
   const [selectAllLeads, setSelectAllLeads] = React.useState(false)
-  const [audienceCount, setAudienceCount] = React.useState<number | null>(null)
+  const [audience, setAudience] = React.useState<AudienceCount | null>(null)
+  const [audienceLoading, setAudienceLoading] = React.useState(true)
+  const audienceCount = audience?.count ?? null
   const [scheduleEnabled, setScheduleEnabled] = React.useState(false)
   const [scheduledAtInput, setScheduledAtInput] = React.useState("")
   const [confirming, setConfirming] = React.useState(false)
@@ -348,6 +377,8 @@ export function SmsCampaignsPanel({ hideHeader = false }: { hideHeader?: boolean
 
   React.useEffect(() => {
     let cancelled = false
+    setAudience(null)
+    setAudienceLoading(true)
     const timer = window.setTimeout(async () => {
       try {
         const t = await getToken()
@@ -357,9 +388,11 @@ export function SmsCampaignsPanel({ hideHeader = false }: { hideHeader?: boolean
         })
         if (cancelled) return
         const data = res.data?.data || res.data
-        setAudienceCount(typeof data?.count === "number" ? data.count : null)
+        setAudience(readAudienceCount(data))
       } catch {
-        if (!cancelled) setAudienceCount(null)
+        if (!cancelled) setAudience(null)
+      } finally {
+        if (!cancelled) setAudienceLoading(false)
       }
     }, 300)
     return () => {
@@ -371,7 +404,20 @@ export function SmsCampaignsPanel({ hideHeader = false }: { hideHeader?: boolean
 
   const messageIncludesOptOut = message.toLowerCase().includes("stop")
   const canReview = isAdmin && name.trim().length > 0 && message.trim().length > 0 && messageIncludesOptOut
-  const overLimit = audienceCount !== null && audienceCount > MAX_RECIPIENTS
+  const overLimit = isOverCampaignMax(audienceCount)
+  const sendStart = (scheduleEnabled && parseDatetimeLocalAsMdt(scheduledAtInput)) || new Date()
+  const batchPlan = audience !== null && !overLimit
+    ? batchPlanText(audience.recipients, sendStart, {
+      sendsPerMinute: audience.sendsPerMinute,
+      repeated: audience.count - audience.recipients,
+      contact: "phone",
+    })
+    : ""
+  const batched = audience !== null && batchCountFor(audience.recipients) > 1
+  const audienceLabel = audienceCount === null ? "…" : `${audienceCount.toLocaleString("en-US")} lead${audienceCount === 1 ? "" : "s"}`
+  const sendCount = audience?.recipients ?? null
+  const sendLabel = sendCount === null ? "…" : `${sendCount.toLocaleString("en-US")} lead${sendCount === 1 ? "" : "s"}`
+  const skipped = audience !== null ? repeatedNote(audience.count - audience.recipients, "phone") : ""
 
   const handleSend = async () => {
     setSending(true)
@@ -420,7 +466,7 @@ export function SmsCampaignsPanel({ hideHeader = false }: { hideHeader?: boolean
   const handleCancel = (id: string) => {
     void confirm(
       "Cancel this campaign?",
-      "Any recipients who haven't been texted yet will be skipped. This can't be undone.",
+      "Any recipients who haven't been texted yet will be skipped, including any batches still waiting. This can't be undone.",
       () => doCancel(id),
       "Cancel campaign",
       "Keep it",
@@ -534,7 +580,7 @@ export function SmsCampaignsPanel({ hideHeader = false }: { hideHeader?: boolean
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2">
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Users className="h-3.5 w-3.5" />
-                  {audienceCount === null ? "Counting…" : `${audienceCount} lead${audienceCount === 1 ? "" : "s"} with a phone number`}
+                  {audienceCount === null ? "Counting…" : `${audienceLabel} with a phone number`}
                 </p>
                 <Badge
                   variant="outline"
@@ -543,13 +589,19 @@ export function SmsCampaignsPanel({ hideHeader = false }: { hideHeader?: boolean
                     overLimit ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400" : "text-muted-foreground",
                   )}
                 >
-                  Limit {MAX_RECIPIENTS}/send
+                  Up to {CAMPAIGN_BATCH_SIZE} a day
                 </Badge>
               </div>
-              {overLimit && (
+              {overLimit && audienceCount !== null && (
                 <p className="mt-2 flex items-start gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  This audience has {audienceCount} eligible leads, over the {MAX_RECIPIENTS}-recipient safe sending limit. Narrow your status filter before sending.
+                  {overMaxText(audienceCount)}
+                </p>
+              )}
+              {batchPlan && (
+                <p className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground">
+                  <Layers className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  {batchPlan}
                 </p>
               )}
             </FormSection>
@@ -592,7 +644,7 @@ export function SmsCampaignsPanel({ hideHeader = false }: { hideHeader?: boolean
             {formError && <p className="text-sm text-red-500">{formError}</p>}
 
             <div className="border-t pt-4">
-              <Button disabled={!canReview || (scheduleEnabled && !scheduledAtInput)} onClick={() => setConfirming(true)}>
+              <Button disabled={!canReview || overLimit || audienceLoading || (scheduleEnabled && !scheduledAtInput)} onClick={() => setConfirming(true)}>
                 <Send className="mr-2 h-4 w-4" />
                 Review &amp; {scheduleEnabled ? "schedule" : "send"}
               </Button>
@@ -637,8 +689,9 @@ export function SmsCampaignsPanel({ hideHeader = false }: { hideHeader?: boolean
           <DialogHeader>
             <DialogTitle>{scheduleEnabled ? "Schedule this campaign?" : "Send this campaign?"}</DialogTitle>
             <DialogDescription>
-              This will text {audienceCount ?? "…"} lead{audienceCount === 1 ? "" : "s"}
-              {scheduleEnabled ? " at the scheduled time." : ". This can't be undone once messages start sending."}
+              {batched && audience !== null
+                ? batchConfirmText(audience.recipients, sendStart, scheduleEnabled, "text", { sendsPerMinute: audience.sendsPerMinute, skipped })
+                : `This will text ${sendLabel}${skipped ? ` (${skipped} skipped)` : ""}${scheduleEnabled ? " at the scheduled time." : ". This can't be undone once messages start sending."}`}
             </DialogDescription>
           </DialogHeader>
           <div className="rounded-lg border bg-muted/30 p-3 text-xs">
@@ -651,7 +704,7 @@ export function SmsCampaignsPanel({ hideHeader = false }: { hideHeader?: boolean
             </Button>
             <Button onClick={() => void handleSend()} disabled={sending}>
               {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-              {scheduleEnabled ? "Schedule" : "Send"} for {audienceCount ?? "…"} lead{audienceCount === 1 ? "" : "s"}
+              {scheduleEnabled ? "Schedule" : "Send"} for {sendLabel}
             </Button>
           </DialogFooter>
         </DialogContent>

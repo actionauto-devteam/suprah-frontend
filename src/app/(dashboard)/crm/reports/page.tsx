@@ -54,11 +54,13 @@ interface ReportsOverview {
     byStatus: Record<string, number>
     bySource: Record<string, number>
     overTime: LeadsOverTimePoint[]
+    statusChanges?: StatusChanges
   }
   smsCampaigns: Record<string, number>
   smsDeliveryStatus: Record<string, number>
   emailCampaigns: Record<string, number>
   priceDropEmails: Record<string, number>
+  priceDropTexts?: Record<string, number>
   vehicleReengagement: Record<string, number>
   unsubscribes: { sms: number; email: number }
   repOutreach?: {
@@ -73,7 +75,14 @@ interface OutreachCount {
   sent: number
 }
 
+interface StatusChanges {
+  leads: number
+  byStatus: Record<string, number>
+}
+
 const NO_OUTREACH: OutreachCount = { leads: 0, sent: 0 }
+const NO_STATUS_CHANGES: StatusChanges = { leads: 0, byStatus: {} }
+const NO_COUNTS: Record<string, number> = {}
 
 function countLabel(count: number, word: string): string {
   return `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`
@@ -199,6 +208,32 @@ function StatusDonut({
   )
 }
 
+function StatusChangeList({ data, color, emptyMessage }: { data: Record<string, number>; color: string; emptyMessage: string }) {
+  const rows = Object.entries(data)
+    .filter(([, value]) => value > 0)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+
+  if (rows.length === 0) return <EmptyChartState message={emptyMessage} />
+
+  const highest = rows[0][1]
+
+  return (
+    <ul aria-label="Leads moved to each status" className="space-y-2.5">
+      {rows.map(([status, count]) => (
+        <li key={status} title={`${countLabel(count, "lead")} moved to ${status}`} className="min-w-0">
+          <div className="flex items-baseline justify-between gap-3 text-xs">
+            <span className="min-w-0 truncate font-semibold text-foreground">{status}</span>
+            <span className="shrink-0 font-bold text-foreground">{count.toLocaleString("en-US")}</span>
+          </div>
+          <div className="mt-1 h-2 rounded-full bg-muted">
+            <div className="h-2 rounded-full" style={{ width: `${Math.max(4, (count / highest) * 100)}%`, backgroundColor: color }} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export default function CrmReportsPage() {
   const { getToken } = useAuth()
   const theme = useChartTheme()
@@ -309,6 +344,10 @@ export default function CrmReportsPage() {
       const workbook = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(workbook, createDataSheet(XLSX, overview.leads.overTime, trendColumns, "No leads in this range"), "Leads Over Time")
       XLSX.utils.book_append_sheet(workbook, createDataSheet(XLSX, toRows(overview.leads.byStatus), countColumns, "No leads in this range"), "Leads by Status")
+      XLSX.utils.book_append_sheet(workbook, createDataSheet(XLSX, toRows(overview.leads.statusChanges?.byStatus ?? NO_COUNTS), [
+        { label: "Status", width: 32, value: (row: { label: string }) => row.label },
+        { label: "Leads moved", width: 14, value: (row: { count: number }) => row.count, type: "number" as const },
+      ], "No leads were moved to a new status in this range"), "Status Changes")
       XLSX.utils.book_append_sheet(workbook, createDataSheet(XLSX, toRows(overview.leads.bySource), countColumns, "No leads in this range"), "Leads by Source")
       const salesReport = await fetchSalespeople(true).catch(() => null)
       if (salesReport) {
@@ -328,6 +367,7 @@ export default function CrmReportsPage() {
       XLSX.utils.book_append_sheet(workbook, createDataSheet(XLSX, toRows(overview.smsDeliveryStatus), countColumns, "No SMS delivery confirmations"), "SMS Delivery Status")
       XLSX.utils.book_append_sheet(workbook, createDataSheet(XLSX, toRows(overview.emailCampaigns), countColumns, "No email campaign activity"), "Email Campaigns")
       XLSX.utils.book_append_sheet(workbook, createDataSheet(XLSX, toRows(overview.priceDropEmails), countColumns, "No price drop emails"), "Price Drop Emails")
+      XLSX.utils.book_append_sheet(workbook, createDataSheet(XLSX, toRows(overview.priceDropTexts ?? NO_COUNTS), countColumns, "No price drop texts"), "Price Drop Texts")
       XLSX.utils.book_append_sheet(workbook, createDataSheet(XLSX, toRows(overview.vehicleReengagement), countColumns, "No re-engagement activity"), "Vehicle Re-engagement")
       XLSX.utils.book_append_sheet(workbook, createDataSheet(XLSX, [
         { label: "SMS unsubscribes", count: overview.unsubscribes.sms },
@@ -355,6 +395,8 @@ export default function CrmReportsPage() {
   const repTexts = overview?.repOutreach?.texts ?? NO_OUTREACH
   const repEmails = overview?.repOutreach?.emails ?? NO_OUTREACH
   const repCalls = overview?.repOutreach?.calls ?? NO_OUTREACH
+  const statusChanges = overview?.leads.statusChanges ?? NO_STATUS_CHANGES
+  const priceDropTexts = overview?.priceDropTexts ?? NO_COUNTS
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
@@ -477,7 +519,13 @@ export default function CrmReportsPage() {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                 <KpiCard label="Campaign SMS" value={overview.smsCampaigns.sent || 0} icon={<MessageSquare className="size-4" />} tone="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" />
                 <KpiCard label="Campaign Emails" value={overview.emailCampaigns.sent || 0} icon={<Mail className="size-4" />} tone="bg-violet-500/10 text-violet-600 dark:text-violet-400" />
-                <KpiCard label="Price Drops" value={overview.priceDropEmails.sent || 0} icon={<TrendingDown className="size-4" />} tone="bg-rose-500/10 text-rose-600 dark:text-rose-400" />
+                <KpiCard
+                  label="Price Drops"
+                  value={(overview.priceDropEmails.sent || 0) + (priceDropTexts.sent || 0)}
+                  note={`${countLabel(overview.priceDropEmails.sent || 0, "email")}, ${countLabel(priceDropTexts.sent || 0, "text")}`}
+                  icon={<TrendingDown className="size-4" />}
+                  tone="bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                />
                 <KpiCard label="Re-engagement" value={overview.vehicleReengagement.sent || 0} icon={<RefreshCw className="size-4" />} tone="bg-amber-500/10 text-amber-600 dark:text-amber-400" />
                 <KpiCard label="Unsubscribes" value={overview.unsubscribes.sms + overview.unsubscribes.email} icon={<UserX className="size-4" />} tone="bg-slate-500/10 text-slate-600 dark:text-slate-400" />
               </div>
@@ -485,7 +533,7 @@ export default function CrmReportsPage() {
           </div>
 
           <div>
-            <SectionHeader title="Leads Analytics" description="New lead volume, pipeline status, and source mix." />
+            <SectionHeader title="Leads Analytics" description="New lead volume, pipeline status, status changes, and source mix." />
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               <ChartCard title="Leads Over Time" description="New leads created each day in the selected range." className="xl:col-span-2">
                 {overview.leads.overTime.length === 0 || overview.leads.total === 0 ? (
@@ -531,11 +579,18 @@ export default function CrmReportsPage() {
                 )}
               </ChartCard>
 
-              <ChartCard title="Lead Status" description="Where leads currently sit in the pipeline.">
+              <ChartCard title="Lead Status" description="Leads created in this period, by the status each one is in now. Leads created earlier are not counted here.">
                 <StatusDonut data={overview.leads.byStatus} palette={leadStatusPalette} emptyMessage="No leads were created in this period." centerLabel="leads" />
               </ChartCard>
 
-              <ChartCard title="Lead Sources" description="Top 10 acquisition sources for this period.">
+              <ChartCard title="Status Changes" description="Leads moved to each status in this period, including leads created earlier. Booking an appointment counts as a move to Appointment Set. A lead moved to more than one status counts under each one.">
+                {statusChanges.leads > 0 && (
+                  <p className="mb-3 text-xs font-semibold text-muted-foreground">{countLabel(statusChanges.leads, "lead")} changed status</p>
+                )}
+                <StatusChangeList data={statusChanges.byStatus} color={theme.palette[1]} emptyMessage="No leads were moved to a new status in this period." />
+              </ChartCard>
+
+              <ChartCard title="Lead Sources" description="Top 10 acquisition sources for this period." className="xl:col-span-2">
                 {sourceChartData.length === 0 ? (
                   <EmptyChartState message="No leads with a recognized source in this period." />
                 ) : (
@@ -599,12 +654,20 @@ export default function CrmReportsPage() {
 
           <div>
             <SectionHeader title="Price Drop & Re-engagement" description="Automated outreach triggered by inventory changes." />
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
               <ChartCard title="Price Drop Emails" description="Outcome of automated price-drop notifications.">
                 {sum(overview.priceDropEmails) > 0 ? (
                   <StatusDonut data={overview.priceDropEmails} palette={(key, i) => statusColor(key, ["#10b981", "#ef4444", "#64748b"][i % 3])} emptyMessage="No price drop emails in this period." centerLabel="emails" />
                 ) : (
                   <EmptyChartState message="No vehicle price drops triggered an email in this period." />
+                )}
+              </ChartCard>
+
+              <ChartCard title="Price Drop Texts" description="Outcome of price-drop texts, when they are turned on.">
+                {sum(priceDropTexts) > 0 ? (
+                  <StatusDonut data={priceDropTexts} palette={(key, i) => statusColor(key, ["#10b981", "#ef4444", "#64748b"][i % 3])} emptyMessage="No price drop texts in this period." centerLabel="texts" />
+                ) : (
+                  <EmptyChartState message="No vehicle price drops triggered a text in this period." />
                 )}
               </ChartCard>
 

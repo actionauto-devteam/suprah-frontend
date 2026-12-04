@@ -32,7 +32,7 @@ export const LEAD_TYPE_GROUPS: LeadTypeGroup[] = [
     hint: "Leads we sent a price drop, re-engagement text or campaign to.",
     options: [
       { value: "campaign", label: "All campaigns" },
-      { value: "campaign:price_drop", label: "Price drop emails" },
+      { value: "campaign:price_drop", label: "Price drop alerts" },
       { value: "campaign:reengagement", label: "Re-engagement texts" },
       { value: "campaign:sms_campaign", label: "SMS campaigns" },
       { value: "campaign:email_campaign", label: "Email campaigns" },

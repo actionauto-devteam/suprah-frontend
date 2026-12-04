@@ -37,7 +37,7 @@ export const RELATED_TOOLS = [
   { href: "/crm/vehicle-reengagement", label: "Vehicle Re-engagement", description: "Texts to past leads when a matching vehicle arrives." },
   { href: "/crm/ai-tasks", label: "AI Tasks", description: "Handoffs where the AI Agent asked a person to step in." },
   { href: "/crm/campaigns", label: "Campaigns", description: "SMS and email campaigns to selected leads." },
-  { href: "/crm/price-drop-emails", label: "Price Drop Emails", description: "Automatic emails when a vehicle a lead asked about gets cheaper." },
+  { href: "/crm/price-drop-emails", label: "Price Drop Alerts", description: "Automatic emails, and texts when turned on, when a vehicle a lead asked about gets cheaper." },
 ]
 
 export function AiHubOverview({ data, settings, isAdmin, getToken, onModesChange, onOpenDraft, onShowDrafts }: {

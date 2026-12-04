@@ -623,9 +623,9 @@ function AppointmentDashboard() {
     return response.data?.data;
   };
 
-  const handleCancelFromDashboard = async (id: string) => {
+  const handleCancelFromDashboard = async (id: string, options?: { textCustomer?: boolean }) => {
     const h = await getHeaders();
-    await apiClient.post(`/api/crm/calendar/appointments/${id}/cancel`, {}, h);
+    await apiClient.post(`/api/crm/calendar/appointments/${id}/cancel`, { textCustomer: options?.textCustomer === true }, h);
     await refreshAfterEdit();
   };
 

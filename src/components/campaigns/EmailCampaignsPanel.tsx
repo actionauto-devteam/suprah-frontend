@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   ImageUp,
+  Layers,
   Loader2,
   Mail,
   Search,
@@ -29,6 +30,19 @@ import { useAuth, useUser } from "@/providers/AuthProvider"
 import { cn } from "@/lib/utils"
 import { fmtLongDateTimeMDT, parseDatetimeLocalAsMdt } from "@/lib/timezone"
 import { COUNTED_LEAD_STATUS_VALUES } from "@/lib/leadStatus"
+import {
+  CAMPAIGN_BATCH_SIZE,
+  batchConfirmText,
+  batchCountFor,
+  batchPlanText,
+  campaignBatchLine,
+  isBatchedCampaign,
+  isOverCampaignMax,
+  overMaxText,
+  readAudienceCount,
+  repeatedNote,
+  type AudienceCount,
+} from "@/lib/campaign-batches"
 import { MultiSelectFilter } from "@/components/calendar/MultiSelectFilter"
 import {
   EmailRichTextEditor,
@@ -41,7 +55,6 @@ import {
 const STATUS_OPTIONS = COUNTED_LEAD_STATUS_VALUES.map((status) => ({ value: status, label: status }))
 const MAX_BODY_TEXT_LENGTH = 5000
 const MAX_MARKETING_CONTACT_RECIPIENTS = 500
-const MAX_RECIPIENTS = 500
 
 type AudienceSource = "leadStatus" | "marketingContacts"
 
@@ -96,6 +109,9 @@ interface Campaign {
   createdByName: string
   createdAt: string
   completedAt?: string
+  batchCount?: number
+  currentBatch?: number
+  nextBatchAt?: string | null
 }
 
 interface CampaignDetail {
@@ -202,6 +218,11 @@ function CampaignRow({
             <Badge variant="outline" className={cn("shrink-0", statusDisplay.style)}>
               {statusDisplay.label}
             </Badge>
+            {isBatchedCampaign(campaign) && (
+              <Badge variant="outline" className="shrink-0 text-[10px] text-muted-foreground">
+                Daily batches
+              </Badge>
+            )}
           </div>
           <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{campaign.subject}</p>
           <p className="mt-1.5 text-[11px] text-muted-foreground">
@@ -214,13 +235,19 @@ function CampaignRow({
               Scheduled for {fmtLongDateTimeMDT(campaign.scheduledAt)} (Mountain Time)
             </p>
           )}
+          {isBatchedCampaign(campaign) && (
+            <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+              <Layers className="h-3 w-3 shrink-0" />
+              {campaignBatchLine(campaign)}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 items-center justify-between gap-3 sm:flex-col sm:items-end sm:justify-start sm:gap-2">
           <div className="text-left text-xs sm:text-right">
-            <p className="font-semibold">{campaign.sentCount}/{campaign.totalRecipients} sent</p>
-            {campaign.failedCount > 0 && <p className="text-red-600 dark:text-red-400">{campaign.failedCount} failed</p>}
-            {campaign.skippedCount > 0 && <p className="text-muted-foreground">{campaign.skippedCount} skipped</p>}
-            {campaign.uncertainCount > 0 && <p className="text-amber-600 dark:text-amber-400">{campaign.uncertainCount} uncertain</p>}
+            <p className="font-semibold">{campaign.sentCount.toLocaleString("en-US")}/{campaign.totalRecipients.toLocaleString("en-US")} sent</p>
+            {campaign.failedCount > 0 && <p className="text-red-600 dark:text-red-400">{campaign.failedCount.toLocaleString("en-US")} failed</p>}
+            {campaign.skippedCount > 0 && <p className="text-muted-foreground">{campaign.skippedCount.toLocaleString("en-US")} skipped</p>}
+            {campaign.uncertainCount > 0 && <p className="text-amber-600 dark:text-amber-400">{campaign.uncertainCount.toLocaleString("en-US")} uncertain</p>}
           </div>
           <div className="flex gap-1.5">
             {canReschedule && (
@@ -376,7 +403,9 @@ export function EmailCampaignsPanel({ hideHeader = false }: { hideHeader?: boole
   const [signOffText, setSignOffText] = React.useState("")
   const [statuses, setStatuses] = React.useState<string[]>([])
   const [selectAllLeads, setSelectAllLeads] = React.useState(false)
-  const [audienceCount, setAudienceCount] = React.useState<number | null>(null)
+  const [audience, setAudience] = React.useState<AudienceCount | null>(null)
+  const [audienceLoading, setAudienceLoading] = React.useState(true)
+  const audienceCount = audience?.count ?? null
   const [leadPreviewRecipient, setLeadPreviewRecipient] = React.useState<PreviewRecipient | null>(null)
   const [previewChoice, setPreviewChoice] = React.useState("")
   const [previewData, setPreviewData] = React.useState<CampaignPreviewData | null>(null)
@@ -443,6 +472,8 @@ export function EmailCampaignsPanel({ hideHeader = false }: { hideHeader?: boole
 
   React.useEffect(() => {
     let cancelled = false
+    setAudience(null)
+    setAudienceLoading(true)
     const timer = window.setTimeout(async () => {
       try {
         const t = await getToken()
@@ -452,13 +483,15 @@ export function EmailCampaignsPanel({ hideHeader = false }: { hideHeader?: boole
         })
         if (cancelled) return
         const data = res.data?.data || res.data
-        setAudienceCount(typeof data?.count === "number" ? data.count : null)
+        setAudience(readAudienceCount(data))
         setLeadPreviewRecipient(data?.previewRecipient || null)
       } catch {
         if (!cancelled) {
-          setAudienceCount(null)
+          setAudience(null)
           setLeadPreviewRecipient(null)
         }
+      } finally {
+        if (!cancelled) setAudienceLoading(false)
       }
     }, 300)
     return () => {
@@ -675,9 +708,20 @@ export function EmailCampaignsPanel({ hideHeader = false }: { hideHeader?: boole
     (audienceSource === "leadStatus" || selectedContacts.size > 0) &&
     (!scheduleEnabled || Boolean(scheduledAtInput))
 
-  const confirmCount = audienceSource === "marketingContacts" ? selectedContacts.size : audienceCount
+  const confirmCount = audienceSource === "marketingContacts" ? selectedContacts.size : audience?.recipients ?? null
   const confirmNoun = audienceSource === "marketingContacts" ? "contact" : "lead"
-  const overLimit = audienceSource === "leadStatus" && audienceCount !== null && audienceCount > MAX_RECIPIENTS
+  const overLimit = audienceSource === "leadStatus" && isOverCampaignMax(audienceCount)
+  const sendStart = (scheduleEnabled && parseDatetimeLocalAsMdt(scheduledAtInput)) || new Date()
+  const batchPlan = audienceSource === "leadStatus" && audience !== null && !overLimit
+    ? batchPlanText(audience.recipients, sendStart, {
+      sendsPerMinute: audience.sendsPerMinute,
+      repeated: audience.count - audience.recipients,
+      contact: "email",
+    })
+    : ""
+  const batched = audienceSource === "leadStatus" && audience !== null && batchCountFor(audience.recipients) > 1
+  const confirmLabel = confirmCount === null ? `… ${confirmNoun}s` : `${confirmCount.toLocaleString("en-US")} ${confirmNoun}${confirmCount === 1 ? "" : "s"}`
+  const skipped = audienceSource === "leadStatus" && audience !== null ? repeatedNote(audience.count - audience.recipients, "email") : ""
 
   const previewOptions = React.useMemo(() => {
     const options: { value: string; label: string; firstName: string }[] = []
@@ -824,7 +868,7 @@ export function EmailCampaignsPanel({ hideHeader = false }: { hideHeader?: boole
   const handleCancel = (id: string) => {
     void confirm(
       "Cancel this campaign?",
-      "Any recipients who haven't been emailed yet will be skipped. This can't be undone.",
+      "Any recipients who haven't been emailed yet will be skipped, including any batches still waiting. This can't be undone.",
       () => doCancel(id),
       "Cancel campaign",
       "Keep it",
@@ -947,7 +991,7 @@ export function EmailCampaignsPanel({ hideHeader = false }: { hideHeader?: boole
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2">
                       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Users className="h-3.5 w-3.5" />
-                        {audienceCount === null ? "Counting…" : `${audienceCount} lead${audienceCount === 1 ? "" : "s"} with an email address`}
+                        {audienceCount === null ? "Counting…" : `${audienceCount.toLocaleString("en-US")} lead${audienceCount === 1 ? "" : "s"} with an email address`}
                       </p>
                       <Badge
                         variant="outline"
@@ -956,13 +1000,19 @@ export function EmailCampaignsPanel({ hideHeader = false }: { hideHeader?: boole
                           overLimit ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400" : "text-muted-foreground",
                         )}
                       >
-                        Limit {MAX_RECIPIENTS}/send
+                        Up to {CAMPAIGN_BATCH_SIZE} a day
                       </Badge>
                     </div>
-                    {overLimit && (
+                    {overLimit && audienceCount !== null && (
                       <p className="flex items-start gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        This audience has {audienceCount} eligible leads, over the {MAX_RECIPIENTS}-recipient safe sending limit. Narrow your status filter before sending.
+                        {overMaxText(audienceCount)}
+                      </p>
+                    )}
+                    {batchPlan && (
+                      <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                        <Layers className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        {batchPlan}
                       </p>
                     )}
                   </div>
@@ -1260,7 +1310,7 @@ export function EmailCampaignsPanel({ hideHeader = false }: { hideHeader?: boole
               {formError && <p className="text-sm text-red-500">{formError}</p>}
 
               <div className="border-t pt-4">
-                <Button disabled={!canReview} onClick={() => setConfirming(true)}>
+                <Button disabled={!canReview || overLimit || (audienceSource === "leadStatus" && audienceLoading)} onClick={() => setConfirming(true)}>
                   <Send className="mr-2 h-4 w-4" />
                   Review &amp; {scheduleEnabled ? "schedule" : "send"}
                 </Button>
@@ -1383,9 +1433,9 @@ export function EmailCampaignsPanel({ hideHeader = false }: { hideHeader?: boole
           <DialogHeader>
             <DialogTitle>{scheduleEnabled ? "Schedule this campaign?" : "Send this campaign?"}</DialogTitle>
             <DialogDescription>
-              This will email {confirmCount ?? "…"} {confirmNoun}
-              {confirmCount === 1 ? "" : "s"}
-              {scheduleEnabled ? " at the scheduled time." : ". This can't be undone once emails start sending."}
+              {batched && audience !== null
+                ? batchConfirmText(audience.recipients, sendStart, scheduleEnabled, "email", { sendsPerMinute: audience.sendsPerMinute, skipped })
+                : `This will email ${confirmLabel}${skipped ? ` (${skipped} skipped)` : ""}${scheduleEnabled ? " at the scheduled time." : ". This can't be undone once emails start sending."}`}
             </DialogDescription>
           </DialogHeader>
           <div className="rounded-lg border bg-muted/30 p-3 text-xs">
@@ -1398,8 +1448,7 @@ export function EmailCampaignsPanel({ hideHeader = false }: { hideHeader?: boole
             </Button>
             <Button onClick={() => void handleSend()} disabled={sending}>
               {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-              {scheduleEnabled ? "Schedule" : "Send"} for {confirmCount ?? "…"} {confirmNoun}
-              {confirmCount === 1 ? "" : "s"}
+              {scheduleEnabled ? "Schedule" : "Send"} for {confirmLabel}
             </Button>
           </DialogFooter>
         </DialogContent>
