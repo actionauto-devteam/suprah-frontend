@@ -43,11 +43,11 @@ export function Chat({ id, me, drafts, onBack }: { id: string; me: RoomMe; draft
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <div className="flex min-h-14 items-center gap-2 border-b border-border bg-card px-3 py-2">
-        <Button variant="ghost" size="icon-lg" className="shrink-0 md:hidden" onClick={onBack} aria-label="Back to the chats">
+        <Button variant="ghost" size="icon-lg" className="shrink-0 @2xl/room:hidden" onClick={onBack} aria-label="Back to the chats">
           <ArrowLeft aria-hidden />
         </Button>
         {room && <Face name={room.name} team={room.team} />}
-        <h2 className="min-w-0 flex-1 text-base font-semibold [overflow-wrap:anywhere]">{room?.name || "Chat"}</h2>
+        <h2 className="min-w-0 flex-1 text-[17px] font-semibold leading-snug [overflow-wrap:anywhere]">{room?.name || "Chat"}</h2>
         {hasDetails && (
           <Button variant="outline" className="h-11 shrink-0 md:h-9 @2xl:hidden" onClick={() => setShowDetails(!showDetails)}>
             {showDetails ? <MessagesSquare aria-hidden /> : <Info aria-hidden />} {showDetails ? "Chat" : "Visit Details"}
@@ -124,11 +124,11 @@ function Messages<T extends { id: string; at: string }>({ query, empty, scroll, 
         )}
         {messages.map((message, index) => (
           <React.Fragment key={message.id}>
-            {days[index] !== days[index - 1] && <p className="self-center rounded-full border border-border bg-card px-3 py-1 text-[11px] font-medium text-muted-foreground">{days[index]}</p>}
+            {days[index] !== days[index - 1] && <p className="self-center rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">{days[index]}</p>}
             {children(message)}
           </React.Fragment>
         ))}
-        {!messages.length && <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>}
+        {!messages.length && <p className="py-6 text-center text-base text-muted-foreground">{empty}</p>}
       </div>
     </div>
   );
@@ -143,17 +143,17 @@ function Bubble({ mine, name, info, foot, children }: { mine: boolean; name: str
       <div className={cn("flex min-w-0 max-w-[78%] flex-col sm:max-w-[70%]", mine ? "items-end text-right" : "items-start")}>
         <div
           className={cn(
-            "max-w-full whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-left text-sm leading-relaxed shadow-xs [overflow-wrap:anywhere]",
-            mine ? "rounded-br-md bg-gradient-to-br from-emerald-600 to-emerald-500 text-white dark:from-emerald-500 dark:to-cyan-600" : "rounded-bl-md border border-border bg-card",
+            "max-w-full whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-left text-base leading-relaxed shadow-xs [overflow-wrap:anywhere]",
+            mine ? "rounded-br-md bg-gradient-to-br from-emerald-700 to-emerald-800 text-white" : "rounded-bl-md border border-border bg-card",
           )}
         >
           {children}
         </div>
-        <p className="mt-1 text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{info}</p>
+        <p className="mt-1 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{info}</p>
         {foot}
       </div>
       {mine && name && (
-        <span aria-hidden className="flex size-9 shrink-0 select-none items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-cyan-500 text-xs font-bold text-white">
+        <span aria-hidden className="flex size-9 shrink-0 select-none items-center justify-center rounded-full bg-gradient-to-br from-emerald-700 to-emerald-800 text-xs font-bold text-white">
           {getInitials(first, rest.at(-1))}
         </span>
       )}
@@ -203,7 +203,7 @@ function TeamMessages({ room, me, drafts }: { room: RoomDetails; me: RoomMe; dra
               info={error ? "Not sent" : sending ? "Sending" : `${message.author.name} · ${fmtShortDateTimeMDT(message.at)}`}
               foot={
                 error && (
-                  <div role="alert" className="mt-1 text-xs text-destructive">
+                  <div role="alert" className="mt-1 text-sm text-destructive">
                     <p>{userErrorMessage(error, "send your message")}</p>
                     <Button variant="outline" className="mt-1 h-11 text-foreground md:h-8" onClick={() => send(sending.message)}>
                       Try Again
@@ -264,10 +264,10 @@ function Update({ message }: { message: RoomMessage }) {
     <div className="mx-auto flex w-full max-w-2xl items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-amber-900 [overflow-wrap:anywhere] dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-100">
       <ClipboardList className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-500" aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="text-[11px] text-amber-700 dark:text-amber-400">
-          <span className="font-semibold uppercase tracking-wide dark:text-amber-300">{subject ? UPDATES[subject.type] : "Update"}</span> · {fmtShortDateTimeMDT(message.at)}
+        <p className="text-[13px] text-amber-800 dark:text-amber-300">
+          <span className="font-semibold uppercase tracking-wide">{subject ? UPDATES[subject.type] : "Update"}</span> · {fmtShortDateTimeMDT(message.at)}
         </p>
-        <p className="mt-1 text-[13px] leading-relaxed">
+        <p className="mt-0.5 text-[15px] leading-relaxed">
           {message.body}
           {subject && ": "}
           {subject?.type === "deal" ? (
@@ -278,7 +278,7 @@ function Update({ message }: { message: RoomMessage }) {
             subject && subjectText(subject)
           )}
         </p>
-        <p className="mt-1 text-[11px] font-medium uppercase tracking-wide text-amber-700 dark:text-amber-400">Only visible to your team</p>
+        <p className="mt-1 text-xs font-medium text-amber-800 dark:text-amber-300">Only visible to your team</p>
       </div>
     </div>
   );
@@ -287,10 +287,10 @@ function Update({ message }: { message: RoomMessage }) {
 /** What a message is about. */
 function About({ subject, mine }: { subject: RoomSubject; mine: boolean }) {
   const Icon = SUBJECT_ICONS[subject.type];
-  const className = cn("mb-1 flex items-start gap-1 text-xs font-medium", !mine && "text-muted-foreground");
+  const className = cn("mb-1 flex items-start gap-1.5 text-sm font-medium", !mine && "text-muted-foreground");
   const content = (
     <>
-      <Icon className="mt-px size-3.5 shrink-0" aria-hidden /> {subjectText(subject)}
+      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden /> {subjectText(subject)}
     </>
   );
   return subject.type === "deal" ? (
@@ -306,7 +306,7 @@ function CustomerMessages({ room }: { room: RoomDetails }) {
   const query = useMessages<CustomerMessage>(room.id, "customer-messages");
   return (
     <>
-      {query.data?.pages.some((page) => page.incomplete) && <p role="status" className="px-3 pt-2 text-xs text-amber-700 dark:text-amber-400">Some messages couldn&apos;t load. Open the customer in the CRM to see them all.</p>}
+      {query.data?.pages.some((page) => page.incomplete) && <p role="status" className="px-3 pt-2 text-sm text-amber-700 dark:text-amber-400">Some messages couldn&apos;t load. Open the customer in the CRM to see them all.</p>}
       <Messages query={query} empty="No texts or emails with this customer yet.">
         {(message) => (
           <Bubble

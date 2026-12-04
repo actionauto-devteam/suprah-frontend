@@ -108,7 +108,7 @@ export function MessageBox({ room, me, drafts, onSend }: { room: RoomDetails; me
                 event.preventDefault();
                 mention(person);
               }}
-              className={cn("flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-sm hover:bg-muted md:min-h-9", index === active && "bg-muted")}
+              className={cn("flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-base hover:bg-muted md:min-h-9", index === active && "bg-muted")}
             >
               <AtSign className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
               <span className="min-w-0 [overflow-wrap:anywhere]">{person.name}</span>
@@ -133,13 +133,13 @@ export function MessageBox({ room, me, drafts, onSend }: { room: RoomDetails; me
           aria-autocomplete="list"
           aria-controls={matches.length ? listId : undefined}
           aria-activedescendant={matches.length ? `${listId}-${active}` : undefined}
-          className="max-h-40 min-h-11 resize-none border-0 bg-transparent py-3 shadow-none focus-visible:ring-0 dark:bg-transparent"
+          className="max-h-40 min-h-11 resize-none border-0 bg-transparent px-4 py-3 text-base shadow-none md:text-base focus-visible:ring-0 dark:bg-transparent"
         />
         {files.length > 0 && (
           <div className="space-y-1 px-3 pb-2">
             <ul aria-label="Files to send" className="max-h-40 space-y-1 overflow-y-auto [scrollbar-width:thin]">
               {files.map((file) => (
-                <li key={file.url} className="flex items-center gap-2 rounded-lg border border-border py-1 pl-1.5 text-xs">
+                <li key={file.url} className="flex items-center gap-2 rounded-lg border border-border py-1 pl-1.5 text-sm">
                   {file.mimeType.startsWith("image/") ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={file.url} alt="" className="size-9 shrink-0 rounded object-cover" />
@@ -164,7 +164,7 @@ export function MessageBox({ room, me, drafts, onSend }: { room: RoomDetails; me
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-muted-foreground">{FILE_LIMIT}</p>
+            <p className="text-[13px] text-muted-foreground">{FILE_LIMIT}</p>
           </div>
         )}
         <div className="flex items-center gap-2 border-t border-border p-1.5">
@@ -180,10 +180,10 @@ export function MessageBox({ room, me, drafts, onSend }: { room: RoomDetails; me
             }}
           />
           {room.subjects.length > 0 && (
-            <div className="flex min-w-0 items-center gap-2 pl-1.5 text-xs text-muted-foreground">
+            <div className="flex min-w-0 items-center gap-2 pl-2.5 text-sm text-muted-foreground">
               <span id={`${listId}-about`} className="shrink-0">About</span>
               <Select value={subject ? about : GENERAL} onValueChange={setAbout}>
-                <SelectTrigger aria-labelledby={`${listId}-about`} className="h-auto! min-h-11 min-w-0 whitespace-normal border-border py-1 text-left text-xs shadow-none *:data-[slot=select-value]:line-clamp-none md:min-h-9">
+                <SelectTrigger aria-labelledby={`${listId}-about`} className="h-auto! min-h-11 min-w-0 whitespace-normal border-border px-2.5 py-1 text-left text-sm shadow-none *:data-[slot=select-value]:line-clamp-none md:min-h-9">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="max-w-[calc(100vw-2rem)]">
@@ -200,7 +200,7 @@ export function MessageBox({ room, me, drafts, onSend }: { room: RoomDetails; me
           <Button type="button" variant="ghost" className="ml-auto size-11 shrink-0 text-muted-foreground md:size-9" onClick={() => picker.current?.click()} title={FILE_LIMIT} aria-label={`Add pictures, videos or files. ${FILE_LIMIT}.`}>
             <Paperclip aria-hidden />
           </Button>
-          <Button type="submit" className="h-11 shrink-0 bg-gradient-to-r from-emerald-600 to-emerald-500 text-white! hover:brightness-110 disabled:opacity-60 md:h-9 dark:from-emerald-500 dark:to-cyan-600" disabled={empty}>
+          <Button type="submit" className="h-11 shrink-0 bg-emerald-700 text-white! hover:bg-emerald-800 disabled:opacity-60 md:h-9" disabled={empty}>
             <Send aria-hidden /> Send
           </Button>
         </div>

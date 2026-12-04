@@ -28,8 +28,8 @@ export function PrepStatus({ prep, vehicle, canConfirm }: { prep: RoomPrep; vehi
 
   if (prep.status === "ready") {
     return (
-      <p className="flex items-start gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-        <CheckCircle2 className="mt-px size-3.5 shrink-0" aria-hidden />
+      <p className="flex items-start gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+        <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden />
         <span>
           Ready for appointment
           {prep.readyAt && <span className="block font-normal text-muted-foreground">{[prep.readyBy, fmtShortDateTimeMDT(prep.readyAt)].filter(Boolean).join(", ")}</span>}
@@ -39,8 +39,8 @@ export function PrepStatus({ prep, vehicle, canConfirm }: { prep: RoomPrep; vehi
   }
   return (
     <div className="space-y-2">
-      <p className="flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
-        <Wrench className="size-3.5 shrink-0" aria-hidden /> Needs prep
+      <p className="flex items-center gap-1.5 text-sm font-medium text-amber-700 dark:text-amber-400">
+        <Wrench className="size-4 shrink-0" aria-hidden /> Needs prep
       </p>
       {canConfirm && (
         <Button

@@ -26,13 +26,13 @@ export function ChatList({ me, openId, onOpen }: { me: RoomMe; openId: string | 
   return (
     <Tabs defaultValue={me.features.join() === "lot" ? "prep" : "chats"} className="h-full min-h-0 gap-0">
       <div className="space-y-2 border-b border-border p-3">
-        <h1 className="text-sm font-semibold uppercase tracking-[0.08em]">One Room</h1>
+        <h1 className="text-[17px] font-semibold">One Room</h1>
         <RoomTabsList label="One Room lists">
           <RoomTab value="chats" icon={MessagesSquare}>Chats</RoomTab>
           <RoomTab value="prep" icon={Car}>
             Vehicle Prep
             {toPrep > 0 && (
-              <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 text-black">
+              <span className="ml-1.5 inline-block rounded-full bg-amber-500 px-1.5 text-black">
                 {toPrep}
                 <span className="sr-only"> to prepare</span>
               </span>
@@ -49,15 +49,15 @@ export function ChatList({ me, openId, onOpen }: { me: RoomMe; openId: string | 
         ) : !prep.data ? (
           <Problem message={userErrorMessage(prep.error, "load the vehicles to prepare")} onRetry={() => void prep.refetch()} />
         ) : !prep.data.length ? (
-          <p className="p-4 text-sm text-muted-foreground">No vehicles to prepare. They show here when an appointment is booked with a vehicle.</p>
+          <p className="p-4 text-[15px] text-muted-foreground">No vehicles to prepare. They show here when an appointment is booked with a vehicle.</p>
         ) : (
           <ul className="space-y-2">
             {prep.data.map((item) => (
               <li key={item.id} className="rounded-lg border border-border bg-card p-3">
                 <button type="button" onClick={() => onOpen(item.threadId)} className="block w-full text-left focus-visible:outline-2 focus-visible:outline-ring">
-                  <span className="block text-sm font-semibold [overflow-wrap:anywhere]">{item.vehicle}</span>
-                  <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{[item.stock && `Stock ${item.stock}`, item.customer].filter(Boolean).join(" · ")}</span>
-                  <span className="mt-1 block text-xs font-medium">{visitTime(item.appointmentAt)}</span>
+                  <span className="block text-base font-semibold leading-snug [overflow-wrap:anywhere]">{item.vehicle}</span>
+                  <span className="mt-0.5 block text-sm text-muted-foreground [overflow-wrap:anywhere]">{[item.stock && `Stock ${item.stock}`, item.customer].filter(Boolean).join(" · ")}</span>
+                  <span className="mt-1 block text-sm font-medium">{visitTime(item.appointmentAt)}</span>
                 </button>
                 <div className="mt-2">
                   <PrepStatus prep={item} vehicle={item.vehicle} canConfirm={me.features.includes("lot")} />
@@ -94,7 +94,7 @@ function Chats({ openId, onOpen }: { openId: string | null; onOpen: Open }) {
     <>
       <div className="relative p-2 pb-0">
         <Search className="pointer-events-none absolute left-5 top-1/2 mt-1 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <Input type="search" value={text} onChange={(event) => setText(event.target.value)} placeholder="Search customers" aria-label="Search customers" className="h-11 rounded-xl border-border bg-card pl-9 text-base shadow-none md:h-9 md:text-sm dark:bg-card" />
+        <Input type="search" value={text} onChange={(event) => setText(event.target.value)} placeholder="Search customers" aria-label="Search customers" className="h-11 rounded-2xl border-border bg-card pl-9 text-base shadow-none md:text-[15px] dark:bg-card" />
       </div>
       <div className={SCROLL} aria-busy={list.isPlaceholderData}>
         {list.isPending ? (
@@ -108,7 +108,7 @@ function Chats({ openId, onOpen }: { openId: string | null; onOpen: Open }) {
                 <Row open={first.team.id === openId} unread={first.team.unread} onClick={() => onOpen(first.team.id)} name={first.team.name} team>
                   Everyone in One Room
                 </Row>
-                <h2 className="mt-2 border-t border-border px-3 pb-1 pt-3 text-xs font-semibold text-muted-foreground">Customers</h2>
+                <h2 className="mt-2 border-t border-border px-3 pb-1.5 pt-3 text-sm font-semibold text-muted-foreground">Customers</h2>
               </>
             )}
             {threads.map((thread) => (
@@ -123,14 +123,14 @@ function Chats({ openId, onOpen }: { openId: string | null; onOpen: Open }) {
             )}
             {first.customers.length > 0 && (
               <>
-                <h2 className="px-3 pb-1 pt-4 text-xs font-semibold text-muted-foreground">Start a new chat about</h2>
+                <h2 className="px-3 pb-1.5 pt-4 text-sm font-semibold text-muted-foreground">Start a new chat about</h2>
                 {first.customers.map((customer) => (
                   <Row key={customer.leadId} onClick={() => onOpen(customer.leadId, "lead")} name={customer.name} />
                 ))}
               </>
             )}
             {!threads.length && !first.customers.length && (
-              <p className="p-4 text-sm text-muted-foreground">
+              <p className="p-4 text-[15px] text-muted-foreground">
                 {search ? `No customer matches “${search}”. Check the spelling, or search by last name.` : "No customer chats yet. A chat opens here when an appointment is booked."}
               </p>
             )}
@@ -141,7 +141,7 @@ function Chats({ openId, onOpen }: { openId: string | null; onOpen: Open }) {
   );
 }
 
-const BADGE = "rounded border px-1.5 text-[11px] font-bold uppercase tracking-wide";
+const BADGE = "rounded-md border px-1.5 text-[13px] font-semibold";
 
 function ThreadFacts({ thread }: { thread: RoomThread }) {
   if (!thread.nextVisit && !thread.prep) return null;
@@ -179,8 +179,8 @@ function Row({ name, team, open, unread, onClick, children }: { name: string; te
         )}
       </span>
       <span className="min-w-0 flex-1">
-        <span className={cn("block text-sm [overflow-wrap:anywhere]", unread ? "font-bold" : "font-medium")}>{name}</span>
-        {children && <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">{children}</span>}
+        <span className={cn("block text-base leading-snug [overflow-wrap:anywhere] md:text-[17px]", unread ? "font-bold" : "font-semibold")}>{name}</span>
+        {children && <span className={cn("mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm", unread ? "font-semibold" : "text-muted-foreground")}>{children}</span>}
       </span>
     </button>
   );

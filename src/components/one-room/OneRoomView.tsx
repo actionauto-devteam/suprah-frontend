@@ -25,7 +25,7 @@ export function OneRoomView() {
   const access = useOneRoomAccess();
   const { theme } = useTheme();
   useRoomUpdates();
-  // The same font and colors as the CRM's leads.
+  // The same font and colors as the CRM's leads, with Suprah Space's text sizes.
   React.useEffect(injectSS4Styles, []);
   // Unsent messages stay while you look at other chats.
   const [drafts] = React.useState(() => new Map<string, Draft>());
@@ -67,11 +67,11 @@ export function OneRoomView() {
   const me = access.data!;
 
   return (
-    <div data-theme={theme} className="ss4 flex h-full min-h-0 [--muted-foreground:var(--text-tertiary)] dark:[--background:#0a1410] dark:[--border:#34d39926] dark:[--card:#0f1f19] dark:[--muted:#34d3991a]">
-      <div className={cn("flex w-full min-w-0 flex-col border-r border-border bg-white dark:bg-[#0a1410] md:w-72 md:shrink-0 xl:w-80", threadId && "max-md:hidden")}>
+    <div data-theme={theme} className="ss4 @container/room flex h-full min-h-0 [--muted-foreground:var(--text-secondary)] dark:[--background:#0a1410] dark:[--border:#34d39926] dark:[--card:#0f1f19] dark:[--muted:#34d3991a]">
+      <div className={cn("flex w-full min-w-0 flex-col border-r border-border bg-white dark:bg-[#0a1410] @2xl/room:w-72 @2xl/room:shrink-0 @5xl/room:w-80", threadId && "@max-2xl/room:hidden")}>
         <ChatList me={me} openId={threadId} onOpen={openChat} />
       </div>
-      <div className={cn("relative min-w-0 flex-1", !threadId && "max-md:hidden")}>
+      <div className={cn("relative min-w-0 flex-1", !threadId && "@max-2xl/room:hidden")}>
         {threadId ? (
           <Chat key={threadId} id={threadId} me={me} drafts={drafts} onBack={() => openChat(null)} />
         ) : leadId || customerId ? (
@@ -79,16 +79,16 @@ export function OneRoomView() {
         ) : (
           <div className="h-full overflow-y-auto p-6">
             <div className="mx-auto max-w-2xl py-6">
-              <h2 className="text-xl font-semibold">Every team, one conversation</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Choose a chat to see the customer&apos;s visit, vehicle and deal, and talk with your team.</p>
+              <h2 className="text-2xl font-semibold">Every team, one conversation</h2>
+              <p className="mt-1 text-base text-muted-foreground">Choose a chat to see the customer&apos;s visit, vehicle and deal, and talk with your team.</p>
               <ol className="mt-6 grid gap-3 lg:grid-cols-2">
                 {STEPS.map(({ icon: Icon, title, text }, index) => (
                   <li key={title} className="rounded-xl border border-border bg-card p-4">
-                    <span className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                    <span className="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
                       <Icon className="size-4" aria-hidden /> Step {index + 1}
                     </span>
-                    <p className="mt-2 text-sm font-semibold">{title}</p>
-                    <p className="mt-1 text-sm text-muted-foreground">{text}</p>
+                    <p className="mt-2 text-base font-semibold">{title}</p>
+                    <p className="mt-1 text-[15px] text-muted-foreground">{text}</p>
                   </li>
                 ))}
               </ol>
@@ -102,7 +102,7 @@ export function OneRoomView() {
 
 function Waiting() {
   return (
-    <p role="status" className="flex h-full items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+    <p role="status" className="flex h-full items-center justify-center gap-2 p-6 text-base text-muted-foreground">
       <Loader2 className="size-4 animate-spin" aria-hidden /> Opening One Room…
     </p>
   );
