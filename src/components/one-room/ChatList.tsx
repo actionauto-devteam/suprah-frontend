@@ -2,16 +2,17 @@
 
 import * as React from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { CalendarDays, Loader2, Search, Users } from "lucide-react";
+import { CalendarDays, Car, Loader2, MessagesSquare, Search, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { roomRequest, useRoomKey, visitTime, type RoomMe, type RoomPrepItem, type RoomThread, type RoomThreads } from "@/lib/one-room";
 import { userErrorMessage } from "@/lib/user-error";
 import { cn } from "@/lib/utils";
 import { PrepStatus } from "./PrepStatus";
 import { Problem } from "./Problem";
+import { RoomTab, RoomTabsList } from "./RoomTabs";
 
 type Open = (id: string, kind?: "thread" | "lead") => void;
 
@@ -26,18 +27,18 @@ export function ChatList({ me, openId, onOpen }: { me: RoomMe; openId: string | 
     <Tabs defaultValue={me.features.join() === "lot" ? "prep" : "chats"} className="h-full min-h-0 gap-0">
       <div className="space-y-2 border-b border-border p-3">
         <h1 className="text-lg font-semibold">One Room</h1>
-        <TabsList className="h-11 w-full md:h-9">
-          <TabsTrigger value="chats">Chats</TabsTrigger>
-          <TabsTrigger value="prep">
+        <RoomTabsList label="One Room lists">
+          <RoomTab value="chats" icon={MessagesSquare}>Chats</RoomTab>
+          <RoomTab value="prep" icon={Car}>
             Vehicle Prep
             {toPrep > 0 && (
-              <span className="rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold text-black">
+              <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 text-black">
                 {toPrep}
                 <span className="sr-only"> to prepare</span>
               </span>
             )}
-          </TabsTrigger>
-        </TabsList>
+          </RoomTab>
+        </RoomTabsList>
       </div>
       <TabsContent value="chats" className="flex min-h-0 flex-col">
         <Chats openId={openId} onOpen={onOpen} />

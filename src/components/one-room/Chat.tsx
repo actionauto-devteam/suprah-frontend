@@ -3,16 +3,17 @@
 import * as React from "react";
 import Link from "next/link";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CalendarDays, Car, Handshake, Info, Loader2, MessagesSquare, Truck } from "lucide-react";
+import { ArrowLeft, CalendarDays, Car, Handshake, Info, Loader2, Mail, MessagesSquare, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { roomRequest, splitMentions, subjectText, useRoomKey, type CustomerMessage, type RoomDetails, type RoomMe, type RoomMessage, type RoomSubject } from "@/lib/one-room";
 import { fmtShortDateTimeMDT } from "@/lib/timezone";
 import { userErrorMessage } from "@/lib/user-error";
 import { cn } from "@/lib/utils";
 import { MessageBox } from "./MessageBox";
 import { Problem } from "./Problem";
+import { RoomTab, RoomTabsList } from "./RoomTabs";
 import { VisitDetails } from "./VisitDetails";
 
 const SUBJECT_ICONS = { appointment: CalendarDays, vehicle: Car, transfer: Truck, deal: Handshake };
@@ -58,10 +59,10 @@ export function Chat({ id, me, drafts, onBack }: { id: string; me: RoomMe; draft
             {room.canReadCustomerMessages ? (
               <Tabs defaultValue="team" className="min-h-0 flex-1 gap-0">
                 <div className="px-3 pt-2">
-                  <TabsList className="h-auto min-h-11 w-full md:min-h-9">
-                    <TabsTrigger value="team" className="min-h-9 whitespace-normal md:min-h-7">Team Chat</TabsTrigger>
-                    <TabsTrigger value="customer" className="min-h-9 whitespace-normal md:min-h-7">Customer Texts &amp; Emails</TabsTrigger>
-                  </TabsList>
+                  <RoomTabsList label="Messages to show">
+                    <RoomTab value="team" icon={MessagesSquare}>Team Chat</RoomTab>
+                    <RoomTab value="customer" icon={Mail}>Customer Texts &amp; Emails</RoomTab>
+                  </RoomTabsList>
                 </div>
                 <TabsContent value="team" className="flex min-h-0 flex-col">
                   <TeamMessages room={room} me={me} drafts={drafts} />
