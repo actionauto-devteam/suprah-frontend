@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useMutationState, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { keepPreviousData, useMutationState, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { toFormData } from "axios";
 import type { Socket } from "socket.io-client";
 import { apiClient } from "@/lib/api-client";
@@ -24,11 +24,14 @@ export type OneRoomFeature = (typeof ONE_ROOM_FEATURES)[number]["key"];
 
 export interface RoomMe { id: string | null; features: OneRoomFeature[]; open: boolean }
 export interface RoomPerson { id: string; name: string }
-export interface RoomThread { id: string; name: string; unread: boolean; lastActivityAt: string; nextVisit: string | null; prep: "needed" | "ready" | null }
+export interface RoomThread { id: string; name: string; unread: boolean; closed: boolean; nextVisit: string | null; prep: "needed" | "ready" | null }
 export interface RoomThreads {
   team: { id: string; name: string; unread: boolean };
   threads: RoomThread[];
-  more: boolean;
+  page: number;
+  pages: number;
+  total: number;
+  perPage: number;
   /** Customers found by the search who don't have a chat yet. */
   customers: { leadId: string; name: string }[];
 }
@@ -44,6 +47,8 @@ export interface RoomDetails {
   name: string;
   team: boolean;
   leadId: string | null;
+  /** The lead's status when it's closed in the CRM. The chat is then locked. */
+  closed: string | null;
   canReadCustomerMessages: boolean;
   suggestedCar: RoomCar | null;
   visits: RoomVisit[];
@@ -61,6 +66,13 @@ export interface NewMessage extends RoomMessage { attachments: NewFile[]; mentio
 export interface Draft { body: string; files: NewFile[] }
 export interface CustomerMessage { id: string; channel: string; fromCustomer: boolean; author: string; subject: string | null; body: string; at: string; status: string | null }
 export interface RoomPrepItem extends RoomPrep { appointmentAt: string; vehicle: string; stock: string | null; threadId: string; customer: string }
+
+/** What needs this person. `count` is how many chats have something new. */
+export interface RoomAttention {
+  mentions: { messageId: string; threadId: string; name: string; by: string | null; text: string; at: string; isNew: boolean }[];
+  customers: { threadId: string; name: string; at: string; isNew: boolean }[];
+  count: number;
+}
 
 export async function roomRequest<T>(path: string, method: "get" | "post" | "put" = "get", body?: object): Promise<T> {
   const url = `/api/crm/one-room${path}`;
@@ -87,6 +99,22 @@ export function useOneRoomAccess(enabled = true) {
     staleTime: 0,
     retry: 1,
   });
+}
+
+/** Also loads again when someone comes back to the page: a lead may have been closed in the CRM. */
+export const LIVE = { staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 60_000 } as const;
+
+export function useRoomThreads(filters: Record<string, string> = {}) {
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString();
+  return useQuery({ queryKey: useRoomKey("threads", query), queryFn: () => roomRequest<RoomThreads>(`/threads?${query}`), placeholderData: keepPreviousData, ...LIVE });
+}
+
+export function useRoomPrep() {
+  return useQuery({ queryKey: useRoomKey("prep"), queryFn: () => roomRequest<RoomPrepItem[]>("/prep"), ...LIVE });
+}
+
+export function useRoomAttention() {
+  return useQuery({ queryKey: useRoomKey("attention"), queryFn: () => roomRequest<RoomAttention>("/attention"), ...LIVE });
 }
 
 /** Live updates arrive without content, so each page reads only what its person may see. */
@@ -143,6 +171,7 @@ export function useSending(roomId: string) {
   const queryClient = useQueryClient();
   const sending = queryClient.getMutationCache();
   const messagesKey = useRoomKey("messages", roomId);
+  const chatKey = useRoomKey("thread");
   const mutationKey = useRoomKey("sending", roomId);
 
   /** Still being sent, or not sent because of an error. */
@@ -183,6 +212,8 @@ export function useSending(roomId: string) {
           });
           void queryClient.invalidateQueries({ queryKey: messagesKey });
         },
+        // The chat may have just been locked.
+        onError: () => void queryClient.invalidateQueries({ queryKey: chatKey }),
       })
       .execute(message)
       .catch(() => undefined); // It stays in the chat as not sent.

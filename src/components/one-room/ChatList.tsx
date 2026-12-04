@@ -1,32 +1,33 @@
 "use client";
 
 import * as React from "react";
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { CalendarDays, Car, Loader2, MessagesSquare, Search } from "lucide-react";
+import { CalendarDays, Car, ChevronDown, ChevronLeft, ChevronRight, MessagesSquare, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import { roomRequest, useRoomKey, visitTime, type RoomMe, type RoomPrepItem, type RoomThread, type RoomThreads } from "@/lib/one-room";
+import { useRoomPrep, useRoomThreads, visitTime, type RoomMe, type RoomThread, type RoomThreads } from "@/lib/one-room";
 import { userErrorMessage } from "@/lib/user-error";
 import { cn } from "@/lib/utils";
 import { Face } from "./Face";
+import { LeadState } from "./LeadState";
 import { PrepStatus } from "./PrepStatus";
 import { Problem } from "./Problem";
 import { RoomTab, RoomTabsList } from "./RoomTabs";
 
 type Open = (id: string, kind?: "thread" | "lead") => void;
 
-const SCROLL = "min-h-0 flex-1 overflow-y-auto p-2 max-md:pb-14 [scrollbar-width:thin]";
+const SCROLL = "min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-2 [scrollbar-width:thin]";
+/** Clear of the buttons above the phone menu, like the CRM's leads. */
+const ABOVE_MENU = "max-md:pb-[calc(var(--mobile-bottom-nav-offset,0px)-3.75rem)]";
 
-export function ChatList({ me, openId, onOpen }: { me: RoomMe; openId: string | null; onOpen: Open }) {
-  const prep = useQuery({ queryKey: useRoomKey("prep"), queryFn: () => roomRequest<RoomPrepItem[]>("/prep"), refetchInterval: 60_000 });
+export function ChatList({ me, list, onList, location, openId, onOpen }: { me: RoomMe; list: string; onList: (list: string) => void; location: string | null; openId: string | null; onOpen: Open }) {
+  const prep = useRoomPrep();
   const toPrep = prep.data?.filter((item) => item.status === "needed").length || 0;
 
   return (
-    <Tabs defaultValue={me.features.join() === "lot" ? "prep" : "chats"} className="h-full min-h-0 gap-0">
-      <div className="space-y-2 border-b border-border p-3">
-        <h1 className="text-[17px] font-semibold">One Room</h1>
+    <Tabs value={list} onValueChange={onList} className="h-full min-h-0 gap-0">
+      <div className="p-3 pb-0">
         <RoomTabsList label="One Room lists">
           <RoomTab value="chats" icon={MessagesSquare}>Chats</RoomTab>
           <RoomTab value="prep" icon={Car}>
@@ -41,9 +42,9 @@ export function ChatList({ me, openId, onOpen }: { me: RoomMe; openId: string | 
         </RoomTabsList>
       </div>
       <TabsContent value="chats" className="flex min-h-0 flex-col">
-        <Chats openId={openId} onOpen={onOpen} />
+        <Chats location={location} openId={openId} onOpen={onOpen} />
       </TabsContent>
-      <TabsContent value="prep" className={SCROLL}>
+      <TabsContent value="prep" className={cn(SCROLL, ABOVE_MENU)}>
         {prep.isPending ? (
           <Loading />
         ) : !prep.data ? (
@@ -71,7 +72,7 @@ export function ChatList({ me, openId, onOpen }: { me: RoomMe; openId: string | 
   );
 }
 
-function Chats({ openId, onOpen }: { openId: string | null; onOpen: Open }) {
+function Chats({ location, openId, onOpen }: { location: string | null; openId: string | null; onOpen: Open }) {
   const [text, setText] = React.useState("");
   const [search, setSearch] = React.useState("");
   React.useEffect(() => {
@@ -79,33 +80,52 @@ function Chats({ openId, onOpen }: { openId: string | null; onOpen: Open }) {
     return () => window.clearTimeout(timer);
   }, [text]);
 
-  const list = useInfiniteQuery({
-    queryKey: useRoomKey("threads", search),
-    queryFn: ({ pageParam }) => roomRequest<RoomThreads>(`/threads?${new URLSearchParams({ search, before: pageParam })}`),
-    initialPageParam: "",
-    getNextPageParam: (page) => (page.more ? page.threads.at(-1)?.lastActivityAt : undefined),
-    placeholderData: keepPreviousData,
-    refetchInterval: 60_000,
-  });
-  const [first] = list.data?.pages || [];
-  const threads = list.data?.pages.flatMap((page) => page.threads) || [];
+  const [status, setStatus] = React.useState("");
+  const filters = { search, status, location: location || "" };
+  const [page, setPage] = React.useState(1);
+  // A new search or filter starts at its first page.
+  const filtered = Object.values(filters).join("|");
+  const [lastFiltered, setLastFiltered] = React.useState(filtered);
+  if (filtered !== lastFiltered) {
+    setLastFiltered(filtered);
+    setPage(1);
+  }
+  const list = useRoomThreads({ ...filters, page: page > 1 ? String(page) : "" });
+  const data = list.data;
+  const threads = data?.threads || [];
 
   return (
     <>
-      <div className="relative p-2 pb-0">
-        <Search className="pointer-events-none absolute left-5 top-1/2 mt-1 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <Input type="search" value={text} onChange={(event) => setText(event.target.value)} placeholder="Search customers" aria-label="Search customers" className="h-11 rounded-2xl border-border bg-card pl-9 text-base shadow-none md:text-[15px] dark:bg-card" />
+      <div className="flex gap-2 border-b border-border p-3 @2xl/room:flex-col">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input type="search" value={text} onChange={(event) => setText(event.target.value)} placeholder="Search" aria-label="Search customers" className="h-11 rounded-lg border-(--input-border) bg-(--input-bg) pl-9 text-base shadow-none md:h-10 md:text-[15px] dark:bg-(--input-bg)" />
+        </div>
+        <div className="relative shrink-0">
+          <select
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+            aria-label="Show open or closed leads"
+            className="h-11 w-full appearance-none rounded-lg border border-(--input-border) bg-(--input-bg) pl-3 pr-8 text-base font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-10 md:text-[15px]"
+          >
+            <option value="">All leads</option>
+            <option value="open">Open leads</option>
+            <option value="closed">Closed leads</option>
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        </div>
       </div>
-      <div className={SCROLL} aria-busy={list.isPlaceholderData}>
+      {/* Each page starts at the top. */}
+      <div key={data?.page} className={SCROLL} aria-busy={list.isPlaceholderData}>
         {list.isPending ? (
           <Loading />
-        ) : !first ? (
+        ) : !data ? (
           <Problem message={userErrorMessage(list.error, "load the chats")} onRetry={() => void list.refetch()} />
         ) : (
           <>
             {!search && (
               <>
-                <Row open={first.team.id === openId} unread={first.team.unread} onClick={() => onOpen(first.team.id)} name={first.team.name} team>
+                <Row open={data.team.id === openId} unread={data.team.unread} onClick={() => onOpen(data.team.id)} name={data.team.name} team>
                   Everyone in One Room
                 </Row>
                 <h2 className="mt-2 border-t border-border px-3 pb-1.5 pt-3 text-sm font-semibold text-muted-foreground">Customers</h2>
@@ -116,37 +136,57 @@ function Chats({ openId, onOpen }: { openId: string | null; onOpen: Open }) {
                 <ThreadFacts thread={thread} />
               </Row>
             ))}
-            {list.hasNextPage && (
-              <Button variant="ghost" className="mt-1 h-11 w-full md:h-9" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
-                {list.isFetchingNextPage && <Loader2 className="animate-spin" aria-hidden />} Show more
-              </Button>
-            )}
-            {first.customers.length > 0 && (
+            {data.customers.length > 0 && (
               <>
                 <h2 className="px-3 pb-1.5 pt-4 text-sm font-semibold text-muted-foreground">Start a new chat about</h2>
-                {first.customers.map((customer) => (
+                {data.customers.map((customer) => (
                   <Row key={customer.leadId} onClick={() => onOpen(customer.leadId, "lead")} name={customer.name} />
                 ))}
               </>
             )}
-            {!threads.length && !first.customers.length && (
+            {!threads.length && !data.customers.length && (
               <p className="p-4 text-[15px] text-muted-foreground">
-                {search ? `No customer matches “${search}”. Check the spelling, or search by last name.` : "No customer chats yet. A chat opens here when an appointment is booked."}
+                {status || location
+                  ? "No chats match your filters. Choose another location, or show all leads."
+                  : search
+                    ? `No customer matches “${search}”. Check the spelling, or search by last name.`
+                    : "No customer chats yet. A chat opens here when an appointment is booked."}
               </p>
             )}
           </>
         )}
       </div>
+      {data && data.total > 0 && <Pages data={data} onPage={setPage} />}
     </>
+  );
+}
+
+/** The same as under the CRM's leads. */
+function Pages({ data: { page, pages, total, perPage }, onPage }: { data: RoomThreads; onPage: (page: number) => void }) {
+  return (
+    <nav aria-label="Chat pages" className={cn("flex shrink-0 items-center justify-between gap-2 border-t border-border px-3 py-2", ABOVE_MENU)}>
+      <Button variant="outline" className="h-11 px-2.5 md:h-9" onClick={() => onPage(page - 1)} disabled={page <= 1}>
+        <ChevronLeft aria-hidden /> Prev
+      </Button>
+      <p role="status" className="text-center text-sm font-semibold tabular-nums">
+        {page} / {pages}
+        <span className="block text-[13px] font-normal text-muted-foreground">
+          {(page - 1) * perPage + 1}–{Math.min(page * perPage, total)} of {total}
+        </span>
+      </p>
+      <Button variant="outline" className="h-11 px-2.5 md:h-9" onClick={() => onPage(page + 1)} disabled={page >= pages}>
+        Next <ChevronRight aria-hidden />
+      </Button>
+    </nav>
   );
 }
 
 const BADGE = "rounded-md border px-1.5 text-[13px] font-semibold";
 
 function ThreadFacts({ thread }: { thread: RoomThread }) {
-  if (!thread.nextVisit && !thread.prep) return null;
   return (
     <>
+      <LeadState closed={thread.closed} />
       {thread.nextVisit && (
         <span className="inline-flex items-center gap-1">
           <CalendarDays className="size-3.5 shrink-0" aria-hidden /> {visitTime(thread.nextVisit)}

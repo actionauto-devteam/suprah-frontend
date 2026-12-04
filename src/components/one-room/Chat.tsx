@@ -4,18 +4,20 @@ import * as React from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CalendarDays, Car, ClipboardList, Handshake, Info, Loader2, Mail, MessagesSquare, Truck } from "lucide-react";
+import { ArrowLeft, CalendarDays, Car, ClipboardList, Handshake, Info, Loader2, Lock, Mail, MessagesSquare, Truck } from "lucide-react";
+import { toast } from "sonner";
 import { AttachmentLightbox, type LightboxAttachment } from "@/components/chat/AttachmentLightbox";
 import { AttachmentView } from "@/components/dispatch-chat/DispatchChatDialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import { roomRequest, splitMentions, subjectText, useRoomKey, useSending, type CustomerMessage, type Draft, type RoomDetails, type RoomFile, type RoomMe, type RoomMessage, type RoomPage, type RoomSubject } from "@/lib/one-room";
+import { LIVE, roomRequest, splitMentions, subjectText, useRoomKey, useSending, type CustomerMessage, type Draft, type RoomDetails, type RoomFile, type RoomMe, type RoomMessage, type RoomPage, type RoomSubject } from "@/lib/one-room";
 import { getInitials } from "@/lib/lead-utils";
 import { fmtShortDateTimeMDT, fmtWeekdayDateMDT, isTodayMDT, isYesterdayMDT } from "@/lib/timezone";
 import { userErrorMessage } from "@/lib/user-error";
 import { cn } from "@/lib/utils";
 import { Face } from "./Face";
+import { LeadState } from "./LeadState";
 import { MessageBox } from "./MessageBox";
 import { Problem } from "./Problem";
 import { RoomTab, RoomTabsList } from "./RoomTabs";
@@ -25,9 +27,17 @@ const SUBJECT_ICONS = { appointment: CalendarDays, vehicle: Car, transfer: Truck
 const UPDATES = { appointment: "Appointment", vehicle: "Vehicle prep", transfer: "Vehicle transfer", deal: "Deal Desk" };
 const CHANNELS: Record<string, string> = { sms: "Text", email: "Email", webchat: "Website chat", inquiry: "Inquiry" };
 
-export function Chat({ id, me, drafts, onBack }: { id: string; me: RoomMe; drafts: Map<string, Draft>; onBack: () => void }) {
-  const details = useQuery({ queryKey: useRoomKey("thread", id), queryFn: () => roomRequest<RoomDetails>(`/threads/${encodeURIComponent(id)}`), refetchInterval: 60_000, retry: 1 });
+/** A message to go to, from a mention. */
+interface Target { messageId: string | null; onMessageShown: () => void }
+
+export function Chat({ id, me, drafts, onBack, ...target }: { id: string; me: RoomMe; drafts: Map<string, Draft>; onBack: () => void } & Target) {
+  const details = useQuery({ queryKey: useRoomKey("thread", id), queryFn: () => roomRequest<RoomDetails>(`/threads/${encodeURIComponent(id)}`), ...LIVE, retry: 1 });
   const [showDetails, setShowDetails] = React.useState(false);
+  const [tab, setTab] = React.useState("team");
+  if (target.messageId && (showDetails || tab !== "team")) {
+    setShowDetails(false);
+    setTab("team");
+  }
   const room = details.data;
   const hasDetails = Boolean(room && !room.team);
 
@@ -47,7 +57,10 @@ export function Chat({ id, me, drafts, onBack }: { id: string; me: RoomMe; draft
           <ArrowLeft aria-hidden />
         </Button>
         {room && <Face name={room.name} team={room.team} />}
-        <h2 className="min-w-0 flex-1 text-[17px] font-semibold leading-snug [overflow-wrap:anywhere]">{room?.name || "Chat"}</h2>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <h2 className="min-w-0 text-[17px] font-semibold leading-snug [overflow-wrap:anywhere]">{room?.name || "Chat"}</h2>
+          {hasDetails && <LeadState closed={Boolean(room?.closed)} />}
+        </div>
         {hasDetails && (
           <Button variant="outline" className="h-11 shrink-0 md:h-9 @2xl:hidden" onClick={() => setShowDetails(!showDetails)}>
             {showDetails ? <MessagesSquare aria-hidden /> : <Info aria-hidden />} {showDetails ? "Chat" : "Visit Details"}
@@ -64,7 +77,7 @@ export function Chat({ id, me, drafts, onBack }: { id: string; me: RoomMe; draft
         <div className="flex min-h-0 flex-1">
           <div className={cn("flex min-w-0 flex-1 flex-col", showDetails && "@max-2xl:hidden")}>
             {room.canReadCustomerMessages ? (
-              <Tabs defaultValue="team" className="min-h-0 flex-1 gap-0">
+              <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
                 <div className="px-3 pt-2">
                   <RoomTabsList label="Messages to show">
                     <RoomTab value="team" icon={MessagesSquare}>Team Chat</RoomTab>
@@ -72,14 +85,14 @@ export function Chat({ id, me, drafts, onBack }: { id: string; me: RoomMe; draft
                   </RoomTabsList>
                 </div>
                 <TabsContent value="team" className="flex min-h-0 flex-col">
-                  <TeamMessages room={room} me={me} drafts={drafts} />
+                  <TeamMessages room={room} me={me} drafts={drafts} {...target} />
                 </TabsContent>
                 <TabsContent value="customer" className="flex min-h-0 flex-col">
                   <CustomerMessages room={room} />
                 </TabsContent>
               </Tabs>
             ) : (
-              <TeamMessages room={room} me={me} drafts={drafts} />
+              <TeamMessages room={room} me={me} drafts={drafts} {...target} />
             )}
           </div>
           {hasDetails && (
@@ -125,7 +138,9 @@ function Messages<T extends { id: string; at: string }>({ query, empty, scroll, 
         {messages.map((message, index) => (
           <React.Fragment key={message.id}>
             {days[index] !== days[index - 1] && <p className="self-center rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">{days[index]}</p>}
-            {children(message)}
+            <div data-message={message.id} tabIndex={-1} className="rounded-2xl outline-none">
+              {children(message)}
+            </div>
           </React.Fragment>
         ))}
         {!messages.length && <p className="py-6 text-center text-base text-muted-foreground">{empty}</p>}
@@ -161,7 +176,7 @@ function Bubble({ mine, name, info, foot, children }: { mine: boolean; name: str
   );
 }
 
-function TeamMessages({ room, me, drafts }: { room: RoomDetails; me: RoomMe; drafts: Map<string, Draft> }) {
+function TeamMessages({ room, me, drafts, messageId, onMessageShown }: { room: RoomDetails; me: RoomMe; drafts: Map<string, Draft> } & Target) {
   const queryClient = useQueryClient();
   const scroll = React.useRef<HTMLDivElement>(null);
   const [viewing, setViewing] = React.useState<LightboxAttachment | null>(null);
@@ -175,13 +190,33 @@ function TeamMessages({ room, me, drafts }: { room: RoomDetails; me: RoomMe; dra
     const seen = () => {
       if (document.hidden) return;
       roomRequest(`/threads/${room.id}/read`, "post")
-        .then(() => queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === "one-room" && queryKey.includes("threads") }))
+        .then(() => queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === "one-room" && ["threads", "attention"].some((list) => queryKey.includes(list)) }))
         .catch(() => undefined); // Still shown as new; tried again with the next message.
     };
     seen();
     document.addEventListener("visibilitychange", seen);
     return () => document.removeEventListener("visibilitychange", seen);
   }, [newest, room.id, queryClient]);
+
+  // Opened from a mention: earlier messages load until that one is there.
+  const { data, isFetching, isError, hasNextPage, fetchNextPage } = query;
+  React.useEffect(() => {
+    if (!messageId || !data || isFetching) return;
+    const message = [...(scroll.current?.querySelectorAll<HTMLElement>("[data-message]") || [])].find((entry) => entry.dataset.message === messageId);
+    if (!message && hasNextPage && !isError) {
+      void fetchNextPage();
+      return;
+    }
+    if (message) {
+      message.scrollIntoView({ block: "center" });
+      message.focus({ preventScroll: true });
+      const color = "rgb(245 158 11 / 0.35)";
+      message.animate([{ backgroundColor: color }, { backgroundColor: color, offset: 0.6 }, { backgroundColor: "transparent" }], 4000);
+    } else {
+      toast.error("We couldn't find that message. Scroll up to look for it.");
+    }
+    onMessageShown();
+  }, [messageId, data, isFetching, isError, hasNextPage, fetchNextPage, onMessageShown]);
 
   return (
     <>
@@ -220,17 +255,41 @@ function TeamMessages({ room, me, drafts }: { room: RoomDetails; me: RoomMe; dra
           );
         }}
       </Messages>
-      <MessageBox
-        room={room}
-        me={me}
-        drafts={drafts}
-        onSend={(message) => {
-          send(message);
-          scroll.current?.scrollTo({ top: 0 });
-        }}
-      />
+      {room.closed ? (
+        <Locked room={room} canReopen={me.features.includes("crm")} />
+      ) : (
+        <MessageBox
+          room={room}
+          me={me}
+          drafts={drafts}
+          onSend={(message) => {
+            send(message);
+            scroll.current?.scrollTo({ top: 0 });
+          }}
+        />
+      )}
       {viewing && createPortal(<AttachmentLightbox attachment={viewing} onClose={() => setViewing(null)} />, document.body)}
     </>
+  );
+}
+
+/** In place of the message box, like a closed lead in the CRM. */
+function Locked({ room, canReopen }: { room: RoomDetails; canReopen: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t border-border bg-card px-4 py-3">
+      <div className="flex min-w-0 flex-1 basis-64 items-start gap-2">
+        <Lock className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <div className="min-w-0">
+          <p className="text-[15px] font-semibold">This customer&apos;s lead is {room.closed === "Closed" ? "closed" : `marked ${room.closed}`}, so this chat is locked.</p>
+          <p className="text-sm text-muted-foreground">You can still read it. It opens again when the lead is reopened in the CRM.</p>
+        </div>
+      </div>
+      {canReopen && room.leadId && (
+        <Button asChild variant="outline" className="h-11 max-sm:w-full md:h-9">
+          <Link href={`/crm/leads?leadId=${room.leadId}`}>Open in the CRM</Link>
+        </Button>
+      )}
+    </div>
   );
 }
 
