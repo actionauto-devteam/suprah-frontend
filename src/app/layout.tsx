@@ -55,6 +55,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { ImpersonationBanner } from "@/components/admin/ImpersonationBanner";
 import { SystemStatusBanner } from "@/components/layout/SystemStatusBanner";
 import { ReferralCatcher } from "@/components/referral/ReferralCatcher";
+import { PageViewLogger } from "@/components/layout/PageViewLogger";
 import { SplashScreen } from "@/components/layout/SplashScreen";
 import { DevRoleSwitcher } from "@/components/dev/DevRoleSwitcher";
 import { Suspense } from "react";
@@ -104,6 +105,7 @@ export default function RootLayout({
               <QueryProvider>
                 <Suspense fallback={null}>
                   <ReferralCatcher />
+                  <PageViewLogger />
                 </Suspense>
                 {children}
               </QueryProvider>

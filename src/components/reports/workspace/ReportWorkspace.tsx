@@ -400,7 +400,7 @@ export default function ReportWorkspace({ reportId }: ReportWorkspaceProps) {
           reportId === "lead-source-report"
         ) {
           const response = await apiClient.get(
-            "/api/leads?page=1&limit=5000&sortBy=newest",
+            "/api/leads?page=1&limit=5000&sortBy=newest&include=comments",
             { headers },
           );
           next.leads = extractCollection<Lead>(response, "leads");

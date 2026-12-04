@@ -454,7 +454,7 @@ export default function ReportsPage() {
         apiClient.get("/api/driver-payouts?page=1&limit=5000", {
           headers,
         }),
-        apiClient.get("/api/leads?page=1&limit=5000&sortBy=newest", {
+        apiClient.get("/api/leads?page=1&limit=5000&sortBy=newest&include=comments", {
           headers,
         }),
       ]);

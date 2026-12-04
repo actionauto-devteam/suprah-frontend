@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Calendar, Car, Clock, MapPin, Users, Video, Phone, Mail,
   Edit2, Save, X, Trash2, Ban, CheckCircle, AlertCircle,
@@ -50,7 +51,7 @@ interface AppointmentDetailsModalProps {
   appointment: Appointment | null
   // All handlers are optional — when absent the modal is read-only (e.g. dashboard)
   onUpdate?: (id: string, data: any) => Promise<Partial<Appointment> | void>
-  onCancel?: (id: string) => Promise<void>
+  onCancel?: (id: string, options?: { textCustomer?: boolean }) => Promise<void>
   onDelete?: (id: string) => Promise<void>
 }
 
@@ -182,6 +183,8 @@ export function AppointmentDetailsModal({
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const [error,        setError]        = React.useState<string | null>(null)
   const [editData,     setEditData]     = React.useState<any>({})
+  const [cancelAsk,    setCancelAsk]    = React.useState(false)
+  const [textOnCancel, setTextOnCancel] = React.useState(true)
 
   const handleAppointmentUpdate = React.useCallback((updated: Appointment) => {
     setAppointment(updated)
@@ -395,25 +398,30 @@ export function AppointmentDetailsModal({
     }
   }
 
-  const handleCancel = async () => {
+  const canTextOnCancel = isCustomerAppointment
+    && Boolean(appointment?.customerBooking?.phone?.trim())
+    && ["scheduled", "confirmed"].includes(String(appointment?.status))
+    && new Date(appointment?.startTime || 0).getTime() > Date.now()
+
+  const handleCancel = () => {
     if (!onCancel) return
-    await confirm(
-      "Cancel appointment?",
-      "Are you sure you want to cancel this appointment?",
-      async () => {
-        setIsSubmitting(true)
-        try {
-          await onCancel(appointment._id)
-          onOpenChange(false)
-        } catch (err: any) {
-          setError(err.message || "Failed to cancel")
-        } finally {
-          setIsSubmitting(false)
-        }
-      },
-      "Cancel Appointment",
-      "Keep Appointment",
-    )
+    setTextOnCancel(canTextOnCancel)
+    setCancelAsk(true)
+  }
+
+  const confirmCancel = async () => {
+    if (!onCancel) return
+    setIsSubmitting(true)
+    try {
+      await onCancel(appointment._id, { textCustomer: canTextOnCancel && textOnCancel })
+      setCancelAsk(false)
+      onOpenChange(false)
+    } catch (err: any) {
+      setCancelAsk(false)
+      setError(err?.response?.data?.message || err.message || "Failed to cancel")
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   const handleDelete = async () => {
@@ -1018,6 +1026,35 @@ export function AppointmentDetailsModal({
               </>
             )}
           </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+    <Dialog open={cancelAsk} onOpenChange={(next) => { if (!isSubmitting) setCancelAsk(next) }}>
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-md">
+        <DialogHeader>
+          <DialogTitle>Cancel appointment?</DialogTitle>
+          <DialogDescription>Are you sure you want to cancel this appointment?</DialogDescription>
+        </DialogHeader>
+        {canTextOnCancel && (
+          <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/30 p-3">
+            <Checkbox
+              id="text-customer-on-cancel"
+              checked={textOnCancel}
+              onCheckedChange={(checked) => setTextOnCancel(checked === true)}
+              className="mt-0.5"
+            />
+            <Label htmlFor="text-customer-on-cancel" className="text-sm font-normal leading-snug cursor-pointer">
+              Text the customer that it&apos;s cancelled, with a link to pick a new time
+            </Label>
+          </div>
+        )}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button variant="outline" onClick={() => setCancelAsk(false)} disabled={isSubmitting}>
+            Keep Appointment
+          </Button>
+          <Button variant="destructive" onClick={confirmCancel} disabled={isSubmitting}>
+            Cancel Appointment
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
