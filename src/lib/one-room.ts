@@ -34,7 +34,8 @@ export interface RoomThreads {
 }
 export interface RoomPrep { id: string; status: "needed" | "ready"; readyAt: string | null; readyBy: string | null }
 export interface RoomCar { id: string; name: string; stock: string | null }
-export interface RoomVisitCar extends RoomCar { prep: RoomPrep | null; transfer: { id: string; text: string } | null }
+/** A vehicle chosen a moment ago has no `transfer` until it's loaded. */
+export interface RoomVisitCar extends RoomCar { prep: RoomPrep | null; transfer?: { id: string; text: string } | null }
 export interface RoomVisit { id: string; startTime: string; status: string; location: string | null; salesperson: string | null; canChooseCar: boolean; cars: RoomVisitCar[] }
 /** What a message is about. */
 export interface RoomSubject { type: "appointment" | "vehicle" | "transfer" | "deal"; id: string; label?: string; at?: string }
@@ -93,7 +94,14 @@ export function useRoomUpdates() {
   const queryClient = useQueryClient();
   React.useEffect(() => {
     let socket: Socket | null = null;
-    const refresh = () => void queryClient.invalidateQueries({ queryKey: ["one-room"] });
+    let waiting: ReturnType<typeof setTimeout> | undefined;
+    // Updates that arrive together reload the lists once.
+    const refresh = () => {
+      waiting ??= setTimeout(() => {
+        waiting = undefined;
+        void queryClient.invalidateQueries({ queryKey: ["one-room"] });
+      }, 300);
+    };
     const listenTo = (next: Socket | null) => {
       socket?.off("one_room:changed", refresh).off("connect", refresh);
       socket = next?.on("one_room:changed", refresh).on("connect", refresh) ?? null;
@@ -103,6 +111,7 @@ export function useRoomUpdates() {
     return () => {
       stop();
       listenTo(null);
+      clearTimeout(waiting);
     };
   }, [queryClient]);
 }

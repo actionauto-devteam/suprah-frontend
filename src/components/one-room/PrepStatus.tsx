@@ -4,18 +4,26 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { roomRequest, type RoomPrep } from "@/lib/one-room";
+import { roomRequest, useRoomKey, type RoomDetails, type RoomPrep, type RoomPrepItem } from "@/lib/one-room";
 import { fmtShortDateTimeMDT } from "@/lib/timezone";
 import { userErrorMessage } from "@/lib/user-error";
 
 /** Whether a vehicle is ready for its appointment. Lot techs confirm it here, once. */
 export function PrepStatus({ prep, vehicle, canConfirm }: { prep: RoomPrep; vehicle: string; canConfirm: boolean }) {
   const queryClient = useQueryClient();
+  const chatKey = useRoomKey("thread");
+  const prepKey = useRoomKey("prep");
   const confirm = useMutation({
-    mutationFn: () => roomRequest(`/prep/${prep.id}/ready`, "post"),
-    onSuccess: () => toast.success(`${vehicle} is ready. Everyone on this visit was told.`),
+    mutationFn: () => roomRequest<RoomPrep>(`/prep/${prep.id}/ready`, "post"),
+    onSuccess: (ready) => {
+      // Shows as ready straight away, in the chat and in the Vehicle Prep list.
+      queryClient.setQueriesData<RoomDetails>({ queryKey: chatKey }, (room) =>
+        room && { ...room, visits: room.visits.map((visit) => ({ ...visit, cars: visit.cars.map((car) => (car.prep?.id === ready.id ? { ...car, prep: ready } : car)) })) });
+      queryClient.setQueriesData<RoomPrepItem[]>({ queryKey: prepKey }, (items) => items?.map((item) => (item.id === ready.id ? { ...item, ...ready } : item)));
+      toast.success(`${vehicle} is ready. Everyone on this visit is being told.`);
+    },
     onError: (error) => toast.error(userErrorMessage(error, "mark this vehicle ready")),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["one-room"] }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["one-room"] }),
   });
 
   if (prep.status === "ready") {

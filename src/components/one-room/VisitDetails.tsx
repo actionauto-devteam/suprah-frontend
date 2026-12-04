@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { StartDealButton } from "@/components/leads/StartDealButton";
 import { VehiclePicker } from "@/components/leads/VehiclePicker";
 import { Button } from "@/components/ui/button";
-import { roomRequest, visitTime, type RoomCar, type RoomDetails, type RoomMe, type RoomVisit, type RoomVisitCar } from "@/lib/one-room";
+import { roomRequest, useRoomKey, visitTime, type RoomCar, type RoomDetails, type RoomMe, type RoomVisit, type RoomVisitCar } from "@/lib/one-room";
 import { userErrorMessage } from "@/lib/user-error";
 import { PrepStatus } from "./PrepStatus";
 
@@ -60,11 +60,17 @@ function Section({ icon: Icon, title, children }: { icon: typeof Car; title: str
 
 function Visit({ visit, room, me }: { visit: RoomVisit; room: RoomDetails; me: RoomMe }) {
   const queryClient = useQueryClient();
+  const chatKey = useRoomKey("thread");
   const choose = useMutation({
-    mutationFn: (vehicleId: string) => roomRequest(`/appointments/${visit.id}/vehicle`, "put", { vehicleId }),
-    onSuccess: () => toast.success("Vehicle saved. The lot techs were asked to prepare it."),
+    mutationFn: (vehicleId: string) => roomRequest<RoomCar>(`/appointments/${visit.id}/vehicle`, "put", { vehicleId }),
+    onSuccess: (car) => {
+      // Shows straight away; its prep and transfer follow in a moment.
+      queryClient.setQueriesData<RoomDetails>({ queryKey: chatKey }, (data) =>
+        data && { ...data, visits: data.visits.map((entry) => (entry.id === visit.id ? { ...entry, cars: [{ ...car, prep: null }] } : entry)) });
+      toast.success("Vehicle saved. The lot techs are being asked to prepare it.");
+    },
     onError: (error) => toast.error(userErrorMessage(error, "save this vehicle")),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["one-room"] }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["one-room"] }),
   });
   const suggested = !visit.cars.length && room.suggestedCar;
 
@@ -107,7 +113,7 @@ function VisitCar({ car, canConfirm }: { car: RoomVisitCar; canConfirm: boolean 
         <Link href="/crm/transfers" className="flex items-start gap-1.5 text-xs font-medium underline underline-offset-2">
           <Truck className="mt-px size-3.5 shrink-0" aria-hidden /> {car.transfer.text}
         </Link>
-      ) : (
+      ) : car.transfer === null && (
         <Button asChild variant="outline" className="h-11 w-full md:h-9">
           <Link href={`/crm/transfers?${new URLSearchParams({ request: "1", ref: car.stock || "", label: car.name })}`}>
             <Truck aria-hidden /> Request a Transfer
