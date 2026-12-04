@@ -4,7 +4,9 @@ import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { CalendarDays, Car, Handshake, Loader2, MessagesSquare } from "lucide-react";
 import { toast } from "sonner";
+import { useTheme } from "@/context/ThemeContext";
 import { roomRequest, useOneRoomAccess, useRoomUpdates, type Draft } from "@/lib/one-room";
+import { injectSS4Styles } from "@/lib/ss4-styles";
 import { userErrorMessage } from "@/lib/user-error";
 import { cn } from "@/lib/utils";
 import { Chat } from "./Chat";
@@ -21,7 +23,10 @@ const STEPS = [
 export function OneRoomView() {
   const params = useSearchParams();
   const access = useOneRoomAccess();
+  const { theme } = useTheme();
   useRoomUpdates();
+  // The same font and colors as the CRM's leads.
+  React.useEffect(injectSS4Styles, []);
   // Unsent messages stay while you look at other chats.
   const [drafts] = React.useState(() => new Map<string, Draft>());
 
@@ -62,8 +67,8 @@ export function OneRoomView() {
   const me = access.data!;
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className={cn("flex w-full min-w-0 flex-col border-r border-border md:w-72 md:shrink-0 xl:w-80", threadId && "max-md:hidden")}>
+    <div data-theme={theme} className="ss4 flex h-full min-h-0 [--muted-foreground:var(--text-tertiary)] dark:[--background:#0a1410] dark:[--border:#34d39926] dark:[--card:#0f1f19] dark:[--muted:#34d3991a]">
+      <div className={cn("flex w-full min-w-0 flex-col border-r border-border bg-white dark:bg-[#0a1410] md:w-72 md:shrink-0 xl:w-80", threadId && "max-md:hidden")}>
         <ChatList me={me} openId={threadId} onOpen={openChat} />
       </div>
       <div className={cn("relative min-w-0 flex-1", !threadId && "max-md:hidden")}>

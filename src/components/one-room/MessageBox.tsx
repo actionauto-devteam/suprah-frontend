@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AtSign, FileText, Paperclip, SendHorizontal, Video, X } from "lucide-react";
+import { AtSign, FileText, Paperclip, Send, Video, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -47,7 +47,7 @@ export function MessageBox({ room, me, drafts, onSend }: { room: RoomDetails; me
     const mentioned = people.filter((person) => names.includes(person.name));
     onSend({
       id: newClientRequestId(),
-      author: me.id ? { id: me.id, name: "" } : null,
+      author: me.id ? { id: me.id, name: people.find((person) => person.id === me.id)?.name || "" } : null,
       body: body.trim(),
       attachments: files,
       mentions: mentioned.map((person) => person.name),
@@ -90,7 +90,7 @@ export function MessageBox({ room, me, drafts, onSend }: { room: RoomDetails; me
 
   return (
     <form
-      className="relative space-y-2 border-t border-border bg-card p-3"
+      className="relative border-t border-border bg-slate-50 p-2 dark:bg-[#0a1410] sm:px-4 sm:py-2.5"
       onSubmit={(event) => {
         event.preventDefault();
         submit();
@@ -116,71 +116,7 @@ export function MessageBox({ room, me, drafts, onSend }: { room: RoomDetails; me
           ))}
         </ul>
       )}
-      {room.subjects.length > 0 && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span id={`${listId}-about`} className="shrink-0">About</span>
-          <Select value={subject ? about : GENERAL} onValueChange={setAbout}>
-            <SelectTrigger aria-labelledby={`${listId}-about`} className="h-auto! min-h-11 min-w-0 whitespace-normal py-1 text-left text-xs *:data-[slot=select-value]:line-clamp-none md:min-h-8">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="max-w-[calc(100vw-2rem)]">
-              <SelectItem value={GENERAL}>This customer</SelectItem>
-              {room.subjects.map((entry) => (
-                <SelectItem key={`${entry.type}:${entry.id}`} value={`${entry.type}:${entry.id}`}>
-                  {subjectText(entry)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-      {files.length > 0 && (
-        <div className="space-y-1">
-          <ul aria-label="Files to send" className="max-h-40 space-y-1 overflow-y-auto [scrollbar-width:thin]">
-            {files.map((file) => (
-              <li key={file.url} className="flex items-center gap-2 rounded-lg border border-border py-1 pl-1.5 text-xs">
-                {file.mimeType.startsWith("image/") ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={file.url} alt="" className="size-9 shrink-0 rounded object-cover" />
-                ) : (
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground">
-                    {file.mimeType.startsWith("video/") ? <Video className="size-4" aria-hidden /> : <FileText className="size-4" aria-hidden />}
-                  </span>
-                )}
-                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{file.originalName}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="size-11 shrink-0 md:size-9"
-                  aria-label={`Remove ${file.originalName}`}
-                  onClick={() => {
-                    URL.revokeObjectURL(file.url);
-                    change({ files: files.filter((entry) => entry !== file) });
-                  }}
-                >
-                  <X aria-hidden />
-                </Button>
-              </li>
-            ))}
-          </ul>
-          <p className="text-xs text-muted-foreground">{FILE_LIMIT}</p>
-        </div>
-      )}
-      <div className="flex items-end gap-2">
-        <input
-          ref={picker}
-          type="file"
-          multiple
-          hidden
-          accept={FILE_TYPES.join(",")}
-          onChange={(event) => {
-            attach(Array.from(event.target.files || []));
-            event.target.value = "";
-          }}
-        />
-        <Button type="button" variant="outline" className="size-11 shrink-0" onClick={() => picker.current?.click()} title={FILE_LIMIT} aria-label={`Add pictures, videos or files. ${FILE_LIMIT}.`}>
-          <Paperclip aria-hidden />
-        </Button>
+      <div className="rounded-2xl border border-border bg-card shadow-sm transition focus-within:border-emerald-500/50 focus-within:ring-2 focus-within:ring-emerald-500/15">
         <Textarea
           ref={area}
           value={body}
@@ -192,16 +128,82 @@ export function MessageBox({ room, me, drafts, onSend }: { room: RoomDetails; me
           onBlur={() => setTyping(null)}
           maxLength={4000}
           rows={1}
-          placeholder="Message your team. Type @ to mention someone."
+          placeholder="Message your team. Use @ to mention."
           aria-label="Message your team"
           aria-autocomplete="list"
           aria-controls={matches.length ? listId : undefined}
           aria-activedescendant={matches.length ? `${listId}-${active}` : undefined}
-          className="max-h-40 min-h-11 min-w-0 flex-1 resize-none py-2.5"
+          className="max-h-40 min-h-11 resize-none border-0 bg-transparent py-3 shadow-none focus-visible:ring-0 dark:bg-transparent"
         />
-        <Button type="submit" className="size-11 shrink-0" disabled={empty} aria-label="Send to your team">
-          <SendHorizontal aria-hidden />
-        </Button>
+        {files.length > 0 && (
+          <div className="space-y-1 px-3 pb-2">
+            <ul aria-label="Files to send" className="max-h-40 space-y-1 overflow-y-auto [scrollbar-width:thin]">
+              {files.map((file) => (
+                <li key={file.url} className="flex items-center gap-2 rounded-lg border border-border py-1 pl-1.5 text-xs">
+                  {file.mimeType.startsWith("image/") ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={file.url} alt="" className="size-9 shrink-0 rounded object-cover" />
+                  ) : (
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground">
+                      {file.mimeType.startsWith("video/") ? <Video className="size-4" aria-hidden /> : <FileText className="size-4" aria-hidden />}
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{file.originalName}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="size-11 shrink-0 md:size-9"
+                    aria-label={`Remove ${file.originalName}`}
+                    onClick={() => {
+                      URL.revokeObjectURL(file.url);
+                      change({ files: files.filter((entry) => entry !== file) });
+                    }}
+                  >
+                    <X aria-hidden />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">{FILE_LIMIT}</p>
+          </div>
+        )}
+        <div className="flex items-center gap-2 border-t border-border p-1.5">
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            accept={FILE_TYPES.join(",")}
+            onChange={(event) => {
+              attach(Array.from(event.target.files || []));
+              event.target.value = "";
+            }}
+          />
+          {room.subjects.length > 0 && (
+            <div className="flex min-w-0 items-center gap-2 pl-1.5 text-xs text-muted-foreground">
+              <span id={`${listId}-about`} className="shrink-0">About</span>
+              <Select value={subject ? about : GENERAL} onValueChange={setAbout}>
+                <SelectTrigger aria-labelledby={`${listId}-about`} className="h-auto! min-h-11 min-w-0 whitespace-normal border-border py-1 text-left text-xs shadow-none *:data-[slot=select-value]:line-clamp-none md:min-h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="max-w-[calc(100vw-2rem)]">
+                  <SelectItem value={GENERAL}>This customer</SelectItem>
+                  {room.subjects.map((entry) => (
+                    <SelectItem key={`${entry.type}:${entry.id}`} value={`${entry.type}:${entry.id}`}>
+                      {subjectText(entry)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          <Button type="button" variant="ghost" className="ml-auto size-11 shrink-0 text-muted-foreground md:size-9" onClick={() => picker.current?.click()} title={FILE_LIMIT} aria-label={`Add pictures, videos or files. ${FILE_LIMIT}.`}>
+            <Paperclip aria-hidden />
+          </Button>
+          <Button type="submit" className="h-11 shrink-0 bg-gradient-to-r from-emerald-600 to-emerald-500 text-white! hover:brightness-110 disabled:opacity-60 md:h-9 dark:from-emerald-500 dark:to-cyan-600" disabled={empty}>
+            <Send aria-hidden /> Send
+          </Button>
+        </div>
       </div>
     </form>
   );

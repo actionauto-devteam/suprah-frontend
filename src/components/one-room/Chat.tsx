@@ -4,22 +4,25 @@ import * as React from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CalendarDays, Car, Handshake, Info, Loader2, Mail, MessagesSquare, Truck } from "lucide-react";
+import { ArrowLeft, CalendarDays, Car, ClipboardList, Handshake, Info, Loader2, Mail, MessagesSquare, Truck } from "lucide-react";
 import { AttachmentLightbox, type LightboxAttachment } from "@/components/chat/AttachmentLightbox";
 import { AttachmentView } from "@/components/dispatch-chat/DispatchChatDialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { roomRequest, splitMentions, subjectText, useRoomKey, useSending, type CustomerMessage, type Draft, type RoomDetails, type RoomFile, type RoomMe, type RoomMessage, type RoomPage, type RoomSubject } from "@/lib/one-room";
-import { fmtShortDateTimeMDT } from "@/lib/timezone";
+import { getInitials } from "@/lib/lead-utils";
+import { fmtShortDateTimeMDT, fmtWeekdayDateMDT, isTodayMDT, isYesterdayMDT } from "@/lib/timezone";
 import { userErrorMessage } from "@/lib/user-error";
 import { cn } from "@/lib/utils";
+import { Face } from "./Face";
 import { MessageBox } from "./MessageBox";
 import { Problem } from "./Problem";
 import { RoomTab, RoomTabsList } from "./RoomTabs";
 import { VisitDetails } from "./VisitDetails";
 
 const SUBJECT_ICONS = { appointment: CalendarDays, vehicle: Car, transfer: Truck, deal: Handshake };
+const UPDATES = { appointment: "Appointment", vehicle: "Vehicle prep", transfer: "Vehicle transfer", deal: "Deal Desk" };
 const CHANNELS: Record<string, string> = { sms: "Text", email: "Email", webchat: "Website chat", inquiry: "Inquiry" };
 
 export function Chat({ id, me, drafts, onBack }: { id: string; me: RoomMe; drafts: Map<string, Draft>; onBack: () => void }) {
@@ -39,10 +42,11 @@ export function Chat({ id, me, drafts, onBack }: { id: string; me: RoomMe; draft
 
   return (
     <div className="@container flex h-full min-h-0 flex-col">
-      <div className="flex min-h-14 items-center gap-2 border-b border-border px-3 py-2">
+      <div className="flex min-h-14 items-center gap-2 border-b border-border bg-card px-3 py-2">
         <Button variant="ghost" size="icon-lg" className="shrink-0 md:hidden" onClick={onBack} aria-label="Back to the chats">
           <ArrowLeft aria-hidden />
         </Button>
+        {room && <Face name={room.name} team={room.team} />}
         <h2 className="min-w-0 flex-1 text-base font-semibold [overflow-wrap:anywhere]">{room?.name || "Chat"}</h2>
         {hasDetails && (
           <Button variant="outline" className="h-11 shrink-0 md:h-9 @2xl:hidden" onClick={() => setShowDetails(!showDetails)}>
@@ -79,7 +83,7 @@ export function Chat({ id, me, drafts, onBack }: { id: string; me: RoomMe; draft
             )}
           </div>
           {hasDetails && (
-            <aside aria-label="Visit details" className={cn("overflow-y-auto border-border p-4 [scrollbar-width:thin] @max-2xl:flex-1 @2xl:w-80 @2xl:shrink-0 @2xl:border-l", !showDetails && "@max-2xl:hidden")}>
+            <aside aria-label="Visit details" className={cn("overflow-y-auto border-border bg-(--bg-elevated) p-4 [--border:var(--border-1)] [--card:var(--bg-subtle)] [scrollbar-width:thin] @max-2xl:flex-1 @2xl:w-80 @2xl:shrink-0 @2xl:border-l", !showDetails && "@max-2xl:hidden")}>
               <VisitDetails room={room} me={me} />
             </aside>
           )}
@@ -102,33 +106,57 @@ function useMessages<T>(id: string, path: string) {
   });
 }
 
+const dayOf = (at: string) => (isTodayMDT(at) ? "Today" : isYesterdayMDT(at) ? "Yesterday" : fmtWeekdayDateMDT(at));
+
 /** Newest at the bottom. The list stays where you are when older or newer messages load. */
-function Messages<T extends { id: string }>({ query, empty, scroll, unsent = [], children }: { query: ReturnType<typeof useMessages<T>>; empty: string; scroll?: React.Ref<HTMLDivElement>; unsent?: React.ReactNode[]; children: (message: T) => React.ReactNode }) {
+function Messages<T extends { id: string; at: string }>({ query, empty, scroll, unsent = [], children }: { query: ReturnType<typeof useMessages<T>>; empty: string; scroll?: React.Ref<HTMLDivElement>; unsent?: T[]; children: (message: T) => React.ReactNode }) {
   if (query.isPending) return <Loading />;
   if (!query.data) return <Problem message={userErrorMessage(query.error, "load the messages")} onRetry={() => void query.refetch()} />;
-  const messages = [...query.data.pages].reverse().flatMap((page) => page.messages);
+  const messages = [...[...query.data.pages].reverse().flatMap((page) => page.messages), ...unsent];
+  const days = messages.map((message) => dayOf(message.at));
   return (
     <div ref={scroll} tabIndex={0} role="group" aria-label="Messages" className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-3 [scrollbar-width:thin]">
-      <div className="flex flex-col gap-3 py-3">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 py-4">
         {query.hasNextPage && (
           <Button variant="ghost" className="h-11 self-center md:h-9" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
             {query.isFetchingNextPage && <Loader2 className="animate-spin" aria-hidden />} Show earlier messages
           </Button>
         )}
-        {messages.map(children)}
-        {unsent}
-        {!messages.length && !unsent.length && <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>}
+        {messages.map((message, index) => (
+          <React.Fragment key={message.id}>
+            {days[index] !== days[index - 1] && <p className="self-center rounded-full border border-border bg-card px-3 py-1 text-[11px] font-medium text-muted-foreground">{days[index]}</p>}
+            {children(message)}
+          </React.Fragment>
+        ))}
+        {!messages.length && <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>}
       </div>
     </div>
   );
 }
 
-function Bubble({ mine, head, children, foot }: { mine: boolean; head: React.ReactNode; children: React.ReactNode; foot?: React.ReactNode }) {
+/** Colored like the CRM's lead conversations. */
+function Bubble({ mine, name, info, foot, children }: { mine: boolean; name: string; info: React.ReactNode; foot?: React.ReactNode; children: React.ReactNode }) {
+  const [first, ...rest] = name.trim().split(" ");
   return (
-    <div className={cn("max-w-[88%] sm:max-w-[75%]", mine ? "self-end" : "self-start")}>
-      <p className={cn("mb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]", mine && "text-right")}>{head}</p>
-      <div className={cn("whitespace-pre-wrap rounded-2xl border px-3.5 py-2 text-sm [overflow-wrap:anywhere]", mine ? "rounded-tr-sm border-emerald-600/30 bg-emerald-500/10" : "rounded-tl-sm border-border bg-card")}>{children}</div>
-      {foot}
+    <div className={cn("flex items-end gap-2.5", mine && "justify-end")}>
+      {!mine && <Face name={name} />}
+      <div className={cn("flex min-w-0 max-w-[78%] flex-col sm:max-w-[70%]", mine ? "items-end text-right" : "items-start")}>
+        <div
+          className={cn(
+            "max-w-full whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-left text-sm leading-relaxed shadow-xs [overflow-wrap:anywhere]",
+            mine ? "rounded-br-md bg-gradient-to-br from-emerald-600 to-emerald-500 text-white dark:from-emerald-500 dark:to-cyan-600" : "rounded-bl-md border border-border bg-card",
+          )}
+        >
+          {children}
+        </div>
+        <p className="mt-1 text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{info}</p>
+        {foot}
+      </div>
+      {mine && name && (
+        <span aria-hidden className="flex size-9 shrink-0 select-none items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-cyan-500 text-xs font-bold text-white">
+          {getInitials(first, rest.at(-1))}
+        </span>
+      )}
     </div>
   );
 }
@@ -161,35 +189,33 @@ function TeamMessages({ room, me, drafts }: { room: RoomDetails; me: RoomMe; dra
         query={query}
         scroll={scroll}
         empty="No messages yet. Only your team sees what you write here."
-        unsent={unsent.map(({ message, error }) => (
-          <Bubble
-            key={message.id}
-            mine
-            head={error ? "Not sent" : "Sending"}
-            foot={
-              error && (
-                <div role="alert" className="mt-1 text-right text-xs text-destructive">
-                  <p>{userErrorMessage(error, "send your message")}</p>
-                  <Button variant="outline" className="mt-1 h-11 text-foreground md:h-8" onClick={() => send(message)}>
-                    Try Again
-                  </Button>
-                  <Button variant="ghost" className="mt-1 ml-1 h-11 text-foreground md:h-8" onClick={() => remove(message.id)}>
-                    Delete
-                  </Button>
-                </div>
-              )
-            }
-          >
-            <Content message={message} onView={setViewing} />
-          </Bubble>
-        ))}
+        unsent={unsent.map(({ message }) => message)}
       >
         {(message) => {
-          if (!message.author) return <Update key={message.id} message={message} />;
+          if (!message.author) return <Update message={message} />;
           const mine = message.author.id === me.id;
+          const sending = unsent.find((entry) => entry.message.id === message.id);
+          const error = sending?.error;
           return (
-            <Bubble key={message.id} mine={mine} head={[!mine && message.author.name, fmtShortDateTimeMDT(message.at)].filter(Boolean).join(" · ")}>
-              <Content message={message} onView={setViewing} />
+            <Bubble
+              mine={mine}
+              name={message.author.name}
+              info={error ? "Not sent" : sending ? "Sending" : `${message.author.name} · ${fmtShortDateTimeMDT(message.at)}`}
+              foot={
+                error && (
+                  <div role="alert" className="mt-1 text-xs text-destructive">
+                    <p>{userErrorMessage(error, "send your message")}</p>
+                    <Button variant="outline" className="mt-1 h-11 text-foreground md:h-8" onClick={() => send(sending.message)}>
+                      Try Again
+                    </Button>
+                    <Button variant="ghost" className="mt-1 ml-1 h-11 text-foreground md:h-8" onClick={() => remove(message.id)}>
+                      Delete
+                    </Button>
+                  </div>
+                )
+              }
+            >
+              <Content message={message} mine={mine} onView={setViewing} />
             </Bubble>
           );
         }}
@@ -208,43 +234,60 @@ function TeamMessages({ room, me, drafts }: { room: RoomDetails; me: RoomMe; dra
   );
 }
 
-function Content({ message, onView }: { message: RoomMessage; onView: (file: LightboxAttachment) => void }) {
+function Content({ message, mine, onView }: { message: RoomMessage; mine: boolean; onView: (file: LightboxAttachment) => void }) {
   return (
     <>
-      {message.about && <About subject={message.about} />}
-      {splitMentions(message.body, message.mentions).map((part, index) => (part.name ? <strong key={index} className="text-emerald-700 dark:text-emerald-400">{part.text}</strong> : part.text))}
+      {message.about && <About subject={message.about} mine={mine} />}
+      {splitMentions(message.body, message.mentions).map((part, index) => (part.name ? <strong key={index} className={mine ? "underline underline-offset-2" : "text-emerald-700 dark:text-emerald-400"}>{part.text}</strong> : part.text))}
       {message.attachments.map((file, index) => (
-        <Attachment key={index} file={file} onView={onView} />
+        <Attachment key={index} file={file} mine={mine} onView={onView} />
       ))}
     </>
   );
 }
 
 /** Links are renewed each time the chat refreshes. A picture or video keeps its first one, so it doesn't load again or stop playing. */
-function Attachment({ file, onView }: { file: RoomFile; onView: (file: LightboxAttachment) => void }) {
+function Attachment({ file, mine, onView }: { file: RoomFile; mine: boolean; onView: (file: LightboxAttachment) => void }) {
   const [first, setFirst] = React.useState(file.url);
   const url = (/^(image|video)\//.test(file.mimeType) && first) || file.url;
   return (
     <div onErrorCapture={() => setFirst(file.url)}>
-      <AttachmentView attachment={{ ...file, url }} mine={false} onOpenMedia={onView} />
+      <AttachmentView attachment={{ ...file, url }} mine={mine} onOpenMedia={onView} />
     </div>
   );
 }
 
-/** An automatic update, such as "Prep needed". */
+/** An automatic update, such as "Prep needed". It looks like an appointment note in the CRM's leads. */
 function Update({ message }: { message: RoomMessage }) {
+  const subject = message.about;
   return (
-    <div className="mx-auto max-w-[95%] rounded-xl border border-dashed border-border px-3 py-1.5 text-center text-xs text-muted-foreground [overflow-wrap:anywhere]">
-      <span className="font-semibold text-foreground">{message.body}</span>
-      {message.about && <About subject={message.about} centered />}
-      <span className="block">{fmtShortDateTimeMDT(message.at)}</span>
+    <div className="mx-auto flex w-full max-w-2xl items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-amber-900 [overflow-wrap:anywhere] dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-100">
+      <ClipboardList className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-500" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] text-amber-700 dark:text-amber-400">
+          <span className="font-semibold uppercase tracking-wide dark:text-amber-300">{subject ? UPDATES[subject.type] : "Update"}</span> · {fmtShortDateTimeMDT(message.at)}
+        </p>
+        <p className="mt-1 text-[13px] leading-relaxed">
+          {message.body}
+          {subject && ": "}
+          {subject?.type === "deal" ? (
+            <Link href={`/crm/deal-desk/${subject.id}`} className="underline underline-offset-2">
+              {subjectText(subject)}
+            </Link>
+          ) : (
+            subject && subjectText(subject)
+          )}
+        </p>
+        <p className="mt-1 text-[11px] font-medium uppercase tracking-wide text-amber-700 dark:text-amber-400">Only visible to your team</p>
+      </div>
     </div>
   );
 }
 
-function About({ subject, centered }: { subject: RoomSubject; centered?: boolean }) {
+/** What a message is about. */
+function About({ subject, mine }: { subject: RoomSubject; mine: boolean }) {
   const Icon = SUBJECT_ICONS[subject.type];
-  const className = cn("flex items-start gap-1 text-xs font-medium text-muted-foreground", centered ? "justify-center" : "mb-1");
+  const className = cn("mb-1 flex items-start gap-1 text-xs font-medium", !mine && "text-muted-foreground");
   const content = (
     <>
       <Icon className="mt-px size-3.5 shrink-0" aria-hidden /> {subjectText(subject)}
@@ -267,10 +310,9 @@ function CustomerMessages({ room }: { room: RoomDetails }) {
       <Messages query={query} empty="No texts or emails with this customer yet.">
         {(message) => (
           <Bubble
-            key={message.id}
             mine={!message.fromCustomer}
-            head={[message.author, CHANNELS[message.channel], fmtShortDateTimeMDT(message.at)].filter(Boolean).join(" · ")}
-            foot={!message.fromCustomer && message.status && <p className="mt-0.5 text-right text-xs text-muted-foreground">{message.status}</p>}
+            name={message.author}
+            info={[message.author, fmtShortDateTimeMDT(message.at), CHANNELS[message.channel], !message.fromCustomer && message.status].filter(Boolean).join(" · ")}
           >
             {message.subject && <span className="block font-semibold">{message.subject}</span>}
             {message.body}

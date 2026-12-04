@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { CalendarDays, Car, Loader2, MessagesSquare, Search, Users } from "lucide-react";
+import { CalendarDays, Car, Loader2, MessagesSquare, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -10,6 +10,7 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { roomRequest, useRoomKey, visitTime, type RoomMe, type RoomPrepItem, type RoomThread, type RoomThreads } from "@/lib/one-room";
 import { userErrorMessage } from "@/lib/user-error";
 import { cn } from "@/lib/utils";
+import { Face } from "./Face";
 import { PrepStatus } from "./PrepStatus";
 import { Problem } from "./Problem";
 import { RoomTab, RoomTabsList } from "./RoomTabs";
@@ -17,7 +18,6 @@ import { RoomTab, RoomTabsList } from "./RoomTabs";
 type Open = (id: string, kind?: "thread" | "lead") => void;
 
 const SCROLL = "min-h-0 flex-1 overflow-y-auto p-2 max-md:pb-14 [scrollbar-width:thin]";
-const ROW = "w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring";
 
 export function ChatList({ me, openId, onOpen }: { me: RoomMe; openId: string | null; onOpen: Open }) {
   const prep = useQuery({ queryKey: useRoomKey("prep"), queryFn: () => roomRequest<RoomPrepItem[]>("/prep"), refetchInterval: 60_000 });
@@ -26,7 +26,7 @@ export function ChatList({ me, openId, onOpen }: { me: RoomMe; openId: string | 
   return (
     <Tabs defaultValue={me.features.join() === "lot" ? "prep" : "chats"} className="h-full min-h-0 gap-0">
       <div className="space-y-2 border-b border-border p-3">
-        <h1 className="text-lg font-semibold">One Room</h1>
+        <h1 className="text-sm font-semibold uppercase tracking-[0.08em]">One Room</h1>
         <RoomTabsList label="One Room lists">
           <RoomTab value="chats" icon={MessagesSquare}>Chats</RoomTab>
           <RoomTab value="prep" icon={Car}>
@@ -94,7 +94,7 @@ function Chats({ openId, onOpen }: { openId: string | null; onOpen: Open }) {
     <>
       <div className="relative p-2 pb-0">
         <Search className="pointer-events-none absolute left-5 top-1/2 mt-1 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <Input type="search" value={text} onChange={(event) => setText(event.target.value)} placeholder="Search customers" aria-label="Search customers" className="h-11 pl-9 text-base md:h-9 md:text-sm" />
+        <Input type="search" value={text} onChange={(event) => setText(event.target.value)} placeholder="Search customers" aria-label="Search customers" className="h-11 rounded-xl border-border bg-card pl-9 text-base shadow-none md:h-9 md:text-sm dark:bg-card" />
       </div>
       <div className={SCROLL} aria-busy={list.isPlaceholderData}>
         {list.isPending ? (
@@ -105,8 +105,8 @@ function Chats({ openId, onOpen }: { openId: string | null; onOpen: Open }) {
           <>
             {!search && (
               <>
-                <Row open={first.team.id === openId} unread={first.team.unread} onClick={() => onOpen(first.team.id)} name={first.team.name}>
-                  <Users className="size-3.5 shrink-0" aria-hidden /> Everyone in One Room
+                <Row open={first.team.id === openId} unread={first.team.unread} onClick={() => onOpen(first.team.id)} name={first.team.name} team>
+                  Everyone in One Room
                 </Row>
                 <h2 className="mt-2 border-t border-border px-3 pb-1 pt-3 text-xs font-semibold text-muted-foreground">Customers</h2>
               </>
@@ -141,6 +141,8 @@ function Chats({ openId, onOpen }: { openId: string | null; onOpen: Open }) {
   );
 }
 
+const BADGE = "rounded border px-1.5 text-[11px] font-bold uppercase tracking-wide";
+
 function ThreadFacts({ thread }: { thread: RoomThread }) {
   if (!thread.nextVisit && !thread.prep) return null;
   return (
@@ -150,24 +152,36 @@ function ThreadFacts({ thread }: { thread: RoomThread }) {
           <CalendarDays className="size-3.5 shrink-0" aria-hidden /> {visitTime(thread.nextVisit)}
         </span>
       )}
-      {thread.prep === "needed" && <span className="font-medium text-amber-700 dark:text-amber-400">Needs prep</span>}
-      {thread.prep === "ready" && <span className="font-medium text-emerald-700 dark:text-emerald-400">Vehicle ready</span>}
+      {thread.prep === "needed" && <span className={cn(BADGE, "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400")}>Needs prep</span>}
+      {thread.prep === "ready" && <span className={cn(BADGE, "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300")}>Vehicle ready</span>}
     </>
   );
 }
 
-function Row({ name, open, unread, onClick, children }: { name: string; open?: boolean; unread?: boolean; onClick: () => void; children?: React.ReactNode }) {
+function Row({ name, team, open, unread, onClick, children }: { name: string; team?: boolean; open?: boolean; unread?: boolean; onClick: () => void; children?: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} aria-current={open || undefined} className={cn(ROW, open && "bg-muted")}>
-      <span className="flex items-start justify-between gap-2">
-        <span className={cn("min-w-0 text-sm [overflow-wrap:anywhere]", unread ? "font-bold" : "font-medium")}>{name}</span>
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={open || undefined}
+      className={cn(
+        "relative mb-1 flex w-full items-start gap-2.5 rounded-xl border px-2.5 py-2.5 text-left transition focus-visible:outline-2 focus-visible:outline-ring",
+        open ? "border-emerald-500/40 bg-emerald-500/[0.06] dark:border-emerald-400/30 dark:bg-emerald-400/[0.07]" : "border-transparent hover:border-border hover:bg-emerald-500/[0.06]",
+      )}
+    >
+      {open && <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-gradient-to-b from-emerald-500 to-cyan-500" />}
+      <span className="relative shrink-0">
+        <Face name={name} team={team} />
         {unread && (
-          <span className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-500">
+          <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#0a1410]">
             <span className="sr-only">New messages</span>
           </span>
         )}
       </span>
-      {children && <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">{children}</span>}
+      <span className="min-w-0 flex-1">
+        <span className={cn("block text-sm [overflow-wrap:anywhere]", unread ? "font-bold" : "font-medium")}>{name}</span>
+        {children && <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">{children}</span>}
+      </span>
     </button>
   );
 }
