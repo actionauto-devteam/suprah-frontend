@@ -104,9 +104,12 @@ function Chats({ openId, onOpen }: { openId: string | null; onOpen: Open }) {
         ) : (
           <>
             {!search && (
-              <Row open={first.team.id === openId} unread={first.team.unread} onClick={() => onOpen(first.team.id)} name={first.team.name}>
-                <Users className="size-3.5 shrink-0" aria-hidden /> Everyone in One Room
-              </Row>
+              <>
+                <Row open={first.team.id === openId} unread={first.team.unread} onClick={() => onOpen(first.team.id)} name={first.team.name}>
+                  <Users className="size-3.5 shrink-0" aria-hidden /> Everyone in One Room
+                </Row>
+                <h2 className="mt-2 border-t border-border px-3 pb-1 pt-3 text-xs font-semibold text-muted-foreground">Customers</h2>
+              </>
             )}
             {threads.map((thread) => (
               <Row key={thread.id} open={thread.id === openId} unread={thread.unread} onClick={() => onOpen(thread.id)} name={thread.name}>
