@@ -1,23 +1,24 @@
 "use client";
 
 import * as React from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AtSign, Loader2, SendHorizontal } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { AtSign, FileText, Paperclip, SendHorizontal, Video, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { roomRequest, splitMentions, subjectText, useRoomKey, type RoomDetails, type RoomMe, type RoomPerson } from "@/lib/one-room";
-import { userErrorMessage } from "@/lib/user-error";
+import { newClientRequestId } from "@/lib/client-request-id";
+import { chooseFiles, FILE_LIMIT, FILE_TYPES, roomRequest, splitMentions, subjectText, useRoomKey, type Draft, type NewMessage, type RoomDetails, type RoomMe, type RoomPerson } from "@/lib/one-room";
 import { cn } from "@/lib/utils";
 
 const GENERAL = "general";
 
-export function MessageBox({ room, me, drafts, onSent }: { room: RoomDetails; me: RoomMe; drafts: Map<string, string>; onSent: () => void }) {
-  const queryClient = useQueryClient();
+export function MessageBox({ room, me, drafts, onSend }: { room: RoomDetails; me: RoomMe; drafts: Map<string, Draft>; onSend: (message: NewMessage) => void }) {
   const area = React.useRef<HTMLTextAreaElement>(null);
+  const picker = React.useRef<HTMLInputElement>(null);
   const listId = React.useId();
-  const [body, setBody] = React.useState(drafts.get(room.id) || "");
+  const [draft, setDraft] = React.useState<Draft>(drafts.get(room.id) || { body: "", files: [] });
+  const { body, files } = draft;
   const [about, setAbout] = React.useState(GENERAL);
   /** The @name being typed, and where it starts. */
   const [typing, setTyping] = React.useState<{ name: string; start: number } | null>(null);
@@ -27,26 +28,34 @@ export function MessageBox({ room, me, drafts, onSent }: { room: RoomDetails; me
   const matches = typing ? people.filter((person) => person.id !== me.id && person.name.toLowerCase().includes(typing.name.toLowerCase())).slice(0, 8) : [];
   const subject = room.subjects.find((entry) => `${entry.type}:${entry.id}` === about);
 
-  const write = (text: string) => {
-    setBody(text);
-    drafts.set(room.id, text);
+  const change = (changes: Partial<Draft>) => {
+    const next = { ...draft, ...changes };
+    setDraft(next);
+    drafts.set(room.id, next);
   };
 
-  const send = useMutation({
-    mutationFn: () => {
-      const names = splitMentions(body, people.map((person) => person.name)).map((part) => part.name);
-      const mentions = people.filter((person) => names.includes(person.name)).map((person) => person.id);
-      return roomRequest(`/threads/${room.id}/messages`, "post", { body, mentions, about: subject && { type: subject.type, id: subject.id } });
-    },
-    onSuccess: async () => {
-      write("");
-      await queryClient.invalidateQueries({ queryKey: ["one-room"] });
-      onSent();
-    },
-    onError: (error) => toast.error(userErrorMessage(error, "send your message")),
-  });
+  const attach = (chosen: File[]) => {
+    const { files: added, problem } = chooseFiles(files, chosen);
+    if (problem) toast.error(problem);
+    change({ files: [...files, ...added.map((file) => ({ file, url: URL.createObjectURL(file), originalName: file.name, mimeType: file.type, size: file.size }))] });
+  };
+
+  const empty = !body.trim() && !files.length;
   const submit = () => {
-    if (body.trim() && !send.isPending) send.mutate();
+    if (empty) return;
+    const names = splitMentions(body, people.map((person) => person.name)).map((part) => part.name);
+    const mentioned = people.filter((person) => names.includes(person.name));
+    onSend({
+      id: newClientRequestId(),
+      author: me.id ? { id: me.id, name: "" } : null,
+      body: body.trim(),
+      attachments: files,
+      mentions: mentioned.map((person) => person.name),
+      mentionIds: mentioned.map((person) => person.id),
+      about: subject || null,
+      at: new Date().toISOString(),
+    });
+    change({ body: "", files: [] });
   };
 
   const findMention = (text: string, caret: number) => {
@@ -57,7 +66,7 @@ export function MessageBox({ room, me, drafts, onSent }: { room: RoomDetails; me
   const mention = (person: RoomPerson) => {
     if (!typing) return;
     const before = `${body.slice(0, typing.start)}@${person.name} `;
-    write(before + body.slice(typing.start + typing.name.length + 1));
+    change({ body: before + body.slice(typing.start + typing.name.length + 1) });
     setTyping(null);
     requestAnimationFrame(() => {
       area.current?.focus();
@@ -125,17 +134,62 @@ export function MessageBox({ room, me, drafts, onSent }: { room: RoomDetails; me
           </Select>
         </div>
       )}
+      {files.length > 0 && (
+        <div className="space-y-1">
+          <ul aria-label="Files to send" className="max-h-40 space-y-1 overflow-y-auto [scrollbar-width:thin]">
+            {files.map((file) => (
+              <li key={file.url} className="flex items-center gap-2 rounded-lg border border-border py-1 pl-1.5 text-xs">
+                {file.mimeType.startsWith("image/") ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={file.url} alt="" className="size-9 shrink-0 rounded object-cover" />
+                ) : (
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground">
+                    {file.mimeType.startsWith("video/") ? <Video className="size-4" aria-hidden /> : <FileText className="size-4" aria-hidden />}
+                  </span>
+                )}
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{file.originalName}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="size-11 shrink-0 md:size-9"
+                  aria-label={`Remove ${file.originalName}`}
+                  onClick={() => {
+                    URL.revokeObjectURL(file.url);
+                    change({ files: files.filter((entry) => entry !== file) });
+                  }}
+                >
+                  <X aria-hidden />
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">{FILE_LIMIT}</p>
+        </div>
+      )}
       <div className="flex items-end gap-2">
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          accept={FILE_TYPES.join(",")}
+          onChange={(event) => {
+            attach(Array.from(event.target.files || []));
+            event.target.value = "";
+          }}
+        />
+        <Button type="button" variant="outline" className="size-11 shrink-0" onClick={() => picker.current?.click()} title={FILE_LIMIT} aria-label={`Add pictures, videos or files. ${FILE_LIMIT}.`}>
+          <Paperclip aria-hidden />
+        </Button>
         <Textarea
           ref={area}
           value={body}
           onChange={(event) => {
-            write(event.target.value);
+            change({ body: event.target.value });
             findMention(event.target.value, event.target.selectionStart);
           }}
           onKeyDown={onKeyDown}
           onBlur={() => setTyping(null)}
-          readOnly={send.isPending}
           maxLength={4000}
           rows={1}
           placeholder="Message your team. Type @ to mention someone."
@@ -145,8 +199,8 @@ export function MessageBox({ room, me, drafts, onSent }: { room: RoomDetails; me
           aria-activedescendant={matches.length ? `${listId}-${active}` : undefined}
           className="max-h-40 min-h-11 min-w-0 flex-1 resize-none py-2.5"
         />
-        <Button type="submit" className="size-11 shrink-0" disabled={!body.trim() || send.isPending} aria-label="Send to your team">
-          {send.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <SendHorizontal aria-hidden />}
+        <Button type="submit" className="size-11 shrink-0" disabled={empty} aria-label="Send to your team">
+          <SendHorizontal aria-hidden />
         </Button>
       </div>
     </form>

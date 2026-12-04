@@ -15,7 +15,7 @@ function loadLib(name) {
   return cjs.exports;
 }
 
-const { splitMentions } = loadLib('one-room');
+const { chooseFiles, splitMentions } = loadLib('one-room');
 const mentioned = (text, names) => splitMentions(text, names).map((part) => part.name).filter(Boolean);
 
 test('One Room: only the people named with @ are mentioned (2026-12-04)', () => {
@@ -31,4 +31,18 @@ test('One Room: a message keeps all of its text', () => {
   const text = 'Hi @Ann Lee,\nthe truck (A123) is ready. @Ann';
   assert.equal(splitMentions(text, ['Ann', 'Ann Lee']).map((part) => part.text).join(''), text);
   assert.equal(splitMentions(text, []).map((part) => part.text).join(''), text);
+});
+
+test('One Room: files over the limits are left out, and the person is told why', () => {
+  const file = (name, megabytes = 1) => ({ name, size: megabytes * 1024 * 1024 });
+  const chosen = (added, ...files) => {
+    const { files: accepted, problem } = chooseFiles(added, files);
+    return [accepted.map((entry) => entry.name), problem];
+  };
+  assert.deepEqual(chosen([], file('Front.JPG'), file('walkaround.mov', 25)), [['Front.JPG', 'walkaround.mov'], null]);
+  assert.deepEqual(chosen([], file('a.jpg'), file('long.mp4', 26)), [['a.jpg'], 'long.mp4 is larger than 25 MB. Choose a smaller file.']);
+  assert.match(chosen([], file('setup.exe'))[1], /^setup[.]exe can't be sent here/);
+  assert.match(chosen([1, 2, 3, 4].map((n) => file(String(n))), file('5.jpg'), file('6.jpg'))[1], /up to 5 files/);
+  // The server refuses more than 50 MB in one go.
+  assert.deepEqual(chosen([file('a.mp4', 24)], file('b.mp4', 24)), [[], 'These files are too large to send together. Send some of them in another message.']);
 });

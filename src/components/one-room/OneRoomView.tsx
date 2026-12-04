@@ -4,7 +4,7 @@ import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { CalendarDays, Car, Handshake, Loader2, MessagesSquare } from "lucide-react";
 import { toast } from "sonner";
-import { roomRequest, useOneRoomAccess, useRoomUpdates } from "@/lib/one-room";
+import { roomRequest, useOneRoomAccess, useRoomUpdates, type Draft } from "@/lib/one-room";
 import { userErrorMessage } from "@/lib/user-error";
 import { cn } from "@/lib/utils";
 import { Chat } from "./Chat";
@@ -23,7 +23,7 @@ export function OneRoomView() {
   const access = useOneRoomAccess();
   useRoomUpdates();
   // Unsent messages stay while you look at other chats.
-  const [drafts] = React.useState(() => new Map<string, string>());
+  const [drafts] = React.useState(() => new Map<string, Draft>());
 
   const threadId = params.get("thread");
   const leadId = params.get("lead");
