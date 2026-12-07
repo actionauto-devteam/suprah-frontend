@@ -47,7 +47,7 @@ interface LeadsListProps {
   topContent?: React.ReactNode;
   focusLeadId?: string | null;
   activeCalls?: Map<string, ActiveLeadCall>;
-  timeMode?: "all" | "customer";
+  timeMode?: "all" | "customer" | "attempt";
   currentUserId?: string | null;
   showCampaign?: boolean;
   emptyTitle?: string;
@@ -75,7 +75,7 @@ type ActivityTime = string | number | Date | null | undefined;
 
 type LeadActivitySource = {
   createdAt?: ActivityTime;
-  followUp?: { lastCustomerActivityAt?: ActivityTime; lastRepResponseAt?: ActivityTime; lastActivityAt?: ActivityTime } | null;
+  followUp?: { lastCustomerActivityAt?: ActivityTime; lastRepResponseAt?: ActivityTime; lastAttemptAt?: ActivityTime; lastActivityAt?: ActivityTime } | null;
 } | null | undefined;
 
 const relativeActivity = (value: ActivityTime) => {
@@ -103,6 +103,16 @@ const lastCustomerTime = (lead: LeadActivitySource) => {
   const created = new Date(lead?.createdAt || 0).getTime();
   const customer = new Date(lead?.followUp?.lastCustomerActivityAt || 0).getTime();
   return Number.isFinite(customer) && customer > created ? customer : lead?.createdAt;
+};
+
+const lastAttemptTime = (lead: LeadActivitySource) => lead?.followUp?.lastAttemptAt || lead?.followUp?.lastRepResponseAt || null;
+
+const rowTime = (lead: LeadActivitySource, timeMode: "all" | "customer" | "attempt") => {
+  if (timeMode === "attempt") {
+    const attempt = lastAttemptTime(lead);
+    return attempt ? `Tried ${listTime(attempt)}` : "Not tried yet";
+  }
+  return listTime(timeMode === "all" ? lastAnyTime(lead) : lastCustomerTime(lead));
 };
 
 const lastAnyTime = (lead: LeadActivitySource) => {
@@ -466,7 +476,7 @@ export const LeadsList = React.memo(
                             {leadName(lead)}
                           </p>
                           <time className="shrink-0 text-[11px] text-slate-400 dark:text-slate-500">
-                            {listTime(timeMode === "all" ? lastAnyTime(lead) : lastCustomerTime(lead))}
+                            {rowTime(lead, timeMode)}
                           </time>
                         </div>
 

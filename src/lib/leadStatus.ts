@@ -91,6 +91,21 @@ export const NOT_A_LEAD_REASONS: string[] = ["Not a customer", "Test lead", "Spa
 
 export const COUNTED_LEAD_STATUS_VALUES: string[] =LEAD_STATUS_VALUES.filter((status) => status !== NOT_A_LEAD_STATUS);
 
+export const MY_LEADS_CLOSED_STATUSES: string[] = [
+  ...LEAD_STATUS_CATEGORIES.Sold,
+  ...LEAD_STATUS_CATEGORIES.DeadLead,
+  ...LEAD_STATUS_CATEGORIES.ClosedLegacy,
+  ...LEAD_STATUS_CATEGORIES.MissedOpportunity,
+  "Declined",
+  "No Longer Interested",
+];
+
+export const MY_LEADS_OPEN_STATUSES: string[] = COUNTED_LEAD_STATUS_VALUES.filter(
+  (status) => !MY_LEADS_CLOSED_STATUSES.includes(status),
+);
+
+export type MyLeadsBucket = "open" | "closed" | "all";
+
 export const LEAD_LIST_CATEGORY_ORDER: LeadStatusCategory[] = LEAD_STATUS_CATEGORY_ORDER.filter((category) => category !== "NotALead");
 
 export type LeadStatus = string;

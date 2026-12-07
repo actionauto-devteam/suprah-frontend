@@ -123,7 +123,7 @@ interface UseLeadsOptions {
   search?: string
   status?: string | null
   statusGroup?: string | null
-  sortBy?: "latest_activity" | "customer_activity" | "newest" | "oldest" | "waiting_longest"
+  sortBy?: "latest_activity" | "customer_activity" | "newest" | "oldest" | "waiting_longest" | "last_attempt"
   assignedTo?: string | null
   handledBy?: string | null
   customerArea?: string | null
@@ -559,16 +559,19 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
   };
 };
 
-export const useLeadStatusCounts = (liveRefreshMs = 0) => {
+export const useLeadStatusCounts = (liveRefreshMs = 0, options: { mine?: boolean; enabled?: boolean } = {}) => {
   const { getToken } = useAuth();
+  const mine = options.mine === true;
+  const enabled = options.enabled !== false;
 
   const { data, isLoading } = useQuery({
-    queryKey: ["leads", "status-counts"],
+    queryKey: ["leads", "status-counts", mine ? "mine" : "all"],
+    enabled,
 
     queryFn: async ({ signal }) => {
       const token = await getToken();
 
-      const response = await apiClient.get("/api/leads/status-counts", {
+      const response = await apiClient.get(mine ? "/api/leads/status-counts?mine=true" : "/api/leads/status-counts", {
         headers: { Authorization: `Bearer ${token}` },
         signal,
       });
@@ -579,7 +582,7 @@ export const useLeadStatusCounts = (liveRefreshMs = 0) => {
 
     staleTime: 30_000,
     refetchOnWindowFocus: false,
-    refetchInterval: liveRefreshMs > 0 ? liveRefreshMs : false,
+    refetchInterval: enabled && liveRefreshMs > 0 ? liveRefreshMs : false,
   });
 
   return { counts: data || {}, isLoading };
@@ -678,7 +681,12 @@ export const useAssignedNewCount = (enabled: boolean, liveRefreshMs = 0) => {
       });
       const resData = response.data?.data || response.data;
       const total = Number(resData?.total);
-      return { count: Number(resData?.count) || 0, total: Number.isFinite(total) ? total : null };
+      const open = resData?.open === undefined || resData?.open === null ? NaN : Number(resData.open);
+      return {
+        count: Number(resData?.count) || 0,
+        total: Number.isFinite(total) ? total : null,
+        open: Number.isFinite(open) ? open : null,
+      };
     },
 
     staleTime: 15_000,
@@ -686,7 +694,7 @@ export const useAssignedNewCount = (enabled: boolean, liveRefreshMs = 0) => {
     refetchInterval: enabled && liveRefreshMs > 0 ? liveRefreshMs : false,
   });
 
-  return { count: data?.count || 0, total: data?.total ?? null };
+  return { count: data?.count || 0, total: data?.total ?? null, open: data?.open ?? null };
 };
 
 export type LeadMentionStatus = "new" | "completed" | "all";

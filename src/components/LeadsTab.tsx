@@ -79,6 +79,7 @@ import {
   getLeadStatusStyle,
   isContactRestrictedStatus,
   type LeadStatusCategory,
+  type MyLeadsBucket,
 } from "@/lib/leadStatus";
 import { StatusReasonModal } from "./leads/StatusReasonModal";
 import { fmtTimeMDT, todayStrMDT } from "@/lib/timezone";
@@ -296,7 +297,7 @@ const isEmailLead = (lead: Lead | null | undefined): boolean => {
   return Boolean(lead.email);
 };
 
-type LeadSortOption = "latest_activity" | "customer_activity" | "oldest" | "waiting_longest";
+type LeadSortOption = "latest_activity" | "customer_activity" | "oldest" | "waiting_longest" | "last_attempt";
 
 const LEAD_SORT_STORAGE_KEY = "crm-leads-sort-activity";
 const DEFAULT_LEAD_SORT: LeadSortOption = "customer_activity";
@@ -305,6 +306,7 @@ const LEAD_SORT_OPTIONS: Array<{ value: LeadSortOption; label: string }> = [
   { value: "customer_activity", label: "Newest" },
   { value: "oldest", label: "Oldest" },
   { value: "waiting_longest", label: "Longest waiting" },
+  { value: "last_attempt", label: "Last attempt" },
 ];
 type LeadsViewportMode = "narrow" | "compact" | "wide";
 
@@ -410,7 +412,7 @@ export function LeadsTab({
   React.useEffect(() => {
     try {
       const saved = window.localStorage.getItem(LEAD_SORT_STORAGE_KEY);
-      if (saved === "latest_activity" || saved === "oldest" || saved === "waiting_longest") setSortBy(saved);
+      if (saved === "latest_activity" || saved === "oldest" || saved === "waiting_longest" || saved === "last_attempt") setSortBy(saved);
     } catch {}
   }, []);
   React.useEffect(() => {
@@ -467,6 +469,9 @@ export function LeadsTab({
   const [assignmentFilter, setAssignmentFilter] = React.useState<"mine" | "all">("all");
   const [inboxView, setInboxView] = React.useState<"leads" | "mentioned" | "others">("leads");
   const othersView = inboxView === "others";
+  const [myLeadsBucket, setMyLeadsBucket] = React.useState<MyLeadsBucket>("open");
+  const myLeadsView = inboxView === "leads" && assignmentFilter === "mine";
+  const statusCategory = myLeadsView ? null : activeStatusCategory;
   const [highlight, setHighlight] = React.useState<{ leadId: string; noteId: string; seq: number } | null>(null);
   const highlightSeqRef = React.useRef(0);
   const [selectedMention, setSelectedMention] = React.useState<{ id: string; leadId: string } | null>(null);
@@ -518,7 +523,9 @@ export function LeadsTab({
     limit: LEADS_PER_PAGE,
     search: searchQuery,
     status: othersView ? NOT_A_LEAD_STATUS : statusFilter,
-    statusGroup: othersView || statusFilter ? null : activeStatusCategory,
+    statusGroup: othersView || statusFilter
+      ? null
+      : statusCategory ?? (myLeadsView && myLeadsBucket !== "all" ? myLeadsBucket : null),
     sortBy: othersView ? DEFAULT_LEAD_SORT : sortBy,
     assignedTo: othersView ? null : assignmentFilter === "mine" ? currentUserId : assigneeFilterId,
     handledBy: othersView ? null : handledByFilterId,
@@ -534,6 +541,7 @@ export function LeadsTab({
   });
 
   const { counts: leadStatusCounts, isLoading: leadStatusCountsLoading } = useLeadStatusCounts(LEADS_LIVE_REFRESH_MS);
+  const { counts: myLeadStatusCounts } = useLeadStatusCounts(LEADS_LIVE_REFRESH_MS, { mine: true, enabled: myLeadsView });
   const { counts: leadLocationCounts } = useLeadLocationCounts(LEADS_LIVE_REFRESH_MS);
   const { counts: leadTypeCounts } = useLeadTypeCounts(LEADS_LIVE_REFRESH_MS);
   const { counts: leadStockCounts } = useLeadStockCounts(LEADS_LIVE_REFRESH_MS);
@@ -557,6 +565,7 @@ export function LeadsTab({
   }, []);
   const refreshLeadCounts = React.useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ["leads", "status-counts"] });
+    void queryClient.invalidateQueries({ queryKey: ["leads", "assigned-new"] });
     void queryClient.invalidateQueries({ queryKey: ["leads", "location-counts"] });
     void queryClient.invalidateQueries({ queryKey: ["leads", "lead-type-counts"] });
   }, [queryClient]);
@@ -3101,6 +3110,7 @@ export function LeadsTab({
     setSearchQuery("");
     setAssignmentFilter("mine");
     setAssigneeFilterId(null);
+    setMyLeadsBucket("all");
     handleNeedsReplyFilter(true);
   };
 
@@ -3127,10 +3137,10 @@ export function LeadsTab({
             setSelectedLead(null);
           },
         }]
-      : !statusFilter && activeStatusCategory
+      : !statusFilter && statusCategory
         ? [{
             key: "status-group",
-            label: `Status: ${LEAD_STATUS_CATEGORY_LABEL[activeStatusCategory]}`,
+            label: `Status: ${LEAD_STATUS_CATEGORY_LABEL[statusCategory]}`,
             onRemove: () => {
               setActiveStatusCategory(null);
               setCurrentPage(1);
@@ -3203,9 +3213,22 @@ export function LeadsTab({
       : []),
   ];
 
+  if (myLeadsView && !statusFilter && myLeadsBucket !== "open") {
+    activeFilterChips.unshift({
+      key: "my-leads-bucket",
+      label: myLeadsBucket === "closed" ? "Status: Closed leads" : "Status: All my leads",
+      onRemove: () => {
+        setMyLeadsBucket("open");
+        setCurrentPage(1);
+        setSelectedLead(null);
+      },
+    });
+  }
+
   const clearAllFilters = () => {
     setActiveStatusCategory(null);
     setStatusFilter(null);
+    setMyLeadsBucket("open");
     handleSourceFilterChange(null);
     handleClearDateFilter();
     setLocationFilter(null);
@@ -3259,7 +3282,7 @@ export function LeadsTab({
             : inboxView === "leads" && assignmentFilter === key && !(key === "all" && assigneeFilterId);
         const label = key === "mine" ? "My Leads" : key === "all" ? "All Leads" : key === "mentioned" ? "Mentioned" : "Others";
         const newCount = key === "mine" ? assignedNewCount : key === "mentioned" ? mentionCount : 0;
-        const total = key === "all" ? inboxTabTotals.all : key === "others" ? inboxTabTotals.others : key === "mine" ? assignedLeads.total : null;
+        const total = key === "all" ? inboxTabTotals.all : key === "others" ? inboxTabTotals.others : key === "mine" ? assignedLeads.open ?? assignedLeads.total : null;
         const newLabel =
           key === "mine"
             ? `${newCount} new lead${newCount === 1 ? "" : "s"} assigned to you`
@@ -3312,7 +3335,7 @@ export function LeadsTab({
                 <span
                   className={cn("h-4 text-[11px] font-medium leading-4 tabular-nums", selected ? "text-white/80" : "")}
                   style={selected ? undefined : { color: "var(--text-tertiary)" }}
-                  aria-label={key === "others" ? `${total} in Others` : key === "mine" ? `${total} leads assigned to you` : `${total} leads`}
+                  aria-label={key === "others" ? `${total} in Others` : key === "mine" ? `${total} open leads assigned to you` : `${total} leads`}
                   data-testid={`inbox-tab-${key}-count`}
                 >
                   {total >= 10000 ? `${Math.floor(total / 1000)}k` : total.toLocaleString("en-US")}
@@ -3652,7 +3675,7 @@ export function LeadsTab({
               ) : (
               <LeadsList
                 activeCalls={activeCalls}
-                timeMode={!othersView && sortBy === "latest_activity" ? "all" : "customer"}
+                timeMode={othersView ? "customer" : sortBy === "latest_activity" ? "all" : sortBy === "last_attempt" ? "attempt" : "customer"}
                 currentUserId={currentUserId}
                 showCampaign={!othersView && isCampaignLeadType(leadTypeFilter)}
                 title={othersView ? "Others" : "Inquiries & Leads"}
@@ -3715,7 +3738,7 @@ export function LeadsTab({
                         {inboxTabList}
 
                           <LeadsFiltersPopover
-                            activeCategory={activeStatusCategory}
+                            activeCategory={statusCategory}
                             statusFilter={statusFilter}
                             statusCounts={leadStatusCounts}
                             categoryCounts={categoryTabCounts}
@@ -3744,6 +3767,17 @@ export function LeadsTab({
                               setCurrentPage(1);
                               setSelectedLead(null);
                             }}
+                            myLeads={myLeadsView ? {
+                              bucket: myLeadsBucket,
+                              counts: myLeadStatusCounts,
+                              onBucket: (bucket) => {
+                                setMyLeadsBucket(bucket);
+                                setActiveStatusCategory(null);
+                                setStatusFilter(null);
+                                setCurrentPage(1);
+                                setSelectedLead(null);
+                              },
+                            } : undefined}
                             onSource={(source) => {
                               handleSourceFilterChange(source);
                               setSelectedLead(null);

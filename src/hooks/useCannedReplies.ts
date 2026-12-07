@@ -10,15 +10,27 @@ export interface CannedReply {
   category?: string;
   createdBy: string;
   isShared: boolean;
+  sharedWithTeam?: boolean;
+  mine?: boolean;
+  canEdit?: boolean;
   usageCount: number;
   sortOrder?: number;
   createdAt: string;
   updatedAt: string;
 }
 
-export const useCannedReplies = () => {
-  const { getToken } = useAuth();
+export type CannedReplyScope = "mine" | "all";
+
+export function cannedReplyList(data: unknown): CannedReply[] {
+  const inner = (data as { data?: unknown } | null)?.data ?? data;
+  return Array.isArray(inner) ? (inner as CannedReply[]) : [];
+}
+
+export const useCannedReplies = (options: { scope?: CannedReplyScope } = {}) => {
+  const { getToken, userId } = useAuth();
   const queryClient = useQueryClient();
+  const userKey = userId || "signed-out";
+  const scope: CannedReplyScope = options.scope === "all" ? "all" : "mine";
 
   const getAuthHeaders = async () => {
     const token = await getToken();
@@ -26,23 +38,37 @@ export const useCannedReplies = () => {
   };
 
   const { data, isLoading } = useQuery({
-    queryKey: ["canned-replies"],
+    queryKey: ["canned-replies", userKey, scope],
 
     queryFn: async () => {
       const headers = await getAuthHeaders();
-      const response = await apiClient.get("/api/crm/canned-replies", headers);
-      const resData = response.data?.data || response.data;
-      return (resData || []) as CannedReply[];
+      const url = scope === "all" ? "/api/crm/canned-replies?scope=all" : "/api/crm/canned-replies";
+      const response = await apiClient.get(url, headers);
+      return cannedReplyList(response.data);
     },
 
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
 
+  const { data: access } = useQuery({
+    queryKey: ["canned-replies-access", userKey],
+
+    queryFn: async () => {
+      const headers = await getAuthHeaders();
+      const response = await apiClient.get("/api/crm/canned-replies/access", headers);
+      const resData = response.data?.data || response.data;
+      return { canShareWithTeam: resData?.canShareWithTeam === true };
+    },
+
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
+
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["canned-replies"] });
 
   const createMutation = useMutation({
-    mutationFn: async (payload: { title: string; body: string; category?: string }) => {
+    mutationFn: async (payload: { title: string; body: string; category?: string; sharedWithTeam?: boolean }) => {
       const headers = await getAuthHeaders();
       const response = await apiClient.post("/api/crm/canned-replies", payload, headers);
       return response.data;
@@ -59,6 +85,7 @@ export const useCannedReplies = () => {
       title?: string;
       body?: string;
       category?: string;
+      sharedWithTeam?: boolean;
     }) => {
       const headers = await getAuthHeaders();
       const response = await apiClient.patch(`/api/crm/canned-replies/${id}`, changes, headers);
@@ -85,6 +112,7 @@ export const useCannedReplies = () => {
   return {
     replies: data || [],
     isLoading,
+    canShareWithTeam: access?.canShareWithTeam === true,
 
     createReply: createMutation.mutateAsync,
     isCreating: createMutation.isPending,
