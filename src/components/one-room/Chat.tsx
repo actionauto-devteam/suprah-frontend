@@ -4,14 +4,14 @@ import * as React from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CalendarDays, Car, ClipboardList, Handshake, Info, Loader2, Lock, Mail, MessagesSquare, Truck } from "lucide-react";
+import { ArrowLeft, CalendarDays, Car, ClipboardList, CreditCard, Handshake, Info, Loader2, Lock, Mail, MessagesSquare, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { AttachmentLightbox, type LightboxAttachment } from "@/components/chat/AttachmentLightbox";
 import { AttachmentView } from "@/components/dispatch-chat/DispatchChatDialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import { LIVE, roomRequest, splitMentions, subjectText, useRoomKey, useSending, type CustomerMessage, type Draft, type RoomDetails, type RoomFile, type RoomMe, type RoomMessage, type RoomPage, type RoomSubject } from "@/lib/one-room";
+import { detailParts, LIVE, roomRequest, splitMentions, subjectText, useRoomKey, useSending, type CustomerMessage, type Draft, type RoomDetails, type RoomFile, type RoomMe, type RoomMessage, type RoomPage, type RoomSubject } from "@/lib/one-room";
 import { getInitials } from "@/lib/lead-utils";
 import { fmtShortDateTimeMDT, fmtWeekdayDateMDT, isTodayMDT, isYesterdayMDT } from "@/lib/timezone";
 import { userErrorMessage } from "@/lib/user-error";
@@ -19,12 +19,13 @@ import { cn } from "@/lib/utils";
 import { Face } from "./Face";
 import { LeadState } from "./LeadState";
 import { MessageBox } from "./MessageBox";
+import { OpenPayment, PaymentDialog, PaymentLink } from "./Payments";
 import { Problem } from "./Problem";
 import { RoomTab, RoomTabsList } from "./RoomTabs";
 import { VisitDetails } from "./VisitDetails";
 
-const SUBJECT_ICONS = { appointment: CalendarDays, vehicle: Car, transfer: Truck, deal: Handshake };
-const UPDATES = { appointment: "Appointment", vehicle: "Vehicle prep", transfer: "Vehicle transfer", deal: "Deal Desk" };
+const SUBJECT_ICONS = { appointment: CalendarDays, vehicle: Car, transfer: Truck, deal: Handshake, payment: CreditCard };
+const UPDATES = { appointment: "Appointment", vehicle: "Vehicle prep", transfer: "Vehicle transfer", deal: "Deal Desk", payment: "SuprahPay" };
 const CHANNELS: Record<string, string> = { sms: "Text", email: "Email", webchat: "Website chat", inquiry: "Inquiry" };
 
 /** A message to go to, from a mention. */
@@ -34,6 +35,9 @@ export function Chat({ id, me, drafts, onBack, ...target }: { id: string; me: Ro
   const details = useQuery({ queryKey: useRoomKey("thread", id), queryFn: () => roomRequest<RoomDetails>(`/threads/${encodeURIComponent(id)}`), ...LIVE, retry: 1 });
   const [showDetails, setShowDetails] = React.useState(false);
   const [tab, setTab] = React.useState("team");
+  // A payment being looked at. Only people with Finance access can open one.
+  const [paymentId, setPaymentId] = React.useState<string | null>(null);
+  const panel = detailParts(me);
   if (target.messageId && (showDetails || tab !== "team")) {
     setShowDetails(false);
     setTab("team");
@@ -51,58 +55,61 @@ export function Chat({ id, me, drafts, onBack, ...target }: { id: string; me: Ro
   }, []);
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col">
-      <div className="flex min-h-14 items-center gap-2 border-b border-border bg-card px-3 py-2">
-        <Button variant="ghost" size="icon-lg" className="shrink-0 @2xl/room:hidden" onClick={onBack} aria-label="Back to the chats">
-          <ArrowLeft aria-hidden />
-        </Button>
-        {room && <Face name={room.name} team={room.team} />}
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
-          <h2 className="min-w-0 text-[17px] font-semibold leading-snug [overflow-wrap:anywhere]">{room?.name || "Chat"}</h2>
-          {hasDetails && <LeadState closed={Boolean(room?.closed)} />}
-        </div>
-        {hasDetails && (
-          <Button variant="outline" className="h-11 shrink-0 md:h-9 @2xl:hidden" onClick={() => setShowDetails(!showDetails)}>
-            {showDetails ? <MessagesSquare aria-hidden /> : <Info aria-hidden />} {showDetails ? "Chat" : "Visits/Deals"}
+    <OpenPayment.Provider value={me.finance ? setPaymentId : null}>
+      <div className="@container flex h-full min-h-0 flex-col">
+        <div className="flex min-h-14 items-center gap-2 border-b border-border bg-card px-3 py-2">
+          <Button variant="ghost" size="icon-lg" className="shrink-0 @2xl/room:hidden" onClick={onBack} aria-label="Back to the chats">
+            <ArrowLeft aria-hidden />
           </Button>
-        )}
-      </div>
-      {!room ? (
-        details.isError ? (
-          <Problem message={userErrorMessage(details.error, "open this chat")} onRetry={() => void details.refetch()} />
-        ) : (
-          <Loading />
-        )
-      ) : (
-        <div className="flex min-h-0 flex-1">
-          <div className={cn("flex min-w-0 flex-1 flex-col", showDetails && "@max-2xl:hidden")}>
-            {room.canReadCustomerMessages ? (
-              <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
-                <div className="px-3 pt-2">
-                  <RoomTabsList label="Messages to show">
-                    <RoomTab value="team" icon={MessagesSquare}>Team Chat</RoomTab>
-                    <RoomTab value="customer" icon={Mail}>Customer Texts &amp; Emails</RoomTab>
-                  </RoomTabsList>
-                </div>
-                <TabsContent value="team" className="flex min-h-0 flex-col">
-                  <TeamMessages room={room} me={me} drafts={drafts} {...target} />
-                </TabsContent>
-                <TabsContent value="customer" className="flex min-h-0 flex-col">
-                  <CustomerMessages room={room} />
-                </TabsContent>
-              </Tabs>
-            ) : (
-              <TeamMessages room={room} me={me} drafts={drafts} {...target} />
-            )}
+          {room && <Face name={room.name} team={room.team} />}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+            <h2 className="min-w-0 text-[17px] font-semibold leading-snug [overflow-wrap:anywhere]">{room?.name || "Chat"}</h2>
+            {hasDetails && <LeadState closed={Boolean(room?.closed)} />}
           </div>
           {hasDetails && (
-            <aside aria-label="Visits and deals" className={cn("overflow-y-auto border-border bg-(--bg-elevated) p-4 [--border:var(--border-1)] [--card:var(--bg-subtle)] [scrollbar-width:thin] @max-2xl:flex-1 @2xl:w-80 @2xl:shrink-0 @2xl:border-l", !showDetails && "@max-2xl:hidden")}>
-              <VisitDetails room={room} me={me} />
-            </aside>
+            <Button variant="outline" className="h-11 shrink-0 md:h-9 @2xl:hidden" onClick={() => setShowDetails(!showDetails)}>
+              {showDetails ? <MessagesSquare aria-hidden /> : <Info aria-hidden />} {showDetails ? "Chat" : panel.join("/")}
+            </Button>
           )}
         </div>
-      )}
-    </div>
+        {!room ? (
+          details.isError ? (
+            <Problem message={userErrorMessage(details.error, "open this chat")} onRetry={() => void details.refetch()} />
+          ) : (
+            <Loading />
+          )
+        ) : (
+          <div className="flex min-h-0 flex-1">
+            <div className={cn("flex min-w-0 flex-1 flex-col", showDetails && "@max-2xl:hidden")}>
+              {room.canReadCustomerMessages ? (
+                <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
+                  <div className="px-3 pt-2">
+                    <RoomTabsList label="Messages to show">
+                      <RoomTab value="team" icon={MessagesSquare}>Team Chat</RoomTab>
+                      <RoomTab value="customer" icon={Mail}>Customer Texts &amp; Emails</RoomTab>
+                    </RoomTabsList>
+                  </div>
+                  <TabsContent value="team" className="flex min-h-0 flex-col">
+                    <TeamMessages room={room} me={me} drafts={drafts} {...target} />
+                  </TabsContent>
+                  <TabsContent value="customer" className="flex min-h-0 flex-col">
+                    <CustomerMessages room={room} />
+                  </TabsContent>
+                </Tabs>
+              ) : (
+                <TeamMessages room={room} me={me} drafts={drafts} {...target} />
+              )}
+            </div>
+            {hasDetails && (
+              <aside aria-label={panel.join(", ")} className={cn("overflow-y-auto border-border bg-(--bg-elevated) p-4 [--border:var(--border-1)] [--card:var(--bg-subtle)] [scrollbar-width:thin] @max-2xl:flex-1 @2xl:w-80 @2xl:shrink-0 @2xl:border-l", !showDetails && "@max-2xl:hidden")}>
+                <VisitDetails room={room} me={me} />
+              </aside>
+            )}
+          </div>
+        )}
+      </div>
+      {room && me.finance && <PaymentDialog roomId={room.id} paymentId={paymentId} onClose={() => setPaymentId(null)} />}
+    </OpenPayment.Provider>
   );
 }
 
@@ -333,6 +340,8 @@ function Update({ message }: { message: RoomMessage }) {
             <Link href={`/crm/deal-desk/${subject.id}`} className="underline underline-offset-2">
               {subjectText(subject)}
             </Link>
+          ) : subject?.type === "payment" ? (
+            <PaymentLink subject={subject} />
           ) : (
             subject && subjectText(subject)
           )}
@@ -352,6 +361,13 @@ function About({ subject, mine }: { subject: RoomSubject; mine: boolean }) {
       <Icon className="mt-0.5 size-4 shrink-0" aria-hidden /> {subjectText(subject)}
     </>
   );
+  if (subject.type === "payment") {
+    return (
+      <PaymentLink subject={subject} className={className}>
+        {content}
+      </PaymentLink>
+    );
+  }
   return subject.type === "deal" ? (
     <Link href={`/crm/deal-desk/${subject.id}`} className={cn(className, "underline underline-offset-2")}>
       {content}
