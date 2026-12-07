@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   Mail,
   MessageSquare,
+  MessagesSquare,
   RadioTower,
   Settings,
   Truck,
@@ -86,6 +87,7 @@ import { useMeetTodayCount } from "@/hooks/useMeetTodayCount";
 import { useNotifications } from "@/context/NotificationContext";
 // ➕ DEAL DESK — live "needs me" count + the global 5-minute offer popup/toasts.
 import { useDealDeskBadge } from "@/lib/deal-desk/hooks";
+import { useOneRoomAccess } from "@/lib/one-room";
 import { DealDeskLive } from "@/components/deal-desk/DealDeskLive";
 // 🎄 Holiday layer — ornaments + holly on the header, sparkles + sleigh in the
 // background, and the on/off toggle in the user menu.
@@ -113,6 +115,7 @@ type SidebarNavItem = {
   isNew?: boolean;
 };
 
+const ONE_ROOM_URL = "/crm/one-room";
 const SUPRASPACE_EMBEDDED_HREF = "/crm/supra-space";
 const SUPRASPACE_SUBDOMAIN_URL = "https://space.suprah-app.com/";
 
@@ -144,6 +147,13 @@ const data = {
       title: "Vehicle Transfers",
       url: "/crm/transfers",
       icon: CarFront,
+      isNew: true,
+    },
+    // One chat per customer for the CRM, Lot Techs and Deal Desk. Only shown to people who can enter.
+    {
+      title: "One Room",
+      url: ONE_ROOM_URL,
+      icon: MessagesSquare,
       isNew: true,
     },
     {
@@ -380,9 +390,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     [allNotifications],
   );
 
-  const activeNavMain: SidebarNavItem[] = isCustomer
-    ? customerData.navMain
-    : data.navMain;
+  const oneRoom = useOneRoomAccess(!isCustomer).data?.features.length;
+  const activeNavMain: SidebarNavItem[] = React.useMemo(
+    () => (isCustomer ? customerData.navMain : data.navMain.filter((item) => oneRoom || item.url !== ONE_ROOM_URL)),
+    [isCustomer, oneRoom],
+  );
 
   // Native iOS app: only the v1-scoped items appear in the sidebar/drawer.
   // isNativeApp is false on the website and during SSR, so web is unchanged.

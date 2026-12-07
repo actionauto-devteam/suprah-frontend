@@ -40,6 +40,7 @@ import {
 import { Loader2, Mail, Trash2, UserPlus, Shield, User as UserIcon, Briefcase, Check, X } from "lucide-react"
 import { toast } from "sonner"
 import { useAlert } from "@/components/AlertDialog"
+import { OneRoomAccess } from "@/components/settings/one-room-access"
 import { userErrorMessage } from "@/lib/user-error"
 
 
@@ -89,6 +90,7 @@ export function OrganizationMembersSettings() {
                 organizationRole: m.organizationRole || 'member',
                 isDispatcher: Boolean(m.isDispatcher),
                 hasFinanceAccess: Boolean(m.hasFinanceAccess),
+                oneRoomAccess: m.oneRoomAccess,
                 email: m.email,
                 fullName: m.name || m.fullName || 'Unknown User', // Map 'name' -> 'fullName'
                 imageUrl: m.avatar || m.imageUrl, // Map 'avatar' -> 'imageUrl'
@@ -504,6 +506,8 @@ export function OrganizationMembersSettings() {
                                                     <Badge variant="outline" className="w-fit">Finance Access</Badge>
                                                 ) : null
                                             )}
+
+                                            {isAdmin && member.userId !== user?.id && !['driver', 'customer'].includes(member.role) && <OneRoomAccess member={member} />}
 
                                             <span className="text-[10px] text-muted-foreground">
                                                 Joined {new Date(member.joinedAt).toLocaleDateString('en-US', { timeZone: 'America/Denver' })}
