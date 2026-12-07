@@ -63,7 +63,7 @@ export function Chat({ id, me, drafts, onBack, ...target }: { id: string; me: Ro
         </div>
         {hasDetails && (
           <Button variant="outline" className="h-11 shrink-0 md:h-9 @2xl:hidden" onClick={() => setShowDetails(!showDetails)}>
-            {showDetails ? <MessagesSquare aria-hidden /> : <Info aria-hidden />} {showDetails ? "Chat" : "Visit Details"}
+            {showDetails ? <MessagesSquare aria-hidden /> : <Info aria-hidden />} {showDetails ? "Chat" : "Visits/Deals"}
           </Button>
         )}
       </div>
@@ -96,7 +96,7 @@ export function Chat({ id, me, drafts, onBack, ...target }: { id: string; me: Ro
             )}
           </div>
           {hasDetails && (
-            <aside aria-label="Visit details" className={cn("overflow-y-auto border-border bg-(--bg-elevated) p-4 [--border:var(--border-1)] [--card:var(--bg-subtle)] [scrollbar-width:thin] @max-2xl:flex-1 @2xl:w-80 @2xl:shrink-0 @2xl:border-l", !showDetails && "@max-2xl:hidden")}>
+            <aside aria-label="Visits and deals" className={cn("overflow-y-auto border-border bg-(--bg-elevated) p-4 [--border:var(--border-1)] [--card:var(--bg-subtle)] [scrollbar-width:thin] @max-2xl:flex-1 @2xl:w-80 @2xl:shrink-0 @2xl:border-l", !showDetails && "@max-2xl:hidden")}>
               <VisitDetails room={room} me={me} />
             </aside>
           )}
