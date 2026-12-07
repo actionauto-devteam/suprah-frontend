@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { useQuery } from "@tanstack/react-query"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -34,7 +35,8 @@ import { UserSearch } from "@/components/UserSearch"
 import { GuestEmailInput } from "@/components/GuestEmailInput"
 import { useAppointmentPolling } from "@/hooks/useAppointmentPolling"
 import { useNotifications } from "@/context/NotificationContext"
-import { cn } from "@/lib/utils"
+import { apiClient } from "@/lib/api-client"
+import { cn, resolveImageUrl } from "@/lib/utils"
 import { useAlert } from "@/components/AlertDialog"
 import { AppointmentActivitySection } from "@/components/appointments/AppointmentActivitySection"
 import {
@@ -44,6 +46,17 @@ import {
 } from "@/lib/appointmentStatus"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+
+interface LinkedVehicle {
+  _id: string
+  year?: number
+  make?: string
+  modelName?: string
+  trim?: string
+  stockNumber?: string
+  price?: number
+  images?: string[]
+}
 
 interface AppointmentDetailsModalProps {
   open: boolean
@@ -210,6 +223,16 @@ export function AppointmentDetailsModal({
   React.useEffect(() => {
     if (initialAppointment) setAppointment(initialAppointment)
   }, [initialAppointment])
+
+  // Appointment lists carry only the vehicles' ids, so their details come from the full record.
+  const linked = (appointment as { vehicleIds?: (string | LinkedVehicle)[] } | null)?.vehicleIds ?? []
+  const vehicleIds = linked.map((vehicle) => (typeof vehicle === "string" ? vehicle : vehicle._id))
+  const { data: vehicles, isError: vehiclesFailed } = useQuery({
+    queryKey: ["appointment-vehicles", appointment?._id, vehicleIds],
+    queryFn: async (): Promise<LinkedVehicle[]> => (await apiClient.get(`/api/appointments/${appointment?._id}`)).data.data.vehicleIds ?? [],
+    enabled: open && vehicleIds.length > 0,
+    retry: 1,
+  })
 
   const isRegisteredParticipant = React.useMemo(() => {
     if (!currentUser?.id || !Array.isArray(appointment?.participants)) return false
@@ -546,17 +569,22 @@ export function AppointmentDetailsModal({
           )}
 
           {/* ── Linked Vehicles (senior dev) ── */}
-          {(appointment as any).vehicleIds?.length > 0 && (
+          {vehicleIds.length > 0 && (
             <Section title="Linked Vehicles" icon={<Car className="size-3.5" />}>
+              {!vehicles?.length && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {vehiclesFailed ? "The vehicle's details couldn't load. Close this window and open it again." : vehicles ? "This vehicle is no longer in the inventory." : "Loading the vehicle's details"}
+                </p>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {(appointment as any).vehicleIds.map((vehicle: any) => (
-                  <div key={vehicle._id || vehicle.id} className="flex gap-3 rounded-lg border bg-muted/20 p-3 text-xs">
-                    {vehicle.image && (
-                      <img src={vehicle.image} alt="" className="h-12 w-16 rounded object-cover shrink-0 bg-muted" />
+                {vehicles?.map((vehicle) => (
+                  <div key={vehicle._id} className="flex gap-3 rounded-lg border bg-muted/20 p-3 text-xs">
+                    {vehicle.images?.[0] && (
+                      <img src={resolveImageUrl(vehicle.images[0])} alt="" className="h-12 w-16 rounded object-cover shrink-0 bg-muted" />
                     )}
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="font-semibold truncate">{vehicle.year} {vehicle.make} {vehicle.model}</p>
-                      <p className="text-muted-foreground">Stock #{vehicle.stockNumber}</p>
+                      <p className="font-semibold [overflow-wrap:anywhere]">{[vehicle.year, vehicle.make, vehicle.modelName, vehicle.trim].filter(Boolean).join(" ")}</p>
+                      {vehicle.stockNumber && <p className="text-muted-foreground">Stock #{vehicle.stockNumber}</p>}
                       {vehicle.price && (
                         <p className="font-bold text-primary">${vehicle.price.toLocaleString()}</p>
                       )}
