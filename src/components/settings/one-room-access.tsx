@@ -10,9 +10,10 @@ import { useAuth } from "@/providers/AuthProvider"
 import type { OrganizationMember } from "@/types/organization"
 
 /**
- * One Room access for one person, feature by feature (2026-12-04). "By role"
- * follows their CRM, Deal Desk or Vehicle Transfers role. The server checks
- * this again. Hidden from dealerships that don't have One Room yet.
+ * One Room access for one person, feature by feature (2026-12-04). Since
+ * 2026-12-08 every staff member has every feature unless it's removed here.
+ * The server checks this again. Hidden while One Room is only for testers,
+ * except from the testers themselves.
  */
 export function OneRoomAccess({ member }: { member: OrganizationMember }) {
     const { getToken } = useAuth()
@@ -39,11 +40,10 @@ export function OneRoomAccess({ member }: { member: OrganizationMember }) {
         <fieldset className="space-y-1.5" disabled={save.isPending}>
             <legend className="mb-1 text-xs font-medium text-muted-foreground">One Room{!me.open && " (only testers can enter for now)"}</legend>
             {ONE_ROOM_FEATURES.map(({ key, name }) => {
-                const allowed = member.oneRoomAccess?.[key]
                 return (
                     <Select
                         key={key}
-                        value={allowed === undefined ? "role" : allowed ? "allowed" : "removed"}
+                        value={member.oneRoomAccess?.[key] === false ? "removed" : "allowed"}
                         onValueChange={(access) => save.mutate({ feature: key, access })}
                         disabled={save.isPending}
                     >
@@ -51,7 +51,6 @@ export function OneRoomAccess({ member }: { member: OrganizationMember }) {
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                            <SelectItem value="role">{name}: By Role</SelectItem>
                             <SelectItem value="allowed">{name}: Allowed</SelectItem>
                             <SelectItem value="removed">{name}: Removed</SelectItem>
                         </SelectContent>
