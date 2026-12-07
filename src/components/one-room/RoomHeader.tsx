@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, Check, ChevronDown, MapPin, Moon, RefreshCw, Search, Sun, UsersRound } from "lucide-react";
+import { BellRing, Check, ChevronDown, MapPin, MessagesSquare, Moon, RefreshCw, Search, Sun } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useTheme } from "@/context/ThemeContext";
 import { roomRequest, useRoomAttention, useRoomKey, useRoomThreads } from "@/lib/one-room";
@@ -35,7 +35,8 @@ export function RoomHeader({ location, onLocation, attention, className }: { loc
     <header className={cn("ss4-topbar flex min-h-14 items-center justify-between gap-2 px-3 py-2 sm:px-5", className)}>
       <div className="flex min-w-0 items-center gap-2.5">
         <span className="ss4-logo-mark flex size-8 shrink-0 items-center justify-center max-[359px]:hidden">
-          <UsersRound className="size-4 text-white" aria-hidden />
+          {/* The same icon as One Room in the app's menu. */}
+          <MessagesSquare className="size-4 text-white" aria-hidden />
         </span>
         <h1 className="ss4-display text-[17px] font-bold leading-tight tracking-tight">One Room</h1>
         {Boolean(total) && (

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, BellRing, Car, MessageSquare, UsersRound, type LucideIcon } from "lucide-react";
+import { ArrowRight, BellRing, Car, MessagesSquare, Users, type LucideIcon } from "lucide-react";
 import { useRoomAttention, useRoomPrep, useRoomThreads } from "@/lib/one-room";
 import { Face } from "./Face";
 import { LeadState } from "./LeadState";
@@ -22,11 +22,8 @@ export function StartScreen({ onOpen, onPrep, onAttention }: { onOpen: (id: stri
     <div className="h-full overflow-y-auto px-5 py-6 [scrollbar-width:thin] sm:px-8 sm:py-8">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
         <div className="flex items-start gap-4">
-          <span className="ss4-empty-icon relative flex size-14 shrink-0 items-center justify-center text-emerald-700 dark:text-emerald-400">
-            <MessageSquare className="size-6" aria-hidden />
-            <span className="ss4-logo-mark absolute -bottom-1.5 -right-1.5 flex size-6 items-center justify-center">
-              <UsersRound className="size-3 text-white" aria-hidden />
-            </span>
+          <span className="ss4-empty-icon flex size-14 shrink-0 items-center justify-center text-emerald-700 dark:text-emerald-400">
+            <MessagesSquare className="size-6" aria-hidden />
           </span>
           <div className="min-w-0">
             <h2 className="text-lg font-bold">Select a chat to start</h2>
@@ -37,7 +34,7 @@ export function StartScreen({ onOpen, onPrep, onAttention }: { onOpen: (id: stri
         <div className="grid gap-3 @4xl/room:grid-cols-3">
           <Card icon={BellRing} title="See what needs you" count={attention} onClick={onAttention}>Messages that mention you and customers you handle.</Card>
           <Card icon={Car} title="Prepare vehicles" count={toPrep} onClick={onPrep}>Vehicles to get ready for upcoming visits.</Card>
-          <Card icon={UsersRound} title="Open the Team chat" onClick={() => chats && onOpen(chats.team.id)}>Talk with everyone in One Room.</Card>
+          <Card icon={Users} title="Open the Team chat" onClick={() => chats && onOpen(chats.team.id)}>Talk with everyone in One Room.</Card>
         </div>
 
         {chats && chats.threads.length > 0 && (
