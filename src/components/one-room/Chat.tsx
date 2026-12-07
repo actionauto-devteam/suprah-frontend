@@ -129,7 +129,7 @@ function Messages<T extends { id: string; at: string }>({ query, empty, scroll, 
   const days = messages.map((message) => dayOf(message.at));
   return (
     <div ref={scroll} tabIndex={0} role="group" aria-label="Messages" className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-3 [scrollbar-width:thin]">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 py-4">
+      <div className="flex w-full flex-col gap-4 py-4">
         {query.hasNextPage && (
           <Button variant="ghost" className="h-11 self-center md:h-9" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
             {query.isFetchingNextPage && <Loader2 className="animate-spin" aria-hidden />} Show earlier messages

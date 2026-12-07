@@ -1,9 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, Moon, RefreshCw, Sun, UsersRound } from "lucide-react";
-import { LeadsLocationDropdown } from "@/components/leads/LeadsLocationDropdown";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BellRing, Check, ChevronDown, MapPin, Moon, RefreshCw, Search, Sun, UsersRound } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useTheme } from "@/context/ThemeContext";
 import { roomRequest, useRoomAttention, useRoomKey, useRoomThreads } from "@/lib/one-room";
@@ -24,10 +23,6 @@ export function RoomHeader({ location, onLocation, attention, className }: { loc
   const { theme, toggleTheme } = useTheme();
   const [refreshing, setRefreshing] = React.useState(false);
   const total = useRoomThreads().data?.total;
-  const roomKey = useRoomKey();
-  // Not under "one-room": live updates don't need to count every location again.
-  const locations =
-    useQuery({ queryKey: ["one-room-locations", ...roomKey], queryFn: () => roomRequest<{ name: string; count: number }[]>("/locations"), refetchInterval: 5 * 60_000 }).data || [];
   const themeLabel = theme === "dark" ? "Use light mode" : "Use dark mode";
 
   const refresh = async () => {
@@ -51,12 +46,7 @@ export function RoomHeader({ location, onLocation, attention, className }: { loc
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 [&>button]:h-11 [&>button]:min-w-11 [&>button]:max-w-none [&>button]:text-[13px] md:[&>button]:h-9 md:[&>button]:min-w-9">
-        <LeadsLocationDropdown
-          value={location}
-          options={[{ key: null, label: "All Locations" }, ...locations.map(({ name, count }) => ({ key: name, label: `${name} (${count})` }))]}
-          counts={{}}
-          onChange={onLocation}
-        />
+        <LocationPicker value={location} total={total} onChange={onLocation} />
         {attention}
         <button type="button" className={BUTTON} onClick={() => void refresh()} disabled={refreshing} title="Refresh One Room" aria-label="Refresh One Room">
           <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} aria-hidden />
@@ -67,6 +57,112 @@ export function RoomHeader({ location, onLocation, attention, className }: { loc
         </button>
       </div>
     </header>
+  );
+}
+
+type Store = { name: string; count: number };
+
+/**
+ * The location filter, with each location's number of chats. Counted again when
+ * a chat is added. Not under "one-room", so a new message doesn't count them again.
+ */
+function LocationPicker({ value, total, onChange }: { value: string | null; total?: number; onChange: (name: string | null) => void }) {
+  const { theme } = useTheme();
+  const [open, setOpen] = React.useState(false);
+  const [text, setText] = React.useState("");
+  const roomKey = useRoomKey();
+  const stores = useQuery({
+    queryKey: ["one-room-locations", ...roomKey, total],
+    queryFn: () => roomRequest<Store[]>("/locations"),
+    enabled: total !== undefined,
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  });
+  const label = value || "All Locations";
+  const words = text.trim().toLowerCase();
+  const matches = (name: string) => name.toLowerCase().includes(words);
+  const shown = (stores.data || []).filter((store) => matches(store.name));
+  const showAll = matches("All Locations");
+
+  const toggle = (next: boolean) => {
+    setOpen(next);
+    if (!next) setText("");
+  };
+  const choose = (name: string | null) => {
+    onChange(name);
+    toggle(false);
+  };
+
+  return (
+    <Popover open={open} onOpenChange={toggle}>
+      <PopoverTrigger asChild>
+        <button type="button" className={cn(BUTTON, "relative h-auto! min-h-11 max-w-64! py-1 text-left leading-tight md:min-h-9")} title={label} aria-label={`Filter by location: ${label}`}>
+          <MapPin className="size-3.5 shrink-0" aria-hidden />
+          <span className="hidden min-w-0 [overflow-wrap:anywhere] @3xl/room:inline">{label}</span>
+          <ChevronDown className="hidden size-3.5 shrink-0 @3xl/room:block" aria-hidden />
+          {value && <span aria-hidden className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-emerald-500 @3xl/room:hidden" />}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent data-theme={theme} align="end" sideOffset={6} collisionPadding={8} aria-label="Filter by location" className={cn(ROOM_STYLE, "w-[min(22rem,calc(100vw-1rem))] rounded-xl border-border bg-card! p-2")}>
+        <label className="relative block">
+          <span className="sr-only">Search locations</span>
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <input
+            type="search"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder="Search locations"
+            className="h-11 w-full rounded-lg border border-(--input-border) bg-(--input-bg) pl-9 pr-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-10 md:text-[15px]"
+          />
+        </label>
+        <div className="mt-2 max-h-[min(60dvh,24rem)] space-y-2 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+          {showAll && (
+            <ul className="overflow-hidden rounded-lg border border-border">
+              <StoreOption name="All Locations" count={total} selected={!value} onClick={() => choose(null)} />
+            </ul>
+          )}
+          {stores.data ? (
+            shown.length > 0 && (
+              <ul aria-label="Locations" className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+                {shown.map((store) => (
+                  <StoreOption key={store.name} name={store.name} count={store.count} selected={value === store.name} onClick={() => choose(store.name)} />
+                ))}
+              </ul>
+            )
+          ) : stores.isError ? (
+            <Problem message={userErrorMessage(stores.error, "load the locations")} onRetry={() => void stores.refetch()} />
+          ) : (
+            <p role="status" className="px-2.5 py-2 text-[15px] text-muted-foreground">Loading locations</p>
+          )}
+          {stores.data && !shown.length && !showAll && <p className="px-2.5 py-2 text-[15px] text-muted-foreground">No location matches “{text.trim()}”.</p>}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function StoreOption({ name, count, selected, onClick }: { name: string; count?: number; selected: boolean; onClick: () => void }) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={selected}
+        className={cn(
+          "flex min-h-11 w-full items-center gap-2.5 px-3 py-2.5 text-left text-[15px] leading-snug focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          selected ? "bg-emerald-500/10 font-semibold text-emerald-800 dark:text-emerald-300" : "font-medium hover:bg-muted",
+        )}
+      >
+        <Check className={cn("size-4 shrink-0", !selected && "invisible")} aria-hidden />
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{name}</span>
+        {count !== undefined && (
+          <span className={cn(COUNT, "shrink-0 bg-muted text-muted-foreground")}>
+            {count}
+            <span className="sr-only"> chats</span>
+          </span>
+        )}
+      </button>
+    </li>
   );
 }
 
