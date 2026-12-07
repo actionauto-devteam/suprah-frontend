@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { FileText, Plus, Pencil, Trash2 } from "lucide-react";
+import { FileText, Plus, Pencil, Trash2, Users } from "lucide-react";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useCannedReplies, CannedReply } from "@/hooks/useCannedReplies";
 
@@ -35,16 +35,19 @@ export function CannedReplyPicker({
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [draftTitle, setDraftTitle] = React.useState("");
   const [draftBody, setDraftBody] = React.useState("");
+  const [draftShared, setDraftShared] = React.useState(false);
+  const [showEveryone, setShowEveryone] = React.useState(false);
 
   const {
     replies,
+    canShareWithTeam,
     createReply,
     updateReply,
     deleteReply,
     recordUsage,
     isCreating,
     isUpdating,
-  } = useCannedReplies();
+  } = useCannedReplies({ scope: showEveryone ? "all" : "mine" });
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
@@ -64,11 +67,23 @@ export function CannedReplyPicker({
     );
   }, [replies, search]);
 
+  const sections = React.useMemo(() => {
+    const mine = filtered.filter((reply) => reply.mine !== false);
+    const team = filtered.filter((reply) => reply.mine === false && reply.sharedWithTeam);
+    const others = filtered.filter((reply) => reply.mine === false && !reply.sharedWithTeam);
+    return [
+      { key: "mine", label: "My replies", items: mine },
+      { key: "team", label: "Team replies", items: team },
+      { key: "others", label: "Other people's replies", items: others },
+    ].filter((section) => section.items.length > 0);
+  }, [filtered]);
+
   const resetForm = () => {
     setCreating(false);
     setEditingId(null);
     setDraftTitle("");
     setDraftBody("");
+    setDraftShared(false);
   };
 
   const handleInsert = (reply: CannedReply) => {
@@ -81,6 +96,7 @@ export function CannedReplyPicker({
     setEditingId(reply._id);
     setDraftTitle(reply.title);
     setDraftBody(reply.body);
+    setDraftShared(reply.sharedWithTeam === true);
     setCreating(false);
   };
 
@@ -89,10 +105,11 @@ export function CannedReplyPicker({
     const body = draftBody.trim();
     if (!title || !body) return;
 
+    const share = canShareWithTeam ? { sharedWithTeam: draftShared } : {};
     if (editingId) {
-      await updateReply({ id: editingId, title, body });
+      await updateReply({ id: editingId, title, body, ...share });
     } else {
-      await createReply({ title, body });
+      await createReply({ title, body, ...share });
     }
 
     resetForm();
@@ -138,6 +155,20 @@ export function CannedReplyPicker({
               rows={4}
               className="w-full resize-none rounded-md border border-slate-200 bg-slate-50 p-2 text-xs text-slate-800 outline-none focus:border-emerald-500/50 dark:border-emerald-400/15 dark:bg-[#0a1410] dark:text-slate-100"
             />
+            {canShareWithTeam && (
+              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={draftShared}
+                  onChange={(event) => setDraftShared(event.target.checked)}
+                  className="h-4 w-4 accent-emerald-600"
+                />
+                Share with the team
+              </label>
+            )}
+            <p className="text-[11px] text-slate-400 dark:text-slate-500">
+              {draftShared ? "Everyone on the team can use this reply." : "Only you can see and use this reply."}
+            </p>
             <div className="flex items-center justify-end gap-1.5">
               <button
                 type="button"
@@ -176,49 +207,78 @@ export function CannedReplyPicker({
               </button>
             </div>
 
+            {canShareWithTeam && (
+              <label className="flex items-center gap-2 border-b border-slate-100 px-3 py-1.5 text-[11px] text-slate-500 dark:border-emerald-400/10 dark:text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={showEveryone}
+                  onChange={(event) => setShowEveryone(event.target.checked)}
+                  className="h-3.5 w-3.5 accent-emerald-600"
+                />
+                Show everyone&apos;s replies
+              </label>
+            )}
+
             <div className="max-h-64 overflow-y-auto p-1.5">
               {filtered.length === 0 ? (
                 <p className="px-2 py-4 text-center text-xs text-slate-400 dark:text-slate-500">
                   {replies.length === 0 ? "No templates yet — create one." : "No matches."}
                 </p>
               ) : (
-                filtered.map((reply) => (
-                  <div
-                    key={reply._id}
-                    className="group flex items-start gap-1.5 rounded-lg px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-emerald-400/[0.06]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleInsert(reply)}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <p className="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
-                        {reply.title}
+                sections.map((section) => (
+                  <div key={section.key} className="pb-1">
+                    {(sections.length > 1 || section.key !== "mine") && (
+                      <p className="px-2 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                        {section.label}
                       </p>
-                      <p className="truncate text-[11px] text-slate-400 dark:text-slate-500">
-                        {reply.body}
-                      </p>
-                    </button>
-                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
-                      <button
-                        type="button"
-                        onClick={() => startEdit(reply)}
-                        className="flex h-6 w-6 items-center justify-center rounded text-slate-400 transition hover:bg-slate-200 hover:text-slate-600 dark:hover:bg-emerald-400/15 dark:hover:text-slate-200"
-                        title="Edit template"
-                        aria-label="Edit template"
+                    )}
+                    {section.items.map((reply) => (
+                      <div
+                        key={reply._id}
+                        className="group flex items-start gap-1.5 rounded-lg px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-emerald-400/[0.06]"
                       >
-                        <Pencil className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void deleteReply(reply._id)}
-                        className="flex h-6 w-6 items-center justify-center rounded text-slate-400 transition hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-500/15 dark:hover:text-red-400"
-                        title="Delete template"
-                        aria-label="Delete template"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => handleInsert(reply)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <p className="flex min-w-0 items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            <span className="truncate">{reply.title}</span>
+                            {reply.sharedWithTeam && (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/10 px-1 py-px text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                <Users className="h-2.5 w-2.5" />
+                                Team
+                              </span>
+                            )}
+                          </p>
+                          <p className="truncate text-[11px] text-slate-400 dark:text-slate-500">
+                            {reply.body}
+                          </p>
+                        </button>
+                        {reply.canEdit !== false && (
+                          <div className="flex shrink-0 items-center gap-0.5 transition sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                            <button
+                              type="button"
+                              onClick={() => startEdit(reply)}
+                              className="flex h-6 w-6 items-center justify-center rounded text-slate-400 transition hover:bg-slate-200 hover:text-slate-600 dark:hover:bg-emerald-400/15 dark:hover:text-slate-200"
+                              title="Edit template"
+                              aria-label="Edit template"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void deleteReply(reply._id)}
+                              className="flex h-6 w-6 items-center justify-center rounded text-slate-400 transition hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-500/15 dark:hover:text-red-400"
+                              title="Delete template"
+                              aria-label="Delete template"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 ))
               )}

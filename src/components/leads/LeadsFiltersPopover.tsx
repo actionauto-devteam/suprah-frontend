@@ -11,8 +11,11 @@ import {
   LEAD_STATUS_CATEGORY_LABEL,
   LEAD_LIST_CATEGORY_ORDER,
   LEAD_STATUS_CATEGORIES,
+  MY_LEADS_CLOSED_STATUSES,
+  MY_LEADS_OPEN_STATUSES,
   getLeadStatusStyle,
   type LeadStatusCategory,
+  type MyLeadsBucket,
 } from "@/lib/leadStatus";
 import {
   REPORTABLE_LEAD_SOURCE_VALUES,
@@ -74,6 +77,20 @@ export interface LeadNeedsReplyFilterControl {
   onChange: (value: boolean) => void;
 }
 
+export interface LeadMyLeadsStatusControl {
+  bucket: MyLeadsBucket;
+  counts: Record<string, number>;
+  onBucket: (bucket: MyLeadsBucket) => void;
+}
+
+const MY_LEADS_PINNED_STATUSES = ["New", "Contacted", "Attempted to Contact", "Contact in Future"];
+
+const MY_LEADS_BUCKET_LABEL: Record<MyLeadsBucket, string> = {
+  open: "Open leads",
+  closed: "Closed leads",
+  all: "All my leads",
+};
+
 export interface LeadSortFilterControl {
   value: string;
   defaultValue: string;
@@ -104,6 +121,7 @@ interface LeadsFiltersPopoverProps {
   location?: LeadLocationFilterControl;
   leadType?: LeadTypeFilterControl;
   sort?: LeadSortFilterControl;
+  myLeads?: LeadMyLeadsStatusControl;
 }
 
 type FilterType = "sort" | "status" | "needsReply" | "assignee" | "handledBy" | "customerArea" | "stockLetter" | "leadType" | "source" | "location" | "date";
@@ -169,6 +187,72 @@ function SectionHeader({ title, onClear }: { title: string; onClear?: (() => voi
   );
 }
 
+function MyLeadsStatusOptions({
+  control,
+  statusFilter,
+  onStatus,
+  onInboundCalls,
+  active,
+}: {
+  control: LeadMyLeadsStatusControl;
+  statusFilter: string | null;
+  onStatus: (status: string) => void;
+  onInboundCalls: () => void;
+  active: boolean;
+}) {
+  const sum = (statuses: string[]) => statuses.reduce((total, status) => total + (Number(control.counts[status]) || 0), 0);
+  const openTotal = Object.entries(control.counts).reduce(
+    (total, [status, count]) => (MY_LEADS_CLOSED_STATUSES.includes(status) || status === "Not a Lead" ? total : total + (Number(count) || 0)),
+    0,
+  );
+  const closedTotal = sum(MY_LEADS_CLOSED_STATUSES);
+  const shown = (statuses: string[]) =>
+    statuses.filter((status) => (Number(control.counts[status]) || 0) > 0 || statusFilter === status || MY_LEADS_PINNED_STATUSES.includes(status));
+  const bucketSelected = (bucket: MyLeadsBucket) => !statusFilter && control.bucket === bucket;
+  const groups = [
+    ...(control.bucket !== "closed" ? [{ key: "open", title: "Open statuses", statuses: shown(MY_LEADS_OPEN_STATUSES) }] : []),
+    ...(control.bucket !== "open" ? [{ key: "closed", title: "Closed statuses", statuses: shown(MY_LEADS_CLOSED_STATUSES) }] : []),
+  ].filter((group) => group.statuses.length > 0);
+
+  return (
+    <>
+      <SectionHeader title="Status" onClear={active ? () => control.onBucket("open") : null} />
+      <div className="mb-3 space-y-1">
+        <OptionButton selected={bucketSelected("open")} onClick={() => control.onBucket("open")} count={openTotal}>
+          Open leads
+        </OptionButton>
+        <OptionButton selected={bucketSelected("closed")} onClick={() => control.onBucket("closed")} count={closedTotal}>
+          Closed leads
+        </OptionButton>
+        <OptionButton selected={bucketSelected("all")} onClick={() => control.onBucket("all")} count={openTotal + closedTotal}>
+          All my leads
+        </OptionButton>
+        <OptionButton selected={statusFilter === "Inbound Calls"} onClick={onInboundCalls}>Inbound Calls</OptionButton>
+      </div>
+      <p className="mb-2 px-1 text-[12px] leading-snug" style={{ color: "var(--text-tertiary)" }}>
+        Closed leads are Sold, In Finance, Online Financing, Bought Elsewhere, Bad Lead, Do Not Contact, Closed, Missed Opportunity, Declined and No Longer Interested.
+      </p>
+      {groups.map((group) => (
+        <div key={group.key} className="mb-3 space-y-1 border-t pt-3" style={{ borderColor: "var(--border-1)" }}>
+          <p className="px-1 text-[11px] font-semibold" style={{ color: "var(--text-tertiary)" }}>
+            {group.title}
+          </p>
+          {group.statuses.map((status) => (
+            <OptionButton
+              key={status}
+              selected={statusFilter === status}
+              onClick={() => onStatus(status)}
+              count={Number(control.counts[status]) || 0}
+            >
+              {getLeadStatusStyle(status).label}
+            </OptionButton>
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}
+
 export function LeadsFiltersPopover({
   activeCategory,
   statusFilter,
@@ -192,13 +276,14 @@ export function LeadsFiltersPopover({
   location,
   leadType,
   sort,
+  myLeads,
 }: LeadsFiltersPopoverProps) {
   const isMobile = useIsMobile();
   const { theme } = useTheme();
   const [open, setOpen] = React.useState(false);
   const [activeType, setActiveType] = React.useState<FilterType>("status");
   const [memberQuery, setMemberQuery] = React.useState("");
-  const statusActive = Boolean(statusFilter || activeCategory);
+  const statusActive = Boolean(statusFilter || activeCategory || (myLeads && myLeads.bucket !== "open"));
   const dateActive = dateFilter.preset !== "all" || Boolean(dateFilter.from) || Boolean(dateFilter.to);
   const assigneeActive = Boolean(assignee?.value) && assignee?.value !== assignee?.currentUserId;
   const handledByActive = Boolean(handledBy?.value);
@@ -228,7 +313,9 @@ export function LeadsFiltersPopover({
         ? getLeadStatusStyle(statusFilter).label
         : activeCategory
           ? LEAD_STATUS_CATEGORY_LABEL[activeCategory]
-          : "All statuses";
+          : myLeads
+            ? MY_LEADS_BUCKET_LABEL[myLeads.bucket]
+            : "All statuses";
   const statusOptions = activeCategory ? LEAD_STATUS_CATEGORIES[activeCategory] : [];
   const showExactStatuses = statusOptions.length > 1;
   const customRangeInvalid =
@@ -269,6 +356,7 @@ export function LeadsFiltersPopover({
 
   const clearAll = () => {
     onAllStatuses();
+    if (myLeads && myLeads.bucket !== "open") myLeads.onBucket("open");
     onSource(null);
     onClearDate();
     if (leadTypeActive) leadType?.onChange(null);
@@ -317,7 +405,17 @@ export function LeadsFiltersPopover({
         </>
       )}
 
-      {currentType === "status" && (
+      {currentType === "status" && myLeads && (
+        <MyLeadsStatusOptions
+          control={myLeads}
+          statusFilter={statusFilter}
+          onStatus={onStatus}
+          onInboundCalls={onInboundCalls}
+          active={statusActive}
+        />
+      )}
+
+      {currentType === "status" && !myLeads && (
         <>
           <SectionHeader title="Status" onClear={statusActive || activeCategory ? onAllStatuses : null} />
           <div className="mb-3 space-y-1">

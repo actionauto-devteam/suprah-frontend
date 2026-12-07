@@ -24,6 +24,7 @@ import {
   MessageCircle,
   Bot,
   Puzzle,
+  ListChecks,
 } from "lucide-react"
 import { CrmSettingsNav } from "@/components/crm/settings/CrmSettingsNav";
 import { Badge } from "@/components/ui/badge"
@@ -112,6 +113,9 @@ export default function IntegrationsSettingsPage() {
   const [savedExtensionMessagingEnabled, setSavedExtensionMessagingEnabled] = React.useState(false);
   const [extensionMessagingServerEnabled, setExtensionMessagingServerEnabled] = React.useState(true);
   const [isSavingExtensionMessaging, setIsSavingExtensionMessaging] = React.useState(false);
+  const [attemptedToContactEnabled, setAttemptedToContactEnabled] = React.useState(false);
+  const [savedAttemptedToContactEnabled, setSavedAttemptedToContactEnabled] = React.useState(false);
+  const [isSavingAttemptedToContact, setIsSavingAttemptedToContact] = React.useState(false);
   const aiModes = useAiOperatingModes(getToken);
   const { confirm, AlertComponent } = useAlert();
 
@@ -172,6 +176,9 @@ export default function IntegrationsSettingsPage() {
           setExtensionMessagingEnabled(extensionMessaging);
           setSavedExtensionMessagingEnabled(extensionMessaging);
           setExtensionMessagingServerEnabled(settingsData?.extensionMessagingServerEnabled !== false);
+          const attemptedToContact = settingsData?.attemptedToContactEnabled === true;
+          setAttemptedToContactEnabled(attemptedToContact);
+          setSavedAttemptedToContactEnabled(attemptedToContact);
         } catch (settingsError) {
           console.error("Failed to fetch organization settings:", settingsError);
         }
@@ -433,6 +440,33 @@ export default function IntegrationsSettingsPage() {
             window.setTimeout(() => setEmbedCopied(false), 2000)
         } catch {
             toast.error("Couldn't copy", { description: "Select the code and copy it by hand." })
+        }
+    }
+
+    const handleSaveAttemptedToContact = async () => {
+        if (!isAdmin) return
+        setIsSavingAttemptedToContact(true)
+        try {
+            const t = await getToken()
+            await apiClient.patch(
+                "/api/crm/org-settings",
+                { attemptedToContactEnabled },
+                { headers: { Authorization: `Bearer ${t}` } },
+            )
+            setSavedAttemptedToContactEnabled(attemptedToContactEnabled)
+            toast.success("Status setting saved", {
+                description: attemptedToContactEnabled
+                    ? "Texting or emailing a New lead now sets it to Attempted to Contact."
+                    : "Texting or emailing a lead sets it to Contacted, like before."
+            })
+        } catch (error) {
+            console.error("Failed to save the Attempted to Contact setting:", error)
+            const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
+            toast.error("Save failed", {
+                description: message || "Could not save the status setting. Please try again."
+            })
+        } finally {
+            setIsSavingAttemptedToContact(false)
         }
     }
 
@@ -1102,6 +1136,57 @@ export default function IntegrationsSettingsPage() {
                                             className="h-10 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
                                         >
                                             {isSavingExtensionMessaging ? <Loader2 className="h-3 w-3 animate-spin" /> : "Save extension setting"}
+                                        </Button>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="rounded-2xl border border-border/40 bg-card overflow-hidden mt-6">
+                            <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-border/30 bg-muted/10">
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <div className="h-10 w-10 rounded-xl bg-sky-500/10 flex items-center justify-center shrink-0">
+                                        <ListChecks className="h-5 w-5 text-sky-500" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="text-base font-bold truncate">Attempted to Contact</p>
+                                        <p className="text-xs text-muted-foreground/60 mt-0.5">The lead status after your team texts or emails a new lead.</p>
+                                    </div>
+                                </div>
+                                <Badge className={savedAttemptedToContactEnabled ? "bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 shadow-none border-none pointer-events-none gap-1.5 shrink-0" : "bg-muted text-muted-foreground shadow-none border-none pointer-events-none shrink-0"}>
+                                    {savedAttemptedToContactEnabled ? "On" : "Off"}
+                                </Badge>
+                            </div>
+
+                            <div className="p-4 sm:p-6 space-y-4">
+                                {!isAdmin && (
+                                    <div className="flex items-center gap-3 p-4 rounded-xl border border-amber-500/20 bg-amber-500/5">
+                                        <AlertTriangle className="h-5 w-5 text-amber-500 shrink-0" />
+                                        <p className="text-sm text-amber-500/90 leading-relaxed">Only workspace admins can change this setting.</p>
+                                    </div>
+                                )}
+
+                                <div className="flex items-center justify-between gap-3 max-w-xl">
+                                    <div className="min-w-0">
+                                        <label htmlFor="attempted-to-contact-switch" className="text-sm font-semibold text-foreground">Set new leads to Attempted to Contact</label>
+                                        <p className="text-[11px] text-muted-foreground/60 leading-relaxed max-w-md mt-0.5">Off by default. When on, texting or emailing a New lead sets it to Attempted to Contact instead of Contacted. Other statuses stay as they are. When the customer answers, the salesperson picks the next status.</p>
+                                    </div>
+                                    <Switch
+                                        id="attempted-to-contact-switch"
+                                        checked={attemptedToContactEnabled}
+                                        onCheckedChange={setAttemptedToContactEnabled}
+                                        disabled={!isAdmin || isSavingAttemptedToContact}
+                                    />
+                                </div>
+
+                                {isAdmin && (
+                                    <div className="pt-2">
+                                        <Button
+                                            onClick={handleSaveAttemptedToContact}
+                                            disabled={isSavingAttemptedToContact || attemptedToContactEnabled === savedAttemptedToContactEnabled}
+                                            className="h-10 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+                                        >
+                                            {isSavingAttemptedToContact ? <Loader2 className="h-3 w-3 animate-spin" /> : "Save status setting"}
                                         </Button>
                                     </div>
                                 )}
