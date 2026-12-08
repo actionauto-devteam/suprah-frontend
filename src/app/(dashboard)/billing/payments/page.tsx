@@ -291,14 +291,16 @@ function DetailDrawer({
     return token ? { Authorization: `Bearer ${token}` } : {};
   };
 
-  const action = async (label: string, fn: () => Promise<void>) => {
+  // An action can return the server's own words for what happened (how an
+  // invoice went out, for example); otherwise the usual message is shown.
+  const action = async (label: string, fn: () => Promise<string | void>) => {
     setLoading(label);
     const notice = ACTION_NOTICES[label] ?? { done: "Done", failed: "That didn't go through. Please try again." };
     try {
-      await fn();
+      const doneMessage = await fn();
       onRefresh();
       onClose();
-      toast("success", notice.done);
+      toast("success", doneMessage || notice.done);
     } catch (error: unknown) {
       // The server's reason when it gave one, otherwise a plain message.
       const errMsg =
@@ -368,6 +370,17 @@ function DetailDrawer({
       : []),
     ...(payment.paidAt
       ? [{ label: "Paid at", val: new Date(payment.paidAt).toLocaleString() }]
+      : []),
+    // The private link to pay that went out by email/text (2026-12-09).
+    ...(payment.payLinkSentAt
+      ? [{
+          label: "Payment link",
+          val: `Sent ${new Date(payment.payLinkSentAt).toLocaleString()}${
+            awaiting && payment.payLinkExpiresAt
+              ? `. Works until ${new Date(payment.payLinkExpiresAt).toLocaleDateString()}.`
+              : ""
+          }`,
+        }]
       : []),
     ...(refunded > 0
       ? [{
@@ -649,11 +662,13 @@ function DetailDrawer({
               onClick={() =>
                 action("Send request", async () => {
                   const headers = await authHeaders();
-                  await apiClient.post(
+                  // Goes to the customer's email (and phone, if there's one) with a private link to pay (2026-12-09).
+                  const sent = await apiClient.post(
                     `/api/payments/${payment._id}/request`,
                     {},
                     { headers },
                   );
+                  return typeof sent.data?.message === "string" ? sent.data.message : undefined;
                 })
               }
               disabled={!!loading}
@@ -687,8 +702,14 @@ function DetailDrawer({
               ) : (
                 <Send style={{ width: 13, height: 13 }} />
               )}
-              Send payment request
+              {payment.payLinkSentAt ? "Send payment request again" : "Send payment request"}
             </button>
+          )}
+          {showSend && (
+            <p style={{ margin: 0, fontSize: 12, color: T.textSub, lineHeight: 1.5 }}>
+              Goes to the customer&apos;s email (and phone, if there&apos;s one) with a private link to pay. They don&apos;t need a Suprah account.
+              {payment.payLinkSentAt ? " Sending it again replaces the earlier link." : ""}
+            </p>
           )}
 
           {showRefund && confirmRefund && (

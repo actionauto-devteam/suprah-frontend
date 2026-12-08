@@ -2852,8 +2852,11 @@ export function LeadsTab({
         throw new Error("Payment was created without an ID");
       }
 
+      // The invoice goes to the customer's email (and phone, if there is one)
+      // with a private link to pay, so they don't need an account (2026-12-09).
+      // The server says how it went out, or why it couldn't.
       try {
-        await apiClient.post(
+        const sent = await apiClient.post(
           `/api/payments/${paymentId}/request`,
           {},
           {
@@ -2862,27 +2865,13 @@ export function LeadsTab({
             },
           },
         );
-
-        addToast("success", "Payment created and request sent");
-      } catch (requestError: any) {
-        const status = requestError?.response?.status;
-
-        const requestMessage =
-          requestError?.response?.data?.message ||
-          requestError?.response?.data?.data?.message ||
-          "The payment was created, but the request could not be sent";
-
-        if (status === 404 || status === 409) {
-          addToast(
-            "error",
-            "Payment created successfully, but the customer does not have a registered account yet. Ask them to sign up before sending the payment request.",
-          );
-        } else {
-          addToast(
-            "error",
-            `Payment created, but request not sent: ${requestMessage}`,
-          );
-        }
+        const sentMessage = typeof sent.data?.message === "string" && sent.data.message ? sent.data.message : "Invoice sent.";
+        addToast("success", `Payment created. ${sentMessage}`);
+      } catch (requestError: unknown) {
+        addToast(
+          "error",
+          `Payment created. ${userErrorMessage(requestError, "send this invoice")} You can send it again from the Payments page.`,
+        );
       }
 
       setPaymentOpen(false);
