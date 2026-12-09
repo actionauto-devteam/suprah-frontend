@@ -853,6 +853,15 @@ export function LeadsTab({
       url.searchParams.delete("leadSearch");
       url.searchParams.delete("tab");
       url.searchParams.delete("note");
+      const sameLeadOnPhone = Boolean(linkedId) && !linkedNote && linkedId === selectedLeadIdRef.current && viewportModeRef.current === "narrow";
+      if (sameLeadOnPhone) {
+        const steps = historyDetailsRef.current ? 2 : 1;
+        historyDetailsRef.current = false;
+        setStatusFilter((current) => (current === "Inbound Calls" ? null : current));
+        setShowLeadDetails(false);
+        window.history.go(-steps);
+        return;
+      }
       const rest = url.searchParams.toString();
       window.history.replaceState(null, "", url.pathname + (rest ? `?${rest}` : ""));
       if (linkedId) {
@@ -861,8 +870,8 @@ export function LeadsTab({
           setHighlight({ leadId: linkedId, noteId: linkedNote, seq: highlightSeqRef.current });
           pendingMentionCompleteRef.current = { leadId: linkedId, noteId: linkedNote };
           stayOnLeadIdRef.current = linkedId;
-          setStatusFilter((current) => (current === "Inbound Calls" ? null : current));
         }
+        setStatusFilter((current) => (current === "Inbound Calls" ? null : current));
         if (linkedNote || linkedId !== selectedLeadIdRef.current) setPendingLeadId(linkedId);
       } else if (linkedSearch) {
         setSearchQuery(linkedSearch);
@@ -1044,7 +1053,7 @@ export function LeadsTab({
   const [conversationMeta, setConversationMeta] = React.useState<Record<string, LeadConversationMeta & { status?: string }>>({});
   const [threadLoadState, setThreadLoadState] = React.useState<Record<string, "loading" | "ready" | "error">>({});
   const [reviewOpen, setReviewOpen] = React.useState(false);
-  const [reviewSummary, setReviewSummary] = React.useState<{ pending: number; canResolve: boolean; canMerge?: boolean; intakeMode: IntakeMode } | null>(null);
+  const [reviewSummary, setReviewSummary] = React.useState<{ pending: number; canResolve: boolean; canMerge?: boolean; canCombine?: boolean; intakeMode: IntakeMode } | null>(null);
   const [linkLeadOpen, setLinkLeadOpen] = React.useState(false);
   const [mergeLeadOpen, setMergeLeadOpen] = React.useState(false);
   const refreshReviewSummary = React.useCallback(() => {
@@ -1476,6 +1485,7 @@ export function LeadsTab({
         if (cancelled) return;
         const status = (error as { response?: { status?: number } })?.response?.status;
         if (status === 404 || status === 400) notFound();
+        else if (status === 403) failed("You don't have access to this lead", "Ask your manager if you need it.");
         else failed("Could not open this conversation", "Check your connection and open the link again.");
       }
     })();
@@ -4286,10 +4296,10 @@ export function LeadsTab({
                 canManageSplit={Boolean(reviewSummary?.canMerge)}
                 composerBeside={viewportMode !== "narrow"}
                 onMerge={
-                  (reviewSummary?.canMerge || reviewSummary?.canResolve) &&
+                  (reviewSummary?.canCombine || reviewSummary?.canMerge || reviewSummary?.canResolve) &&
                   selectedLead &&
                   !selectedLead.combinedInto?.leadId &&
-                  selectedLead.intakeIdentity !== "unverified"
+                  (reviewSummary?.canMerge || !LEAD_STATUS_CATEGORIES.Sold.includes(String(selectedLead.status || "")))
                     ? () => setMergeLeadOpen(true)
                     : undefined
                 }

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ChevronDown, History, Layers, Loader2, Lock, Mail, MessageCircle, MessageSquare, Phone, ClipboardList } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { linkifyText } from "@/lib/chatFormat";
 import {
   fetchEarlierConversation,
   type ConversationItem,
@@ -60,7 +61,7 @@ function EarlierItems({ items }: { items: ConversationItem[] }) {
                 {CHANNEL_NAME[item.channel] || "Message"} · {outbound ? item.author.name : item.author.kind === "customer" ? "Customer" : item.author.name} · {formatTime(item.occurredAt)}
               </p>
               <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", outbound ? "text-slate-600 dark:text-slate-300" : "text-slate-800 dark:text-slate-100")}>
-                {text || "No message text"}
+                {item.kind !== "call" && item.body ? linkifyText(text, `${item.id}-earlier`) : text || "No message text"}
               </p>
             </div>
           </li>

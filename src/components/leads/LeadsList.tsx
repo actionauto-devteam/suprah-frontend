@@ -558,9 +558,9 @@ export const LeadsList = React.memo(
                           {lead?.intakeIdentity === "unverified" && (
                             <span
                               className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300"
-                              title="Contact details were typed in by the visitor and not verified"
+                              title="This came from the website chat. The visitor typed their own phone and email."
                             >
-                              Unverified
+                              Website chat
                             </span>
                           )}
                           {leadHasNoContact(lead) && (

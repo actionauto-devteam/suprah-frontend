@@ -60,7 +60,7 @@ export function MergeLeadDialog({
             Use this when two cards are the same customer. You keep this card ({leadName}). The other card is closed and its messages show here under Earlier conversations. Its upcoming appointments and Anna&apos;s open tasks move here, and its phone or email is added here if this card has none.
           </DialogDescription>
         </DialogHeader>
-        <LeadSearchPicker value={other} onChange={setOther} excludeIds={excludeIds} />
+        <LeadSearchPicker value={other} onChange={setOther} excludeIds={excludeIds} allowUnverified />
         {other && (
           <p className="text-[12px] text-slate-500 dark:text-slate-400" data-testid="merge-lead-summary">
             Merging <strong className="text-slate-700 dark:text-slate-200">{other.name}</strong> ({other.status}) into <strong className="text-slate-700 dark:text-slate-200">{leadName}</strong>
@@ -74,7 +74,7 @@ export function MergeLeadDialog({
           placeholder="Why these are the same customer (optional)"
           className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] outline-none focus:border-emerald-400 dark:border-emerald-400/20 dark:bg-[#0a1410]"
         />
-        <p className="text-[11px] text-slate-400 dark:text-slate-500">An admin can undo this from the card you keep.</p>
+        <p className="text-[11px] text-slate-400 dark:text-slate-500">You can undo this from the card you keep.</p>
         {error && <p className="text-[12px] text-red-500">{error}</p>}
         <div className="flex justify-end gap-2">
           <button

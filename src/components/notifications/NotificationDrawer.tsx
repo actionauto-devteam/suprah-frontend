@@ -749,6 +749,7 @@ function NotificationDrawerBody({
                     }
                   }}
                   onClick={source === 'general' ? handleGeneralClick : undefined}
+                  onNavigate={onClose}
                   compact
                 />
               ))}

@@ -52,7 +52,7 @@ export async function getLeadReviews(state: "pending" | "resolved" = "pending") 
 
 export async function getLeadReviewCount() {
   const res = await apiClient.get("/api/crm/lead-intake/reviews/count");
-  return res.data?.data as { pending: number; canResolve: boolean; canMerge?: boolean; intakeMode: IntakeMode };
+  return res.data?.data as { pending: number; canResolve: boolean; canMerge?: boolean; canCombine?: boolean; intakeMode: IntakeMode };
 }
 
 export async function resolveLeadReview(inquiryId: string, body: { resolution: ReviewResolution; leadId?: string; note?: string }) {
