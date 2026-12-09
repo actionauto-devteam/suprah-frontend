@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Delete, Loader2, Phone } from "lucide-react";
+import { Delete, ExternalLink, Loader2, Phone } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatSmsRecipient } from "@/lib/api/leadComposer";
 import { useCommStore } from "@/lib/communicationStore";
@@ -12,6 +12,7 @@ import { CallMicrophoneControl } from "./CallMicrophoneControl";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/providers/AuthProvider";
 import { FINISHED_LEAD_STATUSES } from "@/lib/leadStatus";
+import { useEmbedMode } from "@/components/layout/useEmbedMode";
 
 interface DialPadDialogProps {
   open: boolean;
@@ -23,6 +24,7 @@ interface DialPadDialogProps {
 
 export function DialPadDialog({ open, onOpenChange, phone = "", name, leadId }: DialPadDialogProps) {
   const { dial } = useTelnyxRTC();
+  const embedded = useEmbedMode();
   const { getToken } = useAuth();
   const { activeCall, softphoneReady } = useCommStore();
   const [number, setNumber] = React.useState("");
@@ -91,6 +93,32 @@ export function DialPadDialog({ open, onOpenChange, phone = "", name, leadId }: 
       setCalling(false);
     }
   };
+
+  if (embedded) {
+    const openToCall = () => {
+      const path = leadId && /^[a-f0-9]{24}$/i.test(leadId) ? `/crm/leads?leadId=${leadId}` : "/crm/leads";
+      window.open(path, "_blank", "noopener,noreferrer");
+      onOpenChange(false);
+    };
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent overlayClassName="z-[80]" className="z-[80] w-[calc(100vw-1rem)] max-w-xs grid-cols-[minmax(0,1fr)] rounded-2xl sm:max-w-xs" data-testid="dial-pad-embedded">
+          <DialogHeader className="min-w-0 pr-6">
+            <DialogTitle className="truncate">{name ? `Call ${name}` : "Call"}</DialogTitle>
+            <DialogDescription>Calls open in a full Suprah tab, where you can hang up, mute and hold.</DialogDescription>
+          </DialogHeader>
+          <button
+            type="button"
+            onClick={openToCall}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"
+          >
+            <ExternalLink className="h-4 w-4" />
+            Open Suprah to call
+          </button>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

@@ -9,6 +9,7 @@ import {
   CircleDollarSign,
   ChevronDown,
   CreditCard,
+  ExternalLink,
   Inbox,
   ListChecks,
   Mail,
@@ -25,6 +26,7 @@ import {
   X,
 } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
+import { useEmbedMode } from "@/components/layout/useEmbedMode"
 import { useLeads, useLeadStatusCounts, useLeadLocationCounts, useLeadTypeCounts, useLeadStockCounts, useAssignedNewCount, useNeedsReplyCount, useLeadMentionCount, useCompleteLeadMentions, Lead, type SplitRep, type LeadMentionItem, type LeadMentionStatus } from "@/hooks/useLeads"
 import { isCampaignLeadType, leadTypeLabel } from "@/lib/leadType"
 import { customerAreaFilterLabel } from "@/lib/customerArea"
@@ -85,6 +87,7 @@ import { StatusReasonModal } from "./leads/StatusReasonModal";
 import { fmtTimeMDT, todayStrMDT } from "@/lib/timezone";
 import { LeadsList } from "./leads/LeadsList";
 import { MentionsList } from "./leads/MentionsList";
+import { MyTasksList, useFollowUpCounts } from "./leads/MyTasksList";
 import {
   LEAD_DATE_PRESET_OPTIONS,
   LeadsFiltersPopover,
@@ -467,7 +470,7 @@ export function LeadsTab({
   }, [viewportMode]);
 
   const [assignmentFilter, setAssignmentFilter] = React.useState<"mine" | "all">("all");
-  const [inboxView, setInboxView] = React.useState<"leads" | "mentioned" | "others">("leads");
+  const [inboxView, setInboxView] = React.useState<"leads" | "mentioned" | "others" | "tasks">("leads");
   const othersView = inboxView === "others";
   const [myLeadsBucket, setMyLeadsBucket] = React.useState<MyLeadsBucket>("open");
   const myLeadsView = inboxView === "leads" && assignmentFilter === "mine";
@@ -549,6 +552,7 @@ export function LeadsTab({
   const assignedNewCount = assignedLeads.count;
   const needsReplyCount = useNeedsReplyCount(Boolean(currentUserId), LEADS_LIVE_REFRESH_MS);
   const mentionCount = useLeadMentionCount(Boolean(currentUserId), LEADS_LIVE_REFRESH_MS);
+  const followUpCounts = useFollowUpCounts(Boolean(currentUserId));
   const completeMentions = useCompleteLeadMentions();
   const completeMentionsRef = React.useRef(completeMentions);
   React.useEffect(() => {
@@ -558,6 +562,7 @@ export function LeadsTab({
   const activeCalls = useActiveCalls();
   const [liveUpdates, setLiveUpdates] = React.useState<boolean | null>(null);
   const [dialerOpen, setDialerOpen] = React.useState(false);
+  const embedded = useEmbedMode();
   const [noteToggleRequest, setNoteToggleRequest] = React.useState(0);
   const [composerNoteMode, setComposerNoteMode] = React.useState(false);
   const handleComposerModeChange = React.useCallback((mode: "reply" | "note") => {
@@ -3264,6 +3269,13 @@ export function LeadsTab({
     setPendingLeadId(mention.leadId);
   };
 
+  const openTask = (leadId: string) => {
+    dropPendingOpen();
+    const found = leads.find((lead) => lead._id === leadId);
+    if (found) setSelectedLead(found);
+    else setPendingLeadId(leadId);
+  };
+
   const dropPendingOpen = () => {
     pendingMentionCompleteRef.current = null;
     stayOnLeadIdRef.current = null;
@@ -3282,21 +3294,23 @@ export function LeadsTab({
     <div
       role="tablist"
       aria-label="Lead lists"
-      className="col-span-2 grid min-w-0 grid-cols-4 gap-1 rounded-xl p-1"
+      className="col-span-2 flex min-w-0 gap-0.5 rounded-xl p-1 min-[360px]:gap-1"
       style={{ background: "var(--input-bg)", border: "1px solid var(--input-border)" }}
     >
-      {(["mine", "all", "mentioned", "others"] as const).map((key) => {
+      {(["mine", "all", "mentioned", "others", "tasks"] as const).map((key) => {
         const selected =
-          key === "mentioned" || key === "others"
+          key === "mentioned" || key === "others" || key === "tasks"
             ? inboxView === key
             : inboxView === "leads" && assignmentFilter === key && !(key === "all" && assigneeFilterId);
-        const label = key === "mine" ? "My Leads" : key === "all" ? "All Leads" : key === "mentioned" ? "Mentioned" : "Others";
-        const newCount = key === "mine" ? assignedNewCount : key === "mentioned" ? mentionCount : 0;
-        const total = key === "all" ? inboxTabTotals.all : key === "others" ? inboxTabTotals.others : key === "mine" ? assignedLeads.open ?? assignedLeads.total : null;
+        const label = key === "mine" ? "My Leads" : key === "all" ? "All Leads" : key === "mentioned" ? "Mentioned" : key === "tasks" ? "My Tasks" : "Others";
+        const newCount = key === "mine" ? assignedNewCount : key === "mentioned" ? mentionCount : key === "tasks" ? followUpCounts.due : 0;
+        const total = key === "all" ? inboxTabTotals.all : key === "others" ? inboxTabTotals.others : key === "mine" ? assignedLeads.open ?? assignedLeads.total : key === "tasks" ? followUpCounts.open : null;
         const newLabel =
           key === "mine"
             ? `${newCount} new lead${newCount === 1 ? "" : "s"} assigned to you`
-            : `${newCount} new mention${newCount === 1 ? "" : "s"}`;
+            : key === "tasks"
+              ? `${newCount} task${newCount === 1 ? "" : "s"} due now`
+              : `${newCount} new mention${newCount === 1 ? "" : "s"}`;
         return (
           <button
             key={key}
@@ -3313,6 +3327,12 @@ export function LeadsTab({
                 setInboxView("mentioned");
                 return;
               }
+              if (key === "tasks") {
+                setInboxView("tasks");
+                setSelectMode(false);
+                setSelectedLeadIds(new Set());
+                return;
+              }
               if (key === "others") {
                 setInboxView("others");
                 setSelectMode(false);
@@ -3327,7 +3347,7 @@ export function LeadsTab({
             }}
             title={key === "others" ? "Emails and contacts marked Not a lead" : undefined}
             className={cn(
-              "flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-1 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500/50 md:min-h-10",
+              "flex min-h-11 min-w-0 flex-auto flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-1 outline-none min-[360px]:px-1 transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500/50 md:min-h-10",
               selected
                 ? "bg-emerald-600 text-white shadow-sm dark:bg-[#1f6644]"
                 : "hover:bg-slate-900/5 dark:hover:bg-white/5",
@@ -3335,29 +3355,29 @@ export function LeadsTab({
             style={selected ? undefined : { color: "var(--text-secondary)" }}
             data-testid={`inbox-tab-${key}`}
           >
-            <span className={cn("max-w-full truncate text-[12px] leading-tight md:text-[11px]", selected ? "font-bold" : "font-semibold")}>
+            <span className={cn("max-w-full truncate text-[10px] leading-tight min-[360px]:text-[12px] md:text-[11px]", selected ? "font-bold" : "font-semibold")}>
               {label}
             </span>
             {total !== null ? (
-              leadStatusCountsLoading && key !== "mine" ? (
+              leadStatusCountsLoading && key !== "mine" && key !== "tasks" ? (
                 <span className="h-4" aria-hidden />
               ) : (
                 <span
-                  className={cn("h-4 text-[11px] font-medium leading-4 tabular-nums", selected ? "text-white/80" : "")}
+                  className={cn("flex h-4 max-w-full items-center overflow-hidden whitespace-nowrap text-[11px] font-medium leading-4 tabular-nums", selected ? "text-white/80" : "")}
                   style={selected ? undefined : { color: "var(--text-tertiary)" }}
-                  aria-label={key === "others" ? `${total} in Others` : key === "mine" ? `${total} open leads assigned to you` : `${total} leads`}
+                  aria-label={key === "others" ? `${total} in Others` : key === "mine" ? `${total} open leads assigned to you` : key === "tasks" ? `${total} open tasks` : `${total} leads`}
                   data-testid={`inbox-tab-${key}-count`}
                 >
                   {total >= 10000 ? `${Math.floor(total / 1000)}k` : total.toLocaleString("en-US")}
-                  {key === "mine" && newCount > 0 && (
+                  {(key === "mine" || key === "tasks") && newCount > 0 && (
                     <span
                       className={cn(
                         "ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none",
-                        selected ? "bg-white/25 text-white" : "bg-emerald-500 text-white",
+                        selected ? "bg-white/25 text-white" : key === "tasks" ? "bg-red-500 text-white" : "bg-emerald-500 text-white",
                       )}
                       aria-label={newLabel}
                       title={newLabel}
-                      data-testid="my-leads-new-count"
+                      data-testid={key === "tasks" ? "my-tasks-due-count" : "my-leads-new-count"}
                     >
                       {newCount > 99 ? "99+" : newCount}
                     </span>
@@ -3649,7 +3669,23 @@ export function LeadsTab({
           className="flex-1 overflow-auto p-6"
           style={{ background: "var(--bg-base)" }}
         >
-          <InboundCallsTab />
+          {embedded ? (
+            <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-center" data-testid="inbound-calls-embedded">
+              <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+                Calls open in a full Suprah tab, where you can answer, hang up, mute and hold.
+              </p>
+              <button
+                type="button"
+                onClick={() => window.open("/crm/leads", "_blank", "noopener,noreferrer")}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"
+              >
+                <ExternalLink className="h-4 w-4" />
+                Open Suprah to see calls
+              </button>
+            </div>
+          ) : (
+            <InboundCallsTab />
+          )}
         </div>
       ) : (
         <ConversationWorkspace
@@ -3682,6 +3718,8 @@ export function LeadsTab({
                   onOpen={openMention}
                   onCompleteAll={(asOf) => completeMentions({ all: true, ...(asOf ? { before: asOf } : {}) })}
                 />
+              ) : inboxView === "tasks" && currentUserId ? (
+                <MyTasksList tabs={inboxTabList} selectedLeadId={selectedLead?._id ?? null} onOpen={openTask} />
               ) : (
               <LeadsList
                 activeCalls={activeCalls}

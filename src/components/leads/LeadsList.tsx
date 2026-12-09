@@ -14,6 +14,7 @@ import { STATUS_CONFIG } from "./atomic/StatusPill";
 import { CustomerAreaChip } from "./atomic/CustomerAreaChip";
 import { NeedsReplyChip } from "./atomic/NeedsReplyChip";
 import { SupraLeoReadButton } from "@/components/supra-leo-ai/SupraLeoReadButton";
+import { useEmbedMode } from "@/components/layout/useEmbedMode";
 import { useTeamMembers } from "@/hooks/useTeamPulse";
 import { formatSmsRecipient } from "@/lib/api/leadComposer";
 import { MDT_TZ, isTodayMDT } from "@/lib/timezone";
@@ -322,6 +323,7 @@ export const LeadsList = React.memo(
     const rangeStart = total === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1;
     const rangeEnd = Math.min(currentPage * itemsPerPage, total);
     const { data: teamMembers = [] } = useTeamMembers();
+    const embedded = useEmbedMode();
     const repeatedNames = React.useMemo(() => {
       const counts = new Map<string, number>();
 
@@ -587,11 +589,13 @@ export const LeadsList = React.memo(
                         </div>
                       </div>
                     </button>
-                    <span className="absolute bottom-2 right-2 hidden [@media(hover:hover)]:block">
-                      <span className="invisible group-hover:visible group-focus-within:visible">
-                        <SupraLeoReadButton lead={lead} size="sm" />
+                    {!embedded && (
+                      <span className="absolute bottom-2 right-2 hidden [@media(hover:hover)]:block">
+                        <span className="invisible group-hover:visible group-focus-within:visible">
+                          <SupraLeoReadButton lead={lead} size="sm" />
+                        </span>
                       </span>
-                    </span>
+                    )}
                   </li>
                 );
               })}

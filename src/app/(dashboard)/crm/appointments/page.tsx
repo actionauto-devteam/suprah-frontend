@@ -25,6 +25,7 @@ import { CreateAppointmentModal } from "@/components/CreateAppointmentModal";
 import { AppointmentDetailsModal } from "@/components/AppointmentDetailsModal";
 import { CrmCalendarConnect } from "@/components/CrmCalendarConnect";
 import { CrmTeamCalendarStatus } from "@/components/CrmTeamCalendarStatus";
+import { BookedTodayCard } from "@/components/BookedTodayCard";
 import { CrmCalendarSyncButton } from "@/components/CrmCalendarSyncButton";
 import { CustomerCredentialsTab } from "@/components/CustomerCredentialsTab";
 import type { LeadNavParams } from "@/components/CustomerCredentialsTab";
@@ -1092,6 +1093,8 @@ function AppointmentsPageInner() {
                 <CrmCalendarConnect />
                 <CrmTeamCalendarStatus />
               </div>
+
+              <BookedTodayCard />
 
               {/* Stats grid */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">

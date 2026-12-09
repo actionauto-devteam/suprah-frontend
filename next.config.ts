@@ -1,8 +1,15 @@
 import type { NextConfig } from "next";
 import withSerwistInit from "@serwist/next";
+import { suprahExtensionIds } from "./src/lib/suprahExtension";
 
 process.env.SERWIST_SUPPRESS_TURBOPACK_WARNING = "1";
 const enableSwInDev = process.env.NEXT_PUBLIC_ENABLE_SW_DEV === "true";
+const crmFrameParents = [
+  "'self'",
+  ...suprahExtensionIds().map((id) => `chrome-extension://${id}`),
+  ...(process.env.NODE_ENV === "production" ? [] : ["chrome-extension:"]),
+].join(" ");
+const crmFrameHeaders = [{ key: "Content-Security-Policy", value: `frame-ancestors ${crmFrameParents}` }];
 
 if (process.env.NODE_ENV === "production") {
   const value = process.env.NEXT_PUBLIC_API_URL;
@@ -39,6 +46,8 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      { source: "/crm", headers: crmFrameHeaders },
+      { source: "/crm/:path*", headers: crmFrameHeaders },
       {
         source: "/sw.js",
         headers: [

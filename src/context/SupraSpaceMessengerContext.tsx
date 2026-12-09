@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { usePathname } from 'next/navigation';
+import { useEmbedMode } from '@/components/layout/useEmbedMode';
 import { isAxiosError } from 'axios';
 import type { Socket } from 'socket.io-client';
 import { useSupraSpaceSocket } from '@/hooks/useSupraSpaceSocket';
@@ -306,6 +307,11 @@ function authConfig(token: string, skipAuthRefresh = false): SupraSpaceRequestCo
 export function SupraSpaceMessengerProvider({ children }: { children: React.ReactNode }) {
   const pathname                          = usePathname();
   const crmToken                          = useCrmToken();
+  const embedded                          = useEmbedMode();
+  const embeddedRef                       = React.useRef(embedded);
+  React.useEffect(() => {
+    embeddedRef.current = embedded;
+  }, [embedded]);
   const crmUserId                         = crmToken ? decodeCrmUserId(crmToken) : null;
   const [conversations, setConversations] = React.useState<SSConv[]>([]);
   const [spaces, setSpaces]               = React.useState<SSSpace[]>([]);
@@ -599,7 +605,7 @@ export function SupraSpaceMessengerProvider({ children }: { children: React.Reac
         });
         return sortByLastMessage(updated, crmUserId);
       });
-      if (message.sender?._id !== crmUserId) {
+      if (message.sender?._id !== crmUserId && !embeddedRef.current) {
         const pref = resolveNotifPref(conversationId);
         const isMentioned = isUserMentioned(message.content || '', myFullNameRef.current);
         const isPrioritySender = !!message.sender?._id && prioritySendersRef.current.includes(message.sender._id);
