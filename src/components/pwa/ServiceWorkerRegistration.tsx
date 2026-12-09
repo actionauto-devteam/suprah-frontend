@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { playPingSound, playShiftAlertSound } from "@/lib/notification-sound";
 import { APP_REOPEN_HIDDEN_MS, UPDATE_SETTLE_MS, autoUpdateAllowed, callBusy, lastCallIntentAt, readIncomingCallIntent } from "@/lib/incomingCallPhone";
 
@@ -106,7 +107,26 @@ function watchForAppUpdates() {
     };
 }
 
+function leadLinkTarget(url: unknown): string | null {
+    if (typeof url !== "string") return null;
+    try {
+        const target = new URL(url, window.location.origin);
+        if (target.origin !== window.location.origin || target.pathname !== "/crm/leads") return null;
+        if (!/^[a-f0-9]{24}$/i.test(target.searchParams.get("leadId") || "")) return null;
+        return target.pathname + target.search;
+    } catch {
+        return null;
+    }
+}
+
 export function ServiceWorkerRegistration() {
+    const router = useRouter();
+    const routerRef = useRef(router);
+
+    useEffect(() => {
+        routerRef.current = router;
+    }, [router]);
+
     useEffect(() => {
         if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
 
@@ -151,6 +171,17 @@ export function ServiceWorkerRegistration() {
         // locked devices still receive the OS/browser notification sound. The
         // worker now distinguishes an attention ping from an urgent warning.
         const handleSwMessage = (event: MessageEvent) => {
+            if (event.data?.type === "SUPRAH_OPEN_LEAD_LINK") {
+                const target = leadLinkTarget(event.data.url);
+                const port = event.ports?.[0];
+                if (!target || (window.location.pathname !== "/crm/leads" && hasTypedText())) {
+                    port?.postMessage({ ok: false });
+                    return;
+                }
+                port?.postMessage({ ok: true });
+                routerRef.current.push(target);
+                return;
+            }
             if (event.data?.type === "PLAY_ATTENTION_ALERT_SOUND") {
                 playPingSound(event.data.soundFile);
                 return;

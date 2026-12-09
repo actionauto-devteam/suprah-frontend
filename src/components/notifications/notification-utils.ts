@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { Notification, NotificationCategory } from '@/types/notification';
 import { shipmentNotificationRoute } from '@/lib/customer-shipment-tracking';
+import { leadNotificationRoute } from '@/lib/notification-lead-route';
 import {
   notificationPreferenceCategories,
   adminNotificationPreferenceCategories,
@@ -423,9 +424,9 @@ const ROUTE_MAP: Record<string, string> = {
   missed_call: '/crm/leads',
   lead_message: '/crm/leads', lead_rep_replied: '/crm/leads', lead_split_deal: '/crm/leads',
   automation_alert: '/crm/settings/ai-agent?tab=automation',
-  new_lead: '/crm', lead_assigned: '/crm', lead_status_changed: '/crm', lead_new_inquiry: '/crm/leads', lead_inquiry_review: '/crm/leads?review=1',
-  reminder: '/crm',
-  crm_message: '/crm/supra-space', crm_task_assigned: '/crm', crm_task_due: '/crm',
+  new_lead: '/crm/leads', lead_assigned: '/crm/leads', lead_status_changed: '/crm/leads', lead_new_inquiry: '/crm/leads', lead_inquiry_review: '/crm/leads?review=1',
+  reminder: '/crm/leads',
+  crm_message: '/crm/supra-space', crm_task_assigned: '/crm/leads', crm_task_due: '/crm/leads',
   suprah_meet_invited: '/crm/suprah-meet', suprah_meet_reminder: '/crm/suprah-meet', suprah_meet_live: '/crm/suprah-meet',
   crm_biometric: '/crm/biometrics', crm_timeproof: '/crm/biometrics',
   driver_request: '/driver-tracker', driver_request_approved: '/driver/loads', driver_request_rejected: '/driver/loads',
@@ -638,6 +639,9 @@ export function getNotificationRoute(notification: Notification, pathname?: stri
   // A customer's shipment step opens that shipment, not just the list.
   const shipmentRoute = shipmentNotificationRoute(notification);
   if (shipmentRoute) return shipmentRoute;
+
+  const leadRoute = leadNotificationRoute(notification.type, notification.metadata);
+  if (leadRoute) return leadRoute;
 
   // Prefer the contextual route embedded in metadata for all other types.
   if (metadataRoute) return metadataRoute;

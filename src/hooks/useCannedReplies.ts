@@ -58,7 +58,7 @@ export const useCannedReplies = (options: { scope?: CannedReplyScope } = {}) => 
       const headers = await getAuthHeaders();
       const response = await apiClient.get("/api/crm/canned-replies/access", headers);
       const resData = response.data?.data || response.data;
-      return { canShareWithTeam: resData?.canShareWithTeam === true };
+      return { canShareWithTeam: resData?.canShareWithTeam === true, canSeeAllReplies: resData?.canSeeAllReplies === true };
     },
 
     staleTime: 5 * 60_000,
@@ -113,6 +113,7 @@ export const useCannedReplies = (options: { scope?: CannedReplyScope } = {}) => 
     replies: data || [],
     isLoading,
     canShareWithTeam: access?.canShareWithTeam === true,
+    canSeeAllReplies: access?.canSeeAllReplies === true,
 
     createReply: createMutation.mutateAsync,
     isCreating: createMutation.isPending,

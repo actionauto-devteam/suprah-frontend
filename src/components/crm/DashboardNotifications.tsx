@@ -571,7 +571,7 @@ function injectCSS() {
 
 const MODULE_CONFIG = {
   appointments: { icon: <Calendar size={13} />, iconClass: 'mod-appts', badgeClass: 'badge-appts', href: '/crm/appointments' },
-  leads:        { icon: <Users size={13} />,    iconClass: 'mod-leads', badgeClass: 'badge-leads', href: '/crm/appointments' },
+  leads:        { icon: <Users size={13} />,    iconClass: 'mod-leads', badgeClass: 'badge-leads', href: '/crm/leads' },
   feeds:        { icon: <Rss size={13} />,      iconClass: 'mod-feeds', badgeClass: 'badge-feeds', href: '/crm/feeds' },
   supraspace:   { icon: <MessageSquare size={13} />, iconClass: 'mod-space', badgeClass: 'badge-space', href: '/crm/supra-space' },
 }

@@ -1,6 +1,6 @@
 import * as React from "react";
 
-const URL_PATTERN = /https?:\/\/[^\s<]+[^\s<.,;:!?'")\]]/gi;
+const URL_PATTERN = /(https?:\/\/[^\s<>]+[^\s<>.,;:!?'")\]}*])|(^|[^\w.@\/-])(www\.[a-z0-9][^\s<>]*[^\s<>.,;:!?'")\]}*])/gi;
 
 export function linkifyText(text: string, keyPrefix = "lk"): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
@@ -9,12 +9,14 @@ export function linkifyText(text: string, keyPrefix = "lk"): React.ReactNode[] {
   const re = new RegExp(URL_PATTERN);
   let match: RegExpExecArray | null;
   while ((match = re.exec(text)) !== null) {
-    if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index));
-    const url = match[0];
+    const url = match[1] || match[3];
+    const start = match.index + match[0].length - url.length;
+    if (start > lastIndex) nodes.push(text.slice(lastIndex, start));
+    const href = match[1] ? url : `https://${url}`;
     nodes.push(
       <a
         key={`${keyPrefix}-${i++}`}
-        href={url}
+        href={href}
         target="_blank"
         rel="noopener noreferrer"
         className="underline break-all"
@@ -22,7 +24,7 @@ export function linkifyText(text: string, keyPrefix = "lk"): React.ReactNode[] {
         {url}
       </a>
     );
-    lastIndex = match.index + url.length;
+    lastIndex = start + url.length;
   }
   if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
   return nodes;

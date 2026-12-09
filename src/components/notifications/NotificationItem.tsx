@@ -14,10 +14,11 @@ interface NotificationItemProps {
   onMarkAsRead: (id: string) => void;
   onDelete: (id: string) => void;
   onClick?: (notification: Notification) => boolean | void;
+  onNavigate?: () => void;
   compact?: boolean;
 }
 
-export function NotificationItem({ notification, onMarkAsRead, onDelete, onClick, compact }: NotificationItemProps) {
+export function NotificationItem({ notification, onMarkAsRead, onDelete, onClick, onNavigate, compact }: NotificationItemProps) {
   const router = useRouter();
   const pathname = usePathname();
   const meta = getNotificationMeta(notification.type);
@@ -32,7 +33,10 @@ export function NotificationItem({ notification, onMarkAsRead, onDelete, onClick
     if (!isClickable) return;
     const handled = onClick?.(notification) === true;
     if (!notification.isRead) onMarkAsRead(notification._id);
-    if (route && !handled) router.push(route);
+    if (route && !handled) {
+      router.push(route);
+      onNavigate?.();
+    }
   };
 
   return (

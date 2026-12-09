@@ -41,6 +41,7 @@ export function CannedReplyPicker({
   const {
     replies,
     canShareWithTeam,
+    canSeeAllReplies,
     createReply,
     updateReply,
     deleteReply,
@@ -100,12 +101,15 @@ export function CannedReplyPicker({
     setCreating(false);
   };
 
+  const editingReply = editingId ? replies.find((reply) => reply._id === editingId) : null;
+  const shareLocked = Boolean(editingReply && editingReply.mine === false && !canSeeAllReplies);
+
   const saveDraft = async () => {
     const title = draftTitle.trim();
     const body = draftBody.trim();
     if (!title || !body) return;
 
-    const share = canShareWithTeam ? { sharedWithTeam: draftShared } : {};
+    const share = canShareWithTeam && !shareLocked ? { sharedWithTeam: draftShared } : {};
     if (editingId) {
       await updateReply({ id: editingId, title, body, ...share });
     } else {
@@ -155,7 +159,7 @@ export function CannedReplyPicker({
               rows={4}
               className="w-full resize-none rounded-md border border-slate-200 bg-slate-50 p-2 text-xs text-slate-800 outline-none focus:border-emerald-500/50 dark:border-emerald-400/15 dark:bg-[#0a1410] dark:text-slate-100"
             />
-            {canShareWithTeam && (
+            {canShareWithTeam && !shareLocked && (
               <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                 <input
                   type="checkbox"
@@ -207,7 +211,7 @@ export function CannedReplyPicker({
               </button>
             </div>
 
-            {canShareWithTeam && (
+            {canSeeAllReplies && (
               <label className="flex items-center gap-2 border-b border-slate-100 px-3 py-1.5 text-[11px] text-slate-500 dark:border-emerald-400/10 dark:text-slate-400">
                 <input
                   type="checkbox"

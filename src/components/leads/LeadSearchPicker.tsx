@@ -18,10 +18,12 @@ export function LeadSearchPicker({
   value,
   onChange,
   excludeIds = [],
+  allowUnverified = false,
 }: {
   value: PickedLead | null;
   onChange: (lead: PickedLead | null) => void;
   excludeIds?: string[];
+  allowUnverified?: boolean;
 }) {
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState<PickedLead[]>([]);
@@ -72,7 +74,7 @@ export function LeadSearchPicker({
               <button
                 type="button"
                 onClick={() => onChange(lead)}
-                disabled={lead.unverified}
+                disabled={lead.unverified && !allowUnverified}
                 className={cn(
                   "flex w-full flex-col items-start px-3 py-2 text-left text-[12px] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-emerald-400/5",
                   value?._id === lead._id && "bg-emerald-50 dark:bg-emerald-400/10",
@@ -80,7 +82,7 @@ export function LeadSearchPicker({
               >
                 <span className="font-medium text-slate-700 dark:text-slate-200">
                   {lead.name} · {lead.status}
-                  {lead.unverified ? " · unverified chat" : ""}
+                  {lead.unverified ? " · website chat" : ""}
                 </span>
                 <span className="text-[11px] text-slate-400">{[lead.phone, lead.email].filter(Boolean).join(" · ")}</span>
               </button>

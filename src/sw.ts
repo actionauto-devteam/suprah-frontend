@@ -387,10 +387,21 @@ function supportsRichNotificationIcons(): boolean {
   return !/(?:Android|iPad|iPhone|iPod|Mobile)/i.test(self.navigator.userAgent || "");
 }
 
-function getNotificationIcon(data: { icon?: unknown; data?: { conversationId?: unknown } } | null | undefined): string {
+function getLeadLinkId(url: unknown): string {
+  if (typeof url !== "string" || !url) return "";
+  try {
+    const parsed = new URL(url, self.location.origin);
+    if (parsed.pathname !== "/crm/leads") return "";
+    return (parsed.searchParams.get("leadId") || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function getNotificationIcon(data: { icon?: unknown; data?: { conversationId?: unknown; url?: unknown } } | null | undefined): string {
   return getSafeNotificationAsset(data?.icon)
     || (supportsRichNotificationIcons() && getDesktopNotificationAsset(data?.icon))
-    || (data?.data?.conversationId ? SUPRASPACE_NOTIFICATION_ICON : DEFAULT_NOTIFICATION_ICON);
+    || (data?.data?.conversationId && !getLeadLinkId(data?.data?.url) ? SUPRASPACE_NOTIFICATION_ICON : DEFAULT_NOTIFICATION_ICON);
 }
 
 function cleanPushNotificationText(value: unknown): string {
@@ -718,7 +729,8 @@ self.addEventListener("push", (event: any) => {
       // app whose OS-level notification header already reads "SupraSpace".
       // conversationId is the one thing every SupraSpace push always carries
       // that nothing else does.
-      const isSupraSpaceMessage = !!data.data?.conversationId;
+      const leadLinkId = getLeadLinkId(data.data?.url);
+      const isSupraSpaceMessage = !!data.data?.conversationId && !leadLinkId;
       const isDirectDispatchMessage =
         data.data?.pushPresentation === "direct_message";
       const appActive = await isAppActive();
@@ -740,6 +752,7 @@ self.addEventListener("push", (event: any) => {
         !isSupraSpaceMessage &&
         !isDirectDispatchMessage &&
         !isIncomingCall &&
+        !leadLinkId &&
         !appActive
       ) {
         await showBurstSummary(data);
@@ -758,12 +771,16 @@ self.addEventListener("push", (event: any) => {
                 ? undefined
                 : [100, 50, 100];
 
+      const notificationTag = leadLinkId && !isIncomingCall && !String(data.tag || "").includes(leadLinkId)
+        ? `lead-${leadLinkId}`
+        : data.tag;
+
       const options = {
         body: data.body,
         icon: getNotificationIcon(data),
         image: getSafeNotificationAsset(data.image),
         badge: DEFAULT_NOTIFICATION_ICON,
-        tag: data.tag,
+        tag: notificationTag,
         data: {
           url: data.data?.url || "/",
           conversationId: data.data?.conversationId,
@@ -789,7 +806,7 @@ self.addEventListener("push", (event: any) => {
             ? { silent: true }
             : {}
         ),
-        renotify: !!data.tag,
+        renotify: !!notificationTag,
       };
 
       // Custom audio files can only be played by an open client. When the app
@@ -867,7 +884,8 @@ function openOrFocusNotificationTarget(notificationData: any) {
   } catch {
     fallbackUrl = new URL("/", self.location.origin);
   }
-  const conversationId = notificationData.conversationId || fallbackUrl.searchParams.get("conversationId") || fallbackUrl.searchParams.get("convId");
+  const isLeadLink = /^[a-f0-9]{24}$/i.test(getLeadLinkId(fallbackUrl.href));
+  const conversationId = isLeadLink ? null : notificationData.conversationId || fallbackUrl.searchParams.get("conversationId") || fallbackUrl.searchParams.get("convId");
   const messageId = notificationData.messageId || fallbackUrl.searchParams.get("messageId");
   if (conversationId) {
     const isSupraSpaceSubdomain = self.location.origin === "https://space.suprah-app.com";
@@ -884,12 +902,14 @@ function openOrFocusNotificationTarget(notificationData: any) {
   return (self as any).clients
     .matchAll({ type: "window", includeUncontrolled: true })
     .then((clientList: any) => {
+      const clientsApi = (self as unknown as { clients: { openWindow?: (url: string) => Promise<unknown> } }).clients;
+      const openNewWindow = () => clientsApi.openWindow?.(targetHref);
       for (const client of clientList) {
         const clientUrl = new URL(client.url);
         if (client.url === targetHref && "focus" in client) {
           return client.focus();
         }
-        if (clientUrl.pathname === targetPathname && "focus" in client) {
+        if (!isLeadLink && clientUrl.pathname === targetPathname && "focus" in client) {
           if ("navigate" in client) {
             return client.navigate(targetHref).then((navigatedClient: any) =>
               navigatedClient?.focus ? navigatedClient.focus() : client.focus(),
@@ -898,11 +918,67 @@ function openOrFocusNotificationTarget(notificationData: any) {
           return client.focus();
         }
       }
-      if ((self as any).clients.openWindow) {
-        return (self as any).clients.openWindow(targetHref);
-      }
+      if (!isLeadLink) return openNewWindow();
+      const crmClients = (clientList as NavigableWindow[]).filter((client) => {
+        try {
+          const clientUrl = new URL(client.url);
+          return clientUrl.origin === self.location.origin
+            && clientUrl.pathname.startsWith("/crm")
+            && "focus" in client;
+        } catch {
+          return false;
+        }
+      });
+      const onLeads = (client: NavigableWindow) => {
+        try {
+          return new URL(client.url).pathname === "/crm/leads";
+        } catch {
+          return false;
+        }
+      };
+      const crmClient = crmClients.find((client) => onLeads(client) && client.focused)
+        || crmClients.find((client) => onLeads(client) && client.visibilityState === "visible")
+        || crmClients.find((client) => onLeads(client))
+        || crmClients.find((client) => client.focused)
+        || crmClients.find((client) => client.visibilityState === "visible")
+        || crmClients[0];
+      if (!crmClient) return openNewWindow();
+      return askWindowToOpenLead(crmClient, targetHref).then((answer) => {
+        if (answer === "opened") return crmClient.focus?.();
+        if (answer === "busy" || !crmClient.navigate) return openNewWindow();
+        return Promise.resolve()
+          .then(() => crmClient.navigate?.(targetHref))
+          .catch(() => null)
+          .then((navigatedClient) => {
+            if (!navigatedClient) return openNewWindow();
+            return navigatedClient.focus ? navigatedClient.focus() : crmClient.focus?.();
+          });
+      });
     });
 }
+
+function askWindowToOpenLead(client: NavigableWindow, href: string): Promise<"opened" | "busy" | "none"> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const channel = new MessageChannel();
+    const finish = (answer: "opened" | "busy" | "none") => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(answer);
+    };
+    const timer = setTimeout(() => finish("none"), 700);
+    channel.port1.onmessage = (event) => finish(event.data?.ok === true ? "opened" : "busy");
+    try {
+      client.postMessage?.({ type: "SUPRAH_OPEN_LEAD_LINK", url: href }, [channel.port2]);
+    } catch {
+      finish("none");
+    }
+  });
+}
+
+type NavigableWindow = { url: string; focused?: boolean; visibilityState?: string; focus?: () => Promise<unknown>; navigate?: (url: string) => Promise<NavigableWindow | null>; postMessage?: (message: unknown, transfer: Transferable[]) => void };
 
 type CallWindow = { url: string; focus?: () => Promise<unknown>; postMessage?: (message: unknown) => void };
 
@@ -986,7 +1062,7 @@ self.addEventListener("notificationclick", (event: any) => {
 // a side effect (see getMessages), and POST .../messages is the same one
 // the app itself sends through.
 async function handleSupraSpaceBackgroundAction(action: "mark_read" | "reply", data: any, replyText?: string): Promise<boolean> {
-  if (!data?.conversationId) return false;
+  if (!data?.conversationId || getLeadLinkId(data?.url)) return false;
 
   const token = await getStoredToken("crmAccessToken");
   if (!token) return true; // recognized action, nothing we can do without a session

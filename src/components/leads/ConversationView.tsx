@@ -24,6 +24,7 @@ import {
   Zap,
 } from "lucide-react";
 import { cn, decodeHtmlEntities } from "@/lib/utils";
+import { linkifyText } from "@/lib/chatFormat";
 import { useOrg } from "@/hooks/useOrg";
 import { Avatar } from "./atomic/Avatar";
 import { CustomerAreaChip } from "./atomic/CustomerAreaChip";
@@ -888,10 +889,10 @@ export function ConversationView({
               {(conversationMeta?.unverified || lead?.intakeIdentity === "unverified") && (
                 <span
                   className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300"
-                  title="This chat visitor's phone and email were typed in and not verified, so the chat is kept separate from other leads."
+                  title="This came from the website chat. The visitor typed their own phone and email, so it stays separate until someone merges it or the customer texts from that phone."
                 >
                   <ShieldAlert className="h-3 w-3" />
-                  <span className="max-sm:sr-only">Unverified chat</span>
+                  <span className="max-sm:sr-only">Website chat</span>
                 </span>
               )}
               {leadHasNoContact(lead) && (
@@ -1086,7 +1087,7 @@ export function ConversationView({
                               </span>
                             </div>
                             <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-[13px] leading-relaxed text-amber-900 dark:text-amber-100">
-                              {note?.text}
+                              {linkifyText(String(note?.text ?? ""), `${noteKey}-note`)}
                             </p>
                             <p className="mt-1 text-[10px] font-medium uppercase tracking-wide text-amber-500/80 dark:text-amber-400/70">
                               Only visible to your team
@@ -1139,7 +1140,7 @@ export function ConversationView({
                           </div>
                           {vehicle && <p className="mt-1 text-[12px] font-medium">Vehicle: {vehicle}</p>}
                           {getMessageText(message) && (
-                            <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">{getMessageText(message)}</p>
+                            <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">{linkifyText(String(getMessageText(message)), `${key}-inquiry`)}</p>
                           )}
                         </div>
                       </React.Fragment>
@@ -1165,7 +1166,7 @@ export function ConversationView({
                             />
                             <div className="flex min-w-0 max-w-[78%] flex-col items-start sm:max-w-[62%]">
                               <div className="min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-2.5 text-[14px] leading-relaxed text-slate-800 shadow-[0_1px_2px_rgba(16,24,40,0.05)] dark:border-emerald-400/15 dark:bg-[#0f1f19] dark:text-slate-100">
-                                {inquiryText}
+                                {linkifyText(inquiryText, `${key}-comments`)}
                               </div>
                               <span className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">
                                 {getLeadName(lead)} · {formatTimestamp(stamp)}
@@ -1244,7 +1245,7 @@ export function ConversationView({
                                 {message.subject}
                               </span>
                             )}
-                            {text || (attachments.length || textMedia.length ? "" : "Message content unavailable")}
+                            {text ? linkifyText(text, `${key}-text`) : (attachments.length || textMedia.length ? "" : "Message content unavailable")}
                             {attachments.length > 0 && (
                               <span className={cn("mt-1.5 flex flex-wrap gap-1.5", text ? "" : "mt-0")}>
                                 {attachments.map((name, attachmentIndex) => (
