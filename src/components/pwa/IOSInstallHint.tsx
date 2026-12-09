@@ -30,6 +30,8 @@ export function IOSInstallHint() {
         if (pathname?.startsWith("/supraspace")) return;
         if (pathname?.startsWith("/crm/supra-space")) return;
         if (pathname?.startsWith("/crm/conversations")) return;
+        // A customer paying an invoice from a link, often with no account.
+        if (pathname?.startsWith("/pay/")) return;
         if (typeof window !== "undefined" && window.location.hostname === SUPRASPACE_SUBDOMAIN) return;
 
         // Detect iOS Browser (not already a standalone app)

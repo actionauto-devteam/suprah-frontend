@@ -38,3 +38,8 @@ test('a customer back from paying an old link is thanked, not told the link is b
   assert.match(page, /title="Thank you for your payment"/);
   assert.match(page, /Stripe will email you a receipt/);
 });
+
+test('the install pop-ups stay off the pay page (for Romswel\'s review)', () => {
+  assert.match(read('components/pwa/InstallPrompt.tsx'), /pathname\?\.startsWith\("\/pay\/"\) \|\|/);
+  assert.match(read('components/pwa/IOSInstallHint.tsx'), /if \(pathname\?\.startsWith\("\/pay\/"\)\) return;/);
+});
