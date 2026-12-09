@@ -44,6 +44,8 @@ type Screen =
   | { kind: "loading" }
   | { kind: "no-link" }
   | { kind: "not-working"; message: string }
+  // Back from Stripe after paying, but the dealership sent a newer link meanwhile.
+  | { kind: "paid-link-replaced" }
   | { kind: "trouble"; message: string }
   | { kind: "invoice"; view: PayLinkView };
 
@@ -162,7 +164,7 @@ export default function PayInvoicePage() {
   const [paying, setPaying] = React.useState(false);
   const [payError, setPayError] = React.useState("");
 
-  const showInvoice = React.useCallback(async (linkSecret: string, left = false): Promise<PayLinkView | null> => {
+  const showInvoice = React.useCallback(async (linkSecret: string, left = false, afterPaying = false): Promise<PayLinkView | null> => {
     const reply = await askServer<PayLinkView>("view", left ? { secret: linkSecret, left: true } : { secret: linkSecret });
     if (reply.ok) {
       setScreen({ kind: "invoice", view: reply.data });
@@ -171,6 +173,11 @@ export default function PayInvoicePage() {
     if (reply.status === 0) setScreen({ kind: "trouble", message: NO_CONNECTION });
     else if (reply.status === 429) setScreen({ kind: "trouble", message: reply.message || SERVER_TROUBLE });
     else if (reply.status >= 500) setScreen({ kind: "trouble", message: SERVER_TROUBLE });
+    // Stripe only sends a customer back this way once they've paid. If the
+    // dealership sent a newer link while they were paying, this link no longer
+    // opens the invoice (the old link must stop working), so the page thanks
+    // them instead of saying the link is broken.
+    else if (afterPaying) setScreen({ kind: "paid-link-replaced" });
     else setScreen({ kind: "not-working", message: reply.message || NOT_WORKING });
     return null;
   }, []);
@@ -195,10 +202,10 @@ export default function PayInvoicePage() {
     // Back from Stripe after paying: Stripe can take a few seconds to confirm,
     // so the Pay button waits while the page checks again.
     setChecking(true);
-    let view = await showInvoice(linkSecret);
+    let view = await showInvoice(linkSecret, false, true);
     for (let tries = 0; tries < CONFIRM_TRIES && view?.state === "due"; tries += 1) {
       await pause(CONFIRM_WAIT_MS);
-      view = await showInvoice(linkSecret);
+      view = await showInvoice(linkSecret, false, true);
     }
     setChecking(false);
   }, [showInvoice]);
@@ -273,6 +280,14 @@ export default function PayInvoicePage() {
           {screen.kind === "not-working" && (
             <Message icon={AlertCircle} tone="warn" title="This payment link isn't working">
               {screen.message}
+            </Message>
+          )}
+
+          {screen.kind === "paid-link-replaced" && (
+            <Message icon={CheckCircle2} tone="good" title="Thank you for your payment">
+              The dealership sent you a newer payment link while you were paying, so this page can&apos;t show the invoice
+              anymore. Stripe will email you a receipt for your payment. If it doesn&apos;t arrive within an hour, contact
+              the dealership.
             </Message>
           )}
 

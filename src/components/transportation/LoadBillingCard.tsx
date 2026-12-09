@@ -6,8 +6,9 @@
  * whether the driver can be paid. Staff choose for an older load, switch a
  * customer load between SuprahPay and cash on delivery, or send the invoice
  * again. A car sold to the person receiving it (2026-11-26) shows the
- * dealership's invoice for the car, which staff can send again. The server
- * checks every change.
+ * dealership's invoice for the car, which staff can send again. An unpaid
+ * shipping or car invoice can be emailed to the customer again with a new link
+ * to pay (2026-12-09). The server checks every change.
  */
 import * as React from "react"
 import { Banknote, Loader2, Receipt } from "lucide-react"
@@ -25,6 +26,7 @@ import {
   billingInputProblem,
   billingInputToSend,
   formatDollars,
+  invoiceAwaitingPayment,
   isCashMethod,
   type LoadBilling,
   type LoadBillingInput,
@@ -107,6 +109,22 @@ export function LoadBillingCard({ load, onChanged }: { load: BillingLoad; onChan
     }
   }
 
+  // An unpaid invoice, emailed to the customer again with a new link to pay (2026-12-09).
+  // The server says how it went, or why it can't (paid, sent moments ago...).
+  const resendInvoice = async (kind: "shipping" | "car") => {
+    setSaving(true)
+    try {
+      const sent = await apiClient.post(`/api/loads/${encodeURIComponent(load._id)}/billing/send-again`, { invoice: kind })
+      const message = typeof sent.data?.message === "string" && sent.data.message ? sent.data.message : "The invoice was sent to the customer."
+      toast.success(message)
+      onChanged()
+    } catch (error) {
+      toast.error(userErrorMessage(error, kind === "car" ? "send the car's invoice again" : "send the invoice again"))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const problem = billingInputProblem(input, carrierPay)
   const submitChoice = () => {
     setTried(true)
@@ -139,6 +157,11 @@ export function LoadBillingCard({ load, onChanged }: { load: BillingLoad; onChan
   const invoiceMissing =
     canManage && !!billing?.billTo && billing.method === "suprahpay" && !outside && !cancelled && (!invoice || invoice.status === "cancelled")
   const carInvoiceMissing = canManage && carSold && !outside && !cancelled && (!carInvoice || carInvoice.status === "cancelled")
+  // Only a customer's unpaid invoice is sent again; a dealership's bill is paid in SuprahPay.
+  const invoiceResendable =
+    canManage && billing?.billTo === "customer" && billing.method === "suprahpay" && !outside && !cancelled &&
+    !!invoice && invoice.billedTo !== "dealership" && invoiceAwaitingPayment(invoice.status)
+  const carInvoiceResendable = canManage && carSold && !outside && !cancelled && !!carInvoice && invoiceAwaitingPayment(carInvoice.status)
 
   return (
     <Card className="border-border shadow-sm bg-card">
@@ -232,7 +255,7 @@ export function LoadBillingCard({ load, onChanged }: { load: BillingLoad; onChan
           </dl>
         )}
 
-        {!choosing && (canSwitch || invoiceMissing || carInvoiceMissing) && (
+        {!choosing && (canSwitch || invoiceMissing || carInvoiceMissing || invoiceResendable || carInvoiceResendable) && (
           <div className="flex flex-wrap gap-2 border-t border-border pt-3">
             {invoiceMissing && (
               <Button
@@ -254,6 +277,11 @@ export function LoadBillingCard({ load, onChanged }: { load: BillingLoad; onChan
                 Send the invoice
               </Button>
             )}
+            {invoiceResendable && (
+              <Button size="sm" variant="outline" className="min-h-11 sm:min-h-9" disabled={saving} onClick={() => void resendInvoice("shipping")}>
+                Send the invoice again
+              </Button>
+            )}
             {canSwitch && billing?.method !== "suprahpay" && (
               <Button size="sm" variant="outline" className="min-h-11 sm:min-h-9" disabled={saving} onClick={() => switchTo("suprahpay")}>Switch to a SuprahPay invoice</Button>
             )}
@@ -264,6 +292,11 @@ export function LoadBillingCard({ load, onChanged }: { load: BillingLoad; onChan
             {carInvoiceMissing && (
               <Button size="sm" variant="outline" className="min-h-11 sm:min-h-9" disabled={saving} onClick={() => void sendCarInvoice()}>
                 Send the car invoice
+              </Button>
+            )}
+            {carInvoiceResendable && (
+              <Button size="sm" variant="outline" className="min-h-11 sm:min-h-9" disabled={saving} onClick={() => void resendInvoice("car")}>
+                Send the car invoice again
               </Button>
             )}
           </div>
