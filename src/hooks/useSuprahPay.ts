@@ -25,6 +25,8 @@ export interface SuprahPaySettings {
   canEdit: boolean;
   /** Admins and staff with Finance access: can send requests and invoices, cancel and refund. */
   canManagePayments: boolean;
+  /** Invoices staff send are also texted to the customer; off until a super admin turns it on (2026-12-10). */
+  invoiceTexts?: boolean;
 }
 
 export interface PayoutSummary {

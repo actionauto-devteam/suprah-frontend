@@ -43,3 +43,20 @@ test('the install pop-ups stay off the pay page (for Romswel\'s review)', () => 
   assert.match(read('components/pwa/InstallPrompt.tsx'), /pathname\?\.startsWith\("\/pay\/"\) \|\|/);
   assert.match(read('components/pwa/IOSInstallHint.tsx'), /if \(pathname\?\.startsWith\("\/pay\/"\)\) return;/);
 });
+
+test('invoice texts: a super admin switch on Admin, SuprahPay, off until turned on (2026-12-10)', () => {
+  const card = read('components/admin/InvoiceTextsCard.tsx');
+  assert.match(card, /apiClient\.get\("\/api\/admin\/suprahpay\/invoice-texts"\)/);
+  assert.match(card, /apiClient\.put\("\/api\/admin\/suprahpay\/invoice-texts", \{ on: next \}\)/);
+  // Shown off unless the server says it's on, and turning it on or off asks first.
+  assert.match(card, /const on = texts\.data\?\.on === true/);
+  assert.match(card, /next \? "Turn on invoice texts\?" : "Turn off invoice texts\?"/);
+  assert.match(card, /aria-label="Invoice texts"/);
+  assert.match(card, /min-h-11 min-w-11/);
+  assert.match(read('app/(admin)/admin/suprahpay/page.tsx'), /<PlanBuyingCard \/>[\s\S]*?<InvoiceTextsCard \/>/);
+
+  // Staff are only promised a text while texts are on.
+  const payments = read('app/(dashboard)/billing/payments/page.tsx');
+  assert.match(payments, /suprahPay\?\.invoiceTexts\s*\? "Goes to the customer's email \(and phone, if there's one\) with a private link to pay\."\s*: "Goes to the customer's email with a private link to pay\."/);
+  assert.match(read('hooks/useSuprahPay.ts'), /invoiceTexts\?: boolean;/);
+});

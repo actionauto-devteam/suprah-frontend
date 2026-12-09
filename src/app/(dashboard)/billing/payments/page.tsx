@@ -662,7 +662,7 @@ function DetailDrawer({
               onClick={() =>
                 action("Send request", async () => {
                   const headers = await authHeaders();
-                  // Goes to the customer's email (and phone, if there's one) with a private link to pay (2026-12-09).
+                  // Goes to the customer's email (and phone, if there's one and invoice texts are on) with a private link to pay (2026-12-09).
                   const sent = await apiClient.post(
                     `/api/payments/${payment._id}/request`,
                     {},
@@ -707,7 +707,11 @@ function DetailDrawer({
           )}
           {showSend && (
             <p style={{ margin: 0, fontSize: 12, color: T.textSub, lineHeight: 1.5 }}>
-              Goes to the customer&apos;s email (and phone, if there&apos;s one) with a private link to pay. They don&apos;t need a Suprah account.
+              {/* Texts go only once a super admin turns invoice texts on (2026-12-10). */}
+              {suprahPay?.invoiceTexts
+                ? "Goes to the customer's email (and phone, if there's one) with a private link to pay."
+                : "Goes to the customer's email with a private link to pay."}{" "}
+              They don&apos;t need a Suprah account.
               {payment.payLinkSentAt ? " Sending it again replaces the earlier link." : ""}
             </p>
           )}

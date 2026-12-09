@@ -24,6 +24,7 @@ import { formatCurrency } from "@/lib/suprahpay-money"
 import { fmtDateMDT } from "@/lib/timezone"
 import { PlanLimitsStartCard } from "@/components/admin/PlanLimitsStartCard"
 import { PlanBuyingCard } from "@/components/admin/PlanBuyingCard"
+import { InvoiceTextsCard } from "@/components/admin/InvoiceTextsCard"
 import { PayoutScheduleDialog } from "@/components/admin/PayoutScheduleDialog"
 import { payoutDayLabel, type PayoutScheduleView } from "@/lib/payout-schedule"
 
@@ -396,6 +397,9 @@ export default function AdminSuprahPayPage() {
 
             {/* Online plan buying (2026-11-28): off until a super admin turns it on */}
             <PlanBuyingCard />
+
+            {/* Invoice texts (2026-12-10): off until a super admin turns them on */}
+            <InvoiceTextsCard />
 
             {/* The day plan limits start (2026-11-27) */}
             <PlanLimitsStartCard />
