@@ -455,7 +455,7 @@ async function isAppActive(): Promise<boolean> {
     type: "window",
     includeUncontrolled: true,
   });
-  return clientList.some((c: any) => c.focused || c.visibilityState === "visible");
+  return clientList.some((c: any) => c.frameType !== "nested" && (c.focused || c.visibilityState === "visible"));
 }
 
 /**
@@ -822,7 +822,7 @@ self.addEventListener("push", (event: any) => {
                 soundProfile === "attention" || soundProfile === "message"
                   ? "PLAY_ATTENTION_ALERT_SOUND"
                   : "PLAY_SHIFT_ALERT_SOUND";
-              clientList.forEach((client) =>
+              clientList.filter((client) => client.frameType !== "nested").forEach((client) =>
                 client.postMessage({
                   type: messageType,
                   soundFile: data.data?.soundFile,
@@ -902,9 +902,10 @@ function openOrFocusNotificationTarget(notificationData: any) {
   return (self as any).clients
     .matchAll({ type: "window", includeUncontrolled: true })
     .then((clientList: any) => {
+      const windows = (clientList as NavigableWindow[]).filter((client) => client.frameType !== "nested") as typeof clientList;
       const clientsApi = (self as unknown as { clients: { openWindow?: (url: string) => Promise<unknown> } }).clients;
       const openNewWindow = () => clientsApi.openWindow?.(targetHref);
-      for (const client of clientList) {
+      for (const client of windows) {
         const clientUrl = new URL(client.url);
         if (client.url === targetHref && "focus" in client) {
           return client.focus();
@@ -919,7 +920,7 @@ function openOrFocusNotificationTarget(notificationData: any) {
         }
       }
       if (!isLeadLink) return openNewWindow();
-      const crmClients = (clientList as NavigableWindow[]).filter((client) => {
+      const crmClients = (windows as NavigableWindow[]).filter((client) => {
         try {
           const clientUrl = new URL(client.url);
           return clientUrl.origin === self.location.origin
@@ -978,9 +979,9 @@ function askWindowToOpenLead(client: NavigableWindow, href: string): Promise<"op
   });
 }
 
-type NavigableWindow = { url: string; focused?: boolean; visibilityState?: string; focus?: () => Promise<unknown>; navigate?: (url: string) => Promise<NavigableWindow | null>; postMessage?: (message: unknown, transfer: Transferable[]) => void };
+type NavigableWindow = { url: string; frameType?: string; focused?: boolean; visibilityState?: string; focus?: () => Promise<unknown>; navigate?: (url: string) => Promise<NavigableWindow | null>; postMessage?: (message: unknown, transfer: Transferable[]) => void };
 
-type CallWindow = { url: string; focus?: () => Promise<unknown>; postMessage?: (message: unknown) => void };
+type CallWindow = { url: string; frameType?: string; focus?: () => Promise<unknown>; postMessage?: (message: unknown) => void };
 
 function crmWindows(): Promise<CallWindow[]> {
   const scope = self as unknown as { clients: { matchAll: (options: Record<string, unknown>) => Promise<ReadonlyArray<CallWindow>> } };
@@ -988,7 +989,7 @@ function crmWindows(): Promise<CallWindow[]> {
     .matchAll({ type: "window", includeUncontrolled: true })
     .then((clientList) => clientList.filter((client) => {
       try {
-        return new URL(client.url).pathname.startsWith("/crm");
+        return client.frameType !== "nested" && new URL(client.url).pathname.startsWith("/crm");
       } catch {
         return false;
       }

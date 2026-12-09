@@ -67,6 +67,8 @@ import { DebugConsole } from "@/components/pwa/DebugConsole";
 import { useCrmWebPush } from "@/hooks/useCrmWebPush";
 import { apiClient } from "@/lib/api-client";
 import { ExtensionAutoSignIn } from "@/components/crm/ExtensionAutoSignIn";
+import { useEmbedMode } from "@/components/layout/useEmbedMode";
+import { EmbedServiceWorkerBridge } from "@/components/layout/EmbedServiceWorkerBridge";
 // Suprah Meet — the meeting session lives at this shell level so navigating
 // anywhere keeps the call alive (minimize + floating mini window).
 import { MeetSessionProvider } from "@/components/suprah-meet/MeetSessionProvider"; // ← ADDED
@@ -122,6 +124,7 @@ function DashboardLayoutContent({
   // re-scoping. isNativeApp is still needed below to suppress the browser
   // web-push prompt inside the app shell.
   const isNativeApp = useIsNativeApp();
+  const embedded = useEmbedMode();
   const bottomNavItems = dealershipNav;
   const bottomNavModules = dealershipMobileModules;
   useCrmWebPush();
@@ -311,7 +314,7 @@ function DashboardLayoutContent({
 
   return (
     <SidebarProvider className="h-dvh overflow-hidden pt-[env(safe-area-inset-top)] print:h-auto print:overflow-visible">
-      <AppSidebar />
+      {!embedded && <AppSidebar />}
       {/* min-w-0 + w-full: lets this flex child shrink below its content's
           intrinsic width instead of forcing the whole page wider than the
           viewport (the classic flex-child overflow bug). */}
@@ -321,7 +324,7 @@ function DashboardLayoutContent({
           activeHeaderDrawer !== null && "lg:pr-85 xl:pr-95",
         )}
       >
-        {showCrmHeader && (
+        {showCrmHeader && !embedded && (
           <CrmHeader
             showMessenger={showCrmMessenger}
             messengerDrawerOpen={activeHeaderDrawer === "messenger"}
@@ -330,7 +333,7 @@ function DashboardLayoutContent({
             onNotificationDrawerOpenChange={setNotificationDrawerOpen}
           />
         )}
-        {!isCrmRoute && (
+        {!isCrmRoute && !embedded && (
           <header className="flex h-16 shrink-0 items-center justify-between px-2 sm:px-4 border-b bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/60 print:hidden">
             <div className="flex items-center justify-between gap-2 sm:gap-4 flex-1 min-w-0">
               <div className="flex items-center gap-2 text-sm text-muted-foreground border-r pr-4 h-8">
@@ -438,7 +441,7 @@ function DashboardLayoutContent({
             // contained to the content column instead of pushing the page
             // horizontally.
             "relative bg-background md:pb-0 min-w-0 overflow-x-hidden print:overflow-visible",
-            (leadConvoActive || mailWorkspaceActive || isMeetRoomRoute) ? "pb-0" : "pb-24",
+            (leadConvoActive || mailWorkspaceActive || isMeetRoomRoute || embedded) ? "pb-0" : "pb-24",
             // Same fixed-viewport-shell + internally-scrolling-main treatment for every
             // route, not just /crm/* — this was previously CRM-only, which left every
             // other page (Team Pulse/Locator, Reports, etc.) with an unbounded page that
@@ -460,35 +463,39 @@ function DashboardLayoutContent({
           {/* Plan limits (2026-11-27): "Not on your plan" for pages the dealership's plan doesn't include; every other page as before. */}
           <PlanGuard>{children}</PlanGuard>
         </main>
-          {!isMeetRoomRoute && (
+          {!isMeetRoomRoute && !embedded && (
           <MobileBottomNav items={bottomNavItems} allItems={bottomNavModules} />
         )}
       </SidebarInset>
 
       { }
-      <ChatPopupManager />
-      <SupraLeoAI hideTrigger />
-      <React.Suspense fallback={null}>
-        <DebugConsole />
-      </React.Suspense>
+      {!embedded && (
+        <>
+          <ChatPopupManager />
+          <SupraLeoAI hideTrigger />
+          <React.Suspense fallback={null}>
+            <DebugConsole />
+          </React.Suspense>
+        </>
+      )}
 
       { /* Suprah YapLine — always-on PTT dock, every route. Incoming voice
            broadcasts, the LIVE join pills, and the mini-player all survive
            navigation because this single mount keeps the store's socket and
            WebRTC peers alive across the whole dashboard shell. */}
-      <YapLineDock />
+      {!embedded && <YapLineDock />}
 
       { /* 🎄 Snowfall over the whole shell. Sits under dialogs/sheets (z-50),
            never takes pointer events, and stays off inside live Meet rooms. */}
-      {!isMeetRoomRoute && <ChristmasSnow />}
+      {!isMeetRoomRoute && !embedded && <ChristmasSnow />}
 
-      {isCrmRoute && <IncomingCallCenter />}
+      {isCrmRoute && !embedded && <IncomingCallCenter />}
 
-      <ExtensionAutoSignIn enabled />
+      {embedded ? <EmbedServiceWorkerBridge /> : <ExtensionAutoSignIn enabled />}
 
       {/* Browser web-push prompt — meaningless inside the native iOS app
           (WKWebView has no web push; native push will come via APNs). */}
-      {showCrmPushPrompt && !isNativeApp && (
+      {showCrmPushPrompt && !isNativeApp && !embedded && (
         <CrmPushPrompt role={userRole || "employee"} />
       )}
 
@@ -597,6 +604,7 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }>) {
   const pathname = usePathname();
+  const embedded = useEmbedMode();
 
   // ── Public-route bypass ──
   // Must come before any provider or DashboardLayoutContent mounts so that
@@ -617,9 +625,11 @@ export default function DashboardLayout({
         {/* Invitation/reminder records are durable; this adds the immediate
             in-app live/starting-soon prompt wherever the user is working.
             Staff only: customers and drivers never get meeting alerts. */}
-        <StaffOnly>
-          <MeetAlerts />
-        </StaffOnly>
+        {!embedded && (
+          <StaffOnly>
+            <MeetAlerts />
+          </StaffOnly>
+        )}
         <DashboardLayoutContent>{children}</DashboardLayoutContent>
       </MeetSessionProvider>
     </SupraSpaceMessengerProvider>

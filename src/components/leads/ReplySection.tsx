@@ -23,6 +23,7 @@ import {
   MessageSquare,
   MoreHorizontal,
   UserPlus,
+  BellRing,
 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -32,6 +33,7 @@ import { NOT_A_LEAD_REASONS, NOT_A_LEAD_STATUS, REASON_REQUIRED_STATUSES } from 
 import { StatusReasonModal } from "./StatusReasonModal";
 import { CannedReplyPicker } from "./CannedReplyPicker";
 import { BookingLinkButton } from "./BookingLinkButton";
+import { RemindMeDialog, useLeadFollowUps } from "./RemindMeDialog";
 import { LeadNoteComposer } from "./LeadNoteComposer";
 import { isSendShortcut, usePrefersEnterToSend } from "@/lib/enterToSend";
 import {
@@ -209,6 +211,10 @@ export const ReplySection = React.memo(
     const [reasonModal, setReasonModal] = React.useState<
       null | { kind: "status"; status: string } | "reopen"
     >(null);
+    const [remindOpen, setRemindOpen] = React.useState(false);
+    const followUps = useLeadFollowUps(leadId);
+    const openReminders = followUps.data?.total ?? 0;
+    const reminderLeadName = [leadContext?.firstName, leadContext?.lastName].filter(Boolean).join(" ").trim() || "this lead";
 
     const [attachments, setAttachments] = React.useState<File[]>([]);
     const textFilesBlocked =
@@ -1023,6 +1029,27 @@ export const ReplySection = React.memo(
                 </button>
               )}
 
+              {leadId && (
+                <button
+                  type="button"
+                  onClick={() => setRemindOpen(true)}
+                  className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 @min-[32rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
+                  data-testid="composer-remind-me"
+                >
+                  <BellRing className="h-3 w-3" />
+                  Remind me
+                  {openReminders > 0 && (
+                    <span
+                      className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold leading-none text-white"
+                      aria-label={`${openReminders} open reminder${openReminders === 1 ? "" : "s"}`}
+                      data-testid="composer-remind-me-count"
+                    >
+                      {openReminders}
+                    </span>
+                  )}
+                </button>
+              )}
+
               {onAddNote && !hideBarActions && (
                 <button
                   type="button"
@@ -1084,6 +1111,12 @@ export const ReplySection = React.memo(
                     <DropdownMenuItem onSelect={onReschedule}>
                       <CalendarClock />
                       Reschedule
+                    </DropdownMenuItem>
+                  )}
+                  {leadId && (
+                    <DropdownMenuItem onSelect={() => setRemindOpen(true)} data-testid="composer-remind-me-menu">
+                      <BellRing />
+                      {openReminders > 0 ? `Remind me (${openReminders})` : "Remind me"}
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem onSelect={onQuoteShipping}>
@@ -1231,6 +1264,10 @@ export const ReplySection = React.memo(
           onConfirm={handleReasonConfirm}
           {...reasonModalProps}
         />
+
+        {leadId && (
+          <RemindMeDialog open={remindOpen} onOpenChange={setRemindOpen} leadId={leadId} leadName={reminderLeadName} />
+        )}
       </div>
     );
   },

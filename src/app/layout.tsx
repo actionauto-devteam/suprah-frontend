@@ -113,7 +113,11 @@ export default function RootLayout({
             <Toaster position="top-right" />
             <HideOnEmbed>
               <SystemStatusBanner />
+            </HideOnEmbed>
+            <HideOnEmbed keepInFrame>
               <ImpersonationBanner />
+            </HideOnEmbed>
+            <HideOnEmbed>
               {process.env.NEXT_PUBLIC_ENABLE_DEV_TOOLS === "true" && <DevRoleSwitcher />}
               <ServiceWorkerRegistration />
               <TrayAutoConnect />
