@@ -20,7 +20,7 @@ import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, ReadinessRing } from
 import { InsightsView } from './InsightsView';
 import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
-import { OPEN_STAGES, CLOSED_STAGES, STAGE_META, duration, money, cn, slaState } from '@/lib/deal-desk/format';
+import { OPEN_STAGES, STAGE_META, duration, money, cn, slaState } from '@/lib/deal-desk/format';
 import type { DealScope, DealSummary, DealStage } from '@/lib/deal-desk/types';
 
 type View = 'board' | 'list';
@@ -74,7 +74,7 @@ export function QueueView() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const { deals, loading, error, reload, flash, boot } = useDeals({ scope, q, source, stock });
+  const { deals, total, loading, error, reload, flash, boot } = useDeals({ scope, q, source, stock });
   const [prefs, updatePrefs] = useBoardPrefs();
   const roles = boot?.roles;
   const sla = boot?.settings.sla;
@@ -269,6 +269,11 @@ export function QueueView() {
 
           <div className="mt-4">
             {error && <ErrorBanner message={error} onRetry={() => reload()} />}
+            {!loading && total > deals.length && (
+              <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                Showing the newest {deals.length} of {total} deals. Older ones are hidden — close out deals that are finished (sign, fund or cancel them), or search by name, deal # or VIN.
+              </p>
+            )}
 
             {loading && !deals.length ? (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -1012,7 +1017,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
                   {deal.blockingFlags}
                 </span>
               )}
-              {compact && (CLOSED_STAGES.includes(deal.stage) ? <StageBadge stage={deal.stage} closedAs={deal.closedAs} className="ml-auto" /> : <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} className="ml-auto" />)}
+              {compact && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} className="ml-auto" />}
             </div>
             <div className={cn('truncate font-semibold leading-tight group-hover:text-primary', compact ? 'mt-0.5 text-sm' : 'mt-1 text-[15px]')}>{deal.customerName}</div>
             <div className="mt-0.5 truncate text-xs text-muted-foreground">
@@ -1025,7 +1030,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
 
         {!compact && (
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : CLOSED_STAGES.includes(deal.stage) ? <StageBadge stage={deal.stage} closedAs={deal.closedAs} /> : <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} />}
+            {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} />}
             {prefs.show.amount && deal.amountFinanced != null && <span className="ml-auto text-sm font-bold tabular-nums">{money(deal.amountFinanced)}</span>}
           </div>
         )}
@@ -1155,7 +1160,7 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
         <div className="truncate text-xs text-muted-foreground">{d.vehicleLabel || '—'}</div>
       </td>
       <td className="px-3 py-3">
-        <StageBadge stage={d.stage} closedAs={d.closedAs} />
+        <StageBadge stage={d.stage} />
       </td>
       <td className="px-3 py-3">
         {d.stage === 'offered' ? <OfferCountdown expiresAt={d.offer?.expiresAt} offeredAt={d.offer?.offeredAt} /> : ['signed', 'funded', 'cancelled'].includes(d.stage) ? <span className="text-xs text-muted-foreground">—</span> : <SlaTimer stage={d.stage} enteredAt={d.stageEnteredAt} sla={sla} />}

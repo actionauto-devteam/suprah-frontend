@@ -130,7 +130,6 @@ function matchesScope(d: DealSummary, f: DealFilters, boot: Bootstrap | null): b
   // that changed stage live (e.g. approved for F&I) vanished from the list.
   const me = boot?.actor.id;
   const mine = !!me && [d.salesperson?.id, d.createdBy?.id, d.reviewer?.id, d.financeManager?.id].includes(me);
-  const manual = (boot?.settings.assignmentMode || 'manual') === 'manual';
   switch (f.scope) {
     case 'open':
       return OPEN_STAGES.includes(d.stage) && (boot?.roles.isStaff || mine);
@@ -141,13 +140,14 @@ function matchesScope(d: DealSummary, f: DealFilters, boot: Bootstrap | null): b
     case 'mine':
       return mine && d.stage !== 'cancelled';
     case 'needs_me': {
+      // Keep in step with listDeals (needs_me) in the backend controller
       const r = boot?.roles;
-      if (d.stage === 'needs_info' && mine) return true;
-      if (r?.isReviewer && d.stage === 'submitted') return true;
-      if (['picked_up', 'structured', 'ready_for_fi', 'offered'].includes(d.stage) && d.reviewer?.id === me) return true;
+      if (d.stage === 'needs_info' && (d.salesperson?.id === me || d.createdBy?.id === me)) return true;
+      if ((r?.isReviewer || r?.isFm) && d.stage === 'submitted') return true;
+      if (['picked_up', 'processing', 'structured', 'ready_for_fi', 'offered'].includes(d.stage) && d.reviewer?.id === me) return true;
       if ((d.stage === 'offered' && d.offer?.fmId === me) || (d.stage === 'in_fi' && d.financeManager?.id === me)) return true;
-      if (r?.isFm && manual && d.stage === 'ready_for_fi') return true;
-      if (r?.isManager && d.escalated && ['ready_for_fi', 'offered'].includes(d.stage)) return true;
+      if ((r?.isFm || r?.isManager) && d.stage === 'ready_for_fi') return true;
+      if (r?.isManager && ((d.escalated && d.stage === 'offered') || d.stage === 'processing')) return true;
       return false;
     }
   }
@@ -169,7 +169,7 @@ export function useDeals(filters: DealFilters) {
     async (signal?: AbortSignal) => {
       try {
         setError(null);
-        const res = await dealDeskApi.listDeals({ scope: filters.scope, q: filters.q, source: filters.source, stock: filters.stock, limit: 300 }, signal);
+        const res = await dealDeskApi.listDeals({ scope: filters.scope, q: filters.q, source: filters.source, stock: filters.stock, limit: 500 }, signal);
         setDeals(res.deals);
         setTotal(res.total);
       } catch (e: any) {

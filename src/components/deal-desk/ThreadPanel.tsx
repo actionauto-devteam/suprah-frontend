@@ -3,6 +3,10 @@
 import * as React from 'react';
 import { Send, Bot, Info } from 'lucide-react';
 import { Avatar, Spinner } from './ui';
+import { Linkify } from './Linkify';
+
+/** Older automatic messages were saved with a leading emoji (🤖, ✅, 👋…); show them without it. */
+const cleanSystem = (body: string) => body.replace(/^(?:\p{Extended_Pictographic}|[\u2190-\u21FF\u2600-\u27BF])\uFE0F?\s*/u, '');
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { retainDealDeskSocket, releaseDealDeskSocket } from '@/lib/deal-desk/socket';
 import { useNow, toast } from '@/lib/deal-desk/hooks';
@@ -70,7 +74,7 @@ export function ThreadPanel({ dealId, messages, meId, onSent, typing, className 
                   {m.kind === 'ai' ? <Bot className="size-3" /> : <Info className="size-3" />}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <span className="text-muted-foreground">{m.body}</span>
+                  <Linkify text={cleanSystem(m.body)} className="text-muted-foreground" />
                   <span className="ml-2 font-mono text-[10px] text-muted-foreground/70">{shortTime(m.createdAt)}</span>
                 </div>
               </div>
@@ -86,7 +90,7 @@ export function ThreadPanel({ dealId, messages, meId, onSent, typing, className 
                     <span className="font-mono text-[10px] text-muted-foreground">{shortTime(m.createdAt)}</span>
                   </div>
                 )}
-                <div className={cn('inline-block whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-left text-sm', mine ? 'rounded-tr-md bg-primary text-primary-foreground' : 'rounded-tl-md bg-muted')}>{m.body}</div>
+                <div className={cn('inline-block whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-left text-sm', mine ? 'rounded-tr-md bg-primary text-primary-foreground' : 'rounded-tl-md bg-muted')}><Linkify text={m.body} /></div>
               </div>
             </div>
           );

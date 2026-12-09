@@ -14,10 +14,6 @@ export type DealStage =
 
 export type DealSource = 'supra' | 'web' | 'crm';
 
-export type DealClosedAs = 'declined' | 'sold';
-
-export type DeclineReason = 'credit' | 'income' | 'customer' | 'other';
-
 export interface PersonRef {
   id?: string;
   name: string;
@@ -29,7 +25,6 @@ export interface DealSummary {
   source: DealSource;
   stage: DealStage;
   stageLabel: string;
-  closedAs?: DealClosedAs | null;
   stageEnteredAt: string;
   customerName: string;
   vehicleLabel: string;
@@ -135,7 +130,6 @@ export interface DealDetail extends DealSummary {
     email?: string;
     phone?: string;
     dob?: string;
-    leadId?: string;
     address?: { street?: string; city?: string; state?: string; zip?: string };
   };
   coBuyer: {
@@ -243,7 +237,6 @@ export interface DealDetail extends DealSummary {
   timestamps: Record<string, string | undefined>;
   needsInfoNote?: string;
   cancelReason?: string;
-  declineReason?: DeclineReason;
   depositRequested: boolean;
 }
 
@@ -282,8 +275,6 @@ export interface DealPermissions {
   markSigned: boolean;
   markFunded: boolean;
   cancel: boolean;
-  decline: boolean;
-  markSold: boolean;
   backToStructured: boolean;
   revealSsn: boolean;
   uploadDocs: boolean;
@@ -299,6 +290,8 @@ export interface DealPermissions {
   claim: boolean;
   /** Draft only: the person who started it, or a manager. */
   deleteDraft?: boolean;
+  /** Admin only, on a funded deal: put it back to Signed. */
+  undoFunded?: boolean;
 }
 
 export interface Roles {

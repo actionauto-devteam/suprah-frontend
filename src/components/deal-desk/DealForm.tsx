@@ -12,8 +12,9 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, ArrowRight, Check, User, Users, Car, Repeat, ClipboardList, FileStack, Send, Eye, EyeOff, Lock, CircleAlert, CheckCircle2,
-  LayoutGrid, Tag, Wallet, CalendarClock, Landmark, Info, Sparkles, Pencil, ClipboardCheck, BadgePercent,
+  LayoutGrid, Tag, Wallet, CalendarClock, Landmark, Info, Sparkles, Pencil, ClipboardCheck, BadgePercent, History,
 } from 'lucide-react';
+import { dealFormDraft } from '@/lib/deal-desk/formDraft';
 import { Button, Card, Input, Select, Checkbox, Switch, PageHeader, Kicker, Skeleton, ErrorBanner, Textarea, YesNo, Chips } from './ui';
 import { DocumentsPanel } from './DocumentsPanel';
 import { dealDeskApi, type DealPayload } from '@/lib/deal-desk/api';
@@ -220,6 +221,9 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const [showSsn, setShowSsn] = React.useState(false);
   const dirty = React.useRef(false);
   const seeded = React.useRef(false);
+  // unsaved work kept in this browser (see lib/deal-desk/formDraft.ts)
+  const [restored, setRestored] = React.useState(false);
+  const draftReady = React.useRef(false);
   const stepperRef = React.useRef<HTMLOListElement>(null);
 
   // keep the current step visible in the scrollable stepper on phones
@@ -237,7 +241,21 @@ export function DealForm({ dealId }: { dealId?: string }) {
       .getDeal(dealId)
       .then((b) => {
         setDeal(b.deal);
-        setForm(fromDeal(b.deal));
+        const d = dealFormDraft.load<FormState>(dealId);
+        const serverAt = new Date(b.deal.updatedAt || 0).getTime();
+        if (d && d.savedAt > serverAt) {
+          // they left mid-step with unsaved changes — bring them back (SSN is never kept)
+          const base = fromDeal(b.deal);
+          setForm({ ...d.form, creditApp: { ...d.form.creditApp, ssn: base.creditApp.ssn } });
+          setStep(d.step || 0);
+          dirty.current = true;
+          setRestored(true);
+        } else {
+          // someone saved a newer version since — the server copy wins
+          if (d) dealFormDraft.clear(dealId);
+          setForm(fromDeal(b.deal));
+        }
+        draftReady.current = true;
       })
       .catch((e) => setLoadError(e.message));
   }, [dealId]);
@@ -249,6 +267,16 @@ export function DealForm({ dealId }: { dealId?: string }) {
     // Started from a Lead profile: /crm/deal-desk/new?leadId=…&firstName=…&phone=…
     const p = (k: string) => params.get(k) || '';
     const fromLead = !!(p('leadId') || p('firstName') || p('phone'));
+    draftReady.current = true;
+    const d = fromLead ? null : dealFormDraft.load<FormState>(null);
+    if (d) {
+      setForm(d.form);
+      // a deal that was never saved can only be on the first step
+      setStep(0);
+      dirty.current = true;
+      setRestored(true);
+      return;
+    }
     setForm((f) =>
       f
         ? {
@@ -266,6 +294,29 @@ export function DealForm({ dealId }: { dealId?: string }) {
     );
     if (fromLead) dirty.current = true;
   }, [boot, dealId, params]);
+
+  // keep every unsaved change in this browser; cleared once the server has it
+  React.useEffect(() => {
+    if (!form || !draftReady.current || !dirty.current) return;
+    const t = setTimeout(() => dealFormDraft.save(deal?.id || dealId || null, form, step), 300);
+    return () => clearTimeout(t);
+  }, [form, step, deal?.id, dealId]);
+
+  const discardDraft = () => {
+    dealFormDraft.clear(deal?.id || dealId || null);
+    setRestored(false);
+    dirty.current = false;
+    if (deal) setForm(fromDeal(deal));
+    else {
+      setStep(0);
+      setForm(fromDeal(null));
+      // re-seed dealership defaults
+      if (boot) {
+        seeded.current = true;
+        setForm((f) => (f ? { ...f, worksheet: { ...f.worksheet, salesRepName: boot.actor.name }, fourSquare: { ...f.fourSquare, taxRate: String(boot.settings.defaultTaxRate), docFee: String(boot.settings.defaultDocFee) } } : f));
+      }
+    }
+  };
 
   const set = <K extends Section>(section: K, key: keyof FormState[K], value: unknown) => {
     dirty.current = true;
@@ -289,6 +340,9 @@ export function DealForm({ dealId }: { dealId?: string }) {
       const res = deal ? await dealDeskApi.updateDeal(deal.id, payload) : await dealDeskApi.createDeal(payload);
       setDeal(res.deal);
       dirty.current = false;
+      dealFormDraft.clear(null);
+      dealFormDraft.clear(res.deal.id);
+      setRestored(false);
       setForm((f) => (f ? { ...f, creditApp: { ...f.creditApp, ssn: '' } } : f));
       if (!deal) router.replace(`/crm/deal-desk/new?edit=${res.deal.id}`, { scroll: false });
       return res.deal;
@@ -311,13 +365,6 @@ export function DealForm({ dealId }: { dealId?: string }) {
     }
     setStep(to);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const backToLead = async () => {
-    const leadId = form?.customer.leadId;
-    if (!leadId || submitting) return;
-    if (deal && dirty.current && !(await save())) return;
-    router.push(`/crm/leads?leadId=${encodeURIComponent(leadId)}`);
   };
 
   const submit = async () => {
@@ -422,22 +469,9 @@ export function DealForm({ dealId }: { dealId?: string }) {
     <div className="mx-auto w-full max-w-6xl px-3 pb-32 sm:px-6">
       <PageHeader
         back={
-          <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-            <Link href={deal ? `/crm/deal-desk/${deal.id}` : '/crm/deal-desk'} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-              <ArrowLeft className="size-3.5" /> {deal ? `Deal #${deal.dealNumber}` : 'Deal Queue'}
-            </Link>
-            {form?.customer.leadId ? (
-              <button
-                type="button"
-                onClick={() => void backToLead()}
-                disabled={saving || submitting}
-                className="inline-flex min-h-8 items-center gap-1 rounded-full border border-primary/40 px-2.5 text-xs font-medium text-primary hover:bg-primary/10 disabled:opacity-60"
-                data-testid="deal-form-back-to-crm"
-              >
-                <ArrowLeft className="size-3.5" /> Back to CRM lead
-              </button>
-            ) : null}
-          </div>
+          <Link href={deal ? `/crm/deal-desk/${deal.id}` : '/crm/deal-desk'} className="mb-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="size-3.5" /> {deal ? `Deal #${deal.dealNumber}` : 'Deal Queue'}
+          </Link>
         }
         kicker="Supra // New Deal"
         title={deal ? (editingSubmitted ? `Edit deal #${deal.dealNumber}` : `Deal #${deal.dealNumber}`) : 'New deal'}
@@ -524,6 +558,18 @@ export function DealForm({ dealId }: { dealId?: string }) {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <Card className="overflow-hidden">
           <div className="space-y-6 p-4 sm:p-6">
+            {restored && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm" role="status">
+                <span className="inline-flex items-center gap-1.5 font-medium text-primary">
+                  <History className="size-4" />
+                  Picked up where you left off. {deal ? 'These changes aren’t saved yet.' : 'This deal isn’t saved yet.'}
+                </span>
+                <span className="flex items-center gap-3 text-xs font-semibold">
+                  <button type="button" onClick={discardDraft} className="text-muted-foreground hover:text-foreground">{deal ? 'Undo my changes' : 'Start over'}</button>
+                  <button type="button" onClick={() => setRestored(false)} className="text-muted-foreground hover:text-foreground">Dismiss</button>
+                </span>
+              </div>
+            )}
             {step === 0 && (
               <>
                 <StepTitle n={1} title="Deal sheet" sub="Who’s buying and how they found us." />
@@ -807,7 +853,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                         {toNum(form.fourSquare.desiredPayment) && price ? (
                           <div className={cn('mt-2 text-xs font-medium', est.payment <= (toNum(form.fourSquare.desiredPayment) || 0) ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400')}>
                             {est.payment <= (toNum(form.fourSquare.desiredPayment) || 0)
-                              ? `✓ ${money((toNum(form.fourSquare.desiredPayment) || 0) - est.payment)} under their target`
+                              ? `${money((toNum(form.fourSquare.desiredPayment) || 0) - est.payment)} under their target`
                               : `${money(est.payment - (toNum(form.fourSquare.desiredPayment) || 0))} over their target`}
                           </div>
                         ) : null}
@@ -919,7 +965,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     `Price ${money(price)} · Down ${money(toNum(form.fourSquare.downPayment) || 0)}`,
                     form.tradeIn.present ? `Trade ${money(toNum(form.tradeIn.allowance))} − payoff ${money(toNum(form.tradeIn.payoff))}` : '',
                     `Wants ${form.fourSquare.desiredPayment ? `${money(toNum(form.fourSquare.desiredPayment))}/mo` : '—'} · ${form.fourSquare.desiredTerm} mo`,
-                    form.worksheet.deliveryToday ? 'Taking delivery today ✓' : '',
+                    form.worksheet.deliveryToday ? 'Taking delivery today' : '',
                   ]} />}
                   {cash ? (
                     <Summary title="Cash deal" onEdit={() => go(1)} lines={[
@@ -932,7 +978,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   <Summary title="Credit" onEdit={() => go(3)} lines={[
                     `Income ${money(income)}/mo${form.creditApp.creditScore ? ` · score ${form.creditApp.creditScore}` : ''}`,
                     form.creditApp.employer,
-                    form.creditApp.consentGranted ? 'Credit authorized ✓' : 'Credit NOT authorized',
+                    form.creditApp.consentGranted ? 'Credit authorized' : 'Credit NOT authorized',
                   ]} />
                   )}
                 </div>

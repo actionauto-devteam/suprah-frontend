@@ -18,6 +18,7 @@ import {
   Truck, ListOrdered, BarChart3, UserPlus, ChevronsUp, Users, Trash2, Search, Bell, Inbox, Loader2, CircleCheck,
   History, MessageSquare, Pin, PinOff, AlertTriangle, StickyNote, Megaphone, Pencil, Send,
 } from 'lucide-react';
+import { Linkify } from './Linkify';
 import { Button, Modal, Input, Textarea, Select, Switch, Avatar, LiveDot, Skeleton, ErrorBanner, Segmented } from './ui';
 import { useNow, useSocketConnected, useDealDeskEvents, toast } from '@/lib/deal-desk/hooks';
 import { cn, timeAgo } from '@/lib/deal-desk/format';
@@ -169,7 +170,13 @@ export function TransfersView() {
         <Coaching board={board} />
       ) : (
         <>
-          {(roles?.isTech || roles?.isManager) && <TechConsole board={board} myActive={myActive} apply={apply} techOnly={!!roles?.isTech} />}
+          {(roles?.isTech || roles?.isManager) ? (
+            <TechConsole board={board} myActive={myActive} apply={apply} techOnly={!!roles?.isTech} />
+          ) : (
+            <p className="mt-3 px-1 text-xs text-muted-foreground">
+              Lot tech and not seeing <b>Up next</b>? Ask a manager to add <b>{board.actor.name}</b> under Transfer settings → Lot techs.
+            </p>
+          )}
           <LineStats board={board} />
           <NotesBoard board={board} applyNote={applyNote} location={validLoc} />
 
@@ -257,7 +264,7 @@ function TechConsole({ board, myActive, apply, techOnly }: { board: TransferBoar
                 {myActive.vehicleLabel && <span className="inline-flex items-center gap-1"><Car className="size-3.5" />{myActive.vehicleLabel}</span>}
                 <span>for {myActive.requestedBy?.name || '—'}</span>
               </div>
-              {myActive.notes && <p className="mt-1.5 rounded-lg bg-foreground/[0.04] px-2.5 py-1.5 text-sm">{myActive.notes}</p>}
+              {myActive.notes && <p className="mt-1.5 rounded-lg bg-foreground/[0.04] px-2.5 py-1.5 text-sm"><Linkify text={myActive.notes} linkClassName="text-primary" /></p>}
             </div>
           </div>
           <div className="flex items-center gap-3 md:shrink-0">
@@ -452,7 +459,7 @@ function NoteItem({ n, board, onChanged, onRemoved }: { n: TransferNote; board: 
           </div>
         </div>
       ) : (
-        <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed">{n.body}</p>
+        <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed"><Linkify text={n.body} linkClassName="text-primary" /></p>
       )}
     </li>
   );
@@ -836,7 +843,7 @@ function OrderCard(p: RowProps) {
         <div className="min-w-0 truncate text-muted-foreground">By {t.requestedBy?.name || '—'} · {clockTime(t.requestedAt)}</div>
         <div className="min-w-0 truncate text-muted-foreground">{t.tech ? `Tech: ${t.tech.name}` : 'No tech yet'}</div>
       </dl>
-      {t.notes && <p className="mt-2 rounded-lg bg-foreground/[0.04] px-2.5 py-1.5 text-xs">{t.notes}</p>}
+      {t.notes && <p className="mt-2 rounded-lg bg-foreground/[0.04] px-2.5 py-1.5 text-xs"><Linkify text={t.notes} linkClassName="text-primary" /></p>}
       <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-dashed border-black/10 pt-2.5 dark:border-white/10">
         <NotesButton t={t} board={board} onThread={p.onThread} />
         {ra.actions.length > 0 && <ActionButtons {...ra} compact />}

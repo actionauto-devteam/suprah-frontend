@@ -5,15 +5,15 @@ import Link from 'next/link';
 import { Globe, MessageSquareText, LayoutGrid, Timer, AlertTriangle, ShieldAlert, FileText, RotateCw, Flame } from 'lucide-react';
 import { Pill, Avatar } from './ui';
 import { useNow } from '@/lib/deal-desk/hooks';
-import { STAGE_META, SLA_TONE, slaState, clock, money, cn, stageLabelFor } from '@/lib/deal-desk/format';
-import type { DealClosedAs, DealStage, DealSummary, DealSource } from '@/lib/deal-desk/types';
+import { STAGE_META, SLA_TONE, slaState, clock, money, cn } from '@/lib/deal-desk/format';
+import type { DealStage, DealSummary, DealSource } from '@/lib/deal-desk/types';
 
-export function StageBadge({ stage, closedAs, className }: { stage: DealStage; closedAs?: DealClosedAs | null; className?: string }) {
+export function StageBadge({ stage, className }: { stage: DealStage; className?: string }) {
   const m = STAGE_META[stage];
   return (
     <Pill className={cn(m.tone, className)}>
       <span className={cn('size-1.5 rounded-full', m.dot, stage === 'processing' && 'animate-pulse')} />
-      {stageLabelFor(stage, closedAs)}
+      {m.label}
     </Pill>
   );
 }
@@ -180,7 +180,7 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
         ) : (
           <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} />
         )}
-        {compact && <StageBadge stage={deal.stage} closedAs={deal.closedAs} />}
+        {compact && <StageBadge stage={deal.stage} />}
         {deal.blockingFlags > 0 && (
           <Pill className="border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300">
             <AlertTriangle className="size-3" />
@@ -198,7 +198,7 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
         </div>
         <div className="flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
           {deal.stage === 'offered' && deal.offer?.fmName && <span className="truncate">→ {offeredToMe ? 'You' : deal.offer.fmName}</span>}
-          {(deal.selectedLender || deal.bestLender) && deal.stage !== 'offered' && <span className="truncate">{deal.selectedLender ? `★ ${deal.selectedLender.name}` : deal.bestLender!.name}</span>}
+          {(deal.selectedLender || deal.bestLender) && deal.stage !== 'offered' && <span className="truncate">{deal.selectedLender ? `Chosen: ${deal.selectedLender.name}` : deal.bestLender!.name}</span>}
           <span className="inline-flex items-center gap-0.5">
             <FileText className="size-3" />
             {deal.docCount}
