@@ -4,7 +4,8 @@
  * Admin → SuprahPay (2026-11-21), for Suprah super admins: Suprah's fee and
  * the largest payment (decisions A5 and B3), which dealerships have SuprahPay
  * (decision A3), and the payouts to dealerships (decision A4), each on its own
- * payout schedule (Phase 3, 2026-12-01). Every action is checked again on the
+ * payout schedule (Phase 3, 2026-12-01). Suprah's fee can also have a fixed
+ * amount per payment (2026-12-11). Every action is checked again on the
  * server; this page only asks first.
  */
 import * as React from "react"
@@ -27,9 +28,12 @@ import { PlanBuyingCard } from "@/components/admin/PlanBuyingCard"
 import { InvoiceTextsCard } from "@/components/admin/InvoiceTextsCard"
 import { PayoutScheduleDialog } from "@/components/admin/PayoutScheduleDialog"
 import { payoutDayLabel, type PayoutScheduleView } from "@/lib/payout-schedule"
+import { describeSuprahFee, feeOnPayment, fixedFeeInput, fixedFeeOf } from "@/lib/suprahpay-fee"
 
 interface PlatformSettings {
     feePercent: number
+    /** Suprah's fixed fee per payment, in dollars (2026-12-11); missing from an older server. */
+    feeFixed?: number
     maxPaymentAmount: number
     stripeMaxPayment: number
 }
@@ -134,20 +138,33 @@ export default function AdminSuprahPayPage() {
 
     /* ── Suprah's fee and the largest payment ─────────────────────────────── */
     const [fee, setFee] = React.useState("")
+    const [fixedFee, setFixedFee] = React.useState("")
     const [limit, setLimit] = React.useState("")
     const [settingsError, setSettingsError] = React.useState<string | null>(null)
     const [savingSettings, setSavingSettings] = React.useState(false)
     React.useEffect(() => {
         if (!settingsQuery.data) return
         setFee(String(settingsQuery.data.feePercent))
+        setFixedFee(fixedFeeOf(settingsQuery.data.feeFixed).toFixed(2))
         setLimit(String(settingsQuery.data.maxPaymentAmount))
     }, [settingsQuery.data])
 
+    const feePercentTyped = fee.trim() === "" ? Number.NaN : Number(fee.trim())
+    const feeFixedTyped = fixedFeeInput(fixedFee)
+    const feeTypedValid = Number.isFinite(feePercentTyped) && feePercentTyped >= 0 && feePercentTyped <= 100 && feeFixedTyped !== null
+    // What the fee typed so far means on a $100 card payment.
+    const feeExample = feeTypedValid ? feeOnPayment(100, feePercentTyped, feeFixedTyped) : null
+
     const saveSettings = async () => {
-        const feePercent = Number(fee.trim())
+        const feePercent = feePercentTyped
+        const feeFixed = feeFixedTyped
         const maxPaymentAmount = Number(limit.trim())
-        if (fee.trim() === "" || !Number.isFinite(feePercent) || feePercent < 0 || feePercent > 100) {
+        if (!Number.isFinite(feePercent) || feePercent < 0 || feePercent > 100) {
             setSettingsError("Enter Suprah's fee as a percentage from 0 to 100.")
+            return
+        }
+        if (feeFixed === null) {
+            setSettingsError("Enter the fixed fee in dollars and cents, from $0 to $100, for example 0.30.")
             return
         }
         if (limit.trim() === "" || !Number.isFinite(maxPaymentAmount) || maxPaymentAmount <= 0 || maxPaymentAmount > 999_999.99) {
@@ -155,16 +172,30 @@ export default function AdminSuprahPayPage() {
             return
         }
         setSettingsError(null)
-        setSavingSettings(true)
-        try {
-            await apiClient.put("/api/admin/suprahpay/settings", { feePercent, maxPaymentAmount })
-            toast.success("SuprahPay settings saved", { description: "New invoices use them from now on." })
-            refresh()
-        } catch (e) {
-            setSettingsError(errorText(e, "The settings weren't saved. Please try again."))
-        } finally {
-            setSavingSettings(false)
+        const save = async () => {
+            setSavingSettings(true)
+            try {
+                await apiClient.put("/api/admin/suprahpay/settings", { feePercent, feeFixed, maxPaymentAmount })
+                toast.success("SuprahPay settings saved", { description: "New invoices use them from now on." })
+                refresh()
+            } catch (e) {
+                setSettingsError(errorText(e, "The settings weren't saved. Please try again."))
+            } finally {
+                setSavingSettings(false)
+            }
         }
+        // A fee change changes what dealerships are paid, so it's confirmed first.
+        const saved = settingsQuery.data
+        const feeChanged = !!saved && (saved.feePercent !== feePercent || fixedFeeOf(saved.feeFixed) !== feeFixed)
+        if (!feeChanged) return save()
+        const example = feeOnPayment(100, feePercent, feeFixed)
+        await confirm(
+            `Change Suprah's fee to ${describeSuprahFee(feePercent, feeFixed)}?`,
+            `Invoices made from now on use the new fee; invoices already made keep theirs. On a $100.00 card payment, Suprah keeps ${formatCurrency(example.fee)} and the dealership gets ${formatCurrency(example.share)}. Let the dealerships know before their payouts change.`,
+            save,
+            "Change fee",
+            "Cancel",
+        )
     }
 
     /* ── SuprahPay on or off per dealership ──────────────────────────────── */
@@ -408,13 +439,24 @@ export default function AdminSuprahPayPage() {
             <Card className="space-y-4 p-4 sm:p-5">
                 <div>
                     <h2 className="text-base font-semibold">Fee and payment limit</h2>
-                    <p className="text-sm text-muted-foreground">Apply to every dealership. Each invoice keeps the fee rate from when it was sent.</p>
+                    <p className="text-sm text-muted-foreground">Apply to every dealership. Each invoice keeps the fee from when it was made.</p>
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     <div className="space-y-1.5">
                         <Label htmlFor="suprahpay-fee">Suprah&apos;s fee (%)</Label>
                         <Input id="suprahpay-fee" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} />
                         <p className="text-xs text-muted-foreground">Taken from what Suprah pays the dealership. Card processing fees are Suprah&apos;s.</p>
+                    </div>
+                    <div className="space-y-1.5">
+                        <Label htmlFor="suprahpay-fee-fixed">Fixed fee per payment ($)</Label>
+                        <Input
+                            id="suprahpay-fee-fixed"
+                            inputMode="decimal"
+                            placeholder="0.00"
+                            value={fixedFee}
+                            onChange={(e) => setFixedFee(e.target.value)}
+                        />
+                        <p className="text-xs text-muted-foreground">Added to the percentage on each card payment, for example 2.9% + $0.30. A payment refunded in full has no fee.</p>
                     </div>
                     <div className="space-y-1.5">
                         <Label htmlFor="suprahpay-limit">Largest payment ($)</Label>
@@ -422,6 +464,13 @@ export default function AdminSuprahPayPage() {
                         <p className="text-xs text-muted-foreground">The most a customer can pay online at once (Stripe&apos;s limit is $999,999.99).</p>
                     </div>
                 </div>
+                {feeExample && (
+                    <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                        On a $100.00 card payment, Suprah keeps{" "}
+                        <span className="font-medium text-foreground tabular-nums">{formatCurrency(feeExample.fee)}</span> and the dealership gets{" "}
+                        <span className="font-medium text-foreground tabular-nums">{formatCurrency(feeExample.share)}</span>.
+                    </p>
+                )}
                 {settingsError && <p role="alert" className="text-sm text-destructive">{settingsError}</p>}
                 <Button onClick={saveSettings} disabled={savingSettings || !settingsQuery.data} className="gap-1.5">
                     {savingSettings && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save

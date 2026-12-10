@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { Card, FONT, GhostButton, PrimaryButton, T, TextInput, numeric } from "@/components/billing/ui";
 import { formatCurrency } from "@/lib/suprahpay-money";
+import { describeSuprahFee } from "@/lib/suprahpay-fee";
 import type { PayoutAccount, SuprahPaySettings } from "@/hooks/useSuprahPay";
 
 const errorText = (e: unknown, fallback: string) => {
@@ -161,7 +162,7 @@ export function SuprahPaySettingsPanel({
             <ShieldCheck aria-hidden style={{ width: 14, height: 14, color: T.brand }} /> Set by Suprah
           </p>
           <p style={{ fontSize: 13, color: T.textSub, margin: 0, lineHeight: 1.6 }}>
-            Suprah&apos;s fee: <strong style={{ color: T.text, ...numeric }}>{settings.feePercent}%</strong> of each card payment
+            Suprah&apos;s fee: <strong style={{ color: T.text, ...numeric }}>{describeSuprahFee(settings.feePercent, settings.feeFixed)}</strong> on each card payment
             <br />
             Largest payment: <strong style={{ color: T.text, ...numeric }}>{formatCurrency(settings.maxPaymentAmount)}</strong>
             <br />
