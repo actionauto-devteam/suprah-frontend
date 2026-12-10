@@ -34,6 +34,7 @@ interface CreateAppointmentModalProps {
   conversations: Conversation[]
   preselectedConversation?: string
   preselectedDate?: Date
+  preselectedTime?: string
   initialCustomerBooking?: {
     firstName?: string
     lastName?: string
@@ -197,6 +198,7 @@ export function CreateAppointmentModal({
   conversations,
   preselectedConversation,
   preselectedDate,
+  preselectedTime,
   initialCustomerBooking,
   forceCustomerBooking = false,
   extraPayload,
@@ -253,6 +255,17 @@ export function CreateAppointmentModal({
     if (!open || draftLoadedRef.current) return
     if (preselectedDate) setFormData((prev) => ({ ...prev, startDate: preselectedDate, endDate: preselectedDate }))
   }, [open, preselectedDate])
+
+  React.useEffect(() => {
+    if (!open || draftLoadedRef.current || !preselectedTime) return
+    const [hours, minutes] = preselectedTime.split(":").map(Number)
+    if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return
+    const start = new Date()
+    start.setHours(hours, minutes, 0, 0)
+    const end = new Date(start.getTime() + 60 * 60 * 1000)
+    if (end.getDate() !== start.getDate()) end.setTime(new Date(start).setHours(23, 59, 0, 0))
+    setFormData((prev) => ({ ...prev, startTime: start.toISOString(), endTime: end.toISOString() }))
+  }, [open, preselectedTime])
 
   React.useEffect(() => {
     if (!open || draftLoadedRef.current) return

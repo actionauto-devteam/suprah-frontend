@@ -361,8 +361,8 @@ export const ReplySection = React.memo(
         Number.parseFloat(computedStyle.lineHeight) || 20;
       const minHeight = lineHeight * 2 + 20;
       const maxHeight = window.innerWidth < 640
-        ? Math.min(Math.max(window.innerHeight * 0.24, 96), 200)
-        : Math.min(Math.max(window.innerHeight * 0.34, 160), 320);
+        ? Math.min(Math.max(window.innerHeight * 0.2, 88), 160)
+        : Math.min(Math.max(window.innerHeight * 0.22, 120), 220);
 
       textarea.style.height = "auto";
 
@@ -654,6 +654,29 @@ export const ReplySection = React.memo(
                     )
                     : null}
               </span>
+              {showDraftChip && (
+                <button
+                  type="button"
+                  onClick={() => void handleAiDraft()}
+                  disabled={drafting || identityPending || nameMissing}
+                  className="inline-flex h-8 max-w-full shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/[0.06] px-3 text-[12px] font-medium text-emerald-700 transition hover:bg-emerald-500/10 disabled:cursor-not-allowed disabled:opacity-60 dark:text-emerald-300 sm:h-7"
+                  title={
+                    nameMissing
+                      ? AI_AGENT_NAME_REQUIRED_MESSAGE
+                      : `Ask ${agentLabel} to suggest a reply. Nothing is sent until you press Send.`
+                  }
+                  aria-label={drafting ? `${agentLabel} is writing…` : `Draft with ${agentLabel}`}
+                  aria-busy={drafting}
+                  data-testid="composer-draft-with-ai"
+                >
+                  {drafting ? (
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="truncate @max-[26rem]:sr-only">{drafting ? `${agentLabel} is writing…` : `Draft with ${agentLabel}`}</span>
+                </button>
+              )}
               {aiStatusChip ? <span className="ml-auto flex min-w-0 shrink-0">{aiStatusChip}</span> : null}
               {(["sms", "email"] as const)
                 .filter((channel) => channel !== channelSelector.value)
@@ -661,7 +684,7 @@ export const ReplySection = React.memo(
                   const option = channelSelector[channel];
                   if (channelSelector.loading || option.available || !option.reason || option.reason === replyUnavailableReason) return null;
                   return (
-                    <p key={channel} className="order-last w-full text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                    <p key={channel} className="order-last w-full truncate text-[11px] leading-snug text-slate-500 dark:text-slate-400 @min-[36rem]:hidden" title={option.reason}>
                       {CHANNEL_LABELS[channel]} isn&apos;t available: {option.reason}
                     </p>
                   );
@@ -675,27 +698,29 @@ export const ReplySection = React.memo(
             </div>
           )}
 
-          {composerMode === "reply" && showDraftChip && (
+          {composerMode === "reply" && showDraftChip && (!channelSelector || drafting) && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4">
-              <button
-                type="button"
-                onClick={() => void handleAiDraft()}
-                disabled={drafting || identityPending || nameMissing}
-                className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/[0.06] px-3 text-[12px] font-medium text-emerald-700 transition hover:bg-emerald-500/10 disabled:cursor-not-allowed disabled:opacity-60 dark:text-emerald-300 sm:h-7"
-                title={
-                  nameMissing
-                    ? AI_AGENT_NAME_REQUIRED_MESSAGE
-                    : `Ask ${agentLabel} to suggest a reply. Nothing is sent until you press Send.`
-                }
-                aria-busy={drafting}
-              >
-                {drafting ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                )}
-                <span className="truncate">{drafting ? `${agentLabel} is writing…` : `Draft with ${agentLabel}`}</span>
-              </button>
+              {!channelSelector && (
+                <button
+                  type="button"
+                  onClick={() => void handleAiDraft()}
+                  disabled={drafting || identityPending || nameMissing}
+                  className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/[0.06] px-3 text-[12px] font-medium text-emerald-700 transition hover:bg-emerald-500/10 disabled:cursor-not-allowed disabled:opacity-60 dark:text-emerald-300 sm:h-7"
+                  title={
+                    nameMissing
+                      ? AI_AGENT_NAME_REQUIRED_MESSAGE
+                      : `Ask ${agentLabel} to suggest a reply. Nothing is sent until you press Send.`
+                  }
+                  aria-busy={drafting}
+                >
+                  {drafting ? (
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">{drafting ? `${agentLabel} is writing…` : `Draft with ${agentLabel}`}</span>
+                </button>
+              )}
               {drafting && (
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   Nothing is sent. You can keep typing.
@@ -873,7 +898,7 @@ export const ReplySection = React.memo(
               className="suprah-composer-field suprah-composer-message suprah-reply-textarea block w-full resize-none bg-transparent px-3 pb-2 pt-3 text-[14px] leading-snug text-slate-800 outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100 dark:placeholder:text-slate-500 sm:px-4"
               style={{
                 minHeight: 56,
-                maxHeight: "34vh",
+                maxHeight: "24vh",
                 overflowY: "hidden",
               }}
             />
@@ -999,7 +1024,7 @@ export const ReplySection = React.memo(
                   type="button"
                   onClick={() => void assignToMe()}
                   disabled={assigningToMe}
-                  className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-500/40 bg-emerald-500/[0.06] px-2 text-[11px] font-medium text-emerald-700 transition hover:bg-emerald-500/15 disabled:opacity-50 dark:border-emerald-400/30 dark:text-emerald-300 @min-[32rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
+                  className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-500/40 bg-emerald-500/[0.06] px-2 text-[11px] font-medium text-emerald-700 transition hover:bg-emerald-500/15 disabled:opacity-50 dark:border-emerald-400/30 dark:text-emerald-300 @min-[56rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
                   data-testid="composer-assign-to-me"
                 >
                   {assigningToMe ? <Loader2 className="h-3 w-3 animate-spin" /> : <UserPlus className="h-3 w-3" />}
@@ -1022,7 +1047,7 @@ export const ReplySection = React.memo(
                 <button
                   type="button"
                   onClick={onReschedule}
-                  className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 @min-[32rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
+                  className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 @min-[56rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
                 >
                   <CalendarClock className="h-3 w-3" />
                   Reschedule
@@ -1033,7 +1058,7 @@ export const ReplySection = React.memo(
                 <button
                   type="button"
                   onClick={() => setRemindOpen(true)}
-                  className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 @min-[32rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
+                  className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 @min-[56rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
                   data-testid="composer-remind-me"
                 >
                   <BellRing className="h-3 w-3" />
@@ -1068,7 +1093,7 @@ export const ReplySection = React.memo(
               <button
                 type="button"
                 onClick={onQuoteShipping}
-                className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 @min-[32rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
+                className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 @min-[56rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
               >
                 <Truck className="h-3 w-3" />
                 Quote
@@ -1077,7 +1102,7 @@ export const ReplySection = React.memo(
               <button
                 type="button"
                 onClick={() => setReasonModal({ kind: "status", status: "Closed" })}
-                className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[11px] font-medium text-red-500/80 transition hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 @min-[32rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
+                className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[11px] font-medium text-red-500/80 transition hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 @min-[56rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
               >
                 <XCircle className="h-3 w-3" />
                 Close
@@ -1087,7 +1112,7 @@ export const ReplySection = React.memo(
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 sm:h-7 sm:w-7 @min-[32rem]:hidden"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.06] hover:text-emerald-700 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:text-emerald-300 sm:h-7 sm:w-7 @min-[56rem]:hidden"
                     title="More actions"
                     aria-label="More actions"
                   >

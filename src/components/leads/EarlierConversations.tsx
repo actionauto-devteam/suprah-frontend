@@ -93,7 +93,7 @@ export function CombineNotice({
 
   const when = formatDate(combine.combined?.at || combine.combinedInto?.at);
   const text = combine.combined
-    ? `${combine.combined.count} duplicate ${combine.combined.count === 1 ? "lead" : "leads"} for this customer ${combine.combined.count === 1 ? "was" : "were"} combined into this lead${when ? ` on ${when}` : ""}. Their messages are under Earlier conversations.`
+    ? `${combine.combined.count} duplicate ${combine.combined.count === 1 ? "lead" : "leads"} combined into this lead${when ? ` on ${when}` : ""}. See Earlier conversations.`
     : combine.combinedInto?.via === "link"
       ? `This chat was added to ${combine.combinedInto.name || "the customer's lead"}${when ? ` on ${when}` : ""}. Its messages and new messages are there.`
       : `This lead was combined into ${combine.combinedInto?.name || "the customer's newest lead"}${when ? ` on ${when}` : ""}. New messages from the same phone or email go there.`;
@@ -113,15 +113,15 @@ export function CombineNotice({
   };
 
   return (
-    <div className="mb-3 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-[12px] text-sky-900 dark:border-sky-400/20 dark:bg-sky-400/10 dark:text-sky-100" data-testid="combine-notice">
-      <div className="flex flex-wrap items-start gap-2">
-        <Layers className="mt-0.5 h-4 w-4 shrink-0" />
+    <div className="mb-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-[11.5px] text-sky-900 dark:border-sky-400/20 dark:bg-sky-400/10 dark:text-sky-100" data-testid="combine-notice">
+      <div className="flex flex-wrap items-center gap-2">
+        <Layers className="h-3.5 w-3.5 shrink-0" />
         <p className="min-w-0 flex-1 leading-snug">{text}</p>
         {combine.canUndo && !confirming && (
           <button
             type="button"
             onClick={() => setConfirming(true)}
-            className="rounded-md px-2 py-1 font-semibold underline-offset-2 hover:underline"
+            className="rounded-md px-1.5 py-0.5 font-semibold underline-offset-2 hover:underline"
           >
             Undo combine
           </button>
@@ -209,15 +209,15 @@ export function EarlierConversations({ leadId, earlier }: { leadId: string; earl
   };
 
   return (
-    <div className="mb-5 rounded-xl border border-slate-200 bg-white dark:border-emerald-400/15 dark:bg-[#0f1f19]">
+    <div className="mb-3 rounded-lg border border-slate-200 bg-white dark:border-emerald-400/15 dark:bg-[#0f1f19]">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left"
+        className="flex w-full items-center gap-2 px-3 py-1.5 text-left"
         aria-expanded={open}
       >
-        <History className="h-4 w-4 shrink-0 text-slate-400" />
-        <span className="min-w-0 flex-1 text-[13px] font-semibold text-slate-700 dark:text-slate-200">
+        <History className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+        <span className="min-w-0 flex-1 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
           Earlier conversations with this customer ({entries.length})
         </span>
         <ChevronDown className={cn("h-4 w-4 shrink-0 text-slate-400 transition", open && "rotate-180")} />

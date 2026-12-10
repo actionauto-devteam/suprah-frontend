@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { Archive, ArrowRight, Loader2, Lock, LockOpen, Plus, Undo2 } from "lucide-react";
+import { Archive, ArrowRight, Loader2, Lock, LockOpen, Plus, StickyNote, Undo2 } from "lucide-react";
 import { StatusReasonModal } from "./StatusReasonModal";
+import { LeadNoteComposer } from "./LeadNoteComposer";
 import { NOT_A_LEAD_STATUS } from "@/lib/leadStatus";
 
 const MOVE_BACK_REASONS = ["Real customer", "Marked by mistake"];
@@ -21,6 +22,9 @@ interface ClosedLeadComposerProps {
   onReopen: (reason: string) => void;
   onNotice: (type: "success" | "error" | "info", message: string) => void;
   linkedTo?: { leadId: string; name: string } | null;
+  onAddNote?: (payload: { text: string; mentionedUserIds: string[]; mentionedGroupIds: string[] }) => Promise<void>;
+  isSavingNote?: boolean;
+  noteOpenRequest?: number;
 }
 
 function LeadButton({ lead, onOpen }: { lead: ReviewLeadSummary; onOpen: (id: string) => void }) {
@@ -37,10 +41,46 @@ function LeadButton({ lead, onOpen }: { lead: ReviewLeadSummary; onOpen: (id: st
   );
 }
 
-export function ClosedLeadComposer({ leadId, status, onOpenLead, onReopen, onNotice, linkedTo = null }: ClosedLeadComposerProps) {
+export function ClosedLeadComposer({ leadId, status, onOpenLead, onReopen, onNotice, linkedTo = null, onAddNote, isSavingNote = false, noteOpenRequest = 0 }: ClosedLeadComposerProps) {
   const [lookup, setLookup] = React.useState<ActiveLeadLookup | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [starting, setStarting] = React.useState(false);
+  const [noteOpen, setNoteOpen] = React.useState(false);
+  const [noteText, setNoteText] = React.useState("");
+  const [noteUserIds, setNoteUserIds] = React.useState<string[]>([]);
+  const [noteGroupIds, setNoteGroupIds] = React.useState<string[]>([]);
+
+  React.useEffect(() => {
+    setNoteOpen(false);
+    setNoteText("");
+    setNoteUserIds([]);
+    setNoteGroupIds([]);
+  }, [leadId]);
+
+  const lastNoteOpenRef = React.useRef(noteOpenRequest);
+  React.useEffect(() => {
+    if (noteOpenRequest === lastNoteOpenRef.current) return;
+    lastNoteOpenRef.current = noteOpenRequest;
+    if (onAddNote) setNoteOpen(true);
+  }, [noteOpenRequest, onAddNote]);
+
+  const closeNote = () => {
+    setNoteOpen(false);
+    setNoteText("");
+    setNoteUserIds([]);
+    setNoteGroupIds([]);
+  };
+
+  const saveNote = async () => {
+    const text = noteText.trim();
+    if (!text || !onAddNote || isSavingNote) return;
+    try {
+      await onAddNote({ text, mentionedUserIds: noteUserIds, mentionedGroupIds: noteGroupIds });
+      closeNote();
+    } catch (error) {
+      onNotice("error", errorMessage(error, "Couldn't save the note. Please try again."));
+    }
+  };
   const [reopenOpen, setReopenOpen] = React.useState(false);
   const linkedLeadId = linkedTo?.leadId || "";
   const notALead = status === NOT_A_LEAD_STATUS;
@@ -212,6 +252,53 @@ export function ClosedLeadComposer({ leadId, status, onOpenLead, onReopen, onNot
               <LockOpen className="h-3.5 w-3.5" />
               Reopen this lead
             </button>
+            {onAddNote && !noteOpen && (
+              <button
+                type="button"
+                onClick={() => setNoteOpen(true)}
+                className="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/50 px-3 text-xs font-semibold text-amber-700 transition hover:bg-amber-500/10 dark:text-amber-300"
+                data-testid="closed-lead-add-note"
+              >
+                <StickyNote className="h-3.5 w-3.5" />
+                Add note
+              </button>
+            )}
+          </div>
+        )}
+
+        {onAddNote && noteOpen && (
+          <div className="mt-3 space-y-2 pl-6" data-testid="closed-lead-note-box">
+            <LeadNoteComposer
+              value={noteText}
+              onChange={setNoteText}
+              mentionedUserIds={noteUserIds}
+              onMentionedUserIdsChange={setNoteUserIds}
+              mentionedGroupIds={noteGroupIds}
+              onMentionedGroupIdsChange={setNoteGroupIds}
+              onSubmit={() => void saveNote()}
+              placeholder="Write a note for the team. Type @ to mention someone. The customer never sees it."
+              disabled={isSavingNote}
+            />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeNote}
+                disabled={isSavingNote}
+                className="flex h-8 items-center rounded-lg px-3 text-xs font-semibold text-slate-500 transition hover:bg-slate-500/10 disabled:opacity-60 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void saveNote()}
+                disabled={isSavingNote || !noteText.trim()}
+                className="flex h-8 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-white transition hover:bg-amber-600 disabled:opacity-60"
+                data-testid="closed-lead-save-note"
+              >
+                {isSavingNote ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <StickyNote className="h-3.5 w-3.5" />}
+                Save note
+              </button>
+            </div>
           </div>
         )}
       </div>
