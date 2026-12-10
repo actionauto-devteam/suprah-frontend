@@ -23,7 +23,7 @@ interface CannedReplyPickerProps {
 }
 
 const ICON_BUTTON =
-  "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 transition hover:bg-slate-200 hover:text-slate-700 disabled:opacity-40 dark:text-slate-400 dark:hover:bg-emerald-400/15 dark:hover:text-slate-200";
+  "flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-500 transition hover:bg-slate-200 hover:text-slate-700 disabled:opacity-40 dark:text-slate-400 dark:hover:bg-emerald-400/15 dark:hover:text-slate-200";
 
 export function CannedReplyPicker({
   onInsert,
@@ -180,10 +180,10 @@ export function CannedReplyPicker({
         align="end"
         sideOffset={8}
         collisionPadding={12}
-        className="z-200 w-80 max-w-[calc(100vw-1.5rem)] gap-0 rounded-xl border border-slate-200 bg-white p-0 shadow-xl dark:border-emerald-400/15 dark:bg-[#0f1f19]"
+        className="z-200 flex max-h-[min(34rem,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-0 shadow-xl dark:border-emerald-400/15 dark:bg-[#0f1f19]"
       >
         {isEditingForm ? (
-          <div className="space-y-2 p-3">
+          <div className="space-y-2 overflow-y-auto p-3">
             <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300">
               Title
               <input
@@ -191,7 +191,7 @@ export function CannedReplyPicker({
                 onChange={(event) => setDraftTitle(event.target.value)}
                 maxLength={TEMPLATE_TITLE_MAX}
                 placeholder="For example: Store hours"
-                className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-[13px] font-normal text-slate-800 outline-none focus:border-emerald-500/50 dark:border-emerald-400/15 dark:bg-[#0a1410] dark:text-slate-100"
+                className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-[16px] font-normal sm:text-[13px] text-slate-800 outline-none focus:border-emerald-500/50 dark:border-emerald-400/15 dark:bg-[#0a1410] dark:text-slate-100"
               />
             </label>
             <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300">
@@ -202,7 +202,7 @@ export function CannedReplyPicker({
                 maxLength={TEMPLATE_BODY_MAX}
                 placeholder="Hi {{firstName}}, the {{vehicle}} is still available."
                 rows={4}
-                className="mt-1 w-full resize-none rounded-md border border-slate-200 bg-slate-50 p-2 text-[13px] font-normal text-slate-800 outline-none focus:border-emerald-500/50 dark:border-emerald-400/15 dark:bg-[#0a1410] dark:text-slate-100"
+                className="mt-1 w-full resize-none rounded-md border border-slate-200 bg-slate-50 p-2 text-[16px] font-normal sm:text-[13px] text-slate-800 outline-none focus:border-emerald-500/50 dark:border-emerald-400/15 dark:bg-[#0a1410] dark:text-slate-100"
               />
             </label>
             <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
@@ -228,7 +228,7 @@ export function CannedReplyPicker({
               <button
                 type="button"
                 onClick={resetForm}
-                className="min-h-8 rounded-md px-2.5 text-[12px] text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-emerald-400/10"
+                className="min-h-9 rounded-md sm:min-h-8 px-2.5 text-[12px] text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-emerald-400/10"
               >
                 Cancel
               </button>
@@ -236,7 +236,7 @@ export function CannedReplyPicker({
                 type="button"
                 onClick={() => void saveDraft()}
                 disabled={!draftTitle.trim() || !draftBody.trim() || isCreating || isUpdating}
-                className="min-h-8 rounded-md bg-emerald-600 px-3 text-[12px] font-semibold text-white disabled:opacity-40"
+                className="min-h-9 rounded-md sm:min-h-8 bg-emerald-600 px-3 text-[12px] font-semibold text-white disabled:opacity-40"
               >
                 {isCreating || isUpdating ? "Saving…" : editingId ? "Save" : "Create"}
               </button>
@@ -244,13 +244,13 @@ export function CannedReplyPicker({
           </div>
         ) : (
           <>
-            <div className="flex items-center gap-1.5 border-b border-slate-100 p-2 dark:border-emerald-400/10">
+            <div className="flex shrink-0 items-center gap-1.5 border-b border-slate-100 p-2 dark:border-emerald-400/10">
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search templates"
                 aria-label="Search templates"
-                className="h-9 min-w-0 flex-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[13px] text-slate-800 outline-none focus:border-emerald-500/50 dark:border-emerald-400/15 dark:bg-[#0a1410] dark:text-slate-100"
+                className="h-9 min-w-0 flex-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[16px] sm:text-[13px] text-slate-800 outline-none focus:border-emerald-500/50 dark:border-emerald-400/15 dark:bg-[#0a1410] dark:text-slate-100"
               />
               <button
                 type="button"
@@ -267,7 +267,7 @@ export function CannedReplyPicker({
             </div>
 
             {canSeeAllReplies && (
-              <label className="flex items-center gap-2 border-b border-slate-100 px-3 py-1.5 text-[11px] text-slate-600 dark:border-emerald-400/10 dark:text-slate-400">
+              <label className="flex shrink-0 items-center gap-2 border-b border-slate-100 px-3 py-1.5 text-[11px] text-slate-600 dark:border-emerald-400/10 dark:text-slate-400">
                 <input
                   type="checkbox"
                   checked={showEveryone}
@@ -278,7 +278,7 @@ export function CannedReplyPicker({
               </label>
             )}
 
-            <div className="max-h-72 overflow-y-auto p-1.5">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
               {filtered.length === 0 ? (
                 <p className="px-2 py-4 text-center text-[12px] text-slate-500 dark:text-slate-400">
                   {replies.length === 0 ? "No templates yet. Tap + to create one." : "No templates match."}
@@ -306,7 +306,7 @@ export function CannedReplyPicker({
                             <button
                               type="button"
                               onClick={() => setConfirmingDeleteId(null)}
-                              className="min-h-8 rounded-md px-2.5 text-[12px] text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-white/10"
+                              className="min-h-9 rounded-md sm:min-h-8 px-2.5 text-[12px] text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-white/10"
                             >
                               Keep it
                             </button>
@@ -314,7 +314,7 @@ export function CannedReplyPicker({
                               type="button"
                               onClick={() => void confirmDelete(reply)}
                               disabled={isDeleting}
-                              className="min-h-8 rounded-md bg-red-600 px-3 text-[12px] font-semibold text-white disabled:opacity-50"
+                              className="min-h-9 rounded-md sm:min-h-8 bg-red-600 px-3 text-[12px] font-semibold text-white disabled:opacity-50"
                             >
                               {isDeleting ? "Deleting…" : "Delete"}
                             </button>
@@ -389,7 +389,7 @@ export function CannedReplyPicker({
             </div>
 
             {replies.length > 0 && (
-              <p className="border-t border-slate-100 px-3 py-2 text-[11px] leading-snug text-slate-500 dark:border-emerald-400/10 dark:text-slate-400">
+              <p className="shrink-0 border-t border-slate-100 px-3 py-2 text-[11px] leading-snug text-slate-500 dark:border-emerald-400/10 dark:text-slate-400">
                 Pin up to {MAX_PINNED_TEMPLATES} templates to show them above the message box. You can also type / in the message box to find one.
               </p>
             )}

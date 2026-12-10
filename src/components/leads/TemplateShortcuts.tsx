@@ -12,9 +12,10 @@ import {
 } from "@/lib/template-shortcuts";
 
 /**
- * One-tap template buttons above the lead message box: the person's pinned
- * templates, or their 3 most used. A tap writes the message into the box;
- * nothing is sent until they press Send.
+ * One-tap template buttons in the top row of the lead message box: the
+ * person's pinned templates, or their 3 most used. A tap writes the message
+ * into the box; nothing is sent until they press Send. The row's Templates
+ * button sits beside them (see ReplySection).
  */
 export function QuickTemplateButtons({
   templates,
@@ -34,7 +35,7 @@ export function QuickTemplateButtons({
     <div
       role="group"
       aria-label={pinned ? "Pinned templates" : "Your most used templates"}
-      className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4"
+      className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5"
       data-testid="quick-templates"
     >
       <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -100,6 +101,22 @@ export function useTemplateSlash({
 
   const close = React.useCallback(() => setState(null), []);
 
+  // Leaving the box closes the list a moment later, so a tap on a result still lands on phones,
+  // where the box can lose focus before the tap arrives.
+  const closeTimer = React.useRef<number | null>(null);
+  const cancelClose = React.useCallback(() => {
+    if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+    closeTimer.current = null;
+  }, []);
+  const closeSoon = React.useCallback(() => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = null;
+      setState(null);
+    }, 250);
+  }, [cancelClose]);
+  React.useEffect(() => cancelClose, [cancelClose]);
+
   const sync = React.useCallback(
     (text: string, cursor: number) => {
       const found = enabled ? slashQuery(text, cursor) : null;
@@ -120,6 +137,7 @@ export function useTemplateSlash({
   );
 
   const choose = (template: ShortcutTemplate) => {
+    cancelClose();
     if (!state) return;
     const end = state.start + 1 + state.query.length;
     const filled = fillTemplateText(template.body, leadContext);
@@ -167,6 +185,8 @@ export function useTemplateSlash({
     listboxId,
     sync,
     close,
+    closeSoon,
+    cancelClose,
     choose,
     setActive,
     handleKeyDown,

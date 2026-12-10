@@ -98,6 +98,34 @@ test('the message box offers the buttons and "/" search, and Enter picks a templ
   assert.match(reply, /Type \/ for a template\./);
 });
 
+test('the top row holds the template buttons and Templates; the AI chip sits beside Draft', () => {
+  const reply = source('components/leads/ReplySection.tsx');
+  const top = reply.indexOf('data-testid="composer-templates-row"');
+  assert.ok(top > 0, 'templates row exists');
+  const quick = reply.indexOf('<QuickTemplateButtons', top);
+  const picker = reply.indexOf('<CannedReplyPicker', top);
+  const channels = reply.indexOf('aria-label="Send as"');
+  const draftRow = reply.indexOf('(showDraftChip || aiStatusChip)');
+  const box = reply.indexOf('ref={textareaRef}');
+  assert.ok(top < quick && quick < picker && picker < channels, 'template buttons, then Templates, in the first row');
+  assert.ok(channels < draftRow && draftRow < box, 'Draft row comes after, above the message box');
+  assert.equal((reply.match(/<CannedReplyPicker/g) || []).length, 1, 'Templates appears once (not also in the bottom bar)');
+  assert.equal((reply.match(/\{aiStatusChip\}/g) || []).length, 1, 'the AI chip appears once, in the Draft row');
+});
+
+test('templates work on phones: finger-sized buttons, no zoom while typing, a list that fits above the keyboard, taps that land', () => {
+  const picker = source('components/leads/CannedReplyPicker.tsx');
+  assert.match(picker, /var\(--radix-popover-content-available-height\)/);
+  assert.doesNotMatch(picker, /max-h-72/);
+  assert.equal((picker.match(/text-\[16px\][^"]*sm:text-\[13px\]/g) || []).length, 3, 'title, message and search boxes are 16px on phones');
+  assert.match(picker, /"flex h-9 w-9 shrink-0/);
+  assert.doesNotMatch(picker, /min-h-8 rounded-md(?! sm)/);
+  const shortcuts = source('components/leads/TemplateShortcuts.tsx');
+  assert.match(shortcuts, /min-h-9/);
+  assert.match(shortcuts, /closeSoon/);
+  assert.match(source('components/leads/ReplySection.tsx'), /onBlur=\{slash\.closeSoon\}/);
+});
+
 test('the template list confirms before deleting, shows errors, wraps titles and keeps text at 11px or larger', () => {
   const picker = source('components/leads/CannedReplyPicker.tsx');
   assert.match(picker, /Delete &ldquo;\{reply\.title\}&rdquo;\?/);

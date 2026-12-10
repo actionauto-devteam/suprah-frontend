@@ -620,6 +620,28 @@ export const ReplySection = React.memo(
               : "@container relative overflow-visible rounded-2xl border border-slate-200 bg-white shadow-sm transition focus-within:border-emerald-500/50 focus-within:ring-2 focus-within:ring-emerald-500/15 dark:border-emerald-400/15 dark:bg-[#0f1f19]"
           }
         >
+          {composerMode === "reply" && !replyBlocked && (
+            <div
+              className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4"
+              data-testid="composer-templates-row"
+            >
+              <QuickTemplateButtons
+                templates={shortcutTemplates}
+                leadContext={leadContext}
+                onUse={applyQuickTemplate}
+                disabled={isSending}
+              />
+              <div className="ml-auto flex shrink-0 items-center">
+                <CannedReplyPicker
+                  onInsert={insertTextAtCursor}
+                  leadContext={leadContext}
+                  disabled={isSending}
+                  anchorRef={composerRef}
+                />
+              </div>
+            </div>
+          )}
+
           {composerMode === "reply" && channelSelector && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4 sm:py-2">
               <div
@@ -676,7 +698,6 @@ export const ReplySection = React.memo(
                     )
                     : null}
               </span>
-              {aiStatusChip ? <span className="ml-auto flex min-w-0 shrink-0">{aiStatusChip}</span> : null}
               {(["sms", "email"] as const)
                 .filter((channel) => channel !== channelSelector.value)
                 .map((channel) => {
@@ -691,38 +712,35 @@ export const ReplySection = React.memo(
             </div>
           )}
 
-          {composerMode === "reply" && !channelSelector && aiStatusChip && (
-            <div className="flex items-center justify-end border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4">
-              {aiStatusChip}
-            </div>
-          )}
-
-          {composerMode === "reply" && showDraftChip && (
+          {composerMode === "reply" && (showDraftChip || aiStatusChip) && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4">
-              <button
-                type="button"
-                onClick={() => void handleAiDraft()}
-                disabled={drafting || identityPending || nameMissing}
-                className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/[0.06] px-3 text-[12px] font-medium text-emerald-700 transition hover:bg-emerald-500/10 disabled:cursor-not-allowed disabled:opacity-60 dark:text-emerald-300 sm:h-7"
-                title={
-                  nameMissing
-                    ? AI_AGENT_NAME_REQUIRED_MESSAGE
-                    : `Ask ${agentLabel} to suggest a reply. Nothing is sent until you press Send.`
-                }
-                aria-busy={drafting}
-              >
-                {drafting ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                )}
-                <span className="truncate">{drafting ? `${agentLabel} is writing…` : `Draft with ${agentLabel}`}</span>
-              </button>
-              {drafting && (
+              {showDraftChip && (
+                <button
+                  type="button"
+                  onClick={() => void handleAiDraft()}
+                  disabled={drafting || identityPending || nameMissing}
+                  className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/[0.06] px-3 text-[12px] font-medium text-emerald-700 transition hover:bg-emerald-500/10 disabled:cursor-not-allowed disabled:opacity-60 dark:text-emerald-300 sm:h-7"
+                  title={
+                    nameMissing
+                      ? AI_AGENT_NAME_REQUIRED_MESSAGE
+                      : `Ask ${agentLabel} to suggest a reply. Nothing is sent until you press Send.`
+                  }
+                  aria-busy={drafting}
+                >
+                  {drafting ? (
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">{drafting ? `${agentLabel} is writing…` : `Draft with ${agentLabel}`}</span>
+                </button>
+              )}
+              {showDraftChip && drafting && (
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   Nothing is sent. You can keep typing.
                 </span>
               )}
+              {aiStatusChip ? <span className="ml-auto flex min-w-0 shrink-0">{aiStatusChip}</span> : null}
             </div>
           )}
 
@@ -859,15 +877,6 @@ export const ReplySection = React.memo(
             </div>
           )}
 
-          {composerMode === "reply" && !replyBlocked && !slash.open && (
-            <QuickTemplateButtons
-              templates={shortcutTemplates}
-              leadContext={leadContext}
-              onUse={applyQuickTemplate}
-              disabled={isSending}
-            />
-          )}
-
           {slash.open && (
             <TemplateSlashMenu
               listboxId={slash.listboxId}
@@ -907,7 +916,8 @@ export const ReplySection = React.memo(
                 window.requestAnimationFrame(resizeTextarea);
               }}
               onSelect={(event) => slash.sync(event.currentTarget.value, event.currentTarget.selectionStart ?? 0)}
-              onBlur={slash.close}
+              onBlur={slash.closeSoon}
+              onFocus={slash.cancelClose}
               {...slash.textareaProps}
               placeholder={enterSends && plainEnterSends ? `Write a reply…${slashHint} (Enter to send, Shift+Enter for a new line)` : `Write a reply…${slashHint}`}
               rows={2}
@@ -1199,12 +1209,6 @@ export const ReplySection = React.memo(
                     leadId={leadId}
                     disabled={isSending || selectedLeadStatus === NOT_A_LEAD_STATUS}
                     onInsert={insertTextAtCursor}
-                  />
-                  <CannedReplyPicker
-                    onInsert={insertTextAtCursor}
-                    leadContext={leadContext}
-                    disabled={isSending}
-                    anchorRef={composerRef}
                   />
 
                   <div ref={emojiMenuRef} className="relative hidden sm:block">
