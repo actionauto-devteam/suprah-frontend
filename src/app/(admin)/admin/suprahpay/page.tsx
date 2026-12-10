@@ -445,7 +445,7 @@ export default function AdminSuprahPayPage() {
                     <div className="space-y-1.5">
                         <Label htmlFor="suprahpay-fee">Suprah&apos;s fee (%)</Label>
                         <Input id="suprahpay-fee" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} />
-                        <p className="text-xs text-muted-foreground">Taken from what Suprah pays the dealership. Card processing fees are Suprah&apos;s.</p>
+                        <p className="text-xs text-muted-foreground">Taken from what Suprah pays the dealership. Stripe charges its card fees to Suprah, so set the fee at or above Stripe&apos;s rate to cover them.</p>
                     </div>
                     <div className="space-y-1.5">
                         <Label htmlFor="suprahpay-fee-fixed">Fixed fee per payment ($)</Label>

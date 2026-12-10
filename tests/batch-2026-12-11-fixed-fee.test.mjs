@@ -70,4 +70,9 @@ test("dealerships see Suprah's whole fee in their SuprahPay settings", () => {
   const panel = read('components/billing/SuprahPaySettingsPanel.tsx');
   assert.match(panel, /\{describeSuprahFee\(settings\.feePercent, settings\.feeFixed\)\}<\/strong> on each card payment/);
   assert.doesNotMatch(panel, /\{settings\.feePercent\}%/);
+  // Who pays what, in plain words, whatever the fee is set to.
+  assert.match(panel, /You pay only Suprah&apos;s fee\. Stripe&apos;s card processing fees are paid by Suprah\./);
+  const page = read('app/(admin)/admin/suprahpay/page.tsx');
+  assert.match(page, /Stripe charges its card fees to Suprah, so set the fee at or above Stripe&apos;s rate to cover them\./);
+  assert.doesNotMatch(page, /Card processing fees are Suprah&apos;s\./);
 });

@@ -166,7 +166,7 @@ export function SuprahPaySettingsPanel({
             <br />
             Largest payment: <strong style={{ color: T.text, ...numeric }}>{formatCurrency(settings.maxPaymentAmount)}</strong>
             <br />
-            Card processing fees are paid by Suprah.
+            You pay only Suprah&apos;s fee. Stripe&apos;s card processing fees are paid by Suprah.
           </p>
         </div>
       </div>
