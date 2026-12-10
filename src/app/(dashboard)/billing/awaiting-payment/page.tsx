@@ -178,6 +178,8 @@ export default function AwaitingPaymentPage() {
   const [statusFilter, setStatusFilter] = React.useState<AwaitingStatus>("all");
   const [requestStates, setRequestStates] = React.useState<Record<string, RequestState>>({});
   const [requestErrors, setRequestErrors] = React.useState<Record<string, string>>({});
+  // How each sent invoice went out (email, text, or why not), in the server's words (2026-12-09).
+  const [requestNotes, setRequestNotes] = React.useState<Record<string, string>>({});
   // Sending a request needs Finance access and SuprahPay on (2026-11-21); the server checks too.
   const { data: suprahPay } = useSuprahPaySettings();
   const canSend = !!suprahPay?.canManagePayments && !!suprahPay?.enabled;
@@ -208,17 +210,21 @@ export default function AwaitingPaymentPage() {
 
   const handleRequest = async (payment: Payment) => {
     setRequestStates((prev) => ({ ...prev, [payment._id]: "loading" }));
-    setRequestErrors((prev) => {
+    const withoutThis = (prev: Record<string, string>) => {
       const next = { ...prev };
       delete next[payment._id];
       return next;
-    });
+    };
+    setRequestErrors(withoutThis);
+    setRequestNotes(withoutThis);
     try {
-      await apiClient.post(
+      const sent = await apiClient.post(
         `/api/payments/${payment._id}/request`,
         {},
         { headers: await authHeaders() },
       );
+      const note = sent.data?.message;
+      if (typeof note === "string" && note) setRequestNotes((prev) => ({ ...prev, [payment._id]: note }));
       setRequestStates((prev) => ({ ...prev, [payment._id]: "success" }));
       setTimeout(() => {
         setRequestStates((prev) => ({ ...prev, [payment._id]: "idle" }));
@@ -721,6 +727,15 @@ export default function AwaitingPaymentPage() {
                         style={{ margin: 0, fontSize: 12, color: T.red, ...WRAP }}
                       >
                         {requestErrors[payment._id]}
+                      </p>
+                    )}
+                    {requestNotes[payment._id] && (
+                      <p
+                        role="status"
+                        className="order-7 col-span-2 md:col-span-6"
+                        style={{ margin: 0, fontSize: 12, color: T.textSub, ...WRAP }}
+                      >
+                        {requestNotes[payment._id]}
                       </p>
                     )}
                   </div>

@@ -79,6 +79,10 @@ export const INVOICE_STATUS_LABEL: Record<string, string> = {
   cancelled: "Cancelled",
 }
 
+/** An invoice still waiting for the customer to pay: it can be sent to them again (2026-12-09). */
+export const invoiceAwaitingPayment = (status: string | null | undefined): boolean =>
+  status === "pending" || status === "failed" || status === "processing"
+
 /** Dollars with cents and thousands separators: $19,841.25. */
 export const formatDollars = (value: number) =>
   `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
