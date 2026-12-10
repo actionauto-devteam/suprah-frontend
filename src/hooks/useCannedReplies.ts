@@ -13,6 +13,10 @@ export interface CannedReply {
   sharedWithTeam?: boolean;
   mine?: boolean;
   canEdit?: boolean;
+  /** The maker, a manager, an admin, or staff with Finance access for team templates (2026-12-11). */
+  canDelete?: boolean;
+  /** The name of the person who added it (2026-12-11); null when that account is gone. */
+  createdByName?: string | null;
   usageCount: number;
   sortOrder?: number;
   /** Pinned by the person viewing, so it shows as a button above the lead message box. */

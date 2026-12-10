@@ -1,6 +1,9 @@
 // Batch 2026-12-10: CRM message templates are quicker to use (pinned buttons
 // above the lead message box and "/" search) and safer (confirm before delete,
 // errors shown, missing names read "there", readable text, one name).
+// 2026-12-11: staff with Finance access can delete team templates others made,
+// each template shows the initials of the person who added it, and the
+// template list scrolls inside a smaller box.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -23,11 +26,14 @@ const source = (path) => fs.readFileSync(fileURLToPath(new URL(`../src/${path}`,
 const {
   MAX_PINNED_TEMPLATES,
   applySlashTemplate,
+  canDeleteTemplate,
   fillTemplateText,
   matchTemplates,
+  nameInitials,
   pinnedCount,
   quickTemplates,
   slashQuery,
+  templateMaker,
 } = loadLib('template-shortcuts');
 
 const t = (title, extra = {}) => ({ _id: title, title, body: `${title} text`, mine: true, ...extra });
@@ -142,4 +148,47 @@ test('the feature has one name: Templates', () => {
   const files = ['components/leads/CannedReplyPicker.tsx', 'components/crm/aiHub/automation/AutomationMessageTools.tsx'];
   for (const file of files) assert.doesNotMatch(source(file), /Quick repl|Saved repl|[Cc]anned repl(?!y\w)/, file);
   assert.match(source('components/leads/CannedReplyPicker.tsx'), /aria-label="Templates"/);
+});
+
+test('each template shows the initials of the person who added it, with the full name on hover or hold', () => {
+  assert.equal(nameInitials('Jasmin Reyes'), 'JR');
+  assert.equal(nameInitials('  rj  '), 'R');
+  assert.equal(nameInitials('Mary Ann de la Cruz'), 'MC');
+  assert.equal(nameInitials(''), '?');
+  assert.equal(nameInitials(null), '?');
+  assert.deepEqual(templateMaker(t('Mine', { createdByName: 'Casey Driver' })), { initials: 'CD', label: 'Added by you (Casey Driver)' });
+  assert.deepEqual(templateMaker(t('Mine, no name')), { initials: 'Y', label: 'Added by you' });
+  assert.deepEqual(templateMaker(t('Theirs', { mine: false, createdByName: 'Jasmin Reyes' })), { initials: 'JR', label: 'Added by Jasmin Reyes' });
+  assert.deepEqual(templateMaker(t('Gone', { mine: false, createdByName: null })), { initials: '?', label: 'Added by someone who is no longer on the team' });
+
+  const picker = source('components/leads/CannedReplyPicker.tsx');
+  assert.match(picker, /<TemplateMakerAvatar reply=\{reply\} \/>/);
+  assert.match(picker, /const LONG_PRESS_MS = \d+;/, 'phones open the name with a long press');
+  assert.match(picker, /onContextMenu=/, 'holding the avatar does not open the phone menu');
+  assert.match(picker, /<TooltipContent[^>]*className="z-\[210\]/, 'the name shows above the template box');
+  assert.match(source('hooks/useCannedReplies.ts'), /createdByName\?: string \| null;/);
+});
+
+test('the Delete button follows the server: Finance staff can delete team templates others made', () => {
+  assert.equal(canDeleteTemplate(t('Mine')), true);
+  assert.equal(canDeleteTemplate(t('Old server', { mine: false, canEdit: false })), false);
+  assert.equal(canDeleteTemplate(t('Old server, editable', { mine: false, canEdit: true })), true);
+  assert.equal(canDeleteTemplate(t('Finance', { mine: false, canEdit: false, canDelete: true })), true);
+  assert.equal(canDeleteTemplate(t('No access', { mine: false, canEdit: true, canDelete: false })), false);
+
+  const picker = source('components/leads/CannedReplyPicker.tsx');
+  assert.match(picker, /\{canDeleteTemplate\(reply\) && \(/);
+  assert.match(picker, /Staff with Finance access can also delete it\./);
+  assert.match(source('hooks/useCannedReplies.ts'), /canDelete\?: boolean;/);
+});
+
+test('the template box stays small and scrolls on computers and phones', () => {
+  const picker = source('components/leads/CannedReplyPicker.tsx');
+  assert.match(picker, /max-h-\[min\(26rem,65dvh,var\(--radix-popover-content-available-height\)\)\]/);
+  assert.match(picker, /max-w-\[calc\(100vw-1\.5rem\)\]/);
+  assert.doesNotMatch(picker, /34rem/);
+  assert.equal((picker.match(/min-h-0 flex-1[^"]*overflow-y-auto overscroll-contain/g) || []).length, 2, 'the list and the edit form both scroll');
+  const list = picker.indexOf('<TooltipProvider');
+  const tip = picker.indexOf('Pin up to');
+  assert.ok(list > 0 && tip > list && tip < picker.indexOf('</TooltipProvider>'), 'the pin tip scrolls with the list');
 });

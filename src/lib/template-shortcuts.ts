@@ -29,6 +29,11 @@ export interface ShortcutTemplate {
   pinned?: boolean;
   pinnedAt?: string | null;
   myUsageCount?: number;
+  canEdit?: boolean;
+  /** Who can delete it (2026-12-11); an older server sends only canEdit. */
+  canDelete?: boolean;
+  /** The name of the person who added it (2026-12-11); null when that account is gone. */
+  createdByName?: string | null;
 }
 
 const PLACEHOLDER_NAME = /^(unknown|n\/a|-+)$/i;
@@ -122,4 +127,26 @@ export function matchTemplates<T extends ShortcutTemplate>(templates: T[], query
 export function applySlashTemplate(text: string, start: number, cursor: number, filled: string): { value: string; caret: number } {
   const value = text.slice(0, start) + filled + text.slice(cursor);
   return { value, caret: start + filled.length };
+}
+
+/** Whether the person viewing can delete a template: its maker, a manager, an admin, or staff with Finance access for team templates. */
+export function canDeleteTemplate(template: ShortcutTemplate): boolean {
+  return typeof template.canDelete === "boolean" ? template.canDelete : template.canEdit !== false;
+}
+
+/** "CR" for "Casey Rep", "C" for "Casey", "?" when there's no name. */
+export function nameInitials(name?: string | null): string {
+  const parts = String(name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  const first = Array.from(parts[0])[0] ?? "";
+  const last = parts.length > 1 ? Array.from(parts[parts.length - 1])[0] ?? "" : "";
+  return (first + last).toUpperCase() || "?";
+}
+
+/** The initials on a template's avatar and what it says on hover or a long press (2026-12-11). */
+export function templateMaker(template: ShortcutTemplate): { initials: string; label: string } {
+  const name = String(template.createdByName ?? "").trim();
+  if (template.mine !== false) return { initials: nameInitials(name || "You"), label: name ? `Added by you (${name})` : "Added by you" };
+  if (!name) return { initials: "?", label: "Added by someone who is no longer on the team" };
+  return { initials: nameInitials(name), label: `Added by ${name}` };
 }

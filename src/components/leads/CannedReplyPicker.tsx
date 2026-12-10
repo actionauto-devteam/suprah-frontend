@@ -4,15 +4,18 @@ import * as React from "react";
 import { FileText, Plus, Pencil, Pin, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCannedReplies, CannedReply } from "@/hooks/useCannedReplies";
 import { userErrorMessage } from "@/lib/user-error";
 import {
   MAX_PINNED_TEMPLATES,
   TEMPLATE_BODY_MAX,
   TEMPLATE_TITLE_MAX,
+  canDeleteTemplate,
   canPin,
   fillTemplateText,
   pinnedCount,
+  templateMaker,
 } from "@/lib/template-shortcuts";
 
 interface CannedReplyPickerProps {
@@ -24,6 +27,72 @@ interface CannedReplyPickerProps {
 
 const ICON_BUTTON =
   "flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-500 transition hover:bg-slate-200 hover:text-slate-700 disabled:opacity-40 dark:text-slate-400 dark:hover:bg-emerald-400/15 dark:hover:text-slate-200";
+
+/** How long a finger stays on an avatar before the name shows. */
+const LONG_PRESS_MS = 400;
+
+/**
+ * The initials of the person who added a template (2026-12-11). Their name
+ * shows on hover or keyboard focus, and on phones with a tap or a long press.
+ */
+function TemplateMakerAvatar({ reply }: { reply: CannedReply }) {
+  const { initials, label } = templateMaker(reply);
+  const [open, setOpen] = React.useState(false);
+  const press = React.useRef({ timer: null as number | null, long: false, touch: false, wasOpen: false });
+
+  const stopTimer = React.useCallback(() => {
+    if (press.current.timer !== null) window.clearTimeout(press.current.timer);
+    press.current.timer = null;
+  }, []);
+  React.useEffect(() => stopTimer, [stopTimer]);
+
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          onPointerDown={(event) => {
+            press.current.wasOpen = open;
+            press.current.long = false;
+            press.current.touch = event.pointerType !== "mouse";
+            stopTimer();
+            if (press.current.touch) {
+              press.current.timer = window.setTimeout(() => {
+                press.current.long = true;
+                setOpen(true);
+              }, LONG_PRESS_MS);
+            }
+          }}
+          onPointerUp={stopTimer}
+          onPointerCancel={stopTimer}
+          onPointerLeave={stopTimer}
+          onContextMenu={(event) => event.preventDefault()}
+          onClick={(event) => {
+            // Keeps the name showing after a click; on phones a tap shows or hides it.
+            event.preventDefault();
+            if (press.current.long) {
+              press.current.long = false;
+              return;
+            }
+            setOpen(press.current.touch ? !press.current.wasOpen : true);
+          }}
+          className="mt-0.5 flex h-8 w-8 shrink-0 select-none items-center justify-center rounded-full outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+        >
+          <span
+            aria-hidden="true"
+            className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/15 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-200"
+          >
+            {initials}
+          </span>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={4} className="z-[210] max-w-[16rem] text-[12px] [overflow-wrap:anywhere]">
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 export function CannedReplyPicker({
   onInsert,
@@ -180,10 +249,10 @@ export function CannedReplyPicker({
         align="end"
         sideOffset={8}
         collisionPadding={12}
-        className="z-200 flex max-h-[min(34rem,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-0 shadow-xl dark:border-emerald-400/15 dark:bg-[#0f1f19]"
+        className="z-200 flex max-h-[min(26rem,65dvh,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-0 shadow-xl sm:w-[22rem] dark:border-emerald-400/15 dark:bg-[#0f1f19]"
       >
         {isEditingForm ? (
-          <div className="space-y-2 overflow-y-auto p-3">
+          <div className="scrollbar-thin min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-3">
             <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300">
               Title
               <input
@@ -221,7 +290,7 @@ export function CannedReplyPicker({
             )}
             <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
               {draftShared
-                ? "Everyone on the team can use this template. Only you, a manager or an admin can change it."
+                ? "Everyone on the team can use this template. Only you, a manager or an admin can change it. Staff with Finance access can also delete it."
                 : "Only you can see and use this template."}
             </p>
             <div className="flex items-center justify-end gap-1.5">
@@ -278,87 +347,88 @@ export function CannedReplyPicker({
               </label>
             )}
 
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
-              {filtered.length === 0 ? (
-                <p className="px-2 py-4 text-center text-[12px] text-slate-500 dark:text-slate-400">
-                  {replies.length === 0 ? "No templates yet. Tap + to create one." : "No templates match."}
-                </p>
-              ) : (
-                sections.map((section) => (
-                  <div key={section.key} className="pb-1">
-                    {(sections.length > 1 || section.key !== "mine") && (
-                      <p className="px-2 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                        {section.label}
-                      </p>
-                    )}
-                    {section.items.map((reply) =>
-                      confirmingDeleteId === reply._id ? (
-                        <div
-                          key={reply._id}
-                          role="alert"
-                          className="space-y-1.5 rounded-lg border border-red-200 bg-red-50 px-2 py-2 dark:border-red-400/30 dark:bg-red-500/10"
-                        >
-                          <p className="text-[12px] leading-snug text-red-800 [overflow-wrap:anywhere] dark:text-red-200">
-                            Delete &ldquo;{reply.title}&rdquo;?
-                            {reply.sharedWithTeam ? " It's removed for everyone on the team." : ""}
-                          </p>
-                          <div className="flex justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setConfirmingDeleteId(null)}
-                              className="min-h-9 rounded-md sm:min-h-8 px-2.5 text-[12px] text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-white/10"
-                            >
-                              Keep it
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void confirmDelete(reply)}
-                              disabled={isDeleting}
-                              className="min-h-9 rounded-md sm:min-h-8 bg-red-600 px-3 text-[12px] font-semibold text-white disabled:opacity-50"
-                            >
-                              {isDeleting ? "Deleting…" : "Delete"}
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div
-                          key={reply._id}
-                          className="group flex items-start gap-1 rounded-lg px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-emerald-400/[0.06]"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleInsert(reply)}
-                            className="min-w-0 flex-1 text-left"
+            <TooltipProvider delayDuration={200}>
+              <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
+                {filtered.length === 0 ? (
+                  <p className="px-2 py-4 text-center text-[12px] text-slate-500 dark:text-slate-400">
+                    {replies.length === 0 ? "No templates yet. Tap + to create one." : "No templates match."}
+                  </p>
+                ) : (
+                  sections.map((section) => (
+                    <div key={section.key} className="pb-1">
+                      {(sections.length > 1 || section.key !== "mine") && (
+                        <p className="px-2 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                          {section.label}
+                        </p>
+                      )}
+                      {section.items.map((reply) =>
+                        confirmingDeleteId === reply._id ? (
+                          <div
+                            key={reply._id}
+                            role="alert"
+                            className="space-y-1.5 rounded-lg border border-red-200 bg-red-50 px-2 py-2 dark:border-red-400/30 dark:bg-red-500/10"
                           >
-                            <p className="flex flex-wrap items-center gap-1 text-[13px] font-semibold leading-snug text-slate-800 dark:text-slate-100">
-                              <span className="min-w-0 [overflow-wrap:anywhere]">{reply.title}</span>
-                              {reply.sharedWithTeam && (
-                                <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/10 px-1 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
-                                  <Users className="h-3 w-3" />
-                                  Team
-                                </span>
-                              )}
+                            <p className="text-[12px] leading-snug text-red-800 [overflow-wrap:anywhere] dark:text-red-200">
+                              Delete &ldquo;{reply.title}&rdquo;?
+                              {reply.sharedWithTeam ? " It's removed for everyone on the team." : ""}
                             </p>
-                            <p className="line-clamp-2 text-[12px] leading-snug text-slate-500 [overflow-wrap:anywhere] dark:text-slate-400">
-                              {reply.body}
-                            </p>
-                          </button>
-                          <div className="flex shrink-0 items-center">
-                            {canPin(reply) && (
+                            <div className="flex justify-end gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => void togglePin(reply)}
-                                disabled={isPinning}
-                                className={`${ICON_BUTTON} ${reply.pinned ? "text-emerald-700 dark:text-emerald-300" : ""}`}
-                                title={reply.pinned ? "Unpin from the message box" : "Pin above the message box"}
-                                aria-label={reply.pinned ? `Unpin ${reply.title}` : `Pin ${reply.title} above the message box`}
-                                aria-pressed={reply.pinned === true}
+                                onClick={() => setConfirmingDeleteId(null)}
+                                className="min-h-9 rounded-md sm:min-h-8 px-2.5 text-[12px] text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-white/10"
                               >
-                                <Pin className={`h-3.5 w-3.5 ${reply.pinned ? "fill-current" : ""}`} />
+                                Keep it
                               </button>
-                            )}
-                            {reply.canEdit !== false && (
-                              <>
+                              <button
+                                type="button"
+                                onClick={() => void confirmDelete(reply)}
+                                disabled={isDeleting}
+                                className="min-h-9 rounded-md sm:min-h-8 bg-red-600 px-3 text-[12px] font-semibold text-white disabled:opacity-50"
+                              >
+                                {isDeleting ? "Deleting…" : "Delete"}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div
+                            key={reply._id}
+                            className="group flex items-start gap-1 rounded-lg py-1.5 pl-1 pr-2 hover:bg-slate-50 dark:hover:bg-emerald-400/[0.06]"
+                          >
+                            <TemplateMakerAvatar reply={reply} />
+                            <button
+                              type="button"
+                              onClick={() => handleInsert(reply)}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <p className="flex flex-wrap items-center gap-1 text-[13px] font-semibold leading-snug text-slate-800 dark:text-slate-100">
+                                <span className="min-w-0 [overflow-wrap:anywhere]">{reply.title}</span>
+                                {reply.sharedWithTeam && (
+                                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/10 px-1 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                                    <Users className="h-3 w-3" />
+                                    Team
+                                  </span>
+                                )}
+                              </p>
+                              <p className="line-clamp-2 text-[12px] leading-snug text-slate-500 [overflow-wrap:anywhere] dark:text-slate-400">
+                                {reply.body}
+                              </p>
+                            </button>
+                            <div className="flex shrink-0 items-center">
+                              {canPin(reply) && (
+                                <button
+                                  type="button"
+                                  onClick={() => void togglePin(reply)}
+                                  disabled={isPinning}
+                                  className={`${ICON_BUTTON} ${reply.pinned ? "text-emerald-700 dark:text-emerald-300" : ""}`}
+                                  title={reply.pinned ? "Unpin from the message box" : "Pin above the message box"}
+                                  aria-label={reply.pinned ? `Unpin ${reply.title}` : `Pin ${reply.title} above the message box`}
+                                  aria-pressed={reply.pinned === true}
+                                >
+                                  <Pin className={`h-3.5 w-3.5 ${reply.pinned ? "fill-current" : ""}`} />
+                                </button>
+                              )}
+                              {reply.canEdit !== false && (
                                 <button
                                   type="button"
                                   onClick={() => startEdit(reply)}
@@ -368,6 +438,8 @@ export function CannedReplyPicker({
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </button>
+                              )}
+                              {canDeleteTemplate(reply) && (
                                 <button
                                   type="button"
                                   onClick={() => setConfirmingDeleteId(reply._id)}
@@ -377,22 +449,23 @@ export function CannedReplyPicker({
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
-                              </>
-                            )}
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ),
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
+                        ),
+                      )}
+                    </div>
+                  ))
+                )}
 
-            {replies.length > 0 && (
-              <p className="shrink-0 border-t border-slate-100 px-3 py-2 text-[11px] leading-snug text-slate-500 dark:border-emerald-400/10 dark:text-slate-400">
-                Pin up to {MAX_PINNED_TEMPLATES} templates to show them above the message box. You can also type / in the message box to find one.
-              </p>
-            )}
+                {/* Part of the list, so on a short screen the templates get the room. */}
+                {replies.length > 0 && (
+                  <p className="mx-1 mt-1 border-t border-slate-100 px-1 pb-1 pt-2 text-[11px] leading-snug text-slate-500 dark:border-emerald-400/10 dark:text-slate-400">
+                    Pin up to {MAX_PINNED_TEMPLATES} templates to show them above the message box. You can also type / in the message box to find one.
+                  </p>
+                )}
+              </div>
+            </TooltipProvider>
           </>
         )}
       </PopoverContent>
