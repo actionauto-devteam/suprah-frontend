@@ -3,18 +3,19 @@
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Car, Handshake, Loader2, MapPin, Truck, User } from "lucide-react";
+import { CalendarDays, Car, CreditCard, Handshake, Loader2, MapPin, Truck, User } from "lucide-react";
 import { toast } from "sonner";
 import { StartDealButton } from "@/components/leads/StartDealButton";
 import { VehiclePicker } from "@/components/leads/VehiclePicker";
 import { Button } from "@/components/ui/button";
 import { roomRequest, useRoomKey, visitTime, type RoomCar, type RoomDetails, type RoomMe, type RoomVisit, type RoomVisitCar } from "@/lib/one-room";
 import { userErrorMessage } from "@/lib/user-error";
+import { PaymentButton } from "./Payments";
 import { PrepStatus } from "./PrepStatus";
 
 const STATUSES: Record<string, string> = { scheduled: "Scheduled", confirmed: "Confirmed", completed: "Completed", "no-show": "Didn't come" };
 
-/** The customer's visits, vehicles and deals, as far as this person may see them. */
+/** The customer's visits, vehicles, deals and payments, as far as this person may see them. */
 export function VisitDetails({ room, me }: { room: RoomDetails; me: RoomMe }) {
   const canSee = (feature: RoomMe["features"][number]) => me.features.includes(feature);
   return (
@@ -41,6 +42,15 @@ export function VisitDetails({ room, me }: { room: RoomDetails; me: RoomMe }) {
           ))}
           {canSee("dealDesk") && !room.deals.length && <p className="text-muted-foreground">No deals to show.</p>}
           {room.leadId && <StartDealButton leadId={room.leadId} />}
+        </Section>
+      )}
+      {me.finance && room.payments && (
+        <Section icon={CreditCard} title="Payments">
+          {room.payments.length ? (
+            room.payments.map((payment) => <PaymentButton key={payment.id} payment={payment} />)
+          ) : (
+            <p className="text-muted-foreground">No SuprahPay payments for this customer yet. Requests sent from their lead show here.</p>
+          )}
         </Section>
       )}
     </div>

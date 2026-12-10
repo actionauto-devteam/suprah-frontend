@@ -1092,6 +1092,23 @@ export default function PaymentsPage() {
   React.useEffect(() => {
     if (headerDrawerOpen) setSelected(null);
   }, [headerDrawerOpen]);
+  // "Open in SuprahPay" from One Room (2026-12-08): that payment's details open once.
+  const linkedPayment = React.useRef(false);
+  React.useEffect(() => {
+    if (linkedPayment.current) return;
+    linkedPayment.current = true;
+    const id = new URLSearchParams(window.location.search).get("payment");
+    if (!id) return;
+    void (async () => {
+      try {
+        const token = await getToken();
+        const res = await apiClient.get(`/api/payments/${encodeURIComponent(id)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+        if (res.data?.data) openPayment(res.data.data);
+      } catch {
+        toast.error("That payment couldn't be opened. Look for it in the list below.");
+      }
+    })();
+  }, [getToken, openPayment]);
   const [filterPanelOpen, setFilterPanelOpen] = React.useState(false);
   const [advancedFilters, setAdvancedFilters] = React.useState<AdvancedPaymentFilters>(defaultAdvancedFilters);
   const [draftFilters, setDraftFilters] = React.useState<AdvancedPaymentFilters>(defaultAdvancedFilters);

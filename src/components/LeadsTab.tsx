@@ -313,7 +313,8 @@ const LEAD_SORT_OPTIONS: Array<{ value: LeadSortOption; label: string }> = [
 ];
 type LeadsViewportMode = "narrow" | "compact" | "wide";
 
-type LeadPaymentForm = CreatePaymentData & { customerPhone?: string; purpose?: string; taxRate?: string };
+/** leadId: the lead it's sent from, so One Room shows it in that customer's chat (2026-12-08). */
+type LeadPaymentForm = CreatePaymentData & { customerPhone?: string; purpose?: string; taxRate?: string; leadId?: string };
 
 const EMPTY_PAYMENT_FORM: LeadPaymentForm = {
   customerName: "",
@@ -2809,6 +2810,7 @@ export function LeadsTab({
         : "Created from CRM Leads",
       purpose: "other",
       taxRate: suprahPay ? String(suprahPay.defaultTaxRate ?? 0) : "",
+      leadId: selectedLead._id || undefined,
     });
     setPaymentError(null);
     setPaymentOpen(true);
@@ -2854,6 +2856,7 @@ export function LeadsTab({
           dueDate: paymentForm.dueDate || undefined,
           notes: paymentForm.notes?.trim() || undefined,
           purpose: paymentForm.purpose || "other",
+          leadId: paymentForm.leadId || undefined,
         },
         {
           headers: { Authorization: `Bearer ${token}` },
