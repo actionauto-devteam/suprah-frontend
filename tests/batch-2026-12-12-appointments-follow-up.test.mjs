@@ -1,0 +1,201 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import {
+  FOLLOW_UP_DAYS,
+  calendarGridDays,
+  endedAtMs,
+  followUpAppointments,
+  mergeAppointments,
+  needsFollowUp,
+  readAppointmentList,
+} from '../src/lib/appointment-follow-up.ts';
+import { mdtDayRangeUtc } from '../src/lib/timezone.ts';
+
+// Appointments page (2026-12-12): a Follow up tab for appointments that ended
+// but were never marked, plus three fixes (the last day of the month, the
+// week/day/agenda days outside the month, and lists that hid the newest
+// appointments once someone had more than 500).
+const read = (rel) =>
+  fs.readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const NOW = Date.parse('2026-12-12T20:00:00.000Z');
+const at = (ms) => new Date(ms).toISOString();
+const apt = (id, fields) => ({ _id: id, status: 'scheduled', entryType: 'appointment', ...fields });
+
+test('an appointment needs follow up once it has ended, for 30 days, until it is marked', () => {
+  assert.equal(FOLLOW_UP_DAYS, 30);
+  const ended = (status, endedAgo) => apt('a', { status, startTime: at(NOW - endedAgo - HOUR), endTime: at(NOW - endedAgo) });
+
+  assert.equal(needsFollowUp(ended('scheduled', HOUR), NOW), true);
+  assert.equal(needsFollowUp(ended('confirmed', 2 * DAY), NOW), true);
+  assert.equal(needsFollowUp(ended('scheduled', 30 * DAY), NOW), true, 'day 30 is still in');
+  assert.equal(needsFollowUp(ended('scheduled', 30 * DAY + 1), NOW), false, 'older than 30 days drops off');
+  assert.equal(needsFollowUp(ended('scheduled', 0), NOW), true, 'ends right now');
+
+  // Marked or cancelled ones are done.
+  for (const status of ['completed', 'no-show', 'cancelled', undefined]) {
+    assert.equal(needsFollowUp(ended(status, HOUR), NOW), false, String(status));
+  }
+});
+
+test('an appointment still going on, or later today, is not in Follow up yet', () => {
+  const running = apt('a', { startTime: at(NOW - HOUR), endTime: at(NOW + HOUR) });
+  const later = apt('b', { startTime: at(NOW + 2 * HOUR), endTime: at(NOW + 3 * HOUR) });
+  assert.equal(needsFollowUp(running, NOW), false);
+  assert.equal(needsFollowUp(later, NOW), false);
+  assert.equal(needsFollowUp(running, NOW + HOUR), true, 'it joins the list the moment it ends');
+});
+
+test('only customer appointments are followed up, not events, tasks or reminders', () => {
+  const base = { startTime: at(NOW - 2 * HOUR), endTime: at(NOW - HOUR) };
+  for (const entryType of ['event', 'task', 'reminder']) {
+    assert.equal(needsFollowUp(apt('a', { ...base, entryType }), NOW), false, entryType);
+  }
+  assert.equal(needsFollowUp(apt('a', base), NOW), true);
+  // Older records have no entry type; the server treats them as appointments.
+  assert.equal(needsFollowUp({ _id: 'a', status: 'scheduled', ...base }, NOW), true);
+  assert.equal(needsFollowUp(null, NOW), false);
+  assert.equal(needsFollowUp(undefined, NOW), false);
+});
+
+test('the end time is used, or the start time when an old record has no end', () => {
+  assert.equal(endedAtMs({ startTime: at(NOW - 2 * HOUR), endTime: at(NOW - HOUR) }), NOW - HOUR);
+  assert.equal(endedAtMs({ startTime: at(NOW - 2 * HOUR) }), NOW - 2 * HOUR);
+  assert.equal(endedAtMs({ startTime: at(NOW - 2 * HOUR), endTime: '' }), NOW - 2 * HOUR);
+  assert.equal(endedAtMs({ startTime: at(NOW - 2 * HOUR), endTime: 'not a date' }), NOW - 2 * HOUR);
+  assert.ok(Number.isNaN(endedAtMs({})));
+  // No usable time at all: never listed.
+  assert.equal(needsFollowUp(apt('a', { startTime: 'not a date' }), NOW), false);
+});
+
+test('Follow up lists each appointment once, the most recently ended first', () => {
+  const older = apt('old', { startTime: at(NOW - 5 * DAY - HOUR), endTime: at(NOW - 5 * DAY) });
+  const newer = apt('new', { startTime: at(NOW - 2 * HOUR), endTime: at(NOW - HOUR) });
+  const middle = apt('mid', { startTime: at(NOW - DAY - HOUR), endTime: at(NOW - DAY) });
+  const done = apt('done', { status: 'completed', startTime: at(NOW - 3 * HOUR), endTime: at(NOW - 2 * HOUR) });
+  // Today's appointment comes in both the past and upcoming lists.
+  const list = followUpAppointments([older, newer, middle, done, { ...newer }], NOW);
+  assert.deepEqual(list.map((a) => a._id), ['new', 'mid', 'old']);
+  assert.deepEqual(followUpAppointments([], NOW), []);
+});
+
+test('the past and upcoming lists merge into one copy of each appointment, the newer copy winning', () => {
+  const pastCopy = { _id: 'x', status: 'scheduled', note: 'past' };
+  const upcomingCopy = { _id: 'x', status: 'completed', note: 'upcoming' };
+  const merged = mergeAppointments([pastCopy, { _id: 'y' }], [upcomingCopy]);
+  assert.equal(merged.length, 2);
+  assert.equal(merged.find((a) => a._id === 'x').note, 'upcoming');
+  // Ids from the server can be objects; they still match by their text.
+  const objectId = { toString: () => 'z' };
+  assert.equal(mergeAppointments([{ _id: objectId }], [{ _id: 'z' }]).length, 1);
+  // Items without an id are kept, never dropped.
+  assert.equal(mergeAppointments([{ status: 'scheduled' }], []).length, 1);
+});
+
+test("the server's appointment list is read in every shape it is sent", () => {
+  assert.deepEqual(readAppointmentList({ data: [{ _id: 'a' }], total: 812 }), { items: [{ _id: 'a' }], total: 812 });
+  assert.deepEqual(readAppointmentList([{ _id: 'a' }, { _id: 'b' }]), { items: [{ _id: 'a' }, { _id: 'b' }], total: 2 });
+  assert.deepEqual(readAppointmentList({ data: { appointments: [{ _id: 'a' }] } }), { items: [{ _id: 'a' }], total: 1 });
+  // A missing or broken total falls back to the number of items.
+  assert.deepEqual(readAppointmentList({ data: [{ _id: 'a' }], total: '5' }), { items: [{ _id: 'a' }], total: 1 });
+  for (const body of [null, undefined, {}, { data: null }, 'oops', { data: { appointments: 'x' } }]) {
+    assert.deepEqual(readAppointmentList(body), { items: [], total: 0 }, JSON.stringify(body));
+  }
+});
+
+test('the calendar asks for the whole month grid, Sunday to Saturday', () => {
+  // December 2026 starts on a Tuesday and ends on a Thursday.
+  assert.deepEqual(calendarGridDays(new Date(2026, 11, 15)), { first: '2026-11-29', last: '2027-01-02' });
+  // Any day of the month gives the same grid.
+  assert.deepEqual(calendarGridDays(new Date(2026, 11, 1)), calendarGridDays(new Date(2026, 11, 31)));
+  // February 2026 starts on a Sunday and ends on a Saturday: exactly the month.
+  assert.deepEqual(calendarGridDays(new Date(2026, 1, 10)), { first: '2026-02-01', last: '2026-02-28' });
+  // Leap year and a year boundary at the start.
+  assert.deepEqual(calendarGridDays(new Date(2028, 1, 10)), { first: '2028-01-30', last: '2028-03-04' });
+  assert.deepEqual(calendarGridDays(new Date(2027, 0, 20)), { first: '2026-12-27', last: '2027-02-06' });
+});
+
+test('appointments late on the last day of the month are now inside the range', () => {
+  const { last } = calendarGridDays(new Date(2026, 11, 1));
+  const end = Date.parse(mdtDayRangeUtc(last).end);
+  // 11 PM Utah time on December 31 (6 AM UTC on January 1).
+  const lateOnLastDay = Date.parse('2027-01-01T06:00:00.000Z');
+  assert.ok(lateOnLastDay <= end);
+  // The old range ended at midnight starting the last day.
+  const oldEnd = new Date(2026, 11, 31).getTime();
+  assert.ok(lateOnLastDay > oldEnd);
+});
+
+test('the page reads upcoming and past appointments separately, past ones newest first', () => {
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  assert.match(page, /queryKey: \["appointments", "global"\][\s\S]*?params: \{ startDate: mdtDayRangeUtc\(todayStrMDT\(\)\)\.start, limit: 500 \}/);
+  assert.match(page, /queryKey: \["appointments", "past"\][\s\S]*?params: \{ endDate: new Date\(todayStart - 1\)\.toISOString\(\), sort: "desc", limit: 500 \}/);
+  assert.match(page, /mergeAppointments\(pastList\?\.items \?\? \[\], globalAppointments\)/);
+  // The total counts every appointment, not just the ones loaded.
+  assert.match(page, /total: \(upcomingList\?\.total \?\? 0\) \+ \(pastList\?\.total \?\? 0\)/);
+  // History reads both lists.
+  assert.match(page, /for \(const apt of allAppointments\) \{/);
+  assert.doesNotMatch(page, /for \(const apt of globalAppointments\) \{/);
+});
+
+test('the calendar asks for the whole grid in Utah days, and Month view still shows only its month', () => {
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  assert.match(page, /calendarGridDays\(currentMonth\)/);
+  assert.match(page, /startDate: mdtDayRangeUtc\(first\)\.start, endDate: mdtDayRangeUtc\(last\)\.end/);
+  assert.match(page, /queryKey: \["appointments", "calendar", calendarRange\.first, calendarRange\.last\]/);
+  assert.doesNotMatch(page, /limit: 200/);
+  assert.match(page, /if \(calendarViewMode !== "month"\) return calendarAppointments;/);
+  assert.match(page, /mdtMonthKey\(String\(apt\.startTime\)\) === monthKey/);
+  assert.equal((page.match(/appointments=\{calendarItems\}/g) || []).length, 2, 'both calendar spots');
+  assert.doesNotMatch(page, /appointments=\{calendarAppointments\}/);
+});
+
+test('the Follow up tab sits after Upcoming in both layouts and shows its count', () => {
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  assert.match(page, /\{ id: "upcoming",[^\n]*\n\s*\{ id: "follow-up", label: "Follow up"/);
+  assert.match(page, /id: "follow-up",\n\s*label: "Follow up",[\s\S]*?count: followUpCount > 0 \? followUpCount : null/);
+  assert.match(page, /followUpCount=\{followUpList\.length\}/);
+  assert.match(page, /case "follow-up":\n\s*return <div className="p-4">\{renderFollowUp\(\)\}<\/div>;/);
+  assert.match(page, /\{activeTab === "follow-up" && renderFollowUp\(\)\}/);
+  // Marking one refreshes every appointment list and the booked history.
+  assert.match(page, /invalidateQueries\(\{ queryKey: \["appointments"\] \}\)/);
+  assert.match(page, /invalidateQueries\(\{ queryKey: \["customer-bookings-history-source"\] \}\)/);
+});
+
+test('the appointment tabs wrap on narrow screens instead of scrolling sideways', () => {
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  const bar = page.slice(page.indexOf('aria-label="Appointment views"'), page.indexOf('const CALENDAR_VIEW_OPTIONS'));
+  assert.ok(bar.length > 0);
+  assert.match(bar, /flex flex-wrap/);
+  assert.doesNotMatch(bar, /overflow-x-auto|min-w-max|touch-pan-x/);
+});
+
+test('marking from Follow up uses the status route with required outcome notes', () => {
+  const panel = read('components/appointments/FollowUpPanel.tsx');
+  assert.match(panel, /`\/api\/crm\/calendar\/appointments\/\$\{encodeURIComponent\(appointmentId\)\}\/status`/);
+  assert.match(panel, /\{ status: outcome, outcomeNotes \}/);
+  assert.match(panel, /Outcome notes are required when marking as/);
+  assert.match(panel, /const outcomeNotes = notes\.trim\(\)\n\s*if \(!outcomeNotes\)/);
+  // Someone else changed it first: show the latest list.
+  assert.match(panel, /status === 409\) void onMarked\(\)/);
+  // Loading, failed and empty states.
+  assert.match(panel, /Couldn&apos;t load your past appointments\./);
+  assert.match(panel, /Try again/);
+  assert.match(panel, /Nothing to follow up/);
+});
+
+test('the Follow up controls are labelled, phone-sized and do not zoom on iPhone', () => {
+  const panel = read('components/appointments/FollowUpPanel.tsx');
+  assert.match(panel, /aria-pressed=\{outcome === key\}/);
+  assert.match(panel, /aria-controls=\{ids\.form\}/);
+  assert.match(panel, /<Label htmlFor=\{ids\.notes\}/);
+  assert.match(panel, /aria-describedby=\{ids\.hint\}/);
+  assert.match(panel, /role="alert"/);
+  assert.match(panel, /text-base sm:text-sm/);
+  assert.ok((panel.match(/h-11/g) || []).length >= 4, 'buttons are tall enough to tap');
+  assert.doesNotMatch(panel, /overflow-x-(auto|scroll)/);
+});
