@@ -19,20 +19,20 @@ export function TemplatePicker({ onPick }: { onPick: (body: string) => void }) {
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className={TOOL_CLASS} aria-label="Insert a saved reply" title="Saved replies">
+      <PopoverTrigger className={TOOL_CLASS} aria-label="Insert a template" title="Templates">
         <FileText className="h-4 w-4" />
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-2">
-        <p className="px-1 pb-1.5 text-xs font-bold">Saved replies</p>
+        <p className="px-1 pb-1.5 text-xs font-bold">Templates</p>
         <div className="relative">
-          <label htmlFor="automation-template-search" className="sr-only">Search saved replies</label>
+          <label htmlFor="automation-template-search" className="sr-only">Search templates</label>
           <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input id="automation-template-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search" className="h-8 pl-7 text-xs" />
         </div>
         <div className="mt-1.5 max-h-64 space-y-0.5 overflow-y-auto">
           {isLoading && <p className="px-2 py-2 text-xs text-muted-foreground">Loading…</p>}
           {!isLoading && visible.length === 0 && (
-            <p className="px-2 py-2 text-xs text-muted-foreground">{replies?.length ? "No saved replies match." : "No saved replies yet. Add them from a lead conversation."}</p>
+            <p className="px-2 py-2 text-xs text-muted-foreground">{replies?.length ? "No templates match." : "No templates yet. Add them from a lead conversation."}</p>
           )}
           {visible.map((reply) => (
             <button

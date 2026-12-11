@@ -13,8 +13,21 @@ export interface CannedReply {
   sharedWithTeam?: boolean;
   mine?: boolean;
   canEdit?: boolean;
+  /** The maker, a manager, an admin, or staff with Finance access for team templates (2026-12-11). */
+  canDelete?: boolean;
+  /** The name of the person who added it (2026-12-11); null when that account is gone. */
+  createdByName?: string | null;
+  /** Who last edited it and when (2026-12-11); empty until someone edits it. */
+  lastEditedAt?: string | null;
+  lastEditedByName?: string | null;
+  lastEditedByYou?: boolean;
   usageCount: number;
   sortOrder?: number;
+  /** Pinned by the person viewing, so it shows as a button above the lead message box. */
+  pinned?: boolean;
+  pinnedAt?: string | null;
+  /** How often the person viewing used it (the list comes with their most used first). */
+  myUsageCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -103,6 +116,15 @@ export const useCannedReplies = (options: { scope?: CannedReplyScope } = {}) => 
     onSuccess: invalidate,
   });
 
+  const pinMutation = useMutation({
+    mutationFn: async ({ id, pinned }: { id: string; pinned: boolean }) => {
+      const headers = await getAuthHeaders();
+      const response = await apiClient.put(`/api/crm/canned-replies/${id}/pin`, { pinned }, headers);
+      return response.data;
+    },
+    onSuccess: invalidate,
+  });
+
   const recordUsage = (id: string) => {
     void getAuthHeaders().then((headers) =>
       apiClient.post(`/api/crm/canned-replies/${id}/use`, {}, headers).catch(() => {}),
@@ -123,6 +145,9 @@ export const useCannedReplies = (options: { scope?: CannedReplyScope } = {}) => 
 
     deleteReply: deleteMutation.mutateAsync,
     isDeleting: deleteMutation.isPending,
+
+    setPinned: pinMutation.mutateAsync,
+    isPinning: pinMutation.isPending,
 
     recordUsage,
   };
