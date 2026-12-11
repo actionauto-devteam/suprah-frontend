@@ -21,6 +21,8 @@ export interface SuprahPaySettings {
   maxPaymentAmount: number;
   /** Suprah's fee on customer payments, in percent. */
   feePercent: number;
+  /** Suprah's fixed fee per card payment, in dollars, on top of the percentage (2026-12-11); missing from an older server. */
+  feeFixed?: number;
   /** A dealership admin: can change these settings and set up the payout account. */
   canEdit: boolean;
   /** Admins and staff with Finance access: can send requests and invoices, cancel and refund. */
