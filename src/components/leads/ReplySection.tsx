@@ -32,6 +32,9 @@ import { LeadStatusSelect } from "./atomic/LeadStatusSelect";
 import { NOT_A_LEAD_REASONS, NOT_A_LEAD_STATUS, REASON_REQUIRED_STATUSES } from "@/lib/leadStatus";
 import { StatusReasonModal } from "./StatusReasonModal";
 import { CannedReplyPicker } from "./CannedReplyPicker";
+import { QuickTemplateButtons, TemplateSlashMenu, useTemplateSlash } from "./TemplateShortcuts";
+import { useCannedReplies } from "@/hooks/useCannedReplies";
+import { fillTemplateText, type ShortcutTemplate } from "@/lib/template-shortcuts";
 import { BookingLinkButton } from "./BookingLinkButton";
 import { RemindMeDialog, useLeadFollowUps } from "./RemindMeDialog";
 import { LeadNoteComposer } from "./LeadNoteComposer";
@@ -485,6 +488,27 @@ export const ReplySection = React.memo(
       setEmojiOpen(false);
     };
 
+    // Templates: one-tap buttons above the box and "/" search inside it. Both only write the message; Send still sends.
+    const templateList = useCannedReplies();
+    const shortcutTemplates = templateList.replies;
+    const recordTemplateUse = templateList.recordUsage;
+    const slash = useTemplateSlash({
+      textareaRef,
+      value: replyMessage,
+      setValue: setReplyMessage,
+      templates: shortcutTemplates,
+      leadContext,
+      onUsed: recordTemplateUse,
+      enabled: composerMode === "reply" && !replyBlocked && !isSending,
+    });
+    const applyQuickTemplate = (template: ShortcutTemplate) => {
+      insertTextAtCursor(fillTemplateText(template.body, leadContext));
+      recordTemplateUse(template._id);
+    };
+    // Only offered when the box can be used: a locked box (for example, texting
+    // isn't set up for the dealership) hides the templates too (2026-12-11).
+    const slashHint = shortcutTemplates.length > 0 && !replyBlocked ? " Type / for a template." : "";
+
     const handleFileSelection = (
       event: React.ChangeEvent<HTMLInputElement>,
     ) => {
@@ -816,6 +840,28 @@ export const ReplySection = React.memo(
             </div>
           )}
 
+          {composerMode === "reply" && !replyBlocked && (
+            <div
+              className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4"
+              data-testid="composer-templates-row"
+            >
+              <QuickTemplateButtons
+                templates={shortcutTemplates}
+                leadContext={leadContext}
+                onUse={applyQuickTemplate}
+                disabled={isSending}
+              />
+              <div className="ml-auto flex shrink-0 items-center">
+                <CannedReplyPicker
+                  onInsert={insertTextAtCursor}
+                  leadContext={leadContext}
+                  disabled={isSending}
+                  anchorRef={composerRef}
+                />
+              </div>
+            </div>
+          )}
+
           {composerMode === "reply" && emailSubject && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4">
               <label
@@ -862,6 +908,18 @@ export const ReplySection = React.memo(
             </div>
           )}
 
+          {slash.open && (
+            <TemplateSlashMenu
+              listboxId={slash.listboxId}
+              query={slash.query}
+              matches={slash.matches}
+              activeIndex={slash.activeIndex}
+              leadContext={leadContext}
+              onChoose={slash.choose}
+              onHover={slash.setActive}
+            />
+          )}
+
           {composerMode === "note" ? (
             <div className="px-3 pb-2 pt-3 sm:px-4">
               <LeadNoteComposer
@@ -884,12 +942,18 @@ export const ReplySection = React.memo(
               disabled={replyBlocked}
               onChange={(event) => {
                 setReplyMessage(event.target.value);
+                slash.sync(event.target.value, event.target.selectionStart ?? event.target.value.length);
                 if (!event.target.value.trim() && draftKey && draftSlot.drafted) updateAiDraft(draftKey, { drafted: false });
                 window.requestAnimationFrame(resizeTextarea);
               }}
-              placeholder={enterSends && plainEnterSends ? "Write a reply… (Enter to send, Shift+Enter for a new line)" : "Write a reply…"}
+              onSelect={(event) => slash.sync(event.currentTarget.value, event.currentTarget.selectionStart ?? 0)}
+              onBlur={slash.closeSoon}
+              onFocus={slash.cancelClose}
+              {...slash.textareaProps}
+              placeholder={enterSends && plainEnterSends ? `Write a reply…${slashHint} (Enter to send, Shift+Enter for a new line)` : `Write a reply…${slashHint}`}
               rows={2}
               onKeyDown={(event) => {
+                if (slash.handleKeyDown(event)) return;
                 if (isSendShortcut(event, plainEnterSends)) {
                   event.preventDefault();
                   void handleSendReply();
@@ -1176,12 +1240,6 @@ export const ReplySection = React.memo(
                     leadId={leadId}
                     disabled={isSending || selectedLeadStatus === NOT_A_LEAD_STATUS}
                     onInsert={insertTextAtCursor}
-                  />
-                  <CannedReplyPicker
-                    onInsert={insertTextAtCursor}
-                    leadContext={leadContext}
-                    disabled={isSending}
-                    anchorRef={composerRef}
                   />
 
                   <div ref={emojiMenuRef} className="relative hidden sm:block">
