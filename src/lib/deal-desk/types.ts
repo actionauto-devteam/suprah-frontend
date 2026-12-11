@@ -7,6 +7,7 @@ export type DealStage =
   | 'structured'
   | 'ready_for_fi'
   | 'offered'
+  | 'working'
   | 'in_fi'
   | 'signed'
   | 'funded'
@@ -17,6 +18,22 @@ export type DealSource = 'supra' | 'web' | 'crm';
 export type DealClosedAs = 'declined' | 'sold';
 
 export type DeclineReason = 'credit' | 'income' | 'customer' | 'other';
+
+export interface DeadInfo {
+  at: string;
+  reason: string;
+  /** The stage it goes back to when restored. */
+  fromStage: DealStage;
+  by: PersonRef | null;
+}
+
+export interface DealDeposit {
+  amount?: number;
+  method?: 'cash' | 'personal_check' | 'cashiers_check' | 'card' | 'ach' | 'other';
+  note?: string;
+  receivedAt?: string | null;
+  receivedBy?: PersonRef | null;
+}
 
 export interface PersonRef {
   id?: string;
@@ -30,6 +47,8 @@ export interface DealSummary {
   stage: DealStage;
   stageLabel: string;
   closedAs?: DealClosedAs | null;
+  /** Set while the deal is marked Dead (on the Dead deals tab). */
+  dead?: DeadInfo | null;
   stageEnteredAt: string;
   customerName: string;
   vehicleLabel: string;
@@ -244,6 +263,8 @@ export interface DealDetail extends DealSummary {
   cancelReason?: string;
   declineReason?: DeclineReason;
   depositRequested: boolean;
+  /** Deposit taken during Working / Deposit. */
+  deposit?: DealDeposit | null;
 }
 
 export interface DealMessage {
@@ -300,6 +321,12 @@ export interface DealPermissions {
   deleteDraft?: boolean;
   /** Admin only, on a funded deal: put it back to Signed. */
   undoFunded?: boolean;
+  /** Working / Deposit → In F&I (the deal's FM, or a manager). */
+  startFi?: boolean;
+  /** Anyone can mark a deal Dead (with a reason)… */
+  markDead?: boolean;
+  /** …and anyone can bring it back. */
+  restoreDead?: boolean;
 }
 
 export interface Roles {
@@ -479,4 +506,4 @@ export interface RateGuide {
   assumptions: string;
 }
 
-export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts';
+export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts' | 'dead';

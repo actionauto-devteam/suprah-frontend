@@ -42,6 +42,19 @@ export function QueueView() {
   const [q, setQ] = React.useState('');
   const [source, setSource] = React.useState('');
   const [stock, setStock] = React.useState('');
+  // "All members" or one teammate — everyone can look at anyone's deals
+  const [member, setMemberState] = React.useState(params.get('member') || '');
+  const [people, setPeople] = React.useState<{ id: string; name: string }[]>([]);
+  React.useEffect(() => {
+    dealDeskApi.people().then((r) => setPeople(r.people.map((p) => ({ id: p.id, name: p.name })))).catch(() => setPeople([]));
+  }, []);
+  const setMember = (v: string) => {
+    setMemberState(v);
+    const sp = new URLSearchParams(params.toString());
+    if (v) sp.set('member', v);
+    else sp.delete('member');
+    router.replace(`/crm/deal-desk${sp.toString() ? `?${sp}` : ''}`, { scroll: false });
+  };
   const connected = useSocketConnected();
   const searchRef = React.useRef<HTMLInputElement>(null);
 
@@ -74,7 +87,7 @@ export function QueueView() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const { deals, total, loading, error, reload, flash, boot } = useDeals({ scope, q, source, stock });
+  const { deals, total, loading, error, reload, flash, boot } = useDeals({ scope, q, source, stock, member });
   const [prefs, updatePrefs] = useBoardPrefs();
   const roles = boot?.roles;
   const sla = boot?.settings.sla;
@@ -102,12 +115,15 @@ export function QueueView() {
         { value: 'mine', label: 'My deals' },
         { value: 'drafts', label: 'Drafts' },
         { value: 'closed', label: 'Closed' },
+        { value: 'dead', label: 'Dead deals' },
       ]
     : [
         { value: 'mine', label: 'My deals' },
         { value: 'needs_me', label: 'Needs me' },
+        { value: 'open', label: 'All open' },
         { value: 'drafts', label: 'Drafts' },
         { value: 'closed', label: 'Closed' },
+        { value: 'dead', label: 'Dead deals' },
       ];
 
   const boardable = scope === 'open' || scope === 'needs_me' || scope === 'mine';
@@ -232,6 +248,20 @@ export function QueueView() {
                   <option value="crm">CRM</option>
                 </select>
 
+                <select
+                  value={member}
+                  onChange={(e) => setMember(e.target.value)}
+                  aria-label="Team member"
+                  title="Show the deals one team member is on"
+                  className={cn('h-9 min-w-0 max-w-[12rem] flex-1 rounded-xl border bg-background/50 px-2.5 text-sm outline-none sm:flex-none', member ? 'border-primary/50 text-foreground ring-2 ring-primary/15' : 'border-black/[0.07] dark:border-white/[0.08]')}
+                >
+                  <option value="">All members</option>
+                  {boot?.actor && <option value={boot.actor.id}>Me ({boot.actor.name})</option>}
+                  {people.filter((p) => p.id !== boot?.actor.id).map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+
                 <div className="flex shrink-0 items-center gap-1 rounded-xl border border-black/[0.07] bg-background/40 p-0.5 dark:border-white/[0.08]" title="Stock number starts with">
                   <span className="hidden pl-2 pr-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground xl:inline">Stock</span>
                   {[
@@ -285,8 +315,8 @@ export function QueueView() {
               <div className={glass}>
                 <EmptyState
                   icon={<Inbox className="size-5" />}
-                  title={q ? `No deals match “${q}”` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
-                  body={q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
+                  title={q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
+                  body={q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
                   action={
                     <Link href="/crm/deal-desk/new">
                       <Button icon={<Plus className="size-4" />}>New deal</Button>
@@ -294,6 +324,8 @@ export function QueueView() {
                   }
                 />
               </div>
+            ) : scope === 'dead' ? (
+              <DeadList deals={deals} onRestored={() => reload()} />
             ) : showBoard ? (
               <ManagerCtx.Provider value={!!roles?.isManager}><Board deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} update={updatePrefs} /></ManagerCtx.Provider>
             ) : (
@@ -685,7 +717,7 @@ function MiniSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boo
 
 /* ───────────────────────── board ───────────────────────── */
 
-const CORE_COLUMNS: DealStage[] = ['submitted', 'picked_up', 'structured', 'ready_for_fi', 'in_fi'];
+const CORE_COLUMNS: DealStage[] = ['submitted', 'picked_up', 'structured', 'ready_for_fi', 'working', 'in_fi'];
 
 const STAGE_HELP: Partial<Record<DealStage, string>> = {
   submitted: 'Pick these up — oldest waits longest',
@@ -695,6 +727,7 @@ const STAGE_HELP: Partial<Record<DealStage, string>> = {
   structured: 'Choose a lender, then approve',
   ready_for_fi: 'Waiting for a Finance Manager',
   offered: '5-minute offer to a Finance Manager',
+  working: 'FM has it — collecting the deposit',
   in_fi: 'With a Finance Manager now',
 };
 
@@ -715,6 +748,8 @@ function nextStep(d: DealSummary, meId?: string): string {
       return 'Ready to claim';
     case 'offered':
       return d.offer?.fmId === meId ? 'Offered to you — accept?' : `Offered to ${d.offer?.fmName?.split(' ')[0] || 'FM'}`;
+    case 'working':
+      return d.financeManager?.id === meId ? 'Take the deposit, then start F&I' : `Deposit with ${d.financeManager?.name?.split(' ')[0] || 'FM'}`;
     case 'in_fi':
       return `In F&I with ${d.financeManager?.name?.split(' ')[0] || 'FM'}`;
     default:
@@ -964,9 +999,9 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
     deal.stage === 'submitted' && isReviewer
       ? { label: 'Pick up', icon: <Hand className="size-3.5" />, run: () => dealDeskApi.pickup(deal.id), ok: `You picked up #${deal.dealNumber}`, go: true }
       : offeredToMe
-        ? { label: 'Accept', icon: <Check className="size-3.5" />, run: () => dealDeskApi.acceptOffer(deal.id), ok: `Deal #${deal.dealNumber} is yours`, go: true }
+        ? { label: 'Accept', icon: <Check className="size-3.5" />, run: () => dealDeskApi.acceptOffer(deal.id), ok: `Deal #${deal.dealNumber} is yours — in Working / Deposit`, go: true }
         : deal.stage === 'ready_for_fi' && isFm
-          ? { label: 'Claim', icon: <Hand className="size-3.5" />, run: () => dealDeskApi.claim(deal.id), ok: `Deal #${deal.dealNumber} is yours`, go: true }
+          ? { label: 'Claim', icon: <Hand className="size-3.5" />, run: () => dealDeskApi.claim(deal.id), ok: `Deal #${deal.dealNumber} is yours — in Working / Deposit`, go: true }
           : null;
   const doQuick = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -1102,6 +1137,63 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
 }
 
 /* ───────────────────────── list ───────────────────────── */
+
+/** The Dead deals tab: why each one died, who called it, and a Restore button. */
+function DeadList({ deals, onRestored }: { deals: DealSummary[]; onRestored: () => void }) {
+  return (
+    <ul className="grid gap-2.5 lg:grid-cols-2">
+      {deals.map((d) => <DeadRow key={d.id} d={d} onRestored={onRestored} />)}
+    </ul>
+  );
+}
+
+function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) {
+  const [confirm, setConfirm] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  React.useEffect(() => {
+    if (!confirm) return;
+    const t = setTimeout(() => setConfirm(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirm]);
+  const restore = async () => {
+    if (!confirm) return setConfirm(true);
+    setBusy(true);
+    try {
+      await dealDeskApi.restoreDead(d.id);
+      toast({ title: `Deal #${d.dealNumber} restored`, body: `Back in ${STAGE_META[d.stage]?.label || d.stage}.`, tone: 'success' }, 4000);
+      onRestored();
+    } catch (e: any) {
+      toast({ title: 'Couldn’t restore the deal', body: e.message, tone: 'error' });
+      setBusy(false);
+    }
+  };
+  return (
+    <li className={cn(glass, 'flex flex-col gap-3 p-4')}>
+      <div className="flex items-start justify-between gap-3">
+        <Link href={`/crm/deal-desk/${d.id}`} className="min-w-0 hover:underline">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-xs text-muted-foreground">#{d.dealNumber}</span>
+            <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">Dead</span>
+            <span className="text-[11px] text-muted-foreground">was {STAGE_META[d.stage]?.label || d.stage}</span>
+          </div>
+          <div className="mt-1 truncate font-semibold">{d.customerName || 'Unnamed customer'}</div>
+          <div className="truncate text-sm text-muted-foreground">{d.vehicleLabel || 'No vehicle yet'}{d.salesperson?.name ? ` · ${d.salesperson.name}` : ''}</div>
+        </Link>
+        <Button size="sm" variant={confirm ? 'primary' : 'outline'} loading={busy} onClick={restore}>
+          {confirm ? 'Restore?' : 'Restore'}
+        </Button>
+      </div>
+      {d.dead && (
+        <div className="rounded-xl bg-foreground/[0.04] px-3 py-2 text-sm">
+          <div className="whitespace-pre-wrap break-words">{d.dead.reason}</div>
+          <div className="mt-1 text-[11px] text-muted-foreground">
+            {d.dead.by?.name || 'Someone'} · {new Date(d.dead.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
 
 function DealList({ deals, sla, flash, meId, isReviewer, isFm, prefs }: { deals: DealSummary[]; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs: BoardPrefs }) {
   return (

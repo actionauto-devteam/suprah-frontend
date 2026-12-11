@@ -1,4 +1,4 @@
-import type { DealClosedAs, DealStage, DeclineReason } from './types';
+import type { DealStage } from './types';
 
 export const STAGE_ORDER: DealStage[] = [
   'draft',
@@ -9,13 +9,14 @@ export const STAGE_ORDER: DealStage[] = [
   'structured',
   'ready_for_fi',
   'offered',
+  'working',
   'in_fi',
   'signed',
   'funded',
   'cancelled',
 ];
 
-export const OPEN_STAGES: DealStage[] = ['submitted', 'picked_up', 'processing', 'needs_info', 'structured', 'ready_for_fi', 'offered', 'in_fi'];
+export const OPEN_STAGES: DealStage[] = ['submitted', 'picked_up', 'processing', 'needs_info', 'structured', 'ready_for_fi', 'offered', 'working', 'in_fi'];
 export const CLOSED_STAGES: DealStage[] = ['signed', 'funded', 'cancelled'];
 
 /** Main path shown in the progress stepper. */
@@ -24,6 +25,7 @@ export const STEPPER: { stage: DealStage; label: string }[] = [
   { stage: 'picked_up', label: 'Review' },
   { stage: 'structured', label: 'Structured' },
   { stage: 'ready_for_fi', label: 'Ready for F&I' },
+  { stage: 'working', label: 'Working / Deposit' },
   { stage: 'in_fi', label: 'In F&I' },
   { stage: 'signed', label: 'Signed' },
   { stage: 'funded', label: 'Funded' },
@@ -36,6 +38,7 @@ export const STAGE_META: Record<DealStage, { label: string; short: string; tone:
   processing: { label: 'AI processing', short: 'AI', tone: 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-500/25', dot: 'bg-violet-500' },
   needs_info: { label: 'Needs info', short: 'Needs info', tone: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30', dot: 'bg-amber-500' },
   structured: { label: 'Structured', short: 'Structured', tone: 'bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25', dot: 'bg-teal-500' },
+  working: { label: 'Working / Deposit', short: 'Working', tone: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-500/30', dot: 'bg-cyan-500' },
   ready_for_fi: { label: 'Ready for F&I', short: 'Ready F&I', tone: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30', dot: 'bg-emerald-500' },
   offered: { label: 'Offered to FM', short: 'Offered', tone: 'bg-orange-500/10 text-orange-700 dark:text-orange-300 border-orange-500/30', dot: 'bg-orange-500' },
   in_fi: { label: 'In F&I', short: 'In F&I', tone: 'bg-green-600/10 text-green-700 dark:text-green-300 border-green-600/30', dot: 'bg-green-600' },
@@ -43,19 +46,6 @@ export const STAGE_META: Record<DealStage, { label: string; short: string; tone:
   funded: { label: 'Funded', short: 'Funded', tone: 'bg-emerald-700/15 text-emerald-900 dark:text-emerald-100 border-emerald-700/30', dot: 'bg-emerald-700' },
   cancelled: { label: 'Cancelled', short: 'Cancelled', tone: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25', dot: 'bg-rose-500' },
 };
-
-export const DECLINE_REASON_OPTIONS: { value: DeclineReason; label: string }[] = [
-  { value: 'credit', label: 'Credit didn’t verify' },
-  { value: 'income', label: 'Income didn’t verify' },
-  { value: 'customer', label: 'Customer backed out' },
-  { value: 'other', label: 'Other' },
-];
-
-export function stageLabelFor(stage: DealStage, closedAs?: DealClosedAs | null): string {
-  if (stage === 'cancelled' && closedAs === 'declined') return 'Declined';
-  if (stage === 'funded' && closedAs === 'sold') return 'Sold';
-  return STAGE_META[stage].label;
-}
 
 export const DOC_LABELS: Record<string, string> = {
   four_square: 'Four Square',

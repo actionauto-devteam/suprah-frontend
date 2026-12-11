@@ -25,6 +25,8 @@ export interface DealPayload {
   tradeIn?: Record<string, unknown>;
   fourSquare?: Record<string, unknown>;
   creditApp?: Record<string, unknown>;
+  /** Working / Deposit: amount, method, note; received:true records who/when */
+  deposit?: { amount?: number | ''; method?: string; note?: string; received?: boolean };
   salespersonId?: string;
 }
 
@@ -45,7 +47,7 @@ const qs = (o: Record<string, unknown>) => {
 export const dealDeskApi = {
   bootstrap: () => request<Bootstrap>('/me'),
 
-  listDeals: (params: { scope?: DealScope; stage?: string; source?: string; stock?: string; q?: string; limit?: number; page?: number }, signal?: AbortSignal) =>
+  listDeals: (params: { scope?: DealScope; stage?: string; source?: string; stock?: string; member?: string; q?: string; limit?: number; page?: number }, signal?: AbortSignal) =>
     request<{ deals: DealSummary[]; total: number; page: number; limit: number }>(`/deals${qs(params)}`, { signal }),
   getDeal: (id: string) => request<DealBundle>(`/deals/${id}`),
   createDeal: (body: DealPayload) => request<{ deal: DealDetail }>('/deals', { body }),
@@ -68,6 +70,12 @@ export const dealDeskApi = {
     request<{ deal: DealDetail }>(`/deals/${id}/stage`, { body: { to, reason } }),
   decline: (id: string, reason: DeclineReason, note?: string) => request<{ deal: DealDetail }>(`/deals/${id}/decline`, { body: { reason, note } }),
   markSold: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/sold`, { body: {} }),
+  /** Working / Deposit → In F&I. */
+  startFi: (id: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/start-fi`, { body: {} }),
+  /** Archive the deal as Dead — a reason is required. */
+  markDead: (id: string, reason: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/dead`, { body: { reason } }),
+  /** Bring a Dead deal back to the stage it was in. */
+  restoreDead: (id: string, note?: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/restore`, { body: { note } }),
   /** Admin: a deal marked funded by mistake goes back to Signed. */
   undoFunded: (id: string, reason: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/undo-funded`, { body: { reason } }),
   revealSsn: (id: string) => request<{ ssn: string }>(`/deals/${id}/reveal-ssn`, { body: {} }),

@@ -15,6 +15,7 @@ import {
   ShieldAlert, Sparkles, AlertTriangle, Info, CircleAlert, Eye, Lock, User, Users, Car, ClipboardList,
   FileStack, History, MessagesSquare, BarChart3, Repeat, CheckCircle2, Loader2, FileDown, MoreHorizontal, UserPlus,
   ChevronDown, Landmark, Search, StepBack, Star, Tag, Wallet, CalendarClock, LayoutGrid, ArrowRight, Trash2, Truck,
+  Archive, ArchiveRestore, ScrollText, PiggyBank,
 } from 'lucide-react';
 import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, Skeleton, ErrorBanner, Checkbox, LiveDot, Menu, Input, Segmented } from './ui';
 import { Linkify } from './Linkify';
@@ -24,10 +25,10 @@ import { ThreadPanel } from './ThreadPanel';
 import { useDeal, useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { STEPPER, STAGE_META, money, duration, shortTime, cn } from '@/lib/deal-desk/format';
-import type { DealDetail, DealPermissions, DealStage, LenderMatch, Person } from '@/lib/deal-desk/types';
+import type { DealDetail, DealEvent, DealPermissions, DealStage, LenderMatch, Person } from '@/lib/deal-desk/types';
 
-type Tab = 'overview' | 'numbers' | 'documents' | 'timeline' | 'thread';
-type ModalKind = null | 'info' | 'cancel' | 'delete' | 'undoFunded' | 'release' | 'approve' | 'ssn' | 'assign' | 'back';
+type Tab = 'overview' | 'numbers' | 'documents' | 'timeline' | 'log' | 'thread';
+type ModalKind = null | 'info' | 'cancel' | 'delete' | 'undoFunded' | 'dead' | 'deposit' | 'release' | 'approve' | 'ssn' | 'assign' | 'back';
 type AssignRole = 'fm' | 'reviewer' | 'salesperson';
 
 const STAGE_NAME: Record<string, string> = {
@@ -94,6 +95,7 @@ export function DealWorkspace({ id }: { id: string }) {
               { value: 'numbers', label: deal.fourSquare?.purchaseType === 'cash' ? 'Numbers' : 'Numbers & lenders', icon: <BarChart3 className="size-4" />, badge: deal.lenderMatches.filter((m) => m.fit !== 'fail').length || undefined },
               { value: 'documents', label: 'Documents', icon: <FileStack className="size-4" />, badge: deal.documents.length },
               { value: 'timeline', label: 'Timeline', icon: <History className="size-4" /> },
+              { value: 'log', label: 'Log', icon: <ScrollText className="size-4" />, badge: events.filter((e) => e.action === 'edited').length || undefined },
               { value: 'thread', label: 'Thread', icon: <MessagesSquare className="size-4" />, hideOn: 'lg', badge: messages.filter((m) => m.kind === 'user').length },
             ]}
             className="mb-4"
@@ -106,6 +108,7 @@ export function DealWorkspace({ id }: { id: string }) {
             </Card>
           )}
           {tab === 'timeline' && <Timeline deal={deal} events={events} sla={sla} />}
+          {tab === 'log' && <ChangeLog events={events} />}
           {tab === 'thread' && (
             <Card className="h-[70dvh] overflow-hidden lg:hidden">
               <ThreadPanel dealId={deal.id} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} className="h-full" />
@@ -127,7 +130,8 @@ export function DealWorkspace({ id }: { id: string }) {
 
 function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, number>; perms: DealPermissions }) {
   const reached = new Set(deal.stageHistory.map((h) => h.stage));
-  const map: Record<string, number> = { submitted: 0, picked_up: 1, processing: 1, needs_info: 1, structured: 2, ready_for_fi: 3, offered: 3, in_fi: 4, signed: 5, funded: 6 };
+  // position of each stage on the progress bar (follows STEPPER in format.ts)
+  const map: Record<string, number> = { submitted: 0, picked_up: 1, processing: 1, needs_info: 1, structured: 2, ready_for_fi: 3, offered: 3, working: 4, in_fi: 5, signed: 6, funded: 7 };
   const currentIdx = deal.stage === 'draft' ? -1 : deal.stage === 'cancelled' ? Math.max(...deal.stageHistory.map((h) => map[h.stage] ?? -1)) : map[deal.stage] ?? -1;
   const [pdfBusy, setPdfBusy] = React.useState(false);
   const pdf = async () => {
@@ -153,8 +157,9 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm font-semibold text-muted-foreground">#{deal.dealNumber}</span>
             <SourceBadge source={deal.source} />
+            {deal.dead && <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><Archive className="size-3" />Dead</span>}
             <StageBadge stage={deal.stage} />
-            {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : !['signed', 'funded', 'cancelled', 'draft'].includes(deal.stage) && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} showTarget />}
+            {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : !deal.dead && !['signed', 'funded', 'cancelled', 'draft'].includes(deal.stage) && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} showTarget />}
             {deal.escalated && <Pill className="border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"><ShieldAlert className="size-3" />Escalated</Pill>}
             {deal.depositRequested && <Pill className="border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"><BadgeDollarSign className="size-3" />Wants deposit</Pill>}
             {deal.fourSquare?.purchaseType === 'cash' && <Pill className="border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"><Wallet className="size-3" />Cash deal</Pill>}
@@ -251,7 +256,20 @@ function NextStep({
   let body: React.ReactNode = null;
   const main: Act[] = [];
 
-  switch (deal.stage) {
+  if (deal.dead) {
+    tone = 'rose';
+    icon = <Archive className="size-5" />;
+    title = 'Dead deal';
+    body = (
+      <>
+        <span className="whitespace-pre-wrap">{deal.dead.reason}</span>
+        <span className="block text-xs opacity-80">
+          Marked dead by {deal.dead.by?.name || 'someone'} on {new Date(deal.dead.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. Restoring puts it back in {STAGE_META[deal.stage]?.label || deal.stage}.
+        </span>
+      </>
+    );
+    if (perms.restoreDead) main.push({ key: 'restore', label: 'Restore deal', icon: <ArchiveRestore className="size-4" />, run: () => dealDeskApi.restoreDead(deal.id), ok: `Restored to ${STAGE_META[deal.stage]?.label || deal.stage}` });
+  } else switch (deal.stage) {
     case 'draft':
       title = 'Finish the deal sheet and submit it';
       body = 'Once it’s submitted the online sales team picks it up and prices it with every lender.';
@@ -320,6 +338,24 @@ function NextStep({
         });
       break;
     }
+    case 'working': {
+      // a Finance Manager has the deal and is collecting the deposit before F&I
+      tone = 'primary';
+      icon = <PiggyBank className="size-5" />;
+      const dep = deal.deposit;
+      const got = !!dep?.receivedAt;
+      const mineFi = deal.financeManager?.id === meId;
+      const fm = deal.financeManager?.name || 'the Finance Manager';
+      title = got
+        ? mineFi ? 'Deposit received — start F&I' : `Deposit received — ${fm} can start F&I`
+        : mineFi ? (dep?.amount ? 'Collect the deposit' : 'Working the deal — take the deposit') : `With ${fm} — collecting the deposit`;
+      body = dep?.amount
+        ? `${money(dep.amount)} deposit${dep.method ? ` by ${DEPOSIT_METHOD[dep.method] || dep.method}` : ''}${got ? ` · received${dep.receivedBy?.name ? ` by ${dep.receivedBy.name}` : ''}` : ' · not received yet'}.${dep.note ? ` ${dep.note}` : ''}`
+        : mineFi ? 'Work the deal with the customer and record the deposit. Start F&I when it’s in.' : 'No deposit recorded yet.';
+      if (perms.edit) main.push({ key: 'deposit', label: dep?.amount ? 'Update deposit' : 'Record deposit', icon: <Wallet className="size-4" />, variant: got ? 'outline' : 'primary', onClick: () => openModal('deposit') });
+      if (perms.startFi) main.push({ key: 'startFi', label: 'Start F&I', icon: <ArrowRight className="size-4" />, variant: got ? 'success' : 'outline', run: () => dealDeskApi.startFi(deal.id), ok: 'In F&I' });
+      break;
+    }
     case 'ready_for_fi':
       tone = 'emerald';
       icon = manual ? <Hand className="size-5" /> : <Loader2 className="size-5 animate-spin" />;
@@ -329,7 +365,7 @@ function NextStep({
           ? 'Claim it to take it into F&I, or assign it to whoever already has the customer.'
           : 'A Finance Manager will claim it. If someone already has the customer, assign it to them.'
         : 'It’s offered automatically to the next available FM. If someone already has the customer, assign it to them directly.';
-      if (perms.claim) main.push({ key: 'claim', label: 'Claim deal', icon: <Hand className="size-4" />, variant: 'success', run: () => dealDeskApi.claim(deal.id), ok: 'Deal claimed — it’s yours' });
+      if (perms.claim) main.push({ key: 'claim', label: 'Claim deal', icon: <Hand className="size-4" />, variant: 'success', run: () => dealDeskApi.claim(deal.id), ok: 'Deal claimed — it’s in Working / Deposit' });
       if (perms.assignFm) main.push({ key: 'assign', label: 'Assign FM…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('fm') });
       break;
     case 'offered':
@@ -338,12 +374,12 @@ function NextStep({
       if (perms.acceptOffer) {
         title = 'This deal is offered to you';
         body = 'Accept to take it into F&I, or pass and it goes to the next Finance Manager.';
-        main.push({ key: 'accept', label: 'Accept deal', icon: <Check className="size-4" />, variant: 'success', run: () => dealDeskApi.acceptOffer(deal.id), ok: 'Deal accepted — it’s yours' });
+        main.push({ key: 'accept', label: 'Accept deal', icon: <Check className="size-4" />, variant: 'success', run: () => dealDeskApi.acceptOffer(deal.id), ok: 'Deal accepted — it’s in Working / Deposit' });
         main.push({ key: 'decline', label: 'Pass', icon: <X className="size-4" />, variant: 'outline', run: () => dealDeskApi.declineOffer(deal.id), ok: 'Passed to the next Finance Manager' });
       } else {
         title = `Offered to ${deal.offer?.fmId === meId ? 'you' : deal.offer?.fmName || 'a Finance Manager'}`;
         body = `Round ${deal.offer?.round || 1}${deal.rotations ? ` · ${deal.rotations} passed so far` : ''}. Already with someone? Assign it to them.`;
-        if (perms.claim) main.push({ key: 'claim', label: 'Claim instead', icon: <Hand className="size-4" />, variant: 'outline', run: () => dealDeskApi.claim(deal.id), ok: 'Deal claimed — it’s yours' });
+        if (perms.claim) main.push({ key: 'claim', label: 'Claim instead', icon: <Hand className="size-4" />, variant: 'outline', run: () => dealDeskApi.claim(deal.id), ok: 'Deal claimed — it’s in Working / Deposit' });
         if (perms.assignFm) main.push({ key: 'assign', label: 'Assign FM…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('fm') });
       }
       break;
@@ -402,6 +438,8 @@ function NextStep({
   if (perms.returnToQueue) more.push({ label: 'Put back in queue', icon: <Undo2 />, onClick: () => run({ key: 'return', label: '', icon: null, run: () => dealDeskApi.returnToQueue(deal.id), ok: 'Back in the queue' }) });
   if (perms.release) more.push({ label: 'Release to F&I queue', icon: <LogOut />, onClick: () => openModal('release') });
   if (perms.revealSsn) more.push({ label: 'View SSN', icon: <Eye />, hint: 'Logged', onClick: () => openModal('ssn') });
+  if (perms.markDead) more.push('divider', { label: 'Dead Deal', icon: <Archive />, tone: 'danger', hint: 'Archive it with a reason — can be restored', onClick: () => openModal('dead') });
+  if (perms.restoreDead) more.push('divider', { label: 'Restore deal', icon: <ArchiveRestore />, hint: `Back to ${STAGE_META[deal.stage]?.label || deal.stage}`, onClick: () => run({ key: 'restore', label: 'Restore', icon: null, run: () => dealDeskApi.restoreDead(deal.id), ok: 'Deal restored' }) });
   if (perms.undoFunded) more.push('divider', { label: 'Undo Funded (admin)', icon: <Undo2 />, tone: 'danger', hint: 'Back to Signed — for a mistake', onClick: () => openModal('undoFunded') });
   if (perms.deleteDraft) more.push('divider', { label: 'Delete draft', icon: <Trash2 />, tone: 'danger', hint: 'Removes it and its documents', onClick: () => openModal('delete') });
   else if (perms.cancel) more.push('divider', { label: 'Cancel deal', icon: <Ban />, tone: 'danger', onClick: () => openModal('cancel') });
@@ -517,6 +555,24 @@ function DealModals({
       <Modal open={modal === 'cancel'} onClose={close} title={`Cancel deal #${deal.dealNumber}?`} description="This closes the deal for everyone. It stays in history." footer={<><Button variant="outline" onClick={close}>Keep deal</Button><Button variant="danger" loading={busy === 'cancel'} disabled={note.trim().length < 3} onClick={() => run('cancel', () => dealDeskApi.changeStage(deal.id, 'cancelled', note.trim()), 'Deal cancelled')}>Cancel deal</Button></>}>
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason (e.g. customer bought elsewhere)" rows={3} autoFocus />
       </Modal>
+
+      <Modal
+        open={modal === 'dead'}
+        onClose={close}
+        size="sm"
+        title="Why are you marking this deal dead?"
+        description={`Deal #${deal.dealNumber} moves to the Dead deals tab. Anyone can restore it later, and your reason is saved in its log.`}
+        footer={<><Button variant="outline" onClick={close}>Keep it</Button><Button variant="danger" icon={<Archive className="size-4" />} loading={busy === 'dead'} disabled={note.trim().length < 3} onClick={() => run('dead', () => dealDeskApi.markDead(deal.id, note.trim()), 'Marked Dead')}>Mark as dead</Button></>}
+      >
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {['Customer bought elsewhere', 'Couldn’t get approved', 'Customer stopped responding', 'Changed their mind', 'Duplicate deal', 'Vehicle sold to someone else'].map((r) => (
+            <button key={r} type="button" onClick={() => setNote(r)} className={cn('rounded-full border px-2.5 py-1 text-xs', note === r ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:border-primary/40 hover:bg-primary/5')}>{r}</button>
+          ))}
+        </div>
+        <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Explain why this deal is dead…" rows={3} autoFocus aria-label="Reason" />
+      </Modal>
+
+      <DepositModal open={modal === 'deposit'} deal={deal} onClose={close} onDeal={onDeal} />
 
       <Modal
         open={modal === 'undoFunded'}
@@ -1076,8 +1132,127 @@ function Mini({ k, v }: { k: string; v: string }) {
 
 /* ───────────────────────── timeline ───────────────────────── */
 
+const DEPOSIT_METHOD: Record<string, string> = { cash: 'cash', personal_check: 'personal check', cashiers_check: 'cashier’s check', card: 'card', ach: 'bank transfer', other: 'other' };
+
+function DepositModal({ open, deal, onClose, onDeal }: { open: boolean; deal: DealDetail; onClose: () => void; onDeal: (d?: DealDetail) => void }) {
+  const [amount, setAmount] = React.useState('');
+  const [method, setMethod] = React.useState<string>('');
+  const [received, setReceived] = React.useState(false);
+  const [note, setNote] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  React.useEffect(() => {
+    if (!open) return;
+    setAmount(deal.deposit?.amount != null ? String(deal.deposit.amount) : '');
+    setMethod(deal.deposit?.method || '');
+    setReceived(!!deal.deposit?.receivedAt);
+    setNote(deal.deposit?.note || '');
+  }, [open, deal.deposit]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const wasReceived = !!deal.deposit?.receivedAt;
+      const res = await dealDeskApi.updateDeal(deal.id, {
+        deposit: {
+          amount: amount ? Number(amount) : '',
+          method: method || undefined,
+          note,
+          ...(received !== wasReceived ? { received } : {}),
+        },
+      });
+      onDeal(res.deal);
+      toast({ title: received && !wasReceived ? 'Deposit marked received' : 'Deposit saved', tone: 'success' }, 3000);
+      onClose();
+    } catch (e: any) {
+      toast({ title: 'Couldn’t save the deposit', body: e.message, tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open={open} onClose={onClose} size="sm" title="Deposit" description="Amount, how they paid, and whether it’s in. Every change shows in the deal’s log." footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={save} icon={<Wallet className="size-4" />}>Save deposit</Button></>}>
+      <div className="space-y-4">
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-medium">Amount</span>
+          <Input prefix="$" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="1000" autoFocus />
+        </label>
+        <div>
+          <span className="mb-1.5 block text-sm font-medium">Paid by</span>
+          <div className="flex flex-wrap gap-1.5">
+            {Object.entries(DEPOSIT_METHOD).map(([v, l]) => (
+              <button key={v} type="button" onClick={() => setMethod(method === v ? '' : v)} aria-pressed={method === v} className={cn('rounded-full border px-3 py-1.5 text-xs font-medium capitalize', method === v ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:border-primary/40')}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <Checkbox checked={received} onChange={setReceived} label={<b>Deposit received</b>} />
+        <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Note (optional) — receipt #, who took it…" aria-label="Note" />
+      </div>
+    </Modal>
+  );
+}
+
+/** Every change anyone made to the deal: who, when, and what changed (before → after). */
+function ChangeLog({ events }: { events: DealEvent[] }) {
+  const [only, setOnly] = React.useState<'all' | 'edits'>('all');
+  const shown = only === 'edits' ? events.filter((e) => e.action === 'edited') : events;
+  return (
+    <Card>
+      <CardHeader
+        title="Log"
+        kicker={`${shown.length} ${only === 'edits' ? 'edits' : 'entries'}`}
+        actions={<Segmented size="sm" value={only} onChange={setOnly} options={[{ value: 'all', label: 'Everything' }, { value: 'edits', label: 'Edits only' }]} />}
+      />
+      {shown.length ? (
+        <ol className="max-h-[640px] divide-y divide-border/50 overflow-y-auto">
+          {shown.map((e) => {
+            const changes = (e.meta?.changes as { label: string; from: string | null; to: string | null }[] | undefined) || [];
+            const fieldsOnly = !changes.length && Array.isArray(e.meta?.fields) ? (e.meta!.fields as string[]) : [];
+            return (
+              <li key={e.id} className="px-4 py-3 sm:px-5">
+                <div className="flex items-center gap-2.5 text-sm">
+                  <Avatar name={e.actorName} size="xs" />
+                  <span className="min-w-0 flex-1">
+                    <b className="font-medium">{e.actorName || 'System'}</b>
+                    <span className="text-muted-foreground"> · {EVENT_LABEL[e.action] || e.action.replace(/_/g, ' ')}</span>
+                    {(e.action === 'marked_dead' || e.action === 'funded_undone') && e.meta?.reason ? <span className="text-muted-foreground"> · {String(e.meta.reason)}</span> : null}
+                    {e.from && e.to ? <span className="text-muted-foreground"> · {STAGE_META[e.from as DealStage]?.label || e.from} → {STAGE_META[e.to as DealStage]?.label || e.to}</span> : null}
+                  </span>
+                  <time dateTime={e.createdAt} className="shrink-0 font-mono text-[11px] text-muted-foreground" title={new Date(e.createdAt).toLocaleString()}>
+                    {new Date(e.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                  </time>
+                </div>
+                {changes.length > 0 && (
+                  <ul className="mt-2 grid gap-1 pl-8 text-xs">
+                    {changes.map((c, i) => (
+                      <li key={i} className="grid grid-cols-[minmax(0,11rem)_1fr] gap-2 sm:grid-cols-[minmax(0,14rem)_1fr]">
+                        <span className="truncate text-muted-foreground" title={c.label}>{c.label}</span>
+                        <span className="min-w-0 break-words">
+                          <span className="text-muted-foreground line-through decoration-muted-foreground/40">{c.from ?? 'empty'}</span>
+                          <span className="px-1.5 text-muted-foreground">→</span>
+                          <b className="font-medium">{c.to ?? 'empty'}</b>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {fieldsOnly.length > 0 && <div className="mt-1.5 pl-8 text-xs text-muted-foreground">Changed: {fieldsOnly.join(', ')}</div>}
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <p className="px-5 py-8 text-center text-sm text-muted-foreground">No edits yet.</p>
+      )}
+    </Card>
+  );
+}
+
 const EVENT_LABEL: Record<string, string> = {
   created: 'Deal created',
+  fi_started: 'Started F&I',
+  marked_dead: 'Marked Dead',
+  restored: 'Restored',
+  funded_undone: 'Undid Funded',
+  analysis_timed_out: 'Deal Builder timed out',
   edited: 'Deal edited',
   submitted: 'Submitted',
   resubmitted: 'Resubmitted',
