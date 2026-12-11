@@ -5,6 +5,12 @@ import Module from 'node:module';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
+const captionsFile = fileURLToPath(new URL('../src/lib/meet-captions.ts', import.meta.url));
+const captionsModule = new Module(captionsFile);
+captionsModule._compile(ts.transpileModule(fs.readFileSync(captionsFile, 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, captionsFile);
+
 const filename = fileURLToPath(new URL('../src/hooks/useSuprahMeet.ts', import.meta.url));
 const compiled = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -17,6 +23,9 @@ function createMeeting() {
   const calls = [];
   const requests = [];
   const observers = [];
+  const dataSent = [];
+  const dataHandlers = [];
+  let transcriptHandler = null;
   let presence;
   const react = {
     useState(initial) {
@@ -34,7 +43,12 @@ function createMeeting() {
   };
   const audio = new Proxy({
     allowUnmute: true,
-    transcriptionController: { subscribeToTranscriptEvent() {}, unsubscribeFromTranscriptEvent() {} },
+    transcriptionController: {
+      subscribeToTranscriptEvent(handler) { transcriptHandler = handler; },
+      unsubscribeFromTranscriptEvent() { transcriptHandler = null; },
+    },
+    realtimeSubscribeToReceiveDataMessage(topic, handler) { dataHandlers.push({ topic, handler }); },
+    realtimeSendDataMessage(topic, data, lifetime) { dataSent.push({ topic, data, lifetime }); },
     realtimeMuteLocalAudio() { calls.push('mute'); muted = true; },
     realtimeUnmuteLocalAudio() { calls.push('unmute'); if (audio.allowUnmute) muted = false; return audio.allowUnmute; },
     realtimeIsLocalAudioMuted: () => muted,
@@ -74,13 +88,17 @@ function createMeeting() {
     if (name === 'amazon-chime-sdk-js') return sdk;
     if (name === '@/lib/api-client') return { apiClient: api };
     if (name === '@/lib/meet-sounds') return { meetSounds: new Proxy({}, { get: () => () => {} }) };
-    if (name === '@/lib/meet-captions') return { updateCaptionLines: (lines) => lines };
+    if (name === '@/lib/meet-captions') return captionsModule.exports;
     if (name === '@/lib/meet-recent') return { rememberRecentMeet: () => {}, forgetRecentMeet: () => {} };
     throw new Error(`Unexpected import ${name}`);
   };
   loaded._compile(compiled, filename);
   const render = () => { cursor = 0; return loaded.exports.useSuprahMeet(); };
-  return { render, calls, requests, api, audio, observers, getPresence: () => presence, presence: (...args) => presence(...args) };
+  return {
+    render, calls, requests, api, audio, observers, dataSent, dataHandlers,
+    transcript: (event) => transcriptHandler?.(event),
+    getPresence: () => presence, presence: (...args) => presence(...args),
+  };
 }
 
 test('a completed host session resets before the next meeting without carrying its summary, chat or controls', async () => {
@@ -380,4 +398,71 @@ test('a delayed expiry response from the previous room cannot end a new session'
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(meeting.render().phase, 'in');
   assert.equal(meeting.render().endedReason, null);
+});
+
+const captionMessages = (meeting) => meeting.dataSent
+  .filter((entry) => entry.topic === 'suprah-meet')
+  .map((entry) => JSON.parse(entry.data));
+
+const deliverCaption = (meeting, senderAttendeeId, payload) => {
+  const handler = meeting.dataHandlers.filter((entry) => entry.topic === 'suprah-meet').at(-1).handler;
+  handler({ text: () => JSON.stringify(payload), senderAttendeeId, timestampMs: Date.now() });
+};
+
+test('turning captions on asks the room to share speech and turning them off stops that request', async () => {
+  const meeting = createMeeting();
+  await meeting.render().join('MEET-1234');
+  meeting.render().toggleCaptions();
+  await Promise.resolve();
+  assert.equal(meeting.render().captionsVisible, true);
+  assert.equal(captionMessages(meeting).some((payload) => payload.t === 'caption-want' && payload.on === true), true);
+  meeting.render().toggleCaptions();
+  assert.equal(meeting.render().captionsVisible, false);
+  assert.equal(captionMessages(meeting).filter((payload) => payload.t === 'caption-want').at(-1).on, false);
+  assert.equal(meeting.requests.filter((request) => request.body?.enabled === false).length, 0);
+});
+
+test('shared captions keep the latest phrase, the speaker, and ignore this device echo', async () => {
+  const meeting = createMeeting();
+  await meeting.render().join('MEET-1234');
+  deliverCaption(meeting, 'self', { t: 'caption', id: 'mine', text: 'Ignore my echo', partial: false, name: 'Taylor', speakerId: 'person' });
+  assert.equal(meeting.render().captionLines.length, 0);
+  deliverCaption(meeting, 'jordan', { t: 'caption', id: 'u1', text: 'Hel', partial: true, name: 'Jordan', speakerId: 'p2' });
+  deliverCaption(meeting, 'jordan', { t: 'caption', id: 'u1', text: 'Hello there', partial: true, name: 'Jordan', speakerId: 'p2' });
+  deliverCaption(meeting, 'jordan', { t: 'caption', id: 'u1', text: 'Hello there.', partial: false, name: 'Jordan', speakerId: 'p2' });
+  deliverCaption(meeting, 'jordan', { t: 'caption', id: 'u1', text: 'Hello', partial: true, name: 'Jordan', speakerId: 'p2' });
+  const lines = meeting.render().captionLines;
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].text, 'Hello there.');
+  assert.equal(lines[0].partial, false);
+  assert.equal(lines[0].speakerName, 'Jordan');
+  assert.equal(lines[0].attendeeId, 'jordan');
+  deliverCaption(meeting, 'jordan', { t: 'caption', id: '', text: 'nope' });
+  assert.equal(meeting.render().captionLines.length, 1);
+});
+
+test('meeting transcription replaces browser captions so the same words are not shown twice', async () => {
+  const meeting = createMeeting();
+  await meeting.render().join('MEET-1234');
+  deliverCaption(meeting, 'jordan', { t: 'caption', id: 'u1', text: 'Hello from the browser', partial: false, name: 'Jordan', speakerId: 'p2' });
+  assert.equal(meeting.render().captionLines.length, 1);
+  meeting.transcript({ results: [{ resultId: 'c1', isPartial: false, startTimeMs: 5, endTimeMs: 9, alternatives: [{ transcript: 'Hello from the meeting', items: [] }] }] });
+  deliverCaption(meeting, 'jordan', { t: 'caption', id: 'u2', text: 'This duplicate should be ignored', partial: false, name: 'Jordan', speakerId: 'p2' });
+  const lines = meeting.render().captionLines;
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].text, 'Hello from the meeting');
+  assert.equal(lines[0].source, 'chime');
+});
+
+test('leaving a captioned meeting clears the overlay and tells the room to stop sharing', async () => {
+  const meeting = createMeeting();
+  await meeting.render().join('MEET-1234');
+  meeting.render().toggleCaptions();
+  await Promise.resolve();
+  deliverCaption(meeting, 'jordan', { t: 'caption', id: 'u1', text: 'Still here', partial: false, name: 'Jordan', speakerId: 'p2' });
+  await meeting.render().leave();
+  assert.equal(meeting.render().phase, 'ended');
+  assert.equal(meeting.render().captionsVisible, false);
+  assert.equal(meeting.render().captionLines.length, 0);
+  assert.equal(captionMessages(meeting).filter((payload) => payload.t === 'caption-want').at(-1).on, false);
 });
