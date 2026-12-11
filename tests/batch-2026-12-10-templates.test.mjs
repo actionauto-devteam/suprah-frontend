@@ -3,8 +3,9 @@
 // errors shown, missing names read "there", readable text, one name).
 // 2026-12-11: staff with Finance access can delete team templates others made,
 // each template shows the initials of the person who added it (and who last
-// edited it), the template list scrolls inside a smaller box, and the message
-// box rows go Text/Email, then Draft with Anna, then the templates.
+// edited it), the template list scrolls inside a smaller box, and the templates
+// row sits under the Text/Email line (which holds Draft with Anna and Anna's
+// status), in Text and Email alike.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -106,21 +107,22 @@ test('the message box offers the buttons and "/" search, and Enter picks a templ
   assert.match(reply, /Type \/ for a template\./);
 });
 
-test('message box rows: Text/Email first, Draft with Anna second, the templates right above Subject; the AI chip sits beside Draft', () => {
+test('message box rows: the Text/Email line (with Draft with Anna and Anna\'s status) first, then the templates row, above Subject and the message box', () => {
   const reply = source('components/leads/ReplySection.tsx');
   const channels = reply.indexOf('aria-label="Send as"');
-  const draftRow = reply.indexOf('(showDraftChip || aiStatusChip)');
+  const draft = reply.indexOf('data-testid="composer-draft-with-ai"');
+  const chip = reply.indexOf('{aiStatusChip ? <span');
   const notices = reply.indexOf('composerMode === "reply" && sendNotice && (');
   const row = reply.indexOf('data-testid="composer-templates-row"');
   const quick = reply.indexOf('<QuickTemplateButtons', row);
   const picker = reply.indexOf('<CannedReplyPicker', row);
   const subject = reply.indexOf('composerMode === "reply" && emailSubject && (');
   const box = reply.indexOf('ref={textareaRef}');
-  assert.ok(channels > 0 && row > 0, 'both rows exist');
-  assert.ok(channels < draftRow && draftRow < notices, 'Text/Email first, then Draft with Anna and its notices');
-  assert.ok(notices < row && row < quick && quick < picker && picker < subject && subject < box, 'then the template buttons and Templates, right above Subject');
+  assert.ok(channels > 0 && draft > 0 && row > 0, 'both rows exist');
+  assert.ok(channels < draft && draft < chip && chip < notices, 'first line: Text/Email, To, Draft with Anna, then Anna\'s status');
+  assert.ok(notices < row && row < quick && quick < picker && picker < subject && subject < box, 'then the template buttons and Templates, above Subject (Email) and the message box (Text)');
   assert.equal((reply.match(/<CannedReplyPicker/g) || []).length, 1, 'Templates appears once (not also in the bottom bar)');
-  assert.equal((reply.match(/\{aiStatusChip\}/g) || []).length, 1, 'the AI chip appears once, in the Draft row');
+  assert.equal((reply.match(/\{aiStatusChip \? <span/g) || []).length, 1, 'Anna\'s status shows once, on the Text/Email line');
 });
 
 test('templates work on phones: finger-sized buttons, no zoom while typing, a list that fits above the keyboard, taps that land', () => {

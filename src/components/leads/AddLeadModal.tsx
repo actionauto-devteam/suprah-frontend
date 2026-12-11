@@ -27,7 +27,10 @@ interface AddLeadModalProps {
   startWithScan?: boolean
   mode?: "add" | "message"
   onOpenLead?: (leadId: string, channel: ComposerChannel) => void
+  onBookAppointment?: (leadId: string, date: Date, time: string) => void
 }
+
+const utahToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver" }).format(new Date())
 
 type ContactLead = { _id: string; firstName?: string; lastName?: string; phone?: string; email?: string; status?: string }
 
@@ -49,7 +52,7 @@ type PossibleMatch = {
 const matchLabel = (match: PossibleMatch) =>
   match.sameAddress === true ? "Same name and address" : match.sameAddress === false ? "Same name, different address" : "Same name"
 
-export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode = "add", onOpenLead }: AddLeadModalProps) {
+export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode = "add", onOpenLead, onBookAppointment }: AddLeadModalProps) {
   const { getToken } = useAuth()
 
   const [firstName, setFirstName] = React.useState("")
@@ -64,6 +67,8 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
   const [vehicleModel, setVehicleModel] = React.useState("")
   const [location, setLocation] = React.useState("")
   const [comments, setComments] = React.useState("")
+  const [apptDate, setApptDate] = React.useState("")
+  const [apptTime, setApptTime] = React.useState("")
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const [vehicleLocations, setVehicleLocations] = React.useState<string[]>([])
   const [matchResult, setMatchResult] = React.useState<{ key: string; matches: PossibleMatch[] } | null>(null)
@@ -134,6 +139,8 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
         setVehicleModel("")
         setLocation("")
         setComments("")
+        setApptDate("")
+        setApptTime("")
         setIsSubmitting(false)
       }, 300)
     }
@@ -149,7 +156,10 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
   const phoneOk = !trimmedPhone || phoneDigits.length === 10 || (phoneDigits.length === 11 && phoneDigits.startsWith("1"))
   const emailOk = !trimmedEmail || EMAIL_PATTERN.test(trimmedEmail)
   const hasContact = Boolean(trimmedEmail || trimmedPhone)
-  const isValid = Boolean(firstName.trim()) && hasContact && phoneOk && emailOk
+  const wantsAppointment = Boolean(apptDate && apptTime)
+  const apptHalfFilled = Boolean(apptDate) !== Boolean(apptTime)
+  const apptInPast = Boolean(apptDate) && apptDate < utahToday()
+  const isValid = Boolean(firstName.trim()) && hasContact && phoneOk && emailOk && !apptHalfFilled && !apptInPast
 
   const phoneKey = trimmedPhone && phoneOk ? last10(trimmedPhone) : ""
   const emailKey = trimmedEmail && emailOk ? trimmedEmail.toLowerCase() : ""
@@ -213,7 +223,7 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
               ? { year: vehicleYear.trim(), make: vehicleMake.trim(), model: vehicleModel.trim() }
               : undefined,
           location: location.trim() || undefined,
-          comments: comments.trim() || undefined,
+          note: comments.trim() || undefined,
         },
         { headers: { Authorization: `Bearer ${token}` } },
       )
@@ -221,6 +231,10 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
       onOpenChange(false)
       const createdId: string | undefined = res.data?.data?._id
       if (messaging && createdId) onOpenLead?.(createdId, trimmedPhone ? "sms" : "email")
+      if (wantsAppointment && createdId) {
+        const [year, month, day] = apptDate.split("-").map(Number)
+        onBookAppointment?.(createdId, new Date(year, month - 1, day), apptTime)
+      }
     } catch (err: unknown) {
       const msg = (isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined) || "Something went wrong. Please try again."
       toast.error(msg)
@@ -449,15 +463,48 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="add-lead-comments">Notes</Label>
+            <Label htmlFor="add-lead-comments">Note for the team</Label>
             <Textarea
               id="add-lead-comments"
               value={comments}
               onChange={(e) => setComments(e.target.value)}
-              placeholder="Optional notes about this lead"
+              placeholder="Optional. Only your team sees this, never the customer."
               rows={3}
+              maxLength={5000}
             />
           </div>
+
+          {onBookAppointment && (
+            <div className="space-y-1.5">
+              <Label htmlFor="add-lead-appt-date">Appointment (optional)</Label>
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  id="add-lead-appt-date"
+                  type="date"
+                  value={apptDate}
+                  min={utahToday()}
+                  onChange={(e) => setApptDate(e.target.value)}
+                  aria-label="Appointment date"
+                  data-testid="add-lead-appt-date"
+                />
+                <Input
+                  id="add-lead-appt-time"
+                  type="time"
+                  value={apptTime}
+                  onChange={(e) => setApptTime(e.target.value)}
+                  aria-label="Appointment time"
+                  data-testid="add-lead-appt-time"
+                />
+              </div>
+              <p className={apptHalfFilled || apptInPast ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+                {apptInPast
+                  ? "Pick today or a later date."
+                  : apptHalfFilled
+                    ? "Add both a date and a time, or leave both empty."
+                    : "Utah time. After you add the lead, you'll pick who meets the customer and save the appointment."}
+              </p>
+            </div>
+          )}
         </div>
 
         <Button onClick={handleSubmit} disabled={!isValid || isSubmitting} className="w-full">

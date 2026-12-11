@@ -5,13 +5,15 @@ import { keepPreviousData, useMutationState, useQuery, useQueryClient, type Infi
 import { toFormData } from "axios";
 import type { Socket } from "socket.io-client";
 import { apiClient } from "@/lib/api-client";
+import type { SavedInvoiceLine } from "@/lib/invoice-lines";
 import { getSocket, onSocketChange } from "@/lib/socket.client";
 import { fmtTimeMDT, fmtWeekdayDateMDT } from "@/lib/timezone";
 import { useAuth } from "@/providers/AuthProvider";
 
 /**
  * One Room (2026-12-04): one page and one chat per customer for the CRM, Lot
- * Techs and Deal Desk. The server checks access again on every request and
+ * Techs and Deal Desk, with the customer's SuprahPay payments for people with
+ * Finance access (2026-12-08). The server checks access again on every request and
  * only sends what this person may see.
  */
 
@@ -22,7 +24,13 @@ export const ONE_ROOM_FEATURES = [
 ] as const;
 export type OneRoomFeature = (typeof ONE_ROOM_FEATURES)[number]["key"];
 
-export interface RoomMe { id: string | null; features: OneRoomFeature[]; open: boolean }
+export interface RoomMe {
+  id: string | null;
+  features: OneRoomFeature[];
+  open: boolean;
+  /** SuprahPay's Finance access: sees the customers' payments (2026-12-08). */
+  finance?: boolean;
+}
 export interface RoomPerson { id: string; name: string }
 export interface RoomThread { id: string; name: string; unread: boolean; closed: boolean; nextVisit: string | null; prep: "needed" | "ready" | null }
 export interface RoomThreads {
@@ -41,7 +49,31 @@ export interface RoomCar { id: string; name: string; stock: string | null }
 export interface RoomVisitCar extends RoomCar { prep: RoomPrep | null; transfer?: { id: string; text: string } | null }
 export interface RoomVisit { id: string; startTime: string; status: string; location: string | null; salesperson: string | null; canChooseCar: boolean; cars: RoomVisitCar[] }
 /** What a message is about. */
-export interface RoomSubject { type: "appointment" | "vehicle" | "transfer" | "deal"; id: string; label?: string; at?: string }
+export interface RoomSubject { type: "appointment" | "vehicle" | "transfer" | "deal" | "payment"; id: string; label?: string; at?: string }
+/** One of the customer's SuprahPay payments. */
+export interface RoomPayment {
+  id: string;
+  number: string | null;
+  /** e.g. "$500.00 · Deposit to hold a car · INV-202612-0001" */
+  label: string;
+  purpose: string | null;
+  amount: number;
+  status: string;
+  refundedAmount: number;
+  disputeStatus: "open" | "won" | "lost" | null;
+  createdAt: string;
+  paidAt: string | null;
+}
+export interface RoomPaymentDetails extends RoomPayment {
+  description: string;
+  lines: SavedInvoiceLine[];
+  subtotal: number | null;
+  taxRate: number;
+  taxAmount: number;
+  refundedAt: string | null;
+  dueDate: string | null;
+  dispute: { status: "open" | "won" | "lost"; amount: number; at: string | null; closedAt: string | null } | null;
+}
 export interface RoomDetails {
   id: string;
   name: string;
@@ -53,6 +85,8 @@ export interface RoomDetails {
   suggestedCar: RoomCar | null;
   visits: RoomVisit[];
   deals: { id: string; number: string | number; stage: string }[];
+  /** Only for people with Finance access. */
+  payments?: RoomPayment[];
   subjects: RoomSubject[];
 }
 export interface RoomFile { url: string; available?: boolean; originalName: string; mimeType: string; size: number }
@@ -107,6 +141,17 @@ export const LIVE = { staleTime: 0, refetchOnWindowFocus: true, refetchInterval:
 export function useRoomThreads(filters: Record<string, string> = {}) {
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString();
   return useQuery({ queryKey: useRoomKey("threads", query), queryFn: () => roomRequest<RoomThreads>(`/threads?${query}`), placeholderData: keepPreviousData, ...LIVE });
+}
+
+/** One payment, to look at. */
+export function useRoomPayment(roomId: string, paymentId: string | null) {
+  return useQuery({
+    queryKey: useRoomKey("payment", roomId, paymentId),
+    queryFn: () => roomRequest<RoomPaymentDetails>(`/threads/${encodeURIComponent(roomId)}/payments/${encodeURIComponent(paymentId || "")}`),
+    enabled: Boolean(paymentId),
+    ...LIVE,
+    retry: 1,
+  });
 }
 
 export function useRoomPrep() {
@@ -220,6 +265,29 @@ export function useSending(roomId: string) {
   };
 
   return { unsent, send, remove };
+}
+
+/** What the side panel shows this person, e.g. ["Visits", "Deals", "Payments"]. */
+export function detailParts(me: Pick<RoomMe, "features" | "finance">): string[] {
+  const deals = me.features.includes("crm") || me.features.includes("dealDesk");
+  return ["Visits", ...(deals ? ["Deals"] : []), ...(me.finance ? ["Payments"] : [])];
+}
+
+const PAYMENT_STATES: Record<string, { label: string; tone: "paid" | "waiting" | "problem" | "closed" }> = {
+  pending: { label: "Awaiting payment", tone: "waiting" },
+  processing: { label: "Processing", tone: "waiting" },
+  succeeded: { label: "Paid", tone: "paid" },
+  failed: { label: "Failed", tone: "problem" },
+  cancelled: { label: "Cancelled", tone: "closed" },
+  refunded: { label: "Refunded", tone: "closed" },
+};
+
+/** A payment's state in plain words. Like SuprahPay, a disputed or partly refunded payment is still paid, so it says how it differs. */
+export function paymentState(payment: Pick<RoomPayment, "status" | "refundedAmount" | "disputeStatus">) {
+  if (payment.disputeStatus === "open") return { label: "Disputed", tone: "waiting" as const };
+  if (payment.disputeStatus === "lost") return { label: "Dispute lost", tone: "problem" as const };
+  if (payment.status === "succeeded" && payment.refundedAmount > 0) return { label: "Partly refunded", tone: "closed" as const };
+  return PAYMENT_STATES[payment.status] || { label: payment.status.charAt(0).toUpperCase() + payment.status.slice(1), tone: "closed" as const };
 }
 
 export const visitTime = (at: string) => `${fmtWeekdayDateMDT(at)}, ${fmtTimeMDT(at)}`;

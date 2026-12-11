@@ -70,6 +70,11 @@ export interface Payment {
   paidAt?: string;
   dueDate?: string;
 
+  /** When the invoice was last emailed/texted with its private link to pay (2026-12-09). */
+  payLinkSentAt?: string;
+  /** When that link stops working (30 days after it was sent). */
+  payLinkExpiresAt?: string;
+
   /** Total refunded so far. A partly refunded payment stays "succeeded". */
   refundedAmount?: number;
   refundedAt?: string;

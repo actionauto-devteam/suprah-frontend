@@ -27,6 +27,8 @@ export const InstallPrompt = () => {
         pathname?.startsWith("/crm/supra-space") ||
         pathname?.startsWith("/crm/conversations") ||
         pathname?.startsWith("/book/") ||
+        // A customer paying an invoice from a link, often with no account.
+        pathname?.startsWith("/pay/") ||
         (typeof window !== "undefined" && window.location.hostname === SUPRASPACE_SUBDOMAIN);
 
     useEffect(() => {

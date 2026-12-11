@@ -313,7 +313,8 @@ const LEAD_SORT_OPTIONS: Array<{ value: LeadSortOption; label: string }> = [
 ];
 type LeadsViewportMode = "narrow" | "compact" | "wide";
 
-type LeadPaymentForm = CreatePaymentData & { customerPhone?: string; purpose?: string; taxRate?: string };
+/** leadId: the lead it's sent from, so One Room shows it in that customer's chat (2026-12-08). */
+type LeadPaymentForm = CreatePaymentData & { customerPhone?: string; purpose?: string; taxRate?: string; leadId?: string };
 
 const EMPTY_PAYMENT_FORM: LeadPaymentForm = {
   customerName: "",
@@ -473,6 +474,7 @@ export function LeadsTab({
   const [inboxView, setInboxView] = React.useState<"leads" | "mentioned" | "others" | "tasks">("leads");
   const othersView = inboxView === "others";
   const [myLeadsBucket, setMyLeadsBucket] = React.useState<MyLeadsBucket>("open");
+  const waitingBucketRef = React.useRef(false);
   const myLeadsView = inboxView === "leads" && assignmentFilter === "mine";
   const statusCategory = myLeadsView ? null : activeStatusCategory;
   const [highlight, setHighlight] = React.useState<{ leadId: string; noteId: string; seq: number } | null>(null);
@@ -510,7 +512,10 @@ export function LeadsTab({
     isPlaceholderData,
     isError: leadsLoadFailed,
     total,
-    pages,
+    loadMore: loadMoreLeads,
+    hasMore: hasMoreLeads,
+    isLoadingMore: isLoadingMoreLeads,
+    loadMoreFailed: loadMoreLeadsFailed,
     updateLeadStatus,
     assignLead,
     markAsRead,
@@ -541,6 +546,7 @@ export function LeadsTab({
     dateFrom: othersView ? null : resolvedDateFilter.from,
     dateTo: othersView ? null : resolvedDateFilter.to,
     liveRefreshMs: LEADS_LIVE_REFRESH_MS,
+    scrollMore: true,
   });
 
   const { counts: leadStatusCounts, isLoading: leadStatusCountsLoading } = useLeadStatusCounts(LEADS_LIVE_REFRESH_MS);
@@ -564,6 +570,7 @@ export function LeadsTab({
   const [dialerOpen, setDialerOpen] = React.useState(false);
   const embedded = useEmbedMode();
   const [noteToggleRequest, setNoteToggleRequest] = React.useState(0);
+  const [closedNoteRequest, setClosedNoteRequest] = React.useState(0);
   const [composerNoteMode, setComposerNoteMode] = React.useState(false);
   const handleComposerModeChange = React.useCallback((mode: "reply" | "note") => {
     setComposerNoteMode(mode === "note");
@@ -1041,6 +1048,7 @@ export function LeadsTab({
   }, []);
   const [isSending, setIsSending] = React.useState(false);
   const [apptOpen, setApptOpen] = React.useState(false);
+  const [apptPreset, setApptPreset] = React.useState<{ leadId: string; date: Date; time: string; shown: boolean } | null>(null);
   const [addLeadOpen, setAddLeadOpen] = React.useState(false);
   const [newAction, setNewAction] = React.useState<NewLeadAction | null>(null);
   const [addLeadMode, setAddLeadMode] = React.useState<"scan" | "message">("scan");
@@ -2334,6 +2342,25 @@ export function LeadsTab({
     void refetch();
   };
 
+  const bookNewLeadAppointment = (leadId: string, date: Date, time: string) => {
+    setApptPreset({ leadId, date, time, shown: false });
+    openLeadById(leadId);
+    void refetch();
+  };
+
+  const selectedLeadIdForPreset = selectedLead?._id;
+  React.useEffect(() => {
+    if (!apptPreset || apptPreset.shown || selectedLeadIdForPreset !== apptPreset.leadId) return;
+    setApptPreset({ ...apptPreset, shown: true });
+    setApptOpen(true);
+  }, [apptPreset, selectedLeadIdForPreset]);
+
+  const handleApptOpenChange = (open: boolean) => {
+    setApptOpen(open);
+    if (!open) setApptPreset(null);
+  };
+  const apptPresetForLead = apptPreset && apptPreset.leadId === selectedLead?._id ? apptPreset : null;
+
   const showLeadAnswered = (leadId: string) => {
     needsReplyTurnRef.current += 1;
     void queryClient.cancelQueries({
@@ -2809,6 +2836,7 @@ export function LeadsTab({
         : "Created from CRM Leads",
       purpose: "other",
       taxRate: suprahPay ? String(suprahPay.defaultTaxRate ?? 0) : "",
+      leadId: selectedLead._id || undefined,
     });
     setPaymentError(null);
     setPaymentOpen(true);
@@ -2854,6 +2882,7 @@ export function LeadsTab({
           dueDate: paymentForm.dueDate || undefined,
           notes: paymentForm.notes?.trim() || undefined,
           purpose: paymentForm.purpose || "other",
+          leadId: paymentForm.leadId || undefined,
         },
         {
           headers: { Authorization: `Bearer ${token}` },
@@ -2867,8 +2896,11 @@ export function LeadsTab({
         throw new Error("Payment was created without an ID");
       }
 
+      // The invoice goes to the customer's email (and phone, if there is one)
+      // with a private link to pay, so they don't need an account (2026-12-09).
+      // The server says how it went out, or why it couldn't.
       try {
-        await apiClient.post(
+        const sent = await apiClient.post(
           `/api/payments/${paymentId}/request`,
           {},
           {
@@ -2877,27 +2909,13 @@ export function LeadsTab({
             },
           },
         );
-
-        addToast("success", "Payment created and request sent");
-      } catch (requestError: any) {
-        const status = requestError?.response?.status;
-
-        const requestMessage =
-          requestError?.response?.data?.message ||
-          requestError?.response?.data?.data?.message ||
-          "The payment was created, but the request could not be sent";
-
-        if (status === 404 || status === 409) {
-          addToast(
-            "error",
-            "Payment created successfully, but the customer does not have a registered account yet. Ask them to sign up before sending the payment request.",
-          );
-        } else {
-          addToast(
-            "error",
-            `Payment created, but request not sent: ${requestMessage}`,
-          );
-        }
+        const sentMessage = typeof sent.data?.message === "string" && sent.data.message ? sent.data.message : "Invoice sent.";
+        addToast("success", `Payment created. ${sentMessage}`);
+      } catch (requestError: unknown) {
+        addToast(
+          "error",
+          `Payment created. ${userErrorMessage(requestError, "send this invoice")} You can send it again from the Payments page.`,
+        );
       }
 
       setPaymentOpen(false);
@@ -3108,6 +3126,10 @@ export function LeadsTab({
 
   const handleNeedsReplyFilter = (value: boolean) => {
     setNeedsReplyFilter(value);
+    if (!value && waitingBucketRef.current) {
+      waitingBucketRef.current = false;
+      setMyLeadsBucket("open");
+    }
     setCurrentPage(1);
     setSelectedLead(null);
   };
@@ -3126,6 +3148,7 @@ export function LeadsTab({
     setAssignmentFilter("mine");
     setAssigneeFilterId(null);
     setMyLeadsBucket("all");
+    waitingBucketRef.current = true;
     handleNeedsReplyFilter(true);
   };
 
@@ -3233,6 +3256,7 @@ export function LeadsTab({
       key: "my-leads-bucket",
       label: myLeadsBucket === "closed" ? "Status: Closed leads" : "Status: All my leads",
       onRemove: () => {
+        waitingBucketRef.current = false;
         setMyLeadsBucket("open");
         setCurrentPage(1);
         setSelectedLead(null);
@@ -3423,6 +3447,11 @@ export function LeadsTab({
         conversationMeta[selectedLead._id]?.composer?.blocked &&
         conversationMeta[selectedLead._id]?.status === selectedLead.status)
     );
+  const closedNoteShown =
+    Boolean(selectedLead) &&
+    !replyComposerShown &&
+    !linkedChatTarget &&
+    selectedLead?.status !== NOT_A_LEAD_STATUS;
 
   const showDetailsPanel =
     Boolean(selectedLead) && showLeadDetails;
@@ -3448,7 +3477,13 @@ export function LeadsTab({
           selectedLead && "hidden lg:block",
         )}
       >
-        <div className="flex min-h-12 items-center justify-between gap-2 px-3 py-2 sm:min-h-13 sm:gap-3 sm:px-5 sm:py-3">
+        <div
+          className={cn(
+            "flex min-h-12 items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-5",
+            selectedLead ? "sm:min-h-11 sm:py-1.5" : "sm:min-h-13 sm:py-3",
+          )}
+          data-testid="lead-inbox-topbar"
+        >
           <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
             <div className="ss4-logo-mark flex h-8 w-8 shrink-0 items-center justify-center max-[359px]:hidden">
               <Mail className="h-3.5 w-3.5" style={{ color: "#fff" }} />
@@ -3529,7 +3564,7 @@ export function LeadsTab({
               </button>
 
               {/* Full status remains visible from the sm breakpoint upward */}
-              <div className="mt-0.5 hidden sm:block">
+              <div className={cn("mt-0.5 hidden", !selectedLead && "sm:block")}>
                 <SyncStatus
                   connected={centralConnected}
                   email={centralEmail}
@@ -3735,19 +3770,19 @@ export function LeadsTab({
                 loadFailed={leadsLoadFailed && leads.length === 0}
                 onRetry={() => void refetch()}
                 total={total}
-                pages={pages}
-                currentPage={currentPage}
+                hasMore={hasMoreLeads}
+                isLoadingMore={isLoadingMoreLeads}
+                loadMoreFailed={loadMoreLeadsFailed}
+                onLoadMore={() => void loadMoreLeads()}
                 selectedLeadId={selectedLead?._id}
                 searchQuery={searchQuery}
                 onSearchChange={(query) => {
                   setSearchQuery(query);
                   setCurrentPage(1);
                 }}
-                onPageChange={setCurrentPage}
                 onLeadSelect={selectLeadFromList}
                 focusLeadId={selectedLead ? null : lastViewedLeadId}
                 highlightedLeadIds={highlightedLeadIds}
-                itemsPerPage={LEADS_PER_PAGE}
                 sourceEmail={LEADS_SOURCE_EMAIL}
                 selectMode={selectMode}
                 selectedIds={selectedLeadIds}
@@ -3819,6 +3854,7 @@ export function LeadsTab({
                               bucket: myLeadsBucket,
                               counts: myLeadStatusCounts,
                               onBucket: (bucket) => {
+                                waitingBucketRef.current = false;
                                 setMyLeadsBucket(bucket);
                                 setActiveStatusCategory(null);
                                 setStatusFilter(null);
@@ -4025,7 +4061,13 @@ export function LeadsTab({
                           onAssign={assignWithConfirm}
                           assignDisabled={soldAssignLocked}
                           onSchedule={() => setApptOpen(true)}
-                          onNote={replyComposerShown ? () => setNoteToggleRequest((value) => value + 1) : undefined}
+                          onNote={
+                            replyComposerShown
+                              ? () => setNoteToggleRequest((value) => value + 1)
+                              : closedNoteShown
+                                ? () => setClosedNoteRequest((value) => value + 1)
+                                : undefined
+                          }
                           noteActive={replyComposerShown && composerNoteMode}
                           onCall={() => setDialerOpen(true)}
                           canCall={Boolean(String(selectedLead.phone || "").replace(/[^\d+]/g, ""))}
@@ -4072,6 +4114,19 @@ export function LeadsTab({
                       onReopen={(reason) => handleStatus(selectedLead.status === NOT_A_LEAD_STATUS ? "New" : "Pending", reason)}
                       onNotice={addToast}
                       linkedTo={linkedChatTarget}
+                      onAddNote={async ({ text, mentionedUserIds, mentionedGroupIds }) => {
+                        const noteLeadId = selectedLead._id;
+                        const saved = await addLeadNote({
+                          id: noteLeadId,
+                          note: text,
+                          mentionedUserIds,
+                          mentionedGroupIds,
+                        });
+                        showSavedNote(noteLeadId, saved);
+                        addToast("success", "Note saved");
+                      }}
+                      isSavingNote={isAddingNote}
+                      noteOpenRequest={closedNoteRequest}
                     />
                   ) : (
                   <ReplySection
@@ -4354,6 +4409,7 @@ export function LeadsTab({
         startWithScan={addLeadMode === "scan"}
         mode={addLeadMode === "message" ? "message" : "add"}
         onOpenLead={openLeadInChannel}
+        onBookAppointment={bookNewLeadAppointment}
       />
       <DialPadDialog open={newAction === "call"} onOpenChange={closeNewAction} />
       <BulkTextDialog open={newAction === "bulk"} onOpenChange={closeNewAction} onSent={() => void refetch()} />
@@ -4450,7 +4506,9 @@ export function LeadsTab({
 
       <CreateAppointmentModal
         open={apptOpen}
-        onOpenChange={setApptOpen}
+        onOpenChange={handleApptOpenChange}
+        preselectedDate={apptPresetForLead?.date}
+        preselectedTime={apptPresetForLead?.time}
         onCreateAppointment={handleAppt}
         conversations={[]}
         initialCustomerBooking={scheduleCustomer}

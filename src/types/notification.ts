@@ -36,6 +36,7 @@ export type NotificationType =
   | 'one_room_mention'
   | 'one_room_prep'
   | 'one_room_ready'
+  | 'one_room_payment'
   | 'missed_call'
   | 'lead_message'
   | 'lead_rep_replied'

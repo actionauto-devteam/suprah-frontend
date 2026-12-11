@@ -291,14 +291,16 @@ function DetailDrawer({
     return token ? { Authorization: `Bearer ${token}` } : {};
   };
 
-  const action = async (label: string, fn: () => Promise<void>) => {
+  // An action can return the server's own words for what happened (how an
+  // invoice went out, for example); otherwise the usual message is shown.
+  const action = async (label: string, fn: () => Promise<string | void>) => {
     setLoading(label);
     const notice = ACTION_NOTICES[label] ?? { done: "Done", failed: "That didn't go through. Please try again." };
     try {
-      await fn();
+      const doneMessage = await fn();
       onRefresh();
       onClose();
-      toast("success", notice.done);
+      toast("success", doneMessage || notice.done);
     } catch (error: unknown) {
       // The server's reason when it gave one, otherwise a plain message.
       const errMsg =
@@ -368,6 +370,17 @@ function DetailDrawer({
       : []),
     ...(payment.paidAt
       ? [{ label: "Paid at", val: new Date(payment.paidAt).toLocaleString() }]
+      : []),
+    // The private link to pay that went out by email/text (2026-12-09).
+    ...(payment.payLinkSentAt
+      ? [{
+          label: "Payment link",
+          val: `Sent ${new Date(payment.payLinkSentAt).toLocaleString()}${
+            awaiting && payment.payLinkExpiresAt
+              ? `. Works until ${new Date(payment.payLinkExpiresAt).toLocaleDateString()}.`
+              : ""
+          }`,
+        }]
       : []),
     ...(refunded > 0
       ? [{
@@ -649,11 +662,13 @@ function DetailDrawer({
               onClick={() =>
                 action("Send request", async () => {
                   const headers = await authHeaders();
-                  await apiClient.post(
+                  // Goes to the customer's email (and phone, if there's one and invoice texts are on) with a private link to pay (2026-12-09).
+                  const sent = await apiClient.post(
                     `/api/payments/${payment._id}/request`,
                     {},
                     { headers },
                   );
+                  return typeof sent.data?.message === "string" ? sent.data.message : undefined;
                 })
               }
               disabled={!!loading}
@@ -687,8 +702,18 @@ function DetailDrawer({
               ) : (
                 <Send style={{ width: 13, height: 13 }} />
               )}
-              Send payment request
+              {payment.payLinkSentAt ? "Send payment request again" : "Send payment request"}
             </button>
+          )}
+          {showSend && (
+            <p style={{ margin: 0, fontSize: 12, color: T.textSub, lineHeight: 1.5 }}>
+              {/* Texts go only once a super admin turns invoice texts on (2026-12-10). */}
+              {suprahPay?.invoiceTexts
+                ? "Goes to the customer's email (and phone, if there's one) with a private link to pay."
+                : "Goes to the customer's email with a private link to pay."}{" "}
+              They don&apos;t need a Suprah account.
+              {payment.payLinkSentAt ? " Sending it again replaces the earlier link." : ""}
+            </p>
           )}
 
           {showRefund && confirmRefund && (
@@ -1067,6 +1092,23 @@ export default function PaymentsPage() {
   React.useEffect(() => {
     if (headerDrawerOpen) setSelected(null);
   }, [headerDrawerOpen]);
+  // "Open in SuprahPay" from One Room (2026-12-08): that payment's details open once.
+  const linkedPayment = React.useRef(false);
+  React.useEffect(() => {
+    if (linkedPayment.current) return;
+    linkedPayment.current = true;
+    const id = new URLSearchParams(window.location.search).get("payment");
+    if (!id) return;
+    void (async () => {
+      try {
+        const token = await getToken();
+        const res = await apiClient.get(`/api/payments/${encodeURIComponent(id)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+        if (res.data?.data) openPayment(res.data.data);
+      } catch {
+        toast.error("That payment couldn't be opened. Look for it in the list below.");
+      }
+    })();
+  }, [getToken, openPayment]);
   const [filterPanelOpen, setFilterPanelOpen] = React.useState(false);
   const [advancedFilters, setAdvancedFilters] = React.useState<AdvancedPaymentFilters>(defaultAdvancedFilters);
   const [draftFilters, setDraftFilters] = React.useState<AdvancedPaymentFilters>(defaultAdvancedFilters);

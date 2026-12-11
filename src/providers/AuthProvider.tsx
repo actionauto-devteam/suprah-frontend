@@ -79,6 +79,10 @@ const PUBLIC_ROUTES = [
   "/referral",
   "/feedback/",
   "/book/",
+  // SuprahPay invoice links (2026-12-09): customers pay without an account.
+  // This only stops the sign-in redirect; the server checks the link's secret
+  // on every request, and the page shows nothing from the signed-in account.
+  "/pay/",
   "/offline",
   "/support",
   "/meet",
