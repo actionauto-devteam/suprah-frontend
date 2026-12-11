@@ -10,8 +10,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge"
 import {
   AlertCircle, MapPin, Link as LinkIcon, Loader2,
-  Calendar, Clock, Users, Car, StickyNote, CalendarPlus, X,
+  Calendar, Clock, Users, Car, StickyNote, CalendarPlus, X, Video,
 } from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
 import { Conversation, EntryType } from "@/types/appointment"
 import { UserSearch } from "@/components/UserSearch"
 import { GuestEmailInput } from "@/components/GuestEmailInput"
@@ -21,7 +22,12 @@ import { TimePicker } from "@/components/ui/time-picker"
 import { VehiclePickerModal } from "@/components/VehiclePickerModal"
 import type { Vehicle } from "@/types/inventory"
 import { cn } from "@/lib/utils"
-import { useUser } from "@/providers/AuthProvider"
+import { useAuth, useUser } from "@/providers/AuthProvider"
+import { apiClient } from "@/lib/api-client"
+import {
+  MEET_ROOM, NO_LOCATION, OTHER_LOCATION,
+  draftLocationChoice, placePayload, readAppointmentLocations, storeAddressText, storeChoice, storeCodeOf,
+} from "@/lib/appointment-place"
 import { mdtWallTimeToUtc } from "@/lib/timezone"
 import { useTeamMembers } from "@/hooks/useTeamPulse"
 
@@ -64,6 +70,8 @@ type AppointmentDraft = {
     endDate: string
     endTime: string
     location: string
+    /** Store, Suprah Meet room or typed address (2026-12-11); older drafts have none. */
+    locationChoice?: string
     type: string
     customTypeDetails: string
     entryType: EntryType
@@ -219,6 +227,22 @@ export function CreateAppointmentModal({
   }, [error])
   const [pickerModalOpen, setPickerModalOpen] = React.useState(false)  // senior dev: inline vehicle picker
   const { user: currentUser } = useUser()
+  const { getToken, isLoaded: authLoaded, isSignedIn } = useAuth()
+  // The stores (with their Online booking address) and whether Suprah Meet rooms can be made (2026-12-11).
+  const locationsQuery = useQuery({
+    queryKey: ["appointment-locations"],
+    queryFn: async () => {
+      const token = await getToken()
+      const response = await apiClient.get("/api/crm/calendar/appointment-locations", {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      return readAppointmentLocations(response.data)
+    },
+    enabled: open && authLoaded && isSignedIn,
+    staleTime: 60_000,
+    retry: 1,
+  })
+  const locationStores = locationsQuery.data?.stores ?? []
 
   const [formData, setFormData] = React.useState({
     title:            "",
@@ -228,6 +252,7 @@ export function CreateAppointmentModal({
     endDate:          preselectedDate || new Date(),
     endTime:          "",
     location:         "",
+    locationChoice:   NO_LOCATION,
     type:             "in-person",
     customTypeDetails: "",      // senior dev: label shown when type === "other"
     entryType:        (entryTypeLock || "appointment") as EntryType,
@@ -317,7 +342,12 @@ export function CreateAppointmentModal({
     const draft = readDraft()
     if (draft?.formData) {
       draftLoadedRef.current = true
-      setFormData({ ...draft.formData, startDate: new Date(draft.formData.startDate), endDate: new Date(draft.formData.endDate) })
+      setFormData({
+        ...draft.formData,
+        locationChoice: draftLocationChoice(draft.formData.locationChoice, draft.formData.location),
+        startDate: new Date(draft.formData.startDate),
+        endDate: new Date(draft.formData.endDate),
+      })
       setSelectedVehicles(draft.selectedVehicles || [])
       setDraftMeta(draft.meta || null)
     } else {
@@ -363,6 +393,16 @@ export function CreateAppointmentModal({
       isCustomerBooking:  checked,
       type:               checked ? "test-drive" : "in-person",
       customTypeDetails:  "",
+      locationChoice:     prev.locationChoice === MEET_ROOM ? NO_LOCATION : prev.locationChoice,
+    }))
+  }
+
+  // A Suprah Meet room is always a video call; its link is made on save.
+  const handleLocationChoice = (value: string) => {
+    setFormData((prev) => ({
+      ...prev,
+      locationChoice: value,
+      ...(value === MEET_ROOM ? { type: "video", meetingLink: "", customTypeDetails: "" } : {}),
     }))
   }
 
@@ -441,7 +481,7 @@ export function CreateAppointmentModal({
         description:       formData.description       || undefined,
         startTime:         startDateTime,
         endTime:           endDateTime,
-        location:          formData.location          || undefined,
+        ...placePayload(formData.locationChoice, formData.location),
         type:              formData.type,
         // senior dev: attach customTypeDetails when type is "other"
         customTypeDetails: formData.type === "other"
@@ -451,7 +491,7 @@ export function CreateAppointmentModal({
         conversationId:    formData.conversationId    || undefined,
         participants:      formData.isCustomerBooking ? [] : formData.participants,
         guestEmails:       formData.isCustomerBooking ? [] : (formData.guestEmails.length > 0 ? formData.guestEmails : undefined),
-        meetingLink:       formData.meetingLink       || undefined,
+        meetingLink:       formData.locationChoice === MEET_ROOM ? undefined : formData.meetingLink || undefined,
         notes:             formData.notes             || undefined,
         // senior dev: multiple vehicle IDs
         vehicleIds:        selectedVehicles.map((v) => v.id),
@@ -475,7 +515,7 @@ export function CreateAppointmentModal({
 
       setFormData({
         title: "", description: "", startDate: new Date(), startTime: "", endDate: new Date(), endTime: "",
-        location: "", type: "in-person", customTypeDetails: "", entryType: entryTypeLock || "appointment",
+        location: "", locationChoice: NO_LOCATION, type: "in-person", customTypeDetails: "", entryType: entryTypeLock || "appointment",
         conversationId: "", participants: [], guestEmails: [], meetingLink: "", notes: "",
         isCustomerBooking: false, customerBooking: { firstName: "", lastName: "", email: "", phone: "" },
       })
@@ -509,7 +549,7 @@ export function CreateAppointmentModal({
       setDraftMeta(null)
       setFormData({
         title: "", description: "", startDate: new Date(), startTime: "", endDate: new Date(), endTime: "",
-        location: "", type: "in-person", customTypeDetails: "", entryType: entryTypeLock || "appointment",
+        location: "", locationChoice: NO_LOCATION, type: "in-person", customTypeDetails: "", entryType: entryTypeLock || "appointment",
         conversationId: "", participants: [], guestEmails: [], meetingLink: "", notes: "",
         isCustomerBooking: false, customerBooking: { firstName: "", lastName: "", email: "", phone: "" },
       })
@@ -804,7 +844,12 @@ export function CreateAppointmentModal({
                     {/* senior dev: customer bookings get extra types (test-drive, meeting) */}
                     <Select
                       value={formData.type}
-                      onValueChange={(value) => setFormData({ ...formData, type: value, customTypeDetails: "" })}
+                      onValueChange={(value) => setFormData({
+                        ...formData,
+                        type: value,
+                        customTypeDetails: "",
+                        ...(formData.locationChoice === MEET_ROOM && value !== "video" ? { locationChoice: NO_LOCATION } : {}),
+                      })}
                     >
                       <SelectTrigger id="type"><SelectValue /></SelectTrigger>
                       <SelectContent className="z-300">
@@ -829,20 +874,84 @@ export function CreateAppointmentModal({
                     </Select>
                   </div>
 
-                  <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                    <FieldLabel htmlFor="location">Location</FieldLabel>
+                  <div className="space-y-1.5 col-span-2 sm:col-span-1 min-w-0">
+                    <FieldLabel htmlFor="appointment-location">Location</FieldLabel>
+                    <Select value={formData.locationChoice} onValueChange={handleLocationChoice}>
+                      <SelectTrigger id="appointment-location" data-testid="appointment-location" className="w-full min-w-0">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="z-300">
+                        <SelectItem value={NO_LOCATION}>Not set</SelectItem>
+                        {storeCodeOf(formData.locationChoice) && !locationStores.some((store) => storeChoice(store.code) === formData.locationChoice) && (
+                          <SelectItem value={formData.locationChoice}>{storeCodeOf(formData.locationChoice)}</SelectItem>
+                        )}
+                        {locationStores.map((store) => (
+                          <SelectItem key={store.code} value={storeChoice(store.code)}>{store.name}</SelectItem>
+                        ))}
+                        {formData.isCustomerBooking && (locationsQuery.data?.meetRooms || formData.locationChoice === MEET_ROOM) && (
+                          <SelectItem value={MEET_ROOM}>Suprah Meet room (video call)</SelectItem>
+                        )}
+                        <SelectItem value={OTHER_LOCATION}>Other address</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {locationsQuery.isLoading && (
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+                    <Loader2 className="size-3.5 animate-spin" /> Loading your stores…
+                  </p>
+                )}
+                {locationsQuery.isError && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status">
+                    <span>Couldn&apos;t load your stores. You can still pick Other address and type it.</span>
+                    <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => locationsQuery.refetch()}>
+                      Try again
+                    </Button>
+                  </div>
+                )}
+
+                {(() => {
+                  const code = storeCodeOf(formData.locationChoice)
+                  const store = code ? locationStores.find((item) => item.code === code) : null
+                  if (!store) return null
+                  return store.address ? (
+                    <p className="rounded-lg border bg-muted/30 px-3 py-2 text-xs leading-5 text-muted-foreground break-words" data-testid="appointment-store-address">
+                      <MapPin className="mr-1 inline size-3.5 align-[-2px] text-primary" />
+                      The customer&apos;s email and texts will show:{" "}
+                      <span className="font-medium text-foreground">{storeAddressText(store)}</span>
+                    </p>
+                  ) : (
+                    <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-800 dark:text-amber-300 break-words" data-testid="appointment-store-address">
+                      No address is saved for {store.name} yet, so only the store name will be sent. A manager can add it in Online booking settings.
+                    </p>
+                  )
+                })()}
+
+                {formData.locationChoice === OTHER_LOCATION && (
+                  <div className="space-y-1.5">
+                    <FieldLabel htmlFor="location">Address</FieldLabel>
                     <div className="relative">
                       <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
                       <Input
                         id="location"
-                        placeholder="Address or meeting room"
+                        placeholder="Street, city"
                         className="pl-9"
+                        maxLength={300}
                         value={formData.location}
                         onChange={(e) => setFormData({ ...formData, location: e.target.value })}
                       />
                     </div>
                   </div>
-                </div>
+                )}
+
+                {formData.locationChoice === MEET_ROOM && (
+                  <p className="rounded-lg border bg-muted/30 px-3 py-2 text-xs leading-5 text-muted-foreground break-words" data-testid="appointment-meet-note">
+                    <Video className="mr-1 inline size-3.5 align-[-2px] text-primary" />
+                    A private Suprah Meet room is made when you save, and its link is added to the customer&apos;s email and texts.
+                    The customer waits in the lobby until {salespersonId ? "the salesperson lets" : "you let"} them in.
+                  </p>
+                )}
 
                 {/* senior dev: custom type details when "other" is selected */}
                 {formData.type === "other" && (
@@ -858,7 +967,7 @@ export function CreateAppointmentModal({
                   </div>
                 )}
 
-                {formData.type === "video" && (
+                {formData.type === "video" && formData.locationChoice !== MEET_ROOM && (
                   <div className="space-y-1.5">
                     <FieldLabel htmlFor="meetingLink">Meeting Link</FieldLabel>
                     <div className="relative">
