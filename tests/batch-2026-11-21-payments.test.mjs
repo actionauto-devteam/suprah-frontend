@@ -43,7 +43,8 @@ test('SuprahPay settings: admins change the tax rate and set up the payout accou
   // Only a Stripe https address is opened.
   assert.match(panel, /url\.startsWith\("https:\/\/"\)/);
   assert.match(panel, /\{settings\.canEdit \? \(/);
-  assert.match(panel, /Card processing fees are paid by Suprah\./);
+  // Reworded 2026-12-11 with the fixed fee: Stripe charges its card fees to Suprah.
+  assert.match(panel, /Stripe&apos;s card processing fees are paid by Suprah\./);
 });
 
 // ── Customers: which dealership, what it's for, refund timing ──────────────
