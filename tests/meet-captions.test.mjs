@@ -13,7 +13,7 @@ const loaded = new Module(filename);
 loaded._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, filename);
-const { updateCaptionLines } = loaded.exports;
+const { updateCaptionLines, applySharedCaption, parseCaptionSignal, readSpeechTranscript, speechCaptionBlocker, createSpeechCaptionController } = loaded.exports;
 const componentFile = fileURLToPath(new URL('../src/components/suprah-meet/MeetCaptions.tsx', import.meta.url));
 const component = new Module(componentFile);
 component.paths = Module._nodeModulePaths(path.dirname(componentFile));
@@ -127,4 +127,112 @@ test('turning off local captions hides the panel and retains an accessible toggl
   const button = renderToStaticMarkup(React.createElement(component.exports.MeetCaptionsButton, { meet: hidden }));
   assert.match(button, /aria-pressed="false"/);
   assert.match(button, /aria-label="Show captions"/);
+});
+
+test('a shared caption replaces its own partial and a late partial cannot undo the final line', () => {
+  const incoming = (text, partial) => ({
+    id: 'jordan:u1', resultId: 'jordan:u1', speakerId: 'p2', attendeeId: 'jordan', speakerName: 'Jordan',
+    text, partial, updatedAt: 1, startTimeMs: 10, source: 'speech',
+  });
+  let lines = applySharedCaption([], incoming('Hel', true), 100);
+  lines = applySharedCaption(lines, incoming('Hello there.', false), 200);
+  lines = applySharedCaption(lines, incoming('Hello', true), 300);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].text, 'Hello there.');
+  assert.equal(lines[0].partial, false);
+  assert.equal(lines[0].startTimeMs, 10);
+});
+
+test('caption data messages ignore empty, oversized, and unrelated payloads', () => {
+  assert.equal(parseCaptionSignal({ t: 'reaction', emoji: '👍' }, 'a1', 1), null);
+  assert.equal(parseCaptionSignal({ t: 'caption', id: '', text: 'Hi' }, 'a1', 1), null);
+  assert.equal(parseCaptionSignal({ t: 'caption', id: 'u1', text: '   ' }, 'a1', 1), null);
+  assert.equal(parseCaptionSignal({ t: 'caption-want', on: true }, 'a1', 1).on, true);
+  assert.equal(parseCaptionSignal({ t: 'caption-want', on: false }, 'a1', 1).on, false);
+  const line = parseCaptionSignal({ t: 'caption', id: 'u1', text: 'Hello\nthere', partial: true, name: 'Jordan', speakerId: 'p2' }, 'a1', 5);
+  assert.equal(line.caption.text, 'Hello there');
+  assert.equal(line.caption.attendeeId, 'a1');
+  assert.equal(line.caption.partial, true);
+});
+
+test('speech results separate the finished phrase from the words still forming', () => {
+  const spoken = readSpeechTranscript({ resultIndex: 1, results: [
+    { isFinal: true, 0: { transcript: 'older' } },
+    { isFinal: true, 0: { transcript: 'Hello there.' } },
+    { isFinal: false, 0: { transcript: 'How' } },
+  ] });
+  assert.deepEqual(spoken, { finalText: 'Hello there.', interimText: 'How' });
+  assert.equal(speechCaptionBlocker('not-allowed'), 'denied');
+  assert.equal(speechCaptionBlocker('no-speech'), null);
+  assert.equal(speechCaptionBlocker('audio-capture'), 'unavailable');
+});
+
+test('the speech recognizer publishes interim text, then a final line, and stops after a denied microphone', () => {
+  const updates = [];
+  const blockers = [];
+  let listening = 0;
+  const recognizers = [];
+  class FakeRecognition {
+    constructor() { recognizers.push(this); this.events = {}; }
+    start() { listening += 1; }
+    abort() { this.aborted = true; }
+    stop() { this.stopped = true; }
+  }
+  const controller = createSpeechCaptionController({
+    getConstructor: () => FakeRecognition,
+    onUpdate: (update) => updates.push(update),
+    onBlocked: (reason) => blockers.push(reason),
+    onListening: () => {},
+    schedule: (fn) => fn(),
+  });
+  controller.start();
+  controller.start();
+  assert.equal(listening, 1);
+  recognizers[0].onresult({ resultIndex: 0, results: [{ isFinal: false, 0: { transcript: 'Hello' } }] });
+  recognizers[0].onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Hello.' } }, { isFinal: false, 0: { transcript: 'Next' } }] });
+  assert.equal(updates[0].partial, true);
+  assert.equal(updates[0].text, 'Hello');
+  assert.equal(updates[1].partial, false);
+  assert.equal(updates[1].text, 'Hello.');
+  assert.equal(updates[2].partial, true);
+  assert.notEqual(updates[2].id, updates[1].id);
+  recognizers[0].onerror({ error: 'not-allowed' });
+  assert.deepEqual(blockers, ['denied']);
+  assert.equal(recognizers[0].aborted, true);
+  const before = recognizers.length;
+  controller.start();
+  assert.equal(recognizers.length, before);
+  controller.retry();
+  controller.start();
+  assert.equal(recognizers.length, before + 1);
+  controller.stop();
+  assert.equal(controller.active, false);
+});
+
+test('an unsupported browser still offers captions shared by other people', () => {
+  const html = renderToStaticMarkup(React.createElement(component.exports.MeetCaptionsPanel, {
+    meet: { ...meet, captionBlocker: 'unsupported' },
+  }));
+  assert.match(html, /Captions from other people will appear here/);
+  assert.match(html, /Retry captions/);
+  assert.match(html, /role="log"/);
+});
+
+test('a muted microphone tells the person how their own voice is included', () => {
+  const html = renderToStaticMarkup(React.createElement(component.exports.MeetCaptionsPanel, {
+    meet: { ...meet, captionStatus: 'on', micOn: false },
+  }));
+  assert.match(html, /Unmute your microphone to include your voice/);
+});
+
+test('mini captions show the latest speaker without opening the full meeting', () => {
+  const html = renderToStaticMarkup(React.createElement(component.exports.MeetCaptionsStrip, {
+    meet: {
+      ...meet,
+      captionLines: [{ id: 'u1', attendeeId: 'a2', speakerId: 'p2', speakerName: 'Jordan', text: 'On my way', partial: false }],
+    },
+  }));
+  assert.match(html, /Jordan:/);
+  assert.match(html, /On my way/);
+  assert.match(html, /aria-live="polite"/);
 });

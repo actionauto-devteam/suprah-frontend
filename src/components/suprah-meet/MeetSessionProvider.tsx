@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { useSuprahMeet, type MeetJoinOptions } from "@/hooks/useSuprahMeet";
 import { SuprahMeetLogo } from "@/components/suprah-meet/SuprahMeetLogo";
 import { MeetChatPeek } from "@/components/suprah-meet/MeetChatPeek";
+import { MeetCaptionsButton, MeetCaptionsStrip } from "@/components/suprah-meet/MeetCaptions";
 
 type MeetApi = ReturnType<typeof useSuprahMeet>;
 
@@ -207,6 +208,7 @@ function MiniMeetWindow() {
         <span className="absolute bottom-1.5 right-1.5 grid size-6 place-items-center rounded-md bg-[#071410]/80 text-emerald-200/80">
           <Maximize2 className="size-3.5" />
         </span>
+        <MeetCaptionsStrip meet={meet} />
       </button>
 
       <MeetChatPeek message={latestChat} compact onOpen={back} />
@@ -218,6 +220,7 @@ function MiniMeetWindow() {
           iconOn={<Mic className="size-4" />} iconOff={<MicOff className="size-4" />} />
         <MiniBtn on={meet.camOn} onClick={() => void meet.toggleCam()} label="Camera"
           iconOn={<Video className="size-4" />} iconOff={<VideoOff className="size-4" />} />
+        <MeetCaptionsButton meet={meet} compact />
         {tile ? <button onClick={() => void openPictureInPicture()} title="Pop out video when your browser supports Picture-in-Picture" aria-label="Pop out video" data-mini-control
           className="grid h-9 w-10 shrink-0 cursor-pointer place-items-center rounded-lg border border-emerald-400/25 bg-[#142a21] text-emerald-100 transition-colors hover:bg-[#1a3529]">
           <PictureInPicture2 className="size-4" />
