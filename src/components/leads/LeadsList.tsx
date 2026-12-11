@@ -7,7 +7,7 @@
  */
 
 import * as React from "react";
-import { Search, ChevronLeft, ChevronRight, Inbox, CheckSquare, Phone, TriangleAlert } from "lucide-react";
+import { Search, Inbox, CheckSquare, Phone, TriangleAlert, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./atomic/Avatar";
 import { STATUS_CONFIG } from "./atomic/StatusPill";
@@ -29,15 +29,15 @@ interface LeadsListProps {
   loadFailed?: boolean;
   onRetry?: () => void;
   total: number;
-  pages: number;
-  currentPage: number;
+  hasMore?: boolean;
+  isLoadingMore?: boolean;
+  loadMoreFailed?: boolean;
+  onLoadMore?: () => void;
   selectedLeadId?: string;
   searchQuery: string;
   onSearchChange: (q: string) => void;
-  onPageChange: (p: number) => void;
   onLeadSelect: (lead: any) => void;
   highlightedLeadIds: Set<string>;
-  itemsPerPage: number;
   sourceEmail: string;
   selectMode?: boolean;
   selectedIds?: Set<string>;
@@ -295,15 +295,15 @@ export const LeadsList = React.memo(
     loadFailed,
     onRetry,
     total,
-    pages,
-    currentPage,
+    hasMore = false,
+    isLoadingMore = false,
+    loadMoreFailed = false,
+    onLoadMore,
     selectedLeadId,
     searchQuery,
     onSearchChange,
-    onPageChange,
     onLeadSelect,
     highlightedLeadIds,
-    itemsPerPage,
     sourceEmail,
     selectMode = false,
     selectedIds,
@@ -320,8 +320,6 @@ export const LeadsList = React.memo(
     emptyTitle = "No leads found",
     emptyHint = "Try a different search or clear your filters.",
   }: LeadsListProps) => {
-    const rangeStart = total === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1;
-    const rangeEnd = Math.min(currentPage * itemsPerPage, total);
     const { data: teamMembers = [] } = useTeamMembers();
     const embedded = useEmbedMode();
     const repeatedNames = React.useMemo(() => {
@@ -340,6 +338,26 @@ export const LeadsList = React.memo(
     }, [leads]);
 
     const rowsRef = React.useRef<HTMLDivElement | null>(null);
+    const moreRef = React.useRef<HTMLDivElement | null>(null);
+    const loadMoreRef = React.useRef(onLoadMore);
+    React.useEffect(() => {
+      loadMoreRef.current = onLoadMore;
+    }, [onLoadMore]);
+
+    const canLoadMore = hasMore && !isLoading && !isLoadingMore && !loadMoreFailed;
+    React.useEffect(() => {
+      const root = rowsRef.current;
+      const target = moreRef.current;
+      if (!canLoadMore || !root || !target || typeof IntersectionObserver === "undefined") return;
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) loadMoreRef.current?.();
+        },
+        { root, rootMargin: "0px 0px 400px 0px" },
+      );
+      observer.observe(target);
+      return () => observer.disconnect();
+    }, [canLoadMore, leads.length]);
     const focusedRef = React.useRef<string | null>(null);
 
     React.useEffect(() => {
@@ -601,39 +619,35 @@ export const LeadsList = React.memo(
               })}
             </ul>
           )}
+          {!isLoading && leads.length > 0 && (hasMore || isLoadingMore) && (
+            <div ref={moreRef} className="flex min-h-10 items-center justify-center py-2" data-testid="leads-load-more">
+              {loadMoreFailed ? (
+                <button
+                  type="button"
+                  onClick={() => onLoadMore?.()}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:bg-emerald-400/10"
+                >
+                  Couldn&apos;t load more leads. Try again
+                </button>
+              ) : (
+                <span className="flex items-center gap-2 text-xs text-slate-400">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Loading more leads
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Pagination footer */}
-        {pages > 1 && (
-          <div className="flex shrink-0 items-center justify-between border-t border-slate-200 px-3 py-2 max-md:pb-[calc(var(--mobile-bottom-nav-offset,0px)-3.75rem)] dark:border-emerald-400/15">
-            <button
-              type="button"
-              onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-              disabled={currentPage <= 1}
-              className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-[13px] font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-40 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:bg-emerald-400/10"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              Prev
-            </button>
-
-            <div className="text-center">
-              <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
-                {currentPage} / {pages}
-              </p>
-              <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                {rangeStart}–{rangeEnd} of {total}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onPageChange(Math.min(pages, currentPage + 1))}
-              disabled={currentPage >= pages}
-              className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-[13px] font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-40 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:bg-emerald-400/10"
-            >
-              Next
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
+        {!isLoading && leads.length > 0 && (
+          <div
+            className="flex shrink-0 items-center justify-center gap-2 border-t border-slate-200 px-3 py-1.5 text-[11px] text-slate-500 max-md:pb-[calc(var(--mobile-bottom-nav-offset,0px)-3.75rem)] dark:border-emerald-400/15 dark:text-slate-400"
+            data-testid="leads-list-count"
+          >
+            {isLoadingMore && <Loader2 className="h-3 w-3 animate-spin" />}
+            <span>
+              Showing {Math.min(leads.length, total || leads.length).toLocaleString()} of {(total || leads.length).toLocaleString()}
+            </span>
           </div>
         )}
       </div>
