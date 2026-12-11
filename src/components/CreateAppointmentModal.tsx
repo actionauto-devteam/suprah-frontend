@@ -940,8 +940,12 @@ export function CreateAppointmentModal({
                         maxLength={300}
                         value={formData.location}
                         onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                        aria-describedby="location-hint"
                       />
                     </div>
+                    <p id="location-hint" className="text-[11px] text-muted-foreground">
+                      The customer&apos;s email and texts will show this address.
+                    </p>
                   </div>
                 )}
 
