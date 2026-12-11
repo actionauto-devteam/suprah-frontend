@@ -505,7 +505,9 @@ export const ReplySection = React.memo(
       insertTextAtCursor(fillTemplateText(template.body, leadContext));
       recordTemplateUse(template._id);
     };
-    const slashHint = shortcutTemplates.length > 0 ? " Type / for a template." : "";
+    // Only offered when the box can be used: a locked box (for example, texting
+    // isn't set up for the dealership) hides the templates too (2026-12-11).
+    const slashHint = shortcutTemplates.length > 0 && !replyBlocked ? " Type / for a template." : "";
 
     const handleFileSelection = (
       event: React.ChangeEvent<HTMLInputElement>,

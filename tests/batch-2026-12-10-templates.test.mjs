@@ -212,3 +212,10 @@ test('the initials popup also says who last edited the template, and when', () =
   assert.match(picker, /\{edited && <span className="block">\{edited\}<\/span>\}/);
   assert.match(source('hooks/useCannedReplies.ts'), /lastEditedByName\?: string \| null;/);
 });
+
+test('a locked message box (for example, texting not set up) hides the templates and does not offer "/"', () => {
+  const reply = source('components/leads/ReplySection.tsx');
+  assert.match(reply, /const slashHint = shortcutTemplates\.length > 0 && !replyBlocked \?/);
+  assert.match(reply, /\{composerMode === "reply" && !replyBlocked && \(\s*<div\s+className="[^"]*"\s+data-testid="composer-templates-row"/);
+  assert.match(reply, /enabled: composerMode === "reply" && !replyBlocked && !isSending/);
+});
