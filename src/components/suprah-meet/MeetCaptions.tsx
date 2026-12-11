@@ -41,7 +41,7 @@ export function MeetCaptionsButton({ meet, compact = false }: { meet: Meet; comp
 export function MeetCaptionsPanel({ meet }: { meet: Meet }) {
   if (!meet.captionsVisible) return null;
   const active = ['starting', 'on', 'interrupted', 'stopping'].includes(meet.captionStatus);
-  const lines = meet.captionLines.slice(-2);
+  const lines = meet.captionLines.slice(-4);
   const blocked = blockerCopy(meet);
   const statusText = blocked
     ?? (meet.captionStatus === 'failed'
@@ -54,7 +54,7 @@ export function MeetCaptionsPanel({ meet }: { meet: Meet }) {
     <section aria-label="Live captions" className="pointer-events-none absolute inset-x-0 bottom-full z-30 mb-2 flex justify-center px-2">
       <div className="pointer-events-auto w-full max-w-3xl rounded-xl border border-emerald-400/25 bg-black/85 p-3 text-white shadow-lg">
         <div className="mb-1.5 flex items-center justify-between gap-2">
-          <p className="text-xs font-medium text-emerald-200">Live captions · English (US) <span className="font-normal text-white/50">· May contain errors</span></p>
+          <p className="text-xs font-medium text-emerald-200">Live captions · English (US)</p>
           <button type="button" onClick={meet.toggleCaptions} aria-label="Hide captions" className="-my-1 grid min-h-11 min-w-11 place-items-center rounded-lg text-white/70 hover:bg-white/10">
             <X className="size-4" />
           </button>

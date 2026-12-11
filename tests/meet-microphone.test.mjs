@@ -441,17 +441,45 @@ test('shared captions keep the latest phrase, the speaker, and ignore this devic
   assert.equal(meeting.render().captionLines.length, 1);
 });
 
-test('meeting transcription replaces browser captions so the same words are not shown twice', async () => {
+test('a server transcript does not hide captions shared by other people', async () => {
   const meeting = createMeeting();
   await meeting.render().join('MEET-1234');
-  deliverCaption(meeting, 'jordan', { t: 'caption', id: 'u1', text: 'Hello from the browser', partial: false, name: 'Jordan', speakerId: 'p2' });
-  assert.equal(meeting.render().captionLines.length, 1);
+  deliverCaption(meeting, 'jordan', { t: 'caption', id: 'u1', text: 'Hello from Jordan', partial: false, name: 'Jordan', speakerId: 'p2' });
   meeting.transcript({ results: [{ resultId: 'c1', isPartial: false, startTimeMs: 5, endTimeMs: 9, alternatives: [{ transcript: 'Hello from the meeting', items: [] }] }] });
-  deliverCaption(meeting, 'jordan', { t: 'caption', id: 'u2', text: 'This duplicate should be ignored', partial: false, name: 'Jordan', speakerId: 'p2' });
-  const lines = meeting.render().captionLines;
-  assert.equal(lines.length, 1);
-  assert.equal(lines[0].text, 'Hello from the meeting');
-  assert.equal(lines[0].source, 'chime');
+  deliverCaption(meeting, 'jordan', { t: 'caption', id: 'u2', text: 'I am still here', partial: false, name: 'Jordan', speakerId: 'p2' });
+  const texts = meeting.render().captionLines.map((line) => line.text);
+  assert.ok(texts.includes('Hello from Jordan'));
+  assert.ok(texts.includes('Hello from the meeting'));
+  assert.ok(texts.includes('I am still here'));
+});
+
+test('the same phrase from server transcription and another person is shown once', async () => {
+  const meeting = createMeeting();
+  await meeting.render().join('MEET-1234');
+  deliverCaption(meeting, 'jordan', { t: 'caption', id: 'u1', text: 'Hello there.', partial: false, name: 'Jordan', speakerId: 'p2' });
+  meeting.transcript({ results: [{
+    resultId: 'c1', isPartial: false, startTimeMs: 5, endTimeMs: 9,
+    alternatives: [{ transcript: 'Hello there.', items: [
+      { content: 'Hello', attendee: { attendeeId: 'jordan', externalUserId: 'p2#session' } },
+      { content: 'there.', attendee: { attendeeId: 'jordan', externalUserId: 'p2#session' } },
+    ] }],
+  }] });
+  const hello = meeting.render().captionLines.filter((line) => line.text.toLowerCase().includes('hello there'));
+  assert.equal(hello.length, 1);
+});
+
+test('a caption request from someone else is accepted for an unmuted participant', async () => {
+  const meeting = createMeeting();
+  await meeting.render().join('MEET-1234');
+  await meeting.render().toggleMic();
+  deliverCaption(meeting, 'jordan', { t: 'caption-want', on: true });
+  assert.equal(meeting.render().captionsVisible, false);
+  assert.equal(meeting.render().micOn, true);
+  deliverCaption(meeting, 'alex', { t: 'caption', id: 'u1', text: 'Can you hear me', partial: false, name: 'Alex', speakerId: 'p3' });
+  const line = meeting.render().captionLines.at(-1);
+  assert.equal(line.text, 'Can you hear me');
+  assert.equal(line.speakerName, 'Alex');
+  assert.equal(line.attendeeId, 'alex');
 });
 
 test('leaving a captioned meeting clears the overlay and tells the room to stop sharing', async () => {
