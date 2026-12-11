@@ -49,7 +49,7 @@ test('the store list keeps only usable stores and says when rooms can be made', 
 test('each choice sends only what the server needs', () => {
   assert.deepEqual(placePayload(storeChoice('orem'), 'typed text'), { storeCode: 'orem' });
   assert.deepEqual(placePayload(MEET_ROOM, 'typed text'), { generateMeetingRoom: true });
-  assert.deepEqual(placePayload(OTHER_LOCATION, ' 500 Main St, Provo '), { location: '500 Main St, Provo' });
+  assert.deepEqual(placePayload(OTHER_LOCATION, ' 500 Main St, Provo '), { location: '500 Main St, Provo', locationTyped: true });
   assert.deepEqual(placePayload(OTHER_LOCATION, '   '), {});
   assert.deepEqual(placePayload(NO_LOCATION, 'typed text'), {});
   assert.equal(storeCodeOf(storeChoice('lehi')), 'lehi');
@@ -93,6 +93,8 @@ test('the form shows loading, failure and missing-address states', () => {
   assert.match(modal, /locationsQuery\.isError && \(/);
   assert.match(modal, /onClick=\{\(\) => locationsQuery\.refetch\(\)\}/);
   assert.match(modal, /No address is saved for \{store\.name\} yet/);
+  assert.match(modal, /aria-describedby="location-hint"/);
+  assert.match(modal, /The customer&apos;s email and texts will show this address\./);
 });
 
 test('every reset and saved form carries the location choice', () => {

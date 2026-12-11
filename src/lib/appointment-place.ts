@@ -41,17 +41,21 @@ export function storeAddressText(store: Pick<AppointmentStore, "name" | "address
   return [store.name, store.address].map(text).filter(Boolean).join(", ")
 }
 
-/** The place fields for the create request. The server fills in a store's address and the room link. */
+/**
+ * The place fields for the create request. The server fills in a store's
+ * address and the room link; a typed address is marked so the customer's
+ * texts send it instead of guessing the store.
+ */
 export function placePayload(
   choice: string,
   typedLocation: string,
-): { location?: string; storeCode?: string; generateMeetingRoom?: true } {
+): { location?: string; locationTyped?: true; storeCode?: string; generateMeetingRoom?: true } {
   if (choice === MEET_ROOM) return { generateMeetingRoom: true }
   const storeCode = storeCodeOf(choice)
   if (storeCode) return { storeCode }
   if (choice === OTHER_LOCATION) {
     const location = text(typedLocation)
-    return location ? { location } : {}
+    return location ? { location, locationTyped: true } : {}
   }
   return {}
 }
