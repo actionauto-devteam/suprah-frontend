@@ -620,28 +620,6 @@ export const ReplySection = React.memo(
               : "@container relative overflow-visible rounded-2xl border border-slate-200 bg-white shadow-sm transition focus-within:border-emerald-500/50 focus-within:ring-2 focus-within:ring-emerald-500/15 dark:border-emerald-400/15 dark:bg-[#0f1f19]"
           }
         >
-          {composerMode === "reply" && !replyBlocked && (
-            <div
-              className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4"
-              data-testid="composer-templates-row"
-            >
-              <QuickTemplateButtons
-                templates={shortcutTemplates}
-                leadContext={leadContext}
-                onUse={applyQuickTemplate}
-                disabled={isSending}
-              />
-              <div className="ml-auto flex shrink-0 items-center">
-                <CannedReplyPicker
-                  onInsert={insertTextAtCursor}
-                  leadContext={leadContext}
-                  disabled={isSending}
-                  anchorRef={composerRef}
-                />
-              </div>
-            </div>
-          )}
-
           {composerMode === "reply" && channelSelector && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4 sm:py-2">
               <div
@@ -828,6 +806,28 @@ export const ReplySection = React.memo(
                   {sendNotice.actionLabel}
                 </button>
               )}
+            </div>
+          )}
+
+          {composerMode === "reply" && !replyBlocked && (
+            <div
+              className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4"
+              data-testid="composer-templates-row"
+            >
+              <QuickTemplateButtons
+                templates={shortcutTemplates}
+                leadContext={leadContext}
+                onUse={applyQuickTemplate}
+                disabled={isSending}
+              />
+              <div className="ml-auto flex shrink-0 items-center">
+                <CannedReplyPicker
+                  onInsert={insertTextAtCursor}
+                  leadContext={leadContext}
+                  disabled={isSending}
+                  anchorRef={composerRef}
+                />
+              </div>
             </div>
           )}
 

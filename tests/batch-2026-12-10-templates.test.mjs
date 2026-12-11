@@ -2,8 +2,9 @@
 // above the lead message box and "/" search) and safer (confirm before delete,
 // errors shown, missing names read "there", readable text, one name).
 // 2026-12-11: staff with Finance access can delete team templates others made,
-// each template shows the initials of the person who added it, and the
-// template list scrolls inside a smaller box.
+// each template shows the initials of the person who added it (and who last
+// edited it), the template list scrolls inside a smaller box, and the message
+// box rows go Text/Email, then Draft with Anna, then the templates.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -33,6 +34,7 @@ const {
   pinnedCount,
   quickTemplates,
   slashQuery,
+  templateEditedNote,
   templateMaker,
 } = loadLib('template-shortcuts');
 
@@ -104,17 +106,19 @@ test('the message box offers the buttons and "/" search, and Enter picks a templ
   assert.match(reply, /Type \/ for a template\./);
 });
 
-test('the top row holds the template buttons and Templates; the AI chip sits beside Draft', () => {
+test('message box rows: Text/Email first, Draft with Anna second, the templates right above Subject; the AI chip sits beside Draft', () => {
   const reply = source('components/leads/ReplySection.tsx');
-  const top = reply.indexOf('data-testid="composer-templates-row"');
-  assert.ok(top > 0, 'templates row exists');
-  const quick = reply.indexOf('<QuickTemplateButtons', top);
-  const picker = reply.indexOf('<CannedReplyPicker', top);
   const channels = reply.indexOf('aria-label="Send as"');
   const draftRow = reply.indexOf('(showDraftChip || aiStatusChip)');
+  const notices = reply.indexOf('composerMode === "reply" && sendNotice && (');
+  const row = reply.indexOf('data-testid="composer-templates-row"');
+  const quick = reply.indexOf('<QuickTemplateButtons', row);
+  const picker = reply.indexOf('<CannedReplyPicker', row);
+  const subject = reply.indexOf('composerMode === "reply" && emailSubject && (');
   const box = reply.indexOf('ref={textareaRef}');
-  assert.ok(top < quick && quick < picker && picker < channels, 'template buttons, then Templates, in the first row');
-  assert.ok(channels < draftRow && draftRow < box, 'Draft row comes after, above the message box');
+  assert.ok(channels > 0 && row > 0, 'both rows exist');
+  assert.ok(channels < draftRow && draftRow < notices, 'Text/Email first, then Draft with Anna and its notices');
+  assert.ok(notices < row && row < quick && quick < picker && picker < subject && subject < box, 'then the template buttons and Templates, right above Subject');
   assert.equal((reply.match(/<CannedReplyPicker/g) || []).length, 1, 'Templates appears once (not also in the bottom bar)');
   assert.equal((reply.match(/\{aiStatusChip\}/g) || []).length, 1, 'the AI chip appears once, in the Draft row');
 });
@@ -191,4 +195,20 @@ test('the template box stays small and scrolls on computers and phones', () => {
   const list = picker.indexOf('<TooltipProvider');
   const tip = picker.indexOf('Pin up to');
   assert.ok(list > 0 && tip > list && tip < picker.indexOf('</TooltipProvider>'), 'the pin tip scrolls with the list');
+});
+
+test('the initials popup also says who last edited the template, and when', () => {
+  const now = new Date('2026-12-20T12:00:00Z');
+  const at = '2026-12-11T15:00:00Z';
+  assert.equal(templateEditedNote(t('Team', { mine: false, lastEditedAt: at, lastEditedByName: 'Jasmin Reyes' }), now), 'Last edited by Jasmin Reyes, Dec 11');
+  assert.equal(templateEditedNote(t('Mine', { lastEditedAt: at, lastEditedByName: 'Casey Neal', lastEditedByYou: true }), now), 'Last edited by you, Dec 11');
+  assert.equal(templateEditedNote(t('Gone', { mine: false, lastEditedAt: at, lastEditedByName: null }), now), 'Last edited by someone who is no longer on the team, Dec 11');
+  assert.equal(templateEditedNote(t('Last year', { lastEditedAt: '2025-06-15T15:00:00Z', lastEditedByName: 'Jasmin Reyes' }), now), 'Last edited by Jasmin Reyes, Jun 15, 2025');
+  assert.equal(templateEditedNote(t('Never edited'), now), null);
+  assert.equal(templateEditedNote(t('Bad date', { lastEditedAt: 'not a date' }), now), null);
+
+  const picker = source('components/leads/CannedReplyPicker.tsx');
+  assert.match(picker, /const edited = templateEditedNote\(reply\);/);
+  assert.match(picker, /\{edited && <span className="block">\{edited\}<\/span>\}/);
+  assert.match(source('hooks/useCannedReplies.ts'), /lastEditedByName\?: string \| null;/);
 });

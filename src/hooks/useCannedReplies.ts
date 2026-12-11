@@ -17,6 +17,10 @@ export interface CannedReply {
   canDelete?: boolean;
   /** The name of the person who added it (2026-12-11); null when that account is gone. */
   createdByName?: string | null;
+  /** Who last edited it and when (2026-12-11); empty until someone edits it. */
+  lastEditedAt?: string | null;
+  lastEditedByName?: string | null;
+  lastEditedByYou?: boolean;
   usageCount: number;
   sortOrder?: number;
   /** Pinned by the person viewing, so it shows as a button above the lead message box. */

@@ -15,6 +15,7 @@ import {
   canPin,
   fillTemplateText,
   pinnedCount,
+  templateEditedNote,
   templateMaker,
 } from "@/lib/template-shortcuts";
 
@@ -32,11 +33,13 @@ const ICON_BUTTON =
 const LONG_PRESS_MS = 400;
 
 /**
- * The initials of the person who added a template (2026-12-11). Their name
- * shows on hover or keyboard focus, and on phones with a tap or a long press.
+ * The initials of the person who added a template (2026-12-11). Their name,
+ * and who last edited it, show on hover or keyboard focus, and on phones with
+ * a tap or a long press.
  */
 function TemplateMakerAvatar({ reply }: { reply: CannedReply }) {
   const { initials, label } = templateMaker(reply);
+  const edited = templateEditedNote(reply);
   const [open, setOpen] = React.useState(false);
   const press = React.useRef({ timer: null as number | null, long: false, touch: false, wasOpen: false });
 
@@ -51,7 +54,7 @@ function TemplateMakerAvatar({ reply }: { reply: CannedReply }) {
       <TooltipTrigger asChild>
         <button
           type="button"
-          aria-label={label}
+          aria-label={edited ? `${label}. ${edited}` : label}
           onPointerDown={(event) => {
             press.current.wasOpen = open;
             press.current.long = false;
@@ -88,7 +91,8 @@ function TemplateMakerAvatar({ reply }: { reply: CannedReply }) {
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={4} className="z-[210] max-w-[16rem] text-[12px] [overflow-wrap:anywhere]">
-        {label}
+        <span className="block">{label}</span>
+        {edited && <span className="block">{edited}</span>}
       </TooltipContent>
     </Tooltip>
   );

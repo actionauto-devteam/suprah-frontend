@@ -34,6 +34,10 @@ export interface ShortcutTemplate {
   canDelete?: boolean;
   /** The name of the person who added it (2026-12-11); null when that account is gone. */
   createdByName?: string | null;
+  /** Who last edited it and when (2026-12-11); empty until someone edits it. */
+  lastEditedAt?: string | null;
+  lastEditedByName?: string | null;
+  lastEditedByYou?: boolean;
 }
 
 const PLACEHOLDER_NAME = /^(unknown|n\/a|-+)$/i;
@@ -149,4 +153,19 @@ export function templateMaker(template: ShortcutTemplate): { initials: string; l
   if (template.mine !== false) return { initials: nameInitials(name || "You"), label: name ? `Added by you (${name})` : "Added by you" };
   if (!name) return { initials: "?", label: "Added by someone who is no longer on the team" };
   return { initials: nameInitials(name), label: `Added by ${name}` };
+}
+
+/** "Last edited by Jasmin Reyes, Dec 11" under the avatar's name (2026-12-11); null until someone edits it. */
+export function templateEditedNote(template: ShortcutTemplate, now: Date = new Date()): string | null {
+  if (!template.lastEditedAt) return null;
+  const at = new Date(template.lastEditedAt);
+  if (Number.isNaN(at.getTime())) return null;
+  const name = String(template.lastEditedByName ?? "").trim();
+  const who = template.lastEditedByYou ? "you" : name || "someone who is no longer on the team";
+  const day = at.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: at.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  });
+  return `Last edited by ${who}, ${day}`;
 }
