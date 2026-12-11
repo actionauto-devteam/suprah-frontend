@@ -13,7 +13,10 @@ const loaded = new Module(filename);
 loaded._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, filename);
-const { updateCaptionLines, applySharedCaption, parseCaptionSignal, readSpeechTranscript, speechCaptionBlocker, createSpeechCaptionController } = loaded.exports;
+const {
+  updateCaptionLines, applySharedCaption, parseCaptionSignal, readSpeechTranscript, speechCaptionBlocker,
+  speechCaptionFailure, dedupeCaptionLines, createSpeechCaptionController,
+} = loaded.exports;
 const componentFile = fileURLToPath(new URL('../src/components/suprah-meet/MeetCaptions.tsx', import.meta.url));
 const component = new Module(componentFile);
 component.paths = Module._nodeModulePaths(path.dirname(componentFile));
@@ -108,6 +111,7 @@ test('hosts use the same English caption panel without shared stop controls', ()
   assert.match(html, /Retry captions/);
   assert.doesNotMatch(html, /Start live captions<\/button>|Stop live captions/);
   assert.match(html, /English \(US\)/);
+  assert.doesNotMatch(html, /may contain errors/i);
   assert.doesNotMatch(html, /<select/);
 });
 
@@ -165,15 +169,22 @@ test('speech results separate the finished phrase from the words still forming',
   assert.equal(speechCaptionBlocker('not-allowed'), 'denied');
   assert.equal(speechCaptionBlocker('no-speech'), null);
   assert.equal(speechCaptionBlocker('audio-capture'), 'unavailable');
+  assert.equal(speechCaptionFailure('not-allowed', false), 'gesture');
+  assert.equal(speechCaptionFailure('not-allowed', true), 'denied');
+  assert.equal(speechCaptionFailure('audio-capture', true), 'retry');
+  assert.equal(speechCaptionFailure('network', false), 'retry');
+  assert.equal(speechCaptionFailure('no-speech', true), 'ignore');
 });
 
-test('the speech recognizer publishes interim text, then a final line, and stops after a denied microphone', () => {
+test('the speech recognizer publishes interim text, then a final line, and can be retried', () => {
   const updates = [];
   const blockers = [];
+  const retries = [];
+  const gestures = [];
   let listening = 0;
   const recognizers = [];
   class FakeRecognition {
-    constructor() { recognizers.push(this); this.events = {}; }
+    constructor() { recognizers.push(this); }
     start() { listening += 1; }
     abort() { this.aborted = true; }
     stop() { this.stopped = true; }
@@ -182,6 +193,8 @@ test('the speech recognizer publishes interim text, then a final line, and stops
     getConstructor: () => FakeRecognition,
     onUpdate: (update) => updates.push(update),
     onBlocked: (reason) => blockers.push(reason),
+    onRetryable: (reason) => retries.push(reason),
+    onNeedsGesture: () => gestures.push('click'),
     onListening: () => {},
     schedule: (fn) => fn(),
   });
@@ -197,16 +210,41 @@ test('the speech recognizer publishes interim text, then a final line, and stops
   assert.equal(updates[2].partial, true);
   assert.notEqual(updates[2].id, updates[1].id);
   recognizers[0].onerror({ error: 'not-allowed' });
-  assert.deepEqual(blockers, ['denied']);
+  assert.deepEqual(blockers, []);
+  assert.deepEqual(gestures, ['click']);
   assert.equal(recognizers[0].aborted, true);
-  const before = recognizers.length;
   controller.start();
+  assert.equal(recognizers.length, 2);
+  recognizers[1].onerror({ error: 'audio-capture' });
+  assert.deepEqual(retries, ['audio-capture']);
+  assert.deepEqual(blockers, []);
+  controller.start(true);
+  recognizers.at(-1).onerror({ error: 'not-allowed' });
+  assert.deepEqual(blockers, ['denied']);
+  const before = recognizers.length;
+  controller.start(true);
   assert.equal(recognizers.length, before);
   controller.retry();
-  controller.start();
+  controller.start(true);
   assert.equal(recognizers.length, before + 1);
   controller.stop();
   assert.equal(controller.active, false);
+});
+
+test('the same phrase from server transcription and a peer caption is kept once', () => {
+  const speech = {
+    id: 'jordan:u1', resultId: 'jordan:u1', speakerId: 'p2', attendeeId: 'jordan', speakerName: 'Jordan',
+    text: 'Hello there.', partial: false, updatedAt: 100, startTimeMs: 100, source: 'speech',
+  };
+  const chime = {
+    id: 'c1:0', resultId: 'c1', speakerId: 'p2', attendeeId: 'jordan',
+    text: 'Hello there.', partial: false, updatedAt: 120, startTimeMs: 5, source: 'chime',
+  };
+  const lines = dedupeCaptionLines([chime, speech]);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].source, 'chime');
+  const different = dedupeCaptionLines([speech, { ...chime, id: 'c2:0', resultId: 'c2', text: 'A different sentence from the server.' }]);
+  assert.equal(different.length, 2);
 });
 
 test('an unsupported browser still offers captions shared by other people', () => {

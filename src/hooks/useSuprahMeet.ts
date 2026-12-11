@@ -177,7 +177,17 @@ export function useSuprahMeet() {
   const phaseRef = useRef<Phase>("idle");
   const lastPartialBroadcastRef = useRef(0);
   const announcedContributeRef = useRef(false);
-  const syncCaptionsRef = useRef<() => void>(() => {});
+  const syncCaptionsRef = useRef<(userGesture?: boolean) => void>(() => {});
+  const captionRetryTimerRef = useRef<number | null>(null);
+  const captionGestureDisarmRef = useRef<(() => void) | null>(null);
+  function clearCaptionRecovery() {
+    if (captionRetryTimerRef.current !== null && typeof window !== "undefined") {
+      window.clearTimeout(captionRetryTimerRef.current);
+    }
+    captionRetryTimerRef.current = null;
+    captionGestureDisarmRef.current?.();
+    captionGestureDisarmRef.current = null;
+  }
   micOnRef.current = micOn;
   captionsVisibleRef.current = captionsVisible;
   phaseRef.current = phase;
@@ -328,6 +338,7 @@ export function useSuprahMeet() {
     captionCleanupRef.current = null;
     captionEventTimeRef.current = 0;
     try { speechCtlRef.current?.stop(); } catch { /* already stopped */ }
+    clearCaptionRecovery();
     remoteCaptionWantRef.current.clear();
     chimeLiveRef.current = false;
     captionBlockedRef.current = null;
@@ -386,16 +397,15 @@ export function useSuprahMeet() {
           if (!hasText) return;
           // Room transcription is captioning everyone. Drop browser captions so
           // the same words are not shown twice, and stop the local recognizer.
-          if (!chimeLiveRef.current) {
-            chimeLiveRef.current = true;
-            try { speechCtlRef.current?.stop(); } catch { /* already stopped */ }
-            if (captionBlockedRef.current === 'unsupported') {
-              captionBlockedRef.current = null;
-              setCaptionBlocker(null);
-            }
+          // Server transcripts are merged with peer captions. A transcript that
+          // only heard this device must not erase what other people already sent.
+          chimeLiveRef.current = true;
+          if (captionBlockedRef.current === 'unsupported') {
+            captionBlockedRef.current = null;
+            setCaptionBlocker(null);
           }
           setCaptionStatus('on');
-          setCaptionLines((lines) => updateCaptionLines(lines.filter((line) => line.source !== 'speech'), event, Date.now()));
+          setCaptionLines((lines) => updateCaptionLines(lines, event, Date.now()));
           return;
         }
         if (event.eventTimeMs < captionEventTimeRef.current) return;
@@ -403,8 +413,7 @@ export function useSuprahMeet() {
         if (event.type === 'started' || event.type === 'resumed') setCaptionStatus('on');
         else if (event.type === 'stopped') {
           chimeLiveRef.current = false;
-          setCaptionStatus('off');
-          setCaptionLines([]);
+          setCaptionLines((lines) => lines.filter((line) => line.source !== 'chime'));
           syncCaptionsRef.current();
         }
         else if (event.type === 'interrupted') setCaptionStatus('interrupted');
@@ -430,6 +439,10 @@ export function useSuprahMeet() {
         if (sessionRef.current !== session) return;
         if (attendeeId.includes("#content")) return;
         if (present) {
+          // Someone just joined. If captions are on here, ask them to share their speech immediately.
+          if (attendeeId !== data.chime.Attendee.AttendeeId && captionsVisibleRef.current) {
+            audioVideo.realtimeSendDataMessage(DATA_TOPIC, JSON.stringify({ t: "caption-want", on: true }), 300_000);
+          }
           const crmUserId = crmIdFrom(externalUserId);
           const isGuestAtt = crmUserId.startsWith("guest:");
           const known = crmUserId ? namesRef.current.get(crmUserId) : undefined;
@@ -549,8 +562,6 @@ export function useSuprahMeet() {
               syncCaptionsRef.current();
               return;
             }
-            // Amazon Transcribe already captions the whole room once it is live.
-            if (chimeLiveRef.current) return;
             setCaptionStatus("on");
             setCaptionLines((lines) => applySharedCaption(lines, signal.caption, Date.now()));
           }
@@ -670,6 +681,12 @@ export function useSuprahMeet() {
       syncCaptionsRef.current();
       return;
     }
+    // The microphone is already allowed and this click is still a user gesture.
+    // Start captions before any await, or the browser treats the start as automatic and rejects it.
+    if (micStartedRef.current && (captionsVisibleRef.current || remoteCaptionWantRef.current.size > 0)) {
+      micOnRef.current = true;
+      syncCaptionsRef.current(true);
+    }
     micTogglePendingRef.current = true;
     try {
       if (!micStartedRef.current) {
@@ -686,7 +703,9 @@ export function useSuprahMeet() {
       const unmuted = audioVideo.realtimeUnmuteLocalAudio();
       micOnRef.current = unmuted;
       setMicOn(unmuted);
-      syncCaptionsRef.current();
+      // After await this is no longer a click. A rejection here must be retried on the next tap,
+      // not stored as a permanent permission failure.
+      syncCaptionsRef.current(false);
     } catch {
       if (av() !== audioVideo) return;
       micOnRef.current = false;
@@ -1045,6 +1064,7 @@ export function useSuprahMeet() {
     try { captionCleanupRef.current?.(); } catch { /* already detached */ }
     captionCleanupRef.current = null;
     try { speechCtlRef.current?.stop(); } catch { /* already stopped */ }
+    clearCaptionRecovery();
     if (captionsVisibleRef.current) {
       try { sendData(DATA_TOPIC, { t: "caption-want", on: false }, 300_000); } catch { /* session already gone */ }
     }
@@ -1160,7 +1180,7 @@ export function useSuprahMeet() {
   }, [canEndForAll, teardown]);
 
   const publishSpeechCaption = useCallback((update: { id: string; text: string; partial: boolean }) => {
-    if (phaseRef.current !== "in" || chimeLiveRef.current) return;
+    if (phaseRef.current !== "in") return;
     const now = Date.now();
     const attendeeId = selfAttendeeIdRef.current;
     const id = `${attendeeId}:${update.id}`;
@@ -1178,13 +1198,14 @@ export function useSuprahMeet() {
     }, 20_000);
   }, [sendData]);
 
-  const syncLocalCaptions = useCallback(() => {
+  const syncLocalCaptions = useCallback((userGesture = false) => {
     const pruneBefore = Date.now() - 20_000;
     for (const [attendeeId, seenAt] of remoteCaptionWantRef.current) {
       if (seenAt < pruneBefore) remoteCaptionWantRef.current.delete(attendeeId);
     }
     if (phaseRef.current !== "in") {
       speechCtlRef.current?.stop();
+      clearCaptionRecovery();
       return;
     }
     const supported = Boolean(speechRecognitionConstructor());
@@ -1193,9 +1214,10 @@ export function useSuprahMeet() {
       captionBlockedRef.current = "unsupported";
       if (captionsVisibleRef.current) setCaptionBlocker("unsupported");
     }
-    const shouldListen = wanted && micOnRef.current && !chimeLiveRef.current && !captionBlockedRef.current && supported;
+    const shouldListen = wanted && micOnRef.current && !captionBlockedRef.current && supported;
     if (!shouldListen) {
       speechCtlRef.current?.stop();
+      clearCaptionRecovery();
       return;
     }
     if (!speechCtlRef.current) {
@@ -1205,9 +1227,35 @@ export function useSuprahMeet() {
         onBlocked: (reason) => {
           captionBlockedRef.current = reason;
           setCaptionBlocker(reason);
-          if (captionsVisibleRef.current && !chimeLiveRef.current) setCaptionStatus("failed");
+          if (captionsVisibleRef.current) setCaptionStatus("failed");
+        },
+        onRetryable: () => {
+          if (captionRetryTimerRef.current !== null || typeof window === "undefined") return;
+          captionRetryTimerRef.current = window.setTimeout(() => {
+            captionRetryTimerRef.current = null;
+            syncCaptionsRef.current(false);
+          }, 2_000);
+        },
+        onNeedsGesture: () => {
+          if (captionGestureDisarmRef.current || typeof window === "undefined") return;
+          const startFromClick = () => {
+            clearCaptionRecovery();
+            syncCaptionsRef.current(true);
+          };
+          captionGestureDisarmRef.current = () => {
+            window.removeEventListener("pointerdown", startFromClick, true);
+            window.removeEventListener("keydown", startFromClick, true);
+            captionGestureDisarmRef.current = null;
+          };
+          window.addEventListener("pointerdown", startFromClick, true);
+          window.addEventListener("keydown", startFromClick, true);
+          if (!captionsVisibleRef.current && !announcedContributeRef.current) {
+            announcedContributeRef.current = true;
+            setNotice("Live captions are on in this meeting. Click anywhere to include your voice.");
+          }
         },
         onListening: () => {
+          clearCaptionRecovery();
           captionBlockedRef.current = null;
           setCaptionBlocker(null);
           setCaptionStatus("on");
@@ -1218,7 +1266,7 @@ export function useSuprahMeet() {
         },
       });
     }
-    speechCtlRef.current.start();
+    speechCtlRef.current.start(userGesture);
   }, [publishSpeechCaption]);
   syncCaptionsRef.current = syncLocalCaptions;
 
@@ -1278,13 +1326,13 @@ export function useSuprahMeet() {
       captionsVisibleRef.current = false;
       setCaptionsVisible(false);
       sendData(DATA_TOPIC, { t: "caption-want", on: false }, 300_000);
-      syncCaptionsRef.current();
+      syncCaptionsRef.current(true);
       return;
     }
     captionsVisibleRef.current = true;
     setCaptionsVisible(true);
     sendData(DATA_TOPIC, { t: "caption-want", on: true }, 300_000);
-    syncCaptionsRef.current();
+    syncCaptionsRef.current(true);
     void retryCaptions();
   }, [phase, captionsVisible, retryCaptions, sendData]);
 

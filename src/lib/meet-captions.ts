@@ -48,7 +48,7 @@ export function updateCaptionLines(previous: CaptionLine[], event: TranscriptEve
     })).filter((line) => line.text);
     next = [...next.filter((line) => line.resultId !== result.resultId), ...lines];
   }
-  return [...next].sort((a, b) => a.startTimeMs - b.startTimeMs).slice(-20);
+  return dedupeCaptionLines([...next].sort((a, b) => a.startTimeMs - b.startTimeMs));
 }
 
 export interface SpeechResultEvent {
@@ -121,6 +121,59 @@ export function speechCaptionBlocker(error: string): CaptionBlocker | null {
   }
 }
 
+export type SpeechCaptionFailure = 'ignore' | 'gesture' | 'retry' | CaptionBlocker;
+
+/**
+ * A recognizer started from a data-channel message is not a click. Chrome often
+ * reports `not-allowed` for that even when the microphone is already allowed,
+ * and `audio-capture` when the meeting is already using the microphone.
+ * Those have to be retried. A click that is still denied is a real permission block.
+ */
+export function speechCaptionFailure(error: string, userGesture: boolean): SpeechCaptionFailure {
+  switch (error) {
+    case 'no-speech':
+    case 'aborted':
+    case 'bad-grammar':
+      return 'ignore';
+    case 'audio-capture':
+    case 'network':
+      return 'retry';
+    case 'not-allowed':
+    case 'service-not-allowed':
+      return userGesture ? 'denied' : 'gesture';
+    case 'language-not-supported':
+      return 'unsupported';
+    default:
+      return 'ignore';
+  }
+}
+
+const captionKey = (text: string) => text.toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
+
+/** Hide the same phrase when server transcription and a peer caption both deliver it. */
+export function dedupeCaptionLines(lines: CaptionLine[]): CaptionLine[] {
+  const kept: CaptionLine[] = [];
+  for (const line of lines) {
+    const key = captionKey(line.text);
+    if (!key) continue;
+    const duplicate = kept.some((other) => {
+      if ((other.source ?? 'chime') === (line.source ?? 'chime')) return false;
+      const otherKey = captionKey(other.text);
+      if (!otherKey || otherKey !== key) {
+        if (!otherKey) return false;
+        const recent = Math.abs(other.updatedAt - line.updatedAt) <= 10_000;
+        if (!recent) return false;
+        const shorter = key.length < otherKey.length ? key : otherKey;
+        const longer = key.length < otherKey.length ? otherKey : key;
+        return shorter.length >= 12 && longer.includes(shorter);
+      }
+      return true;
+    });
+    if (!duplicate) kept.push(line);
+  }
+  return kept.slice(-20);
+}
+
 const cleanCaptionText = (value: string) => value
   .replace(/[\u0000-\u001F\u007F]/g, ' ')
   .replace(/\s+/g, ' ')
@@ -141,9 +194,8 @@ export function applySharedCaption(previous: CaptionLine[], incoming: CaptionLin
     startTimeMs: existing?.startTimeMs ?? incoming.startTimeMs ?? now,
     source: incoming.source ?? 'speech',
   };
-  return [...previous.filter((item) => item.id !== line.id), line]
-    .sort((a, b) => a.startTimeMs - b.startTimeMs)
-    .slice(-20);
+  return dedupeCaptionLines([...previous.filter((item) => item.id !== line.id), line]
+    .sort((a, b) => a.startTimeMs - b.startTimeMs));
 }
 
 export type CaptionSignal =
@@ -181,7 +233,7 @@ export function parseCaptionSignal(payload: unknown, senderAttendeeId: string, n
 }
 
 export interface SpeechCaptionController {
-  start: () => void;
+  start: (userGesture?: boolean) => void;
   stop: () => void;
   /** Allow another attempt after a permission or device failure. */
   retry: () => void;
@@ -193,6 +245,10 @@ export function createSpeechCaptionController(options: {
   onUpdate: (update: SpeechCaptionUpdate) => void;
   onBlocked: (reason: CaptionBlocker) => void;
   onListening: () => void;
+  /** The microphone is busy or the speech service blipped. Try again; do not give up. */
+  onRetryable?: (reason: 'audio-capture' | 'network') => void;
+  /** Automatic start was rejected. The next click in the meeting can start it. */
+  onNeedsGesture?: () => void;
   schedule?: (fn: () => void, delayMs: number) => void;
 }): SpeechCaptionController {
   let recognition: SpeechRecognitionLike | null = null;
@@ -215,7 +271,7 @@ export function createSpeechCaptionController(options: {
     try { current.abort(); } catch { try { current.stop(); } catch { /* already stopped */ } }
   };
 
-  const start = () => {
+  const begin = (userGesture = false) => {
     if (blocked || (!stopped && recognition)) return;
     const Ctor = options.getConstructor();
     if (!Ctor) {
@@ -241,17 +297,25 @@ export function createSpeechCaptionController(options: {
     };
     rec.onerror = (event) => {
       if (stopped || recognition !== rec) return;
-      const reason = speechCaptionBlocker(event.error || '');
-      if (!reason) return;
-      blocked = reason;
+      const failure = speechCaptionFailure(event.error || '', userGesture);
+      if (failure === 'ignore') return;
       stopped = true;
-      options.onBlocked(reason);
       try { rec.abort(); } catch { /* ignore */ }
+      if (failure === 'gesture') {
+        options.onNeedsGesture?.();
+        return;
+      }
+      if (failure === 'retry') {
+        options.onRetryable?.(event.error === 'network' ? 'network' : 'audio-capture');
+        return;
+      }
+      blocked = failure;
+      options.onBlocked(failure);
     };
     rec.onend = () => {
       if (recognition === rec) recognition = null;
       if (stopped || blocked) return;
-      pending = () => { if (!stopped && !blocked) start(); };
+      pending = () => { if (!stopped && !blocked) begin(false); };
       schedule(() => { const run = pending; pending = null; run?.(); }, 300);
     };
     try {
@@ -268,7 +332,7 @@ export function createSpeechCaptionController(options: {
   };
 
   return {
-    start,
+    start: begin,
     stop,
     retry() { blocked = null; },
     get active() { return !stopped && Boolean(recognition); },
