@@ -11,9 +11,13 @@ interface MeetSharedScreenProps {
   tileId: number;
   bind: (tileId: number, element: HTMLVideoElement | null) => void;
   children: React.ReactNode;
+  /** Hide the side filmstrip when a purpose layout places people itself. */
+  filmstrip?: boolean;
+  /** Keep the expand dialog inside the fullscreen meeting shell. */
+  portalContainer?: HTMLElement | null;
 }
 
-export function MeetSharedScreen({ tileId, bind, children }: MeetSharedScreenProps) {
+export function MeetSharedScreen({ tileId, bind, children, filmstrip = true, portalContainer }: MeetSharedScreenProps) {
   const [expanded, setExpanded] = React.useState(false);
   const bindVideo = React.useCallback((element: HTMLVideoElement | null) => {
     if (!element) return;
@@ -29,7 +33,7 @@ export function MeetSharedScreen({ tileId, bind, children }: MeetSharedScreenPro
   );
 
   return (
-    <div className={styles.stage}>
+    <div className={filmstrip ? styles.stage : `${styles.stage} ${styles.stageOnly}`}>
       <Dialog open={expanded} onOpenChange={setExpanded}>
         <div className={styles.viewer}>
           {!expanded && video}
@@ -39,7 +43,7 @@ export function MeetSharedScreen({ tileId, bind, children }: MeetSharedScreenPro
             </button>
           </DialogTrigger>
         </div>
-        <DialogContent className={styles.expanded} overlayClassName="z-[100]" showCloseButton={false}>
+        <DialogContent className={styles.expanded} overlayClassName="z-[100]" showCloseButton={false} container={portalContainer}>
           <DialogTitle className="sr-only">Shared screen</DialogTitle>
           <div className={styles.fullVideo}>{expanded && video}</div>
           <div className={styles.controls}>

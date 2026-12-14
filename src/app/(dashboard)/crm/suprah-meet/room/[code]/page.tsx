@@ -4,7 +4,7 @@ import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   Armchair, BellRing, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Hand, Hourglass,
-  Info, LayoutGrid, MessageSquare, Mic, MicOff, Minimize2, MonitorUp, MoreVertical, PhoneOff,
+  Expand, Info, LayoutGrid, MessageSquare, Mic, MicOff, Minimize2, MonitorUp, MoreVertical, PhoneOff, Shrink,
   Pin, PinOff, ScreenShareOff, Search, Send, Share2, SmilePlus, SwitchCamera, UserMinus, UserPlus, Users, Video,
   VideoOff, Wand2, X,
 } from "lucide-react";
@@ -25,6 +25,12 @@ import { MeetCaptionsButton, MeetCaptionsPanel } from '@/components/suprah-meet/
 import { MeetPreJoin, type MeetJoinChoices } from "@/components/suprah-meet/MeetPreJoin";
 import { MeetChatPeek } from "@/components/suprah-meet/MeetChatPeek";
 import { MeetSharedScreen } from "@/components/suprah-meet/MeetSharedScreen";
+import { MeetPurposeStage } from "@/components/suprah-meet/MeetPurposeStage";
+import { MeetLayoutSwitcher } from "@/components/suprah-meet/MeetLayoutSwitcher";
+import { MeetAudioMenu } from "@/components/suprah-meet/MeetAudioMenu";
+import { MeetDealBanner } from "@/components/suprah-meet/MeetDealBanner";
+import { useMeetingFullscreen } from "@/components/suprah-meet/useMeetingFullscreen";
+import { themeCss } from "@/lib/meet-purpose";
 
 const REACTION_EMOJIS = ["👍", "🎉", "❤️", "😂", "👏", "🤔"];
 
@@ -40,12 +46,6 @@ type ViewLayout = "auto" | "tiled" | "spotlight" | "sidebar";
 interface ViewSettings { layout: ViewLayout; maxTiles: number; hideNoVideo: boolean; }
 const VIEW_LS_KEY = "suprah-meet-view";
 const TILE_STEPS = [6, 9, 12, 16, 25, 49];
-const VIEW_OPTIONS: { value: ViewLayout; label: string; desc: string }[] = [
-  { value: "auto",      label: "Auto (dynamic)", desc: "Picks the best layout for how many people are here" },
-  { value: "tiled",     label: "Tiled",          desc: "Everyone in an equal grid" },
-  { value: "spotlight", label: "Spotlight",      desc: "Only the pinned person or whoever is talking" },
-  { value: "sidebar",   label: "Sidebar",        desc: "One big video with everyone else on the side" },
-];
 const defaultView = (): ViewSettings => ({ layout: "auto", maxTiles: 16, hideNoVideo: false });
 const loadView = (): ViewSettings => {
   try {
@@ -82,6 +82,10 @@ function SuprahMeetRoom({ code }: { code: string }) {
   const [showReactions, setShowReactions] = React.useState(false);
   const [showBackgrounds, setShowBackgrounds] = React.useState(false);
   const [showTogether, setShowTogether] = React.useState(false);
+  const [showLayouts, setShowLayouts] = React.useState(false);
+  const [showAudio, setShowAudio] = React.useState(false);
+  const [shellEl, setShellEl] = React.useState<HTMLDivElement | null>(null);
+  const fullscreen = useMeetingFullscreen(shellEl);
   const [chatDraft, setChatDraft] = React.useState("");
   const [pinnedId, setPinnedId] = React.useState<string | null>(null);
   // Adjust view — persisted so the choice carries into future meetings.
@@ -543,7 +547,7 @@ function SuprahMeetRoom({ code }: { code: string }) {
   // play); min-w-0 + max-w-full keep the call UI from blowing out the
   // viewport width on phones.
   return (
-    <div className="relative flex h-full min-h-0 w-full max-w-full min-w-0 flex-col overflow-hidden bg-[#071410] text-emerald-50">
+    <div ref={setShellEl} data-meet-theme={meet.theme} style={{ background: themeCss(meet.theme) }} className="meet-room-shell relative flex h-full min-h-0 w-full max-w-full min-w-0 flex-col overflow-hidden text-emerald-50">
       {/* Digital backdrop */}
       <div aria-hidden className="pointer-events-none absolute inset-0 opacity-50">
         <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(16,185,129,0.05)_1px,transparent_1px),linear-gradient(to_bottom,rgba(16,185,129,0.05)_1px,transparent_1px)] bg-[size:40px_40px]" />
@@ -563,6 +567,17 @@ function SuprahMeetRoom({ code }: { code: string }) {
             <Circle className="size-2 fill-current" /> REC
           </span>
         )}
+        <button
+          onClick={() => {
+            void fullscreen.toggle().then((ok) => {
+              if (!ok) setToast("Full screen isn’t available in this browser. The meeting already fills the page.");
+            });
+          }}
+          title={fullscreen.active ? "Exit full screen" : "Full screen"}
+          aria-label={fullscreen.active ? "Exit full screen" : "Full screen"}
+          className="grid size-8 shrink-0 place-items-center rounded-md border border-emerald-400/20 text-emerald-200/70 hover:border-emerald-400/50 hover:text-emerald-200">
+          {fullscreen.active ? <Shrink className="size-4" /> : <Expand className="size-4" />}
+        </button>
         <button onClick={() => setShowViewDialog(true)} title="Adjust view"
           className="grid size-8 shrink-0 place-items-center rounded-md border border-emerald-400/20 text-emerald-200/70 hover:border-emerald-400/50 hover:text-emerald-200">
           <LayoutGrid className="size-4" />
@@ -581,6 +596,8 @@ function SuprahMeetRoom({ code }: { code: string }) {
           {code} <Copy className="size-3" />
         </button>
       </header>
+
+      <MeetDealBanner context={meet.dealContext} />
 
       {/* Raised-hand queue */}
       {meet.phase === "in" && !meet.meeting?.timer?.running && (
@@ -649,8 +666,36 @@ function SuprahMeetRoom({ code }: { code: string }) {
           </div>
         )}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-x-hidden p-2 md:gap-3 md:p-3">
-          {contentTile ? (
-            <MeetSharedScreen tileId={contentTile.tileId} bind={meet.bindVideoTile}>
+          {meet.layout ? (
+            <MeetPurposeStage
+              layout={meet.layout}
+              theme={meet.theme}
+              people={stagePeople.map((p) => ({
+                id: p.attendeeId,
+                self: p.attendeeId === meet.selfAttendeeId,
+                pinned: p.attendeeId === pinnedId,
+                speaking: p.attendeeId === meet.activeSpeakerId,
+                hasVideo: tilesByAttendee.has(p.attendeeId),
+              }))}
+              content={contentTile ? (
+                <MeetSharedScreen tileId={contentTile.tileId} bind={meet.bindVideoTile} filmstrip={false} portalContainer={shellEl}>
+                  {null}
+                </MeetSharedScreen>
+              ) : null}
+              renderPerson={(id, variant) => {
+                const person = stagePeople.find((p) => p.attendeeId === id);
+                if (!person) return null;
+                return (
+                  <PersonTile person={person} tile={tilesByAttendee.get(person.attendeeId)}
+                    bind={meet.bindVideoTile} speaking={meet.activeSpeakerId === person.attendeeId}
+                    isSelf={person.attendeeId === meet.selfAttendeeId} mirror={!meet.isBackCamera}
+                    pinned={person.attendeeId === pinnedId} onPin={() => togglePin(person.attendeeId)}
+                    compact={variant === "thumb" || variant === "seat"} className="h-full min-h-0" />
+                );
+              }}
+            />
+          ) : contentTile ? (
+            <MeetSharedScreen tileId={contentTile.tileId} bind={meet.bindVideoTile} portalContainer={shellEl}>
               {stagePeople.map((p) => (
                 <PersonTile key={p.attendeeId} person={p} tile={tilesByAttendee.get(p.attendeeId)}
                   bind={meet.bindVideoTile} speaking={meet.activeSpeakerId === p.attendeeId}
@@ -779,7 +824,7 @@ function SuprahMeetRoom({ code }: { code: string }) {
               iconOn={<Hand className="size-5" />} iconOff={<Hand className="size-5" />} />
 
             <div className="relative">
-              <Ctl on onClick={() => { setShowReactions((v) => !v); setShowBackgrounds(false); setShowTogether(false); }} label="React"
+              <Ctl on onClick={() => { setShowReactions((v) => !v); setShowBackgrounds(false); setShowTogether(false); setShowLayouts(false); setShowAudio(false); }} label="React"
                 iconOn={<SmilePlus className="size-5" />} iconOff={<SmilePlus className="size-5" />} />
               {showReactions && (
                 <div className="absolute bottom-full left-1/2 z-30 mb-2 flex -translate-x-1/2 gap-1 rounded-full border border-emerald-400/25 bg-[#142a21] p-1.5 shadow-xl shadow-emerald-500/10">
@@ -795,7 +840,7 @@ function SuprahMeetRoom({ code }: { code: string }) {
             {meet.backgroundsSupported && (
               <div className="relative">
                 <Ctl on={meet.background === "none"} accent
-                  onClick={() => { setShowBackgrounds((v) => !v); setShowTogether(false); setShowReactions(false); }}
+                  onClick={() => { setShowBackgrounds((v) => !v); setShowTogether(false); setShowReactions(false); setShowLayouts(false); setShowAudio(false); }}
                   label="Background"
                   iconOn={<Wand2 className="size-5" />} iconOff={<Wand2 className="size-5" />} />
                 {showBackgrounds && (
@@ -832,7 +877,7 @@ function SuprahMeetRoom({ code }: { code: string }) {
             {meet.canEndForAll && meet.backgroundsSupported && (
               <div className="relative">
                 <Ctl on={!meet.togetherScene} accent
-                  onClick={() => { setShowTogether((v) => !v); setShowBackgrounds(false); setShowReactions(false); }}
+                  onClick={() => { setShowTogether((v) => !v); setShowBackgrounds(false); setShowReactions(false); setShowLayouts(false); setShowAudio(false); }}
                   label="Together Mode"
                   iconOn={<Armchair className="size-5" />} iconOff={<Armchair className="size-5" />} />
                 {showTogether && (
@@ -857,6 +902,31 @@ function SuprahMeetRoom({ code }: { code: string }) {
                 )}
               </div>
             )}
+
+            <MeetLayoutSwitcher
+              open={showLayouts}
+              layout={meet.layout}
+              theme={meet.theme}
+              canChange={meet.canEndForAll}
+              onToggle={() => {
+                setShowLayouts((open) => !open);
+                setShowAudio(false); setShowReactions(false); setShowBackgrounds(false); setShowTogether(false);
+              }}
+              onSelect={(layout) => { void meet.setRoomLayout(layout); setShowLayouts(false); }}
+              onTheme={(theme) => { void meet.setRoomTheme(theme); }}
+            />
+            <MeetAudioMenu
+              open={showAudio}
+              audio={meet.roomAudio}
+              noisePath={meet.noisePath}
+              canChange={meet.canEndForAll}
+              busy={meet.audioBusy}
+              onToggle={() => {
+                setShowAudio((open) => !open);
+                setShowLayouts(false); setShowReactions(false); setShowBackgrounds(false); setShowTogether(false);
+              }}
+              onChange={(patch) => { void meet.updateRoomAudio(patch); }}
+            />
 
             <Ctl on={panel !== "chat"} accent onClick={() => setPanel(panel === "chat" ? "none" : "chat")}
               label="Chat" badge={panel !== "chat" && meet.chatUnread > 0 ? meet.chatUnread : undefined}
@@ -968,14 +1038,16 @@ function SuprahMeetRoom({ code }: { code: string }) {
                   </div>
                   <p className="flex items-start gap-1.5 border-t border-emerald-400/10 pt-3 text-xs text-emerald-200/50">
                     <Info className="mt-0.5 size-3.5 shrink-0" />
-                    All times are Mountain time. Use the minimize button in the top bar to
-                    keep the meeting running while you work elsewhere in Suprah Space.
+                    All times are Mountain time. Full screen keeps every control in the meeting.
+                    Minimize keeps the call running while you work elsewhere in Suprah Space.
                   </p>
                 </div>
               ) : (
                 <PeoplePanel people={people} selfId={selfId} directory={directory}
                   pinnedId={pinnedId} onTogglePin={togglePin} onAddPeople={() => setShowShare(true)}
-                  hostCanManage={meet.canEndForAll} onSetMuted={setParticipantMuted} onRemove={removeParticipant} />
+                  hostCanManage={meet.canEndForAll} onSetMuted={setParticipantMuted} onRemove={removeParticipant}
+                  onLowerHand={(person) => { void meet.lowerHand(person.crmUserId); }}
+                  portalContainer={shellEl} />
               )}
             </div>
 
@@ -1008,43 +1080,9 @@ function SuprahMeetRoom({ code }: { code: string }) {
                 <X className="size-4" />
               </button>
             </div>
-            <p className="mb-3 text-xs text-emerald-200/50">Selection is saved for future meetings</p>
-
-            <div className="space-y-1.5">
-              {VIEW_OPTIONS.map((o) => (
-                <button key={o.value} onClick={() => setView({ ...view, layout: o.value })}
-                  className={cn("flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition-colors",
-                    view.layout === o.value
-                      ? "border-emerald-400/60 bg-emerald-400/10"
-                      : "border-emerald-400/15 hover:border-emerald-400/35")}>
-                  <span className={cn("grid size-4 shrink-0 place-items-center rounded-full border",
-                    view.layout === o.value ? "border-emerald-400" : "border-emerald-200/40")}>
-                    {view.layout === o.value && <span className="size-2 rounded-full bg-emerald-400" />}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm">{o.label}</span>
-                    <span className="block text-[11px] leading-snug text-emerald-200/50">{o.desc}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-4">
-              <p className="text-xs font-medium text-emerald-200/80">Tiles per page</p>
-              {view.layout === "tiled" || view.layout === "auto" ? (
-                <div className="mt-1.5 flex items-center gap-3">
-                  <input type="range" min={0} max={TILE_STEPS.length - 1} step={1}
-                    value={TILE_STEPS.indexOf(view.maxTiles)}
-                    onChange={(e) => setView({ ...view, maxTiles: TILE_STEPS[Number(e.target.value)] })}
-                    className="w-full accent-emerald-500" />
-                  <span className="w-8 shrink-0 text-right text-sm text-emerald-300">{view.maxTiles}</span>
-                </div>
-              ) : (
-                <p className="mt-1 text-[11px] text-emerald-200/50">
-                  Not used in this layout.
-                </p>
-              )}
-            </div>
+            <p className="mb-3 text-xs leading-snug text-emerald-200/60">
+              The host sets the shared layout and theme from the layout button. Everyone in the room follows, and the call stays connected.
+            </p>
 
             <div className="mt-4 flex items-center justify-between gap-3 border-t border-emerald-400/10 pt-3.5">
               <span className="text-sm">Hide tiles without video</span>
@@ -1077,6 +1115,13 @@ function SuprahMeetRoom({ code }: { code: string }) {
           0% { transform: translateY(0) scale(0.8); opacity: 0; }
           10% { opacity: 1; }
           100% { transform: translateY(-240px) scale(1.2); opacity: 0; }
+        }
+        .meet-room-shell:fullscreen,
+        .meet-room-shell:-webkit-full-screen {
+          width: 100%;
+          height: 100%;
+          max-height: none;
+          background: #071410;
         }
       `}</style>
     </div>
@@ -1209,12 +1254,14 @@ function PeopleNote({ text }: { text: string }) {
   return <p className="px-2 py-3 text-center text-xs text-emerald-200/50">{text}</p>;
 }
 
-function PeoplePanel({ people, selfId, directory, pinnedId, onTogglePin, onAddPeople, hostCanManage, onSetMuted, onRemove }: {
+function PeoplePanel({ people, selfId, directory, pinnedId, onTogglePin, onAddPeople, hostCanManage, onSetMuted, onRemove, onLowerHand, portalContainer }: {
   people: RosterEntry[]; selfId: string | null; directory: MeetDirectory | null;
   pinnedId: string | null; onTogglePin: (attendeeId: string) => void; onAddPeople: () => void;
   hostCanManage: boolean;
   onSetMuted: (person: RosterEntry, muted: boolean) => void;
   onRemove: (person: RosterEntry) => void;
+  onLowerHand?: (person: RosterEntry) => void;
+  portalContainer?: HTMLElement | null;
 }) {
   const [search, setSearch] = React.useState("");
   const [openIn, setOpenIn] = React.useState(true);
@@ -1272,12 +1319,18 @@ function PeoplePanel({ people, selfId, directory, pinnedId, onTogglePin, onAddPe
                     <MoreVertical className="size-4" />
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="border-emerald-400/25 bg-[#142a21] text-emerald-50">
+                <DropdownMenuContent align="end" container={portalContainer} className="border-emerald-400/25 bg-[#142a21] text-emerald-50">
                   <DropdownMenuItem onSelect={() => onTogglePin(p.attendeeId)}
                     className="gap-2 text-emerald-50 focus:bg-emerald-400/15 focus:text-emerald-50">
                     {isPinned ? <PinOff className="size-4 text-emerald-300" /> : <Pin className="size-4 text-emerald-300" />}
                     {isPinned ? "Unpin" : "Pin to your screen"}
                   </DropdownMenuItem>
+                  {hostCanManage && !isSelf && p.handRaised && onLowerHand && (
+                    <DropdownMenuItem onSelect={() => onLowerHand(p)}
+                      className="gap-2 text-emerald-50 focus:bg-emerald-400/15 focus:text-emerald-50">
+                      <Hand className="size-4 text-amber-300" /> Lower hand
+                    </DropdownMenuItem>
+                  )}
                   {hostCanManage && !isSelf && (
                     <>
                       <DropdownMenuItem onSelect={() => onSetMuted(p, !p.muted)}

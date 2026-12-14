@@ -18,6 +18,7 @@ import {
   Archive, ArchiveRestore, ScrollText, PiggyBank,
 } from 'lucide-react';
 import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, Skeleton, ErrorBanner, Checkbox, LiveDot, Menu, Input, Segmented } from './ui';
+import { DealMeetingLink } from './DealMeetingLink';
 import { Linkify } from './Linkify';
 import { StageBadge, SourceBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill } from './parts';
 import { DocumentsPanel } from './DocumentsPanel';
@@ -188,6 +189,7 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
           </div>
           )}
           <ReadinessRing value={deal.readiness} size={56} />
+          <DealMeetingLink dealId={deal.id} dealNumber={deal.dealNumber} customerName={deal.customerName} />
           {perms.downloadSummary && (
             <Button variant="outline" onClick={pdf} loading={pdfBusy} icon={<FileDown className="size-4" />} title="Summary PDF with the full computation">
               <span className="hidden sm:inline">Summary PDF</span>

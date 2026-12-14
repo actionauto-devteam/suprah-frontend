@@ -101,7 +101,8 @@ export function MeetSessionProvider({ children }: { children: React.ReactNode })
   return (
     <Ctx.Provider value={value}>
       {/* Meeting audio lives here so sound continues while minimized. */}
-      <audio ref={bindAudio} autoPlay style={{ display: "none" }} />
+      {/* Not display:none — a Web Audio leveler cannot tap an element the browser has skipped. */}
+      <audio ref={bindAudio} autoPlay className="pointer-events-none absolute h-px w-px opacity-0" />
       {stableChildren}
       <MiniMeetWindow />
     </Ctx.Provider>

@@ -10,6 +10,13 @@ import {
   type DataMessage, type MeetingSessionStatus, type VideoTileState, type TranscriptEvent,
 } from "amazon-chime-sdk-js";
 import { apiClient } from "@/lib/api-client";
+import {
+  DEFAULT_ROOM_AUDIO, openRoomMicrophone, parseRoomAudio,
+  type ClientAudioPolicy, type MicPath, type RoomAudioFlags,
+} from "@/lib/meet-audio";
+import { parseDealContext, type PublicDealContext, type TeamDealContext } from "@/lib/deal-meeting-context";
+import { isMeetLayout, isMeetTheme, type MeetLayout, type MeetTheme } from "@/lib/meet-purpose";
+import { postMeetAudio, postMeetHand, postMeetLayout, postMeetReaction, watchMeeting } from "@/lib/meet-sync";
 import { forgetRecentMeet, rememberRecentMeet } from "@/lib/meet-recent";
 import { meetSounds } from "@/lib/meet-sounds";
 import {
@@ -154,6 +161,12 @@ export function useSuprahMeet() {
   const [background, setBackgroundState] = useState<MeetBackground>("none");
   const [backgroundsSupported, setBackgroundsSupported] = useState(false);
   const [togetherScene, setTogetherSceneState] = useState<MeetSceneKey | null>(null);
+  const [layout, setLayout] = useState<MeetLayout>("conference");
+  const [theme, setTheme] = useState<MeetTheme>("default");
+  const [dealContext, setDealContext] = useState<TeamDealContext | PublicDealContext | null>(null);
+  const [roomAudio, setRoomAudio] = useState<RoomAudioFlags>(DEFAULT_ROOM_AUDIO);
+  const [noisePath, setNoisePath] = useState<MicPath>("browser");
+  const [audioBusy, setAudioBusy] = useState(false);
   const clearNotice = useCallback(() => setNotice(null), []);
 
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -231,6 +244,14 @@ export function useSuprahMeet() {
   // join() — binding at mount time would hit a null session and remote audio
   // would never play.
   const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const audioPolicyRef = useRef<ClientAudioPolicy>(DEFAULT_ROOM_AUDIO.clientAudio);
+  const micStopRef = useRef<(() => void) | null>(null);
+  const seenReactionsRef = useRef<Set<string>>(new Set());
+  const layoutRef = useRef<MeetLayout>("conference");
+  const themeRef = useRef<MeetTheme>("default");
+  layoutRef.current = layout;
+  themeRef.current = theme;
+  audioPolicyRef.current = roomAudio.clientAudio;
   // External-guest mode: set when join() is given a guest pass. All backend
   // calls then use the public /guest endpoints with this bearer token.
   const guestTokenRef = useRef<string | null>(null);
@@ -244,7 +265,9 @@ export function useSuprahMeet() {
   // meeting with Chime's "Error fetching device." — and the mic button then
   // retries acquisition once the user unblocks it.
   const micStartedRef = useRef(false);
+  const micDeviceRef = useRef("");
   const micTogglePendingRef = useRef(false);
+  const applyRoomSyncRef = useRef<(payload: unknown) => void>(() => {});
 
   const av = () => sessionRef.current?.audioVideo ?? null;
 
@@ -289,6 +312,7 @@ export function useSuprahMeet() {
         } : current);
       }
       list.forEach((p) => namesRef.current.set(p.crmUserId, p));
+      applyRoomSyncRef.current(info);
       setRoster((r) => {
         const next = { ...r };
         Object.values(next).forEach((entry) => {
@@ -302,11 +326,18 @@ export function useSuprahMeet() {
       });
       } catch (error: unknown) {
         const failure = error as { response?: { status?: number; data?: { message?: string } } };
-        if (failure.response?.status === 410 && !leftIntentionallyRef.current && sessionRef.current === session && codeRef.current === currentCode) {
-          setMeeting(current => current ? { ...current, status: 'ended' } : current);
-          setEndedReason(failure.response.data?.message || 'This meeting has ended.');
-          forgetRecentMeet(codeRef.current);
-          setPhase('ended');
+        if (!leftIntentionallyRef.current && sessionRef.current === session && codeRef.current === currentCode) {
+          const status = failure.response?.status;
+          const message = failure.response?.data?.message || "";
+          if (status === 410) {
+            setMeeting(current => current ? { ...current, status: 'ended' } : current);
+            setEndedReason(message || 'This meeting has ended.');
+            forgetRecentMeet(codeRef.current);
+            setPhase('ended');
+          } else if (status === 403 && /no longer valid/i.test(message)) {
+            setEndedReason(message || 'This meeting link is no longer valid.');
+            setPhase('ended');
+          }
         }
       }
     })();
@@ -324,6 +355,77 @@ export function useSuprahMeet() {
     const timer = window.setInterval(() => { void refreshNames(); }, 15_000);
     return () => window.clearInterval(timer);
   }, [phase, refreshNames]);
+
+  /** Apply the room's clientAudio policy to the open microphone. Does not rejoin. */
+  const upgradeMicrophone = useCallback(async (deviceId?: string) => {
+    const audioVideo = av();
+    const id = deviceId || micDeviceRef.current;
+    if (!audioVideo || !id || !micStartedRef.current) return;
+    micDeviceRef.current = id;
+    try {
+      const prepared = await openRoomMicrophone(id, audioPolicyRef.current);
+      if (av() !== audioVideo || !micStartedRef.current) {
+        prepared.stop();
+        return;
+      }
+      micStopRef.current?.();
+      micStopRef.current = prepared.stop;
+      await audioVideo.startAudioInput(prepared.device as never);
+      if (av() !== audioVideo) return;
+      setNoisePath(prepared.path);
+    } catch {
+      if (av() === audioVideo) setNoisePath(audioPolicyRef.current.noiseSuppression ? "browser" : "off");
+    }
+  }, []);
+
+  const applyRoomSync = useCallback((payload: unknown) => {
+    if (!payload || typeof payload !== "object") return;
+    const raw = payload as Record<string, unknown>;
+    const experience = (raw.experience && typeof raw.experience === "object" ? raw.experience : raw) as { layout?: unknown; theme?: unknown };
+    if (isMeetLayout(experience.layout)) {
+      layoutRef.current = experience.layout;
+      setLayout(experience.layout);
+    }
+    if (isMeetTheme(experience.theme)) {
+      themeRef.current = experience.theme;
+      setTheme(experience.theme);
+    }
+    const audioSource = raw.clientAudio ? raw : raw.audio;
+    const parsed = parseRoomAudio(audioSource);
+    if (parsed) {
+      const changed = JSON.stringify(parsed.clientAudio) !== JSON.stringify(audioPolicyRef.current);
+      audioPolicyRef.current = parsed.clientAudio;
+      setRoomAudio(parsed);
+      if (changed && micStartedRef.current) void upgradeMicrophone();
+    }
+    if ("deal" in raw) setDealContext(parseDealContext(raw.deal));
+    const hands = Array.isArray(raw.hands) ? raw.hands as { participantId?: string; raised?: boolean }[] : null;
+    if (hands) {
+      const raised = new Set(hands.filter((hand) => hand.raised !== false).map((hand) => hand.participantId));
+      setRoster((roster) => {
+        let changed = false;
+        const next = { ...roster };
+        for (const [attendeeId, entry] of Object.entries(next)) {
+          const up = raised.has(entry.crmUserId);
+          if (entry.handRaised !== up) {
+            next[attendeeId] = { ...entry, handRaised: up };
+            changed = true;
+          }
+        }
+        return changed ? next : roster;
+      });
+      if (selfCrmIdRef.current) setHandRaised(raised.has(selfCrmIdRef.current));
+    }
+    if (Array.isArray(raw.reactions)) {
+      for (const reaction of raw.reactions as { id?: string; emoji?: string; name?: string }[]) {
+        if (!reaction?.emoji) continue;
+        if (reaction.id && seenReactionsRef.current.has(reaction.id)) continue;
+        if (reaction.id) seenReactionsRef.current.add(reaction.id);
+        pushReaction(reaction.emoji, reaction.name || "");
+      }
+    }
+  }, [pushReaction, upgradeMicrophone]);
+  applyRoomSyncRef.current = applyRoomSync;
 
   const join = useCallback(async (code: string, options?: MeetJoinOptions) => {
     const attempt = ++joinAttemptRef.current;
@@ -353,6 +455,11 @@ export function useSuprahMeet() {
     setEndedReason(null);
     codeRef.current = currentCode;
     guestTokenRef.current = token;
+    layoutRef.current = "conference";
+    themeRef.current = "default";
+    setLayout("conference");
+    setTheme("default");
+    setDealContext(null);
     try {
       const res = guestTokenRef.current
         ? await apiClient.post(`/api/crm/meet/guest/${codeRef.current}/join`, {},
@@ -369,6 +476,7 @@ export function useSuprahMeet() {
       }
       const meetingInfo: MeetingInfo = data.meeting;
       setMeeting(meetingInfo);
+      applyRoomSyncRef.current(meetingInfo);
       setCanControl(Boolean(data.self?.canControl));
       setCanEndForAll(!guestTokenRef.current && data.self?.canEndForAll === true);
       setCaptionLanguage(meetingInfo.captionLanguage || 'en-US');
@@ -617,7 +725,10 @@ export function useSuprahMeet() {
               return;
             }
             micStartedRef.current = true;
+            micDeviceRef.current = audioInputs[0].deviceId;
             setMicOn(audioVideo.realtimeUnmuteLocalAudio());
+            setNoisePath("browser");
+            void upgradeMicrophone(audioInputs[0].deviceId);
           } else {
             setNotice("No microphone was found. You joined with your microphone off.");
           }
@@ -661,7 +772,7 @@ export function useSuprahMeet() {
       setError(err?.response?.data?.message || err?.message || "Could not join the meeting.");
       setPhase("error");
     }
-  }, [pushReaction, refreshNames]);
+  }, [pushReaction, refreshNames, upgradeMicrophone]);
 
   const bindAudio = useCallback((el: HTMLAudioElement | null) => {
     audioElRef.current = el;
@@ -699,6 +810,9 @@ export function useSuprahMeet() {
           return;
         }
         micStartedRef.current = true;
+        micDeviceRef.current = audioInputs[0].deviceId;
+        setNoisePath("browser");
+        void upgradeMicrophone(audioInputs[0].deviceId);
       }
       const unmuted = audioVideo.realtimeUnmuteLocalAudio();
       micOnRef.current = unmuted;
@@ -715,7 +829,7 @@ export function useSuprahMeet() {
     } finally {
       if (av() === audioVideo) micTogglePendingRef.current = false;
     }
-  }, [micOn, phase]);
+  }, [micOn, phase, upgradeMicrophone]);
 
   // Backgrounds need WebGL2 + WASM — probe once, hide the UI when unsupported.
   useEffect(() => {
@@ -991,6 +1105,118 @@ export function useSuprahMeet() {
     void applyTogether(scene);
   }, [sendData, applyTogether]);
 
+  /** Host only. Updates the shared layout/theme without reconnecting. */
+  const setRoomLayout = useCallback(async (nextLayout: MeetLayout, nextTheme?: MeetTheme) => {
+    if (!canEndForAll) return;
+    const themeToSend = nextTheme ?? themeRef.current;
+    layoutRef.current = nextLayout;
+    themeRef.current = themeToSend;
+    setLayout(nextLayout);
+    setTheme(themeToSend);
+    try {
+      const data = await postMeetLayout(codeRef.current, { layout: nextLayout, theme: themeToSend });
+      applyRoomSyncRef.current(data);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not change the meeting layout.");
+    }
+  }, [canEndForAll]);
+
+  const setRoomTheme = useCallback((nextTheme: MeetTheme) => {
+    void setRoomLayout(layoutRef.current, nextTheme);
+  }, [setRoomLayout]);
+
+  const updateRoomAudio = useCallback(async (patch: { noiseCancellation?: boolean; volumeLeveling?: boolean; echoReduction?: boolean }) => {
+    if (!canEndForAll) return;
+    setAudioBusy(true);
+    try {
+      const data = await postMeetAudio(codeRef.current, patch);
+      applyRoomSyncRef.current(data);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not change room audio.");
+    } finally {
+      setAudioBusy(false);
+    }
+  }, [canEndForAll]);
+
+  const lowerHand = useCallback(async (participantId: string) => {
+    if (!canEndForAll) return;
+    try {
+      await postMeetHand(codeRef.current, { raised: false, participantId }, null);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not lower that hand.");
+    }
+  }, [canEndForAll]);
+
+  useEffect(() => {
+    if (phase !== "in" || !codeRef.current) return;
+    let stop = () => {};
+    let cancelled = false;
+    const code = codeRef.current;
+    const token = guestTokenRef.current;
+    void watchMeeting(code, token, {
+      onState: (payload) => applyRoomSyncRef.current(payload),
+      onLayout: (payload) => applyRoomSyncRef.current(payload),
+      onAudio: (payload) => applyRoomSyncRef.current(payload),
+      onHand: (payload) => {
+        const hand = payload as { participantId?: string; raised?: boolean; name?: string };
+        if (!hand.participantId) return;
+        const up = hand.raised !== false;
+        if (up && hand.participantId !== selfCrmIdRef.current) meetSounds.hand();
+        setRoster((roster) => {
+          const next = { ...roster };
+          for (const [attendeeId, entry] of Object.entries(next)) {
+            if (entry.crmUserId === hand.participantId) next[attendeeId] = { ...entry, handRaised: up };
+          }
+          return next;
+        });
+        if (hand.participantId === selfCrmIdRef.current) setHandRaised(up);
+      },
+      onReaction: (payload) => {
+        const reaction = payload as { id?: string; emoji?: string; name?: string };
+        if (!reaction.emoji) return;
+        if (reaction.id && seenReactionsRef.current.has(reaction.id)) return;
+        if (reaction.id) seenReactionsRef.current.add(reaction.id);
+        pushReaction(reaction.emoji, reaction.name || "");
+        meetSounds.reaction();
+      },
+      onParticipantAudio: (payload) => {
+        const update = payload as { participantId?: string; muted?: boolean };
+        if (!update.participantId) return;
+        if (update.participantId === selfCrmIdRef.current && update.muted) {
+          av()?.realtimeMuteLocalAudio();
+          micOnRef.current = false;
+          setMicOn(false);
+        }
+        setRoster((roster) => {
+          const next = { ...roster };
+          for (const [attendeeId, entry] of Object.entries(next)) {
+            if (entry.crmUserId === update.participantId && update.muted) next[attendeeId] = { ...entry, muted: true };
+          }
+          return next;
+        });
+      },
+      onParticipantRemoved: (payload) => {
+        const update = payload as { participantId?: string };
+        if (update.participantId && update.participantId === selfCrmIdRef.current) {
+          setEndedReason("The host removed you from this meeting.");
+          setPhase("ended");
+        }
+      },
+      onLinkRevoked: () => {
+        if (!guestTokenRef.current) return;
+        setEndedReason("This meeting link is no longer valid.");
+        setPhase("ended");
+      },
+    }).then((unwatch) => {
+      if (cancelled) unwatch();
+      else stop = unwatch;
+    });
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }, [phase, pushReaction]);
+
   // Late joiners: whoever turned Together Mode on rebroadcasts the scene every
   // 8s, so someone who joins mid-meeting lands in the same room.
   useEffect(() => {
@@ -1001,19 +1227,30 @@ export function useSuprahMeet() {
   }, [togetherScene, sendData]);
 
   const sendReaction = useCallback((emoji: string) => {
-    sendData(DATA_TOPIC, { t: "reaction", emoji, name: selfNameRef.current });
-    pushReaction(emoji, selfNameRef.current);
-    meetSounds.reaction();
-  }, [pushReaction, sendData]);
+    void postMeetReaction(codeRef.current, emoji, guestTokenRef.current).then((data) => {
+      const reaction = (data as { reaction?: { id?: string; emoji?: string; name?: string } } | undefined)?.reaction;
+      if (!reaction?.emoji) return;
+      if (reaction.id && seenReactionsRef.current.has(reaction.id)) return;
+      if (reaction.id) seenReactionsRef.current.add(reaction.id);
+      pushReaction(reaction.emoji, reaction.name || selfNameRef.current);
+      meetSounds.reaction();
+    }).catch((error) => {
+      setNotice(error instanceof Error ? error.message : "Could not send that reaction.");
+    });
+  }, [pushReaction]);
 
   const toggleHand = useCallback(() => {
     const up = !handRaised;
     setHandRaised(up);
     if (up) meetSounds.hand();
-    sendData(DATA_TOPIC, { t: "hand", up }, 300_000);
     const selfId = sessionRef.current?.configuration.credentials?.attendeeId ?? "";
     setRoster((r) => (r[selfId] ? { ...r, [selfId]: { ...r[selfId], handRaised: up } } : r));
-  }, [handRaised, sendData]);
+    void postMeetHand(codeRef.current, { raised: up }, guestTokenRef.current).catch((error) => {
+      setHandRaised(!up);
+      setRoster((r) => (r[selfId] ? { ...r, [selfId]: { ...r[selfId], handRaised: !up } } : r));
+      setNotice(error instanceof Error ? error.message : "Could not update the raised hand.");
+    });
+  }, [handRaised]);
 
   const sendChat = useCallback((text: string) => {
     const clean = text.trim();
@@ -1123,6 +1360,15 @@ export function useSuprahMeet() {
       setMicOn(false); setCamOn(false); setSharing(false); setHandRaised(false);
       setRecording(false); setReactions([]); setNotice(null);
       setBackgroundState('none'); setTogetherSceneState(null);
+      micStopRef.current?.();
+      micStopRef.current = null;
+      micDeviceRef.current = '';
+      layoutRef.current = 'conference';
+      themeRef.current = 'default';
+      audioPolicyRef.current = DEFAULT_ROOM_AUDIO.clientAudio;
+      seenReactionsRef.current.clear();
+      setLayout('conference'); setTheme('default'); setDealContext(null); setNoisePath('browser');
+      setRoomAudio(DEFAULT_ROOM_AUDIO);
       setChatMessages([]); setChatUnread(0); setVideoDeviceCount(0);
       setCaptionBusy(false); setCaptionLanguage('en-US'); setCaptionBlocker(null);
       setPhase('idle');
@@ -1346,6 +1592,9 @@ export function useSuprahMeet() {
     notice, clearNotice,
     background, setBackground, backgroundsSupported,
     togetherScene, toggleTogether,
+    layout, theme, setRoomLayout, setRoomTheme,
+    roomAudio, updateRoomAudio, audioBusy, noisePath,
+    dealContext, lowerHand,
     isBackCamera: facingBack(),
     join, reset, bindAudio, bindVideoTile,
     toggleMic, toggleCam, switchCamera, toggleShare, toggleHand,

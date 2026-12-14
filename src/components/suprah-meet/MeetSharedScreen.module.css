@@ -7,6 +7,15 @@
   gap: 0.5rem;
 }
 
+.stageOnly {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.stageOnly .people {
+  display: none;
+}
+
 .viewer {
   position: relative;
   min-width: 0;

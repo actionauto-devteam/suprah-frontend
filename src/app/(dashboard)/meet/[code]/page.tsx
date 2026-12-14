@@ -16,8 +16,8 @@ import { MeetCaptionsButton, MeetCaptionsPanel } from '@/components/suprah-meet/
 import * as React from "react";
 import { useParams } from "next/navigation";
 import {
-  BellRing, CalendarClock, Check, Hand, Hourglass, MessageSquare, Mic, MicOff, MonitorUp, PhoneOff,
-  ScreenShareOff, Send, SwitchCamera, Users, Video, VideoOff, X,
+  BellRing, CalendarClock, Check, Expand, Hand, Hourglass, MessageSquare, Mic, MicOff, MonitorUp, PhoneOff,
+  ScreenShareOff, Send, Shrink, SmilePlus, SwitchCamera, Users, Video, VideoOff, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn, resolveImageUrl } from "@/lib/utils";
@@ -29,6 +29,13 @@ import { MeetChatPeek } from "@/components/suprah-meet/MeetChatPeek";
 import { MeetSharedScreen } from "@/components/suprah-meet/MeetSharedScreen";
 import { orderMeetPeople } from "@/lib/meet-layout";
 import { takeGuestHandoff } from "@/lib/meet-deal-desk";
+import { previewDealLink, readDealPass } from "@/lib/deal-meeting";
+import { MeetPurposeStage } from "@/components/suprah-meet/MeetPurposeStage";
+import { MeetLayoutSwitcher } from "@/components/suprah-meet/MeetLayoutSwitcher";
+import { MeetAudioMenu } from "@/components/suprah-meet/MeetAudioMenu";
+import { MeetDealBanner } from "@/components/suprah-meet/MeetDealBanner";
+import { useMeetingFullscreen } from "@/components/suprah-meet/useMeetingFullscreen";
+import { themeCss } from "@/lib/meet-purpose";
 
 /** Name/email inside a guest pass (JWT payload). Display only — the server verifies the pass. */
 function readPassIdentity(token: string): { name: string; email: string } | null {
@@ -59,6 +66,14 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
   const [scheduledAt, setScheduledAt] = React.useState<string | null>(null);
   const [formError, setFormError] = React.useState<string | null>(null);
   const [panel, setPanel] = React.useState<"none" | "chat" | "people">("none");
+  const [showReactions, setShowReactions] = React.useState(false);
+  const [showLayouts, setShowLayouts] = React.useState(false);
+  const [showAudio, setShowAudio] = React.useState(false);
+  const [shellEl, setShellEl] = React.useState<HTMLDivElement | null>(null);
+  const [fromDealLink, setFromDealLink] = React.useState(false);
+  const [dealBoot, setDealBoot] = React.useState<"pending" | "yes" | "no">("pending");
+  const fullscreen = useMeetingFullscreen(shellEl);
+  const guestReactions = ["👍", "🎉", "❤️", "😂", "👏", "🤔"];
   const [chatDraft, setChatDraft] = React.useState("");
   const [toast, setToast] = React.useState<string | null>(null);
   const [preJoinParticipants, setPreJoinParticipants] = React.useState<{ fullName: string; avatar?: string | null; isGuest?: boolean }[]>([]);
@@ -117,6 +132,42 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
   // Coming from the Deal Desk page (password entered, admitted by the rep):
   // adopt its guest pass and go straight on — no second name form.
   React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const pass = readDealPass(code);
+    setFromDealLink(params.get("from") === "deal" || Boolean(pass));
+    if (!pass) {
+      setDealBoot("no");
+      return;
+    }
+    setDealBoot("yes");
+    setName(pass.name);
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const preview = await previewDealLink(pass.shareToken);
+        if (cancelled) return;
+        if (preview.title) setTitle(preview.title);
+        if (preview.ended) {
+          setEndedReason(preview.endedReason);
+          setGate("over");
+          return;
+        }
+        setGate(preview.live ? "ready" : "notlive");
+      } catch (error) {
+        if (cancelled) return;
+        setFormError(error instanceof Error ? error.message : "This meeting link is no longer valid.");
+        setGate("over");
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => { void poll(); }, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [code]);
+
+  React.useEffect(() => {
     const handoff = takeGuestHandoff(code);
     if (!handoff) return;
     sessionStorage.setItem(tokenKey, handoff);
@@ -138,6 +189,7 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
   }, [gate, dealDeskUrl]);
 
   React.useEffect(() => {
+    if (dealBoot !== "no") return;
     if (!["waiting", "notlive", "ready", "checking"].includes(gate) || joinedRef.current) return;
     const check = () => { if (document.visibilityState === "visible") void request(name, email); };
     const t = setInterval(check, 3000);
@@ -151,7 +203,7 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("online", check);
     };
-  }, [gate, request, name, email, scheduledAt]);
+  }, [gate, request, name, email, scheduledAt, dealBoot]);
 
   React.useEffect(() => {
     if (gate !== "ready" || !prepared || joinedRef.current) return;
@@ -253,10 +305,14 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
     return (
       <Shell>
         <SuprahMeetLogo className="size-14" />
-        <h1 className="text-xl font-semibold">Join the meeting</h1>
+        <h1 className="text-xl font-semibold">{fromDealLink ? "Join your deal meeting" : "Join the meeting"}</h1>
         <p className="max-w-sm text-sm text-emerald-200/60">
-          You&apos;ve been invited to <span className="font-medium text-emerald-200">{title ?? code}</span> on
-          Suprah Meet. No account needed — just tell us who you are.
+          {fromDealLink ? (
+            <>You&apos;re meeting the sales or finance team about <span className="font-medium text-emerald-200">{title ?? "your deal"}</span>. No account needed.</>
+          ) : (
+            <>You&apos;ve been invited to <span className="font-medium text-emerald-200">{title ?? code}</span> on
+            Suprah Meet. No account needed — just tell us who you are.</>
+          )}
         </p>
         <div className="w-full max-w-sm space-y-2.5 text-left">
           <div>
@@ -386,20 +442,60 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
 
   /* ── In-meeting (compact room) ──────────────────────────────────────── */
   return (
-    <div className="relative flex h-dvh flex-col overflow-hidden bg-[#071410] text-emerald-50">
+    <div ref={setShellEl} data-meet-theme={meet.theme} style={{ background: themeCss(meet.theme) }} className="meet-room-shell relative flex h-dvh flex-col overflow-hidden text-emerald-50">
       {/* Remote audio — this page owns its own element (no provider here). */}
-      <audio ref={meet.bindAudio} autoPlay style={{ display: "none" }} />
+      <audio ref={meet.bindAudio} autoPlay className="pointer-events-none absolute h-px w-px opacity-0" />
 
       <header className="flex items-center gap-2 border-b border-emerald-400/15 bg-[#0a1410]/80 px-3 py-2.5 backdrop-blur">
         <SuprahMeetLogo className="size-7 shrink-0" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{meet.meeting?.title ?? title ?? "Suprah Meet"}</span>
         <span className="shrink-0 rounded bg-sky-400/15 px-1.5 py-px text-[10px] font-medium text-sky-300">GUEST</span>
+        <button
+          type="button"
+          title={fullscreen.active ? "Exit full screen" : "Full screen"}
+          aria-label={fullscreen.active ? "Exit full screen" : "Full screen"}
+          onClick={() => {
+            void fullscreen.toggle().then((ok) => {
+              if (!ok) setToast("Full screen isn’t available in this browser. The meeting already fills the page.");
+            });
+          }}
+          className="grid size-8 shrink-0 place-items-center rounded-md border border-emerald-400/20 text-emerald-200/70 hover:border-emerald-400/50 hover:text-emerald-200">
+          {fullscreen.active ? <Shrink className="size-4" /> : <Expand className="size-4" />}
+        </button>
         <span className="shrink-0 text-xs text-emerald-200/50">{code}</span>
       </header>
+      <MeetDealBanner context={meet.dealContext} />
 
       <main className="flex min-h-0 flex-1 flex-col gap-2 p-2 md:p-3">
-        {contentTile ? (
-          <MeetSharedScreen tileId={contentTile.tileId} bind={meet.bindVideoTile}>
+        {meet.layout ? (
+          <MeetPurposeStage
+            layout={meet.layout}
+            theme={meet.theme}
+            people={people.map((p) => ({
+              id: p.attendeeId,
+              self: p.attendeeId === meet.selfAttendeeId,
+              pinned: false,
+              speaking: p.attendeeId === meet.activeSpeakerId,
+              hasVideo: tilesByAttendee.has(p.attendeeId),
+            }))}
+            content={contentTile ? (
+              <MeetSharedScreen tileId={contentTile.tileId} bind={meet.bindVideoTile} filmstrip={false} portalContainer={shellEl}>
+                {null}
+              </MeetSharedScreen>
+            ) : null}
+            renderPerson={(id) => {
+              const person = people.find((p) => p.attendeeId === id);
+              if (!person) return null;
+              return (
+                <GuestTile person={person} tile={tilesByAttendee.get(person.attendeeId)}
+                  bind={meet.bindVideoTile} speaking={meet.activeSpeakerId === person.attendeeId}
+                  isSelf={person.attendeeId === meet.selfAttendeeId} mirror={!meet.isBackCamera}
+                  className="h-full min-h-0" />
+              );
+            }}
+          />
+        ) : contentTile ? (
+          <MeetSharedScreen tileId={contentTile.tileId} bind={meet.bindVideoTile} portalContainer={shellEl}>
             {people.map((p) => (
               <GuestTile key={p.attendeeId} person={p} tile={tilesByAttendee.get(p.attendeeId)}
                 bind={meet.bindVideoTile} speaking={meet.activeSpeakerId === p.attendeeId}
@@ -441,6 +537,36 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
           <GuestCtl on={!meet.handRaised} accent onClick={meet.toggleHand}
             label={meet.handRaised ? "Lower hand" : "Raise hand"}
             iconOn={<Hand className="size-5" />} iconOff={<Hand className="size-5" />} />
+          <div className="relative">
+            <GuestCtl on onClick={() => { setShowReactions((open) => !open); setShowLayouts(false); setShowAudio(false); }}
+              label="React" iconOn={<SmilePlus className="size-5" />} iconOff={<SmilePlus className="size-5" />} />
+            {showReactions && (
+              <div className="absolute bottom-full left-1/2 z-30 mb-2 flex -translate-x-1/2 gap-1 rounded-full border border-emerald-400/25 bg-[#142a21] p-1.5 shadow-xl">
+                {guestReactions.map((emoji) => (
+                  <button key={emoji} type="button" className="rounded-full p-1.5 text-xl transition-transform hover:scale-125"
+                    onClick={() => { meet.sendReaction(emoji); setShowReactions(false); }}>{emoji}</button>
+                ))}
+              </div>
+            )}
+          </div>
+          <MeetLayoutSwitcher
+            open={showLayouts}
+            layout={meet.layout}
+            theme={meet.theme}
+            canChange={meet.canEndForAll}
+            onToggle={() => { setShowLayouts((open) => !open); setShowAudio(false); setShowReactions(false); }}
+            onSelect={(layout) => { void meet.setRoomLayout(layout); setShowLayouts(false); }}
+            onTheme={(theme) => { void meet.setRoomTheme(theme); }}
+          />
+          <MeetAudioMenu
+            open={showAudio}
+            audio={meet.roomAudio}
+            noisePath={meet.noisePath}
+            canChange={meet.canEndForAll}
+            busy={meet.audioBusy}
+            onToggle={() => { setShowAudio((open) => !open); setShowLayouts(false); setShowReactions(false); }}
+            onChange={(patch) => { void meet.updateRoomAudio(patch); }}
+          />
           <GuestCtl on={panel !== "chat"} accent onClick={() => setPanel(panel === "chat" ? "none" : "chat")}
             label="Chat" badge={panel !== "chat" && meet.chatUnread > 0 ? meet.chatUnread : undefined}
             iconOn={<MessageSquare className="size-5" />} iconOff={<MessageSquare className="size-5" />} />
@@ -514,6 +640,15 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
           {toast}
         </div>
       )}
+      <style jsx global>{`
+        .meet-room-shell:fullscreen,
+        .meet-room-shell:-webkit-full-screen {
+          width: 100%;
+          height: 100%;
+          max-height: none;
+          background: #071410;
+        }
+      `}</style>
     </div>
   );
 }
