@@ -314,7 +314,7 @@ function DashboardLayoutContent({
 
   return (
     <SidebarProvider className="h-dvh overflow-hidden pt-[env(safe-area-inset-top)] print:h-auto print:overflow-visible">
-      {!embedded && <AppSidebar />}
+      {!embedded && !isMeetRoomRoute && <AppSidebar />}
       {/* min-w-0 + w-full: lets this flex child shrink below its content's
           intrinsic width instead of forcing the whole page wider than the
           viewport (the classic flex-child overflow bug). */}
@@ -324,7 +324,7 @@ function DashboardLayoutContent({
           activeHeaderDrawer !== null && "lg:pr-85 xl:pr-95",
         )}
       >
-        {showCrmHeader && !embedded && (
+        {showCrmHeader && !embedded && !isMeetRoomRoute && (
           <CrmHeader
             showMessenger={showCrmMessenger}
             messengerDrawerOpen={activeHeaderDrawer === "messenger"}
@@ -483,7 +483,7 @@ function DashboardLayoutContent({
            broadcasts, the LIVE join pills, and the mini-player all survive
            navigation because this single mount keeps the store's socket and
            WebRTC peers alive across the whole dashboard shell. */}
-      {!embedded && <YapLineDock />}
+      {!embedded && !isMeetRoomRoute && <YapLineDock />}
 
       { /* 🎄 Snowfall over the whole shell. Sits under dialogs/sheets (z-50),
            never takes pointer events, and stays off inside live Meet rooms. */}

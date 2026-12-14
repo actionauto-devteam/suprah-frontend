@@ -342,8 +342,8 @@ export function Modal({ open, onClose, title, description, children, footer, siz
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose, dismissable]);
-  if (!mounted || !open) return null;
-  return createPortal(
+  if (!open) return null;
+  const dialog = (
     <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal="true">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px] animate-in fade-in" onClick={() => dismissable && onClose()} />
       <div
@@ -368,9 +368,12 @@ export function Modal({ open, onClose, title, description, children, footer, siz
         {children && <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>}
         {footer && <div className="flex flex-col-reverse gap-2 border-t border-border bg-muted/30 px-5 py-3 sm:flex-row sm:justify-end">{footer}</div>}
       </div>
-    </div>,
-    document.body,
+    </div>
   );
+  // Portals land on document.body after mount so they cover the app. The first
+  // render stays in place so the dialog is in the HTML during fullscreen and SSR.
+  if (!mounted) return dialog;
+  return createPortal(dialog, document.body);
 }
 
 /* ───────────── Toaster ───────────── */
