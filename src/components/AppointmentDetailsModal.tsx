@@ -13,8 +13,10 @@ import { Checkbox } from "@/components/ui/checkbox"
 import {
   Calendar, Car, Clock, MapPin, Users, Video, Phone, Mail,
   Edit2, Save, X, Trash2, Ban, CheckCircle, AlertCircle,
-  Link as LinkIcon, RefreshCw, History,
+  Link as LinkIcon, RefreshCw, History, UserRound,
 } from "lucide-react"
+import Link from "next/link"
+import { usePathname } from "next/navigation"
 import { useTeamMembers } from "@/hooks/useTeamPulse"
 
 const NO_SALESPERSON = "none"
@@ -39,6 +41,7 @@ import { apiClient } from "@/lib/api-client"
 import { cn, resolveImageUrl } from "@/lib/utils"
 import { useAlert } from "@/components/AlertDialog"
 import { AppointmentActivitySection } from "@/components/appointments/AppointmentActivitySection"
+import { appointmentLeadLink } from "@/lib/appointment-lead-link"
 import {
   getAppointmentStatusStyle,
   getEntryTypeStyle,
@@ -267,6 +270,9 @@ export function AppointmentDetailsModal({
   const canEdit   = !!onUpdate && (isCreator || isRegisteredParticipant || isCustomerAppointment)
   const canCancel = !!onCancel && (isCreator || isCustomerAppointment) && appointment?.status !== "cancelled"
   const canDelete = !!onDelete && isCreator
+  // Jump to the customer's lead (2026-12-14). Not on the Leads page, which already shows the lead.
+  const pathname = usePathname()
+  const leadLink = pathname?.startsWith("/crm/leads") ? null : appointmentLeadLink(appointment)
 
   React.useEffect(() => {
     if (!appointment) return
@@ -500,6 +506,21 @@ export function AppointmentDetailsModal({
                 <DialogTitle className="text-xl font-bold leading-tight">
                   {isEditing ? "Edit —" : ""} {appointment.title}
                 </DialogTitle>
+                {leadLink && !isEditing && (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1">
+                    <Button asChild variant="outline" size="sm" className="h-11 gap-1.5 sm:h-8">
+                      <Link href={leadLink.href} onClick={() => onOpenChange(false)}>
+                        <UserRound className="size-4" />
+                        {leadLink.label}
+                      </Link>
+                    </Button>
+                    {leadLink.kind === "find" && (
+                      <span className="min-w-0 text-left text-xs text-muted-foreground break-words">
+                        No lead is linked yet, so this searches for the customer.
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </DialogHeader>
