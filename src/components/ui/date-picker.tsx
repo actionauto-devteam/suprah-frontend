@@ -48,12 +48,13 @@ export function DatePicker({
           variant="outline"
           disabled={disabled}
           className={cn(
-            "w-full justify-start text-left font-normal",
+            // The date wraps inside its own box instead of spilling into the next field (2026-12-15).
+            "h-auto min-h-9 w-full justify-start whitespace-normal py-2 text-left font-normal",
             !value && "text-muted-foreground"
           )}
         >
           <CalendarIcon className="mr-2 h-4 w-4" />
-          {value ? format(value, "PPP") : <span>{placeholder}</span>}
+          <span className="min-w-0 [overflow-wrap:anywhere]">{value ? format(value, "PPP") : placeholder}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0 z-300" align="start">
