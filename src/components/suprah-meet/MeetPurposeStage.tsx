@@ -33,7 +33,7 @@ export function MeetPurposeStage({
 
   if (layout === "together") {
     return (
-      <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-emerald-400/20" style={{ background: backdrop }} data-layout="together">
+      <section className="relative z-0 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-emerald-400/20" style={{ background: backdrop }} data-layout="together">
         <LayoutChip light={light}>Together</LayoutChip>
         {content && (
           <div className="relative z-10 min-h-0 flex-1">

@@ -16,7 +16,7 @@ import {
 } from "@/lib/meet-audio";
 import { parseDealContext, type PublicDealContext, type TeamDealContext } from "@/lib/deal-meeting-context";
 import {
-  changeStamp, isMeetLayout, isMeetTheme, readUpdatedBy, roomChangeNotice,
+  changeStamp, isMeetLayout, isMeetTheme, readUpdatedBy, roomChangeNotice, shouldApplyRoomRevision,
   type MeetLayout, type MeetTheme, type RoomSnapshot,
 } from "@/lib/meet-purpose";
 import { postMeetAudio, postMeetHand, postMeetLayout, postMeetReaction, watchMeeting } from "@/lib/meet-sync";
@@ -255,6 +255,8 @@ export function useSuprahMeet() {
   const roomAudioRef = useRef<RoomAudioFlags>(DEFAULT_ROOM_AUDIO);
   const announcedLayoutRef = useRef("conference|default");
   const announcedAudioRef = useRef("1|1|1");
+  const appliedLayoutStampRef = useRef<number | null>(null);
+  const pendingLayoutRef = useRef<{ seq: number; layout: MeetLayout; theme: MeetTheme; baseline: number | null } | null>(null);
   const roomSeededRef = useRef(false);
   const localRoomChangeRef = useRef<"layout" | "audio" | null>(null);
   const localRoomChangeSeqRef = useRef(0);
@@ -396,18 +398,40 @@ export function useSuprahMeet() {
     };
     let nextLayout = layoutRef.current;
     let nextTheme = themeRef.current;
-    if (isMeetLayout(experience.layout)) {
-      nextLayout = experience.layout;
-      layoutRef.current = experience.layout;
-      setLayout(experience.layout);
+    const hasLayout = isMeetLayout(experience.layout) || isMeetTheme(experience.theme);
+    const layoutStamp = changeStamp(experience.updatedAt) ?? (typeof raw.layout === "string" ? changeStamp(raw.updatedAt) : null);
+    const pendingLayout = pendingLayoutRef.current;
+    const matchesPending = !!pendingLayout
+      && (!isMeetLayout(experience.layout) || experience.layout === pendingLayout.layout)
+      && (!isMeetTheme(experience.theme) || experience.theme === pendingLayout.theme);
+    const acceptLayout = hasLayout && shouldApplyRoomRevision(
+      layoutStamp,
+      appliedLayoutStampRef.current,
+      pendingLayout ? pendingLayout.baseline : null,
+      matchesPending,
+    );
+    if (acceptLayout) {
+      if (isMeetLayout(experience.layout)) {
+        nextLayout = experience.layout;
+        layoutRef.current = experience.layout;
+        setLayout(experience.layout);
+      }
+      if (isMeetTheme(experience.theme)) {
+        nextTheme = experience.theme;
+        themeRef.current = experience.theme;
+        setTheme(experience.theme);
+      }
+      if (layoutStamp != null) {
+        appliedLayoutStampRef.current = appliedLayoutStampRef.current == null
+          ? layoutStamp
+          : Math.max(appliedLayoutStampRef.current, layoutStamp);
+      } else if (matchesPending && pendingLayout?.baseline != null) {
+        appliedLayoutStampRef.current = Math.max(appliedLayoutStampRef.current ?? 0, pendingLayout.baseline + 1);
+      }
     }
-    if (isMeetTheme(experience.theme)) {
-      nextTheme = experience.theme;
-      themeRef.current = experience.theme;
-      setTheme(experience.theme);
-    }
+    const snapshotStale = hasLayout && !acceptLayout;
     const audioSource = raw.clientAudio ? raw : raw.audio;
-    const parsed = parseRoomAudio(audioSource);
+    const parsed = snapshotStale ? null : parseRoomAudio(audioSource);
     let nextAudio = roomAudioRef.current;
     if (parsed) {
       nextAudio = parsed;
@@ -417,7 +441,7 @@ export function useSuprahMeet() {
       setRoomAudio(parsed);
       if (changed && micStartedRef.current) void upgradeMicrophone();
     }
-    const layoutKey = `${nextLayout}|${nextTheme}`;
+    const layoutKey = hasLayout && !acceptLayout ? announcedLayoutRef.current : `${nextLayout}|${nextTheme}`;
     const audioKey = `${Number(nextAudio.noiseCancellation)}|${Number(nextAudio.volumeLeveling)}|${Number(nextAudio.echoReduction)}`;
     if (!roomSeededRef.current) {
       roomSeededRef.current = true;
@@ -435,7 +459,6 @@ export function useSuprahMeet() {
       };
       const layoutMoved = announcedLayoutRef.current !== layoutKey;
       const audioMoved = announcedAudioRef.current !== audioKey;
-      const layoutStamp = changeStamp(experience.updatedAt) ?? (raw.layout ? changeStamp(raw.updatedAt) : null);
       const audioRecord = raw.audio && typeof raw.audio === "object" ? raw.audio as Record<string, unknown> : null;
       const audioStamp = changeStamp(audioRecord?.updatedAt)
         ?? ((raw.noiseCancellation !== undefined || raw.clientAudio) ? changeStamp(raw.updatedAt) : null);
@@ -518,6 +541,8 @@ export function useSuprahMeet() {
     layoutRef.current = "conference";
     themeRef.current = "default";
     roomSeededRef.current = false;
+    appliedLayoutStampRef.current = null;
+    pendingLayoutRef.current = null;
     setLayout("conference");
     setTheme("default");
     setDealContext(null);
@@ -1174,6 +1199,7 @@ export function useSuprahMeet() {
     if (nextLayout === previousLayout && themeToSend === previousTheme) return;
     const previousKey = announcedLayoutRef.current;
     const changeSeq = ++localRoomChangeSeqRef.current;
+    pendingLayoutRef.current = { seq: changeSeq, layout: nextLayout, theme: themeToSend, baseline: appliedLayoutStampRef.current };
     layoutRef.current = nextLayout;
     themeRef.current = themeToSend;
     setLayout(nextLayout);
@@ -1192,6 +1218,7 @@ export function useSuprahMeet() {
       setNotice(error instanceof Error ? error.message : "Could not change the meeting layout.");
     } finally {
       if (localRoomChangeSeqRef.current === changeSeq) localRoomChangeRef.current = null;
+      if (pendingLayoutRef.current?.seq === changeSeq) pendingLayoutRef.current = null;
     }
   }, []);
 
@@ -1463,6 +1490,8 @@ export function useSuprahMeet() {
       announcedLayoutRef.current = 'conference|default';
       announcedAudioRef.current = '1|1|1';
       roomSeededRef.current = false;
+      appliedLayoutStampRef.current = null;
+      pendingLayoutRef.current = null;
       localRoomChangeRef.current = null;
       audioPolicyRef.current = DEFAULT_ROOM_AUDIO.clientAudio;
       seenReactionsRef.current.clear();

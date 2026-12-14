@@ -806,7 +806,7 @@ function SuprahMeetRoom({ code }: { code: string }) {
           <MeetChatPeek message={latestChat} onOpen={() => { setPanel("chat"); meet.markChatRead(); }} />
 
           {/* Control dock. The caption overlay is anchored to this bar so it sits on the video above the controls. */}
-          <div className="relative shrink-0">
+          <div className="relative z-30 shrink-0">
           <MeetCaptionsPanel meet={meet} />
           <footer className="flex shrink-0 flex-nowrap items-center justify-start gap-1.5 overflow-x-auto rounded-2xl border border-emerald-400/15 bg-[#0a1410]/80 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur md:flex-wrap md:justify-center md:overflow-visible md:gap-2">
             <Ctl on={meet.micOn} onClick={() => void meet.toggleMic()} label={meet.micOn ? "Mute" : "Unmute"}
