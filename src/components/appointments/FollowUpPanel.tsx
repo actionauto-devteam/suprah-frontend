@@ -170,11 +170,45 @@ function OutcomeActions({ appointmentId, onMarked }: { appointmentId: string; on
   )
 }
 
+/** A list that couldn't load: say so and offer Try again, never show it as empty (2026-12-14). */
+export function AppointmentsLoadFailed({
+  message,
+  onRetry,
+  retrying = false,
+  compact = false,
+}: {
+  message: string
+  onRetry: () => void
+  retrying?: boolean
+  compact?: boolean
+}) {
+  return (
+    <div
+      role="alert"
+      className={`flex flex-col items-center gap-3 rounded-2xl border border-dashed bg-muted/20 px-4 text-center ${compact ? "py-4" : "py-12"}`}
+    >
+      <AlertCircle className="size-5 text-destructive" />
+      <p className="text-sm font-semibold [overflow-wrap:anywhere]">{message}</p>
+      <Button type="button" variant="outline" className="h-11 gap-1.5 sm:h-9" onClick={onRetry} disabled={retrying}>
+        {retrying ? (
+          <>
+            <Loader2 className="size-4 animate-spin" />
+            Trying again…
+          </>
+        ) : (
+          "Try again"
+        )}
+      </Button>
+    </div>
+  )
+}
+
 export function FollowUpPanel<T extends FollowUpItem>({
   appointments,
   loading,
   failed,
   onRetry,
+  retrying = false,
   loadingView,
   renderCard,
   onMarked,
@@ -183,6 +217,7 @@ export function FollowUpPanel<T extends FollowUpItem>({
   loading: boolean
   failed: boolean
   onRetry: () => void
+  retrying?: boolean
   loadingView: React.ReactNode
   renderCard: (appointment: T) => React.ReactNode
   onMarked: () => Promise<unknown> | void
@@ -207,13 +242,7 @@ export function FollowUpPanel<T extends FollowUpItem>({
       {loading ? (
         loadingView
       ) : failed ? (
-        <div role="alert" className="flex flex-col items-center gap-3 rounded-2xl border border-dashed bg-muted/20 px-4 py-12 text-center">
-          <AlertCircle className="size-5 text-destructive" />
-          <p className="text-sm font-semibold">Couldn&apos;t load your past appointments.</p>
-          <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={onRetry}>
-            Try again
-          </Button>
-        </div>
+        <AppointmentsLoadFailed message="Couldn't load your appointments." onRetry={onRetry} retrying={retrying} />
       ) : appointments.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed bg-muted/20 px-4 py-12 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted">
