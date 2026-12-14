@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arrangePurpose, isMeetLayout, isMeetTheme, readUpdatedBy, roomChangeNotice } from "../src/lib/meet-purpose.ts";
+import { arrangePurpose, isMeetLayout, isMeetTheme, readUpdatedBy, roomChangeNotice, shouldApplyRoomRevision } from "../src/lib/meet-purpose.ts";
 import { absoluteShareUrl, isTeamDeal, parseDealContext } from "../src/lib/deal-meeting-context.ts";
 
 const people = [
@@ -107,6 +107,20 @@ test("turning room audio off names the switch", () => {
 
 test("an unchanged room does not announce", () => {
   assert.equal(roomChangeNotice({ name: "Jane", from: room, to: { ...room } }), null);
+});
+
+test("an older room update cannot replace the layout already applied", () => {
+  assert.equal(shouldApplyRoomRevision(1_000, 2_000, null, false), false);
+  assert.equal(shouldApplyRoomRevision(3_000, 2_000, null, false), true);
+  assert.equal(shouldApplyRoomRevision(2_000, null, null, false), true);
+});
+
+test("a layout change in flight ignores the copy from before the click", () => {
+  const baseline = 5_000;
+  assert.equal(shouldApplyRoomRevision(baseline, baseline, baseline, false), false);
+  assert.equal(shouldApplyRoomRevision(null, baseline, baseline, false), false);
+  assert.equal(shouldApplyRoomRevision(baseline + 10, baseline, baseline, false), true);
+  assert.equal(shouldApplyRoomRevision(baseline, baseline, baseline, true), true);
 });
 
 test("updatedBy is read from layout and audio events", () => {

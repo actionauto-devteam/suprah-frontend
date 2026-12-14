@@ -177,7 +177,24 @@ export function readUpdatedBy(payload: unknown, prefer: "layout" | "audio" = "la
 }
 
 export function changeStamp(value: unknown): number | null {
-  if (typeof value !== "string" && !(value instanceof Date)) return null;
+  if (typeof value !== "string" && typeof value !== "number" && !(value instanceof Date)) return null;
   const time = new Date(value).getTime();
   return Number.isFinite(time) ? time : null;
+}
+
+/**
+ * A meeting read can leave the server before a layout change is saved and
+ * arrive after it. That older copy must not put the room back.
+ * `matchesPending` is the change this client just asked for.
+ */
+export function shouldApplyRoomRevision(
+  incomingStamp: number | null,
+  appliedStamp: number | null,
+  pendingBaseline: number | null,
+  matchesPending: boolean,
+): boolean {
+  if (matchesPending) return true;
+  if (incomingStamp != null && appliedStamp != null && incomingStamp < appliedStamp) return false;
+  if (pendingBaseline != null && (incomingStamp == null || incomingStamp <= pendingBaseline)) return false;
+  return true;
 }
