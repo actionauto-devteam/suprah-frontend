@@ -161,6 +161,8 @@ test('the Follow up tab sits after Upcoming in both layouts and shows its count'
   assert.match(page, /followUpCount=\{followUpList\.length\}/);
   assert.match(page, /case "follow-up":\n\s*return <div className="p-4">\{renderFollowUp\(\)\}<\/div>;/);
   assert.match(page, /\{activeTab === "follow-up" && renderFollowUp\(\)\}/);
+  // Try again reloads both lists, because today's ended appointments come from the upcoming one.
+  assert.match(page, /onRetry=\{\(\) => \{\n[^\n]*\n\s*void refetchGlobal\(\);\n\s*\}\}/);
   // Marking one refreshes every appointment list and the booked history.
   assert.match(page, /invalidateQueries\(\{ queryKey: \["appointments"\] \}\)/);
   assert.match(page, /invalidateQueries\(\{ queryKey: \["customer-bookings-history-source"\] \}\)/);
