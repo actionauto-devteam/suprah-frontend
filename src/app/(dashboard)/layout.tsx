@@ -78,9 +78,7 @@ import { PlanGuard } from "@/components/billing/PlanLockedScreen";
 // 🎄 Holiday layer — snowfall + per-user toggle. Self-gated by season and the
 // user's preference (singleton store, no provider needed).
 import { ChristmasSnow, ChristmasToggle } from "@/components/seasonal";
-// 🎄 Holiday loading screen — waving snowman + short Jingle Bells jingle.
-// Falls back to the regular loader outside Dec 1 – Jan 6.
-import { ChristmasSnowmanLoader } from "@/components/seasonal/ChristmasSnowmanLoader";
+import { PunchLoader } from "@/components/loading/PunchLoader";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -303,12 +301,8 @@ function DashboardLayoutContent({
     isRedirecting ||
     authIndeterminate
   ) {
-    // 🎄 Snowman holiday loader (with a short Jingle Bells jingle) during
-    // Dec 1 – Jan 6; the regular "Preparing your workspace" card otherwise.
     return (
-      <ChristmasSnowmanLoader
-        variant={authIndeterminate ? "reconnecting" : "preparing"}
-      />
+      <PunchLoader variant={authIndeterminate ? "reconnecting" : "preparing"} />
     );
   }
 
