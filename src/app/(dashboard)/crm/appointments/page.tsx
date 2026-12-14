@@ -947,7 +947,8 @@ function AppointmentsPageInner() {
         loading={isGlobalLoading || isPastLoading}
         failed={isPastError}
         onRetry={() => {
-          void refetchPast();
+          // Both lists: today's ended appointments come from the upcoming one.
+          void refetchGlobal();
         }}
         loadingView={<AppointmentSkeleton />}
         renderCard={(apt) => (
@@ -956,7 +957,7 @@ function AppointmentsPageInner() {
         onMarked={handleOutcomeMarked}
       />
     ),
-    [followUpList, isGlobalLoading, isPastLoading, isPastError, refetchPast, handleAppointmentClick, handleOutcomeMarked]
+    [followUpList, isGlobalLoading, isPastLoading, isPastError, refetchGlobal, handleAppointmentClick, handleOutcomeMarked]
   );
 
   // ── renderTabContent (fullscreen multi-pane mode) ─────────────────────────
