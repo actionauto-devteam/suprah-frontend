@@ -379,8 +379,8 @@ function CustomerFormModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-2xl p-0 gap-0 overflow-hidden rounded-xl border border-border bg-card">
-        <div className="px-4 sm:px-6 py-5 border-b border-border/60 bg-muted/30">
+      <DialogContent className="flex w-[calc(100vw-1rem)] max-h-[90dvh] flex-col sm:max-w-2xl p-0 gap-0 overflow-hidden rounded-xl border border-border bg-card">
+        <div className="shrink-0 px-4 pr-12 sm:px-6 sm:pr-12 py-5 border-b border-border/60 bg-muted/30">
           <div className="flex items-center gap-3 min-w-0">
             <div className="h-8 w-8 rounded-md bg-primary flex items-center justify-center shrink-0">
               {isEditing ? <Edit2 className="h-4 w-4 text-white" /> : <Plus className="h-4 w-4 text-white" />}
@@ -398,7 +398,8 @@ function CustomerFormModal({
           </div>
         </div>
 
-        <div className="overflow-y-auto max-h-[calc(90dvh-160px)] px-4 sm:px-6 py-5 space-y-6">
+        {/* Takes the room left between header and footer, so the buttons are never cut off (2026-12-14). */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-6">
           {error && (
             <Alert variant="destructive" className="py-3 rounded-lg">
               <AlertCircle className="h-4 w-4" />
@@ -555,18 +556,18 @@ function CustomerFormModal({
           </section>
         </div>
 
-        <div className="px-4 sm:px-6 py-4 border-t border-border/60 flex flex-wrap items-center justify-between gap-2 bg-muted/20">
+        <div className="shrink-0 px-4 sm:px-6 py-4 border-t border-border/60 flex flex-wrap items-center justify-between gap-2 bg-muted/20">
           {dupResult?.isDuplicate && !isEditing ? (
             <p className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5 font-medium">
               <AlertTriangle className="h-3.5 w-3.5" />
               A matching record already exists
             </p>
           ) : <div />}
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" className="h-9 text-xs rounded-md" onClick={() => onOpenChange(false)}>
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
+            <Button variant="outline" size="sm" className="h-11 sm:h-9 text-xs rounded-md" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button size="sm" className="h-9 text-xs rounded-md bg-primary hover:bg-primary/90 text-primary-foreground" onClick={handleSubmit} disabled={isSaving}>
+            <Button size="sm" className="h-11 sm:h-9 text-xs rounded-md bg-primary hover:bg-primary/90 text-primary-foreground" onClick={handleSubmit} disabled={isSaving}>
               {isSaving && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
               {isEditing ? "Save Changes" : "Create Record"}
             </Button>
@@ -775,7 +776,7 @@ function CustomerDetail({
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-muted text-muted-foreground">Inactive</span>
               )}
             </div>
-            <p className="text-[11px] text-muted-foreground/60 mt-0.5 truncate">{customer.email} · {customer.phone}</p>
+            <p className="text-[11px] text-muted-foreground/60 mt-0.5 break-all">{customer.email} · {customer.phone}</p>
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
             <button onClick={onEdit} title="Edit record" className="h-9 w-9 flex items-center justify-center rounded-md hover:bg-muted transition-colors text-muted-foreground/60 hover:text-foreground">
@@ -813,7 +814,7 @@ function CustomerDetail({
         </Link>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col flex-1 min-h-0">
-          <TabsList className="mx-4 sm:mx-5 mt-3 mb-0 justify-start h-9 bg-muted w-auto shrink-0 gap-0.5 rounded-md p-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <TabsList className="mx-4 sm:mx-5 mt-3 mb-0 flex h-auto w-auto shrink-0 flex-wrap justify-start gap-0.5 rounded-md bg-muted p-0.5">
             {[
               { value: "overview", label: "Overview" },
               { value: "transactions", label: `Transactions (${sortedTxs.length})` },
@@ -831,7 +832,7 @@ function CustomerDetail({
               <div className="rounded-lg border border-border/60 overflow-hidden divide-y divide-border/30 bg-muted/10">
                 <a href={`mailto:${customer.email}`} className="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/60 transition-colors group">
                   <Mail className="h-3.5 w-3.5 text-muted-foreground/60 group-hover:text-foreground shrink-0" />
-                  <span className="text-[13px] text-muted-foreground group-hover:text-foreground transition-colors truncate">{customer.email}</span>
+                  <span className="min-w-0 text-[13px] text-muted-foreground group-hover:text-foreground transition-colors break-all">{customer.email}</span>
                 </a>
                 <button
                   type="button"
@@ -953,13 +954,13 @@ function CustomerDetail({
                       {TX_ICONS[tx.type] ?? <Tag className="h-3.5 w-3.5" />}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <p className="text-[13px] font-semibold text-foreground/90 truncate">{tx.title}</p>
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <p className="min-w-0 text-[13px] font-semibold text-foreground/90 [overflow-wrap:anywhere]">{tx.title}</p>
                         <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold capitalize ${TX_STATUS_STYLES[tx.status]?.light ?? ""} ${TX_STATUS_STYLES[tx.status]?.dark ?? ""}`}>
                           {tx.status}
                         </span>
                       </div>
-                      {tx.description && <p className="text-[11px] text-muted-foreground/60 truncate">{tx.description}</p>}
+                      {tx.description && <p className="text-[11px] text-muted-foreground/60 [overflow-wrap:anywhere]">{tx.description}</p>}
                       <p className="text-[10px] text-muted-foreground/60 font-mono mt-1">
                         {formatDistanceToNow(new Date(tx.occurredAt), { addSuffix: true })}
                         {tx.amount ? ` · ${tx.currency ?? "$"}${tx.amount.toLocaleString()}` : ""}
@@ -1404,7 +1405,7 @@ export function CustomerCredentialsTab({
                         <Avatar customer={c} size={36} />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1.5 mb-0.5">
-                            <p className={`text-[13px] font-bold truncate ${isSelected ? "text-primary-foreground" : "text-foreground"}`}>
+                            <p className={`min-w-0 text-[13px] font-bold [overflow-wrap:anywhere] ${isSelected ? "text-primary-foreground" : "text-foreground"}`}>
                               {c.firstName} {c.lastName}
                             </p>
                             <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${isSelected
@@ -1414,7 +1415,7 @@ export function CustomerCredentialsTab({
                               {src.label}
                             </span>
                           </div>
-                          <p className={`text-[11px] truncate ${isSelected ? "text-primary-foreground/60" : "text-muted-foreground"}`}>{c.email}</p>
+                          <p className={`text-[11px] break-all ${isSelected ? "text-primary-foreground/60" : "text-muted-foreground"}`}>{c.email}</p>
                         </div>
                         <ChevronRight className={`h-4 w-4 shrink-0 transition-all ${isSelected
                           ? "text-primary-foreground/50"

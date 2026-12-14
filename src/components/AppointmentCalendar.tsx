@@ -206,22 +206,22 @@ function DayCell({ day, inCurrentMonth, dayAppointments, onAddAppointment, onSel
                       onClick={(e) => { e.stopPropagation(); onSelectAppointment(apt) }}
                     >
                       <div className="flex items-start justify-between gap-2 mb-1.5">
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex items-center gap-1 text-[10px] font-bold opacity-60 mb-0.5">
                             <Clock className="size-3" />
                             {start ? fmtTimeMDT(start) : ""}
                             {end && ` – ${fmtTimeMDT(end)}`}
                           </div>
-                          <span className="font-bold text-sm leading-tight line-clamp-2">{apt.title}</span>
+                          <span className="font-bold text-sm leading-tight [overflow-wrap:anywhere]">{apt.title}</span>
                         </div>
                         <span className="shrink-0 rounded border bg-white/20 dark:bg-black/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide">
                           {apt.entryType}
                         </span>
                       </div>
                       {apt.location && (
-                        <div className="flex items-center gap-1 text-[10px] opacity-60 mt-1 truncate">
-                          <MapPin className="size-3 shrink-0" />
-                          {apt.location}
+                        <div className="flex items-start gap-1 text-[10px] opacity-60 mt-1">
+                          <MapPin className="mt-px size-3 shrink-0" />
+                          <span className="min-w-0 [overflow-wrap:anywhere]">{apt.location}</span>
                         </div>
                       )}
                     </button>
@@ -520,7 +520,7 @@ function AgendaList({
                       <span className="w-16 shrink-0 text-xs font-semibold text-muted-foreground">
                         {start ? fmtTimeMDT(start) : ""}
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{apt.title}</span>
+                      <span className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere]">{apt.title}</span>
                     </button>
                   )
                 })}
@@ -605,6 +605,9 @@ function JumpToNearestButton({
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
+// The week grid needs about this much room; a narrower calendar shows the day list instead (2026-12-14).
+const WEEK_GRID_MIN_WIDTH = 760
+
 export function AppointmentCalendar({
   appointments,
   viewDate,
@@ -617,6 +620,20 @@ export function AppointmentCalendar({
   const todayKeyMDT = todayStrMDT()
   const lastAutoNavCountRef = React.useRef<number>(-1)
   const isMobile = useIsMobile()
+  // A narrow window, or the page next to the sidebar, can be too small for the week grid
+  // even on a computer: show the day list then instead of scrolling sideways (2026-12-14).
+  const rootRef = React.useRef<HTMLDivElement | null>(null)
+  const [isNarrow, setIsNarrow] = React.useState(false)
+  React.useEffect(() => {
+    const node = rootRef.current
+    if (!node || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? node.clientWidth
+      setIsNarrow(width < WEEK_GRID_MIN_WIDTH)
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
 
   React.useEffect(() => {
     if (viewMode !== "month") return
@@ -698,14 +715,14 @@ export function AppointmentCalendar({
   }, [viewMode, viewDate, appointments, weekStart, weekDays, currentMonth])
 
   return (
-    <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+    <div ref={rootRef} className="overflow-hidden rounded-xl border bg-card shadow-sm">
 
       {/* ── Calendar header ── */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-3 sm:py-4 border-b border-border bg-muted/20">
         <div className="flex items-center gap-2 min-w-0">
           <CalendarDays className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-primary" />
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-            <h2 className="text-base sm:text-lg font-bold tracking-tight truncate">
+            <h2 className="min-w-0 text-base sm:text-lg font-bold tracking-tight [overflow-wrap:anywhere]">
               {periodInfo.title}
             </h2>
             {periodInfo.count > 0 ? (
@@ -731,7 +748,11 @@ export function AppointmentCalendar({
             variant="outline"
             size="sm"
             className="h-8 px-2.5 sm:px-3 text-xs font-semibold"
-            onClick={() => onViewDateChange(viewMode === "month" ? startOfMonth(todayDate) : todayDate)}
+            onClick={() => {
+              // Today in Utah, not the computer's own date (2026-12-14).
+              const today = mdtCalendarDate(new Date())
+              onViewDateChange(viewMode === "month" ? startOfMonth(today) : today)
+            }}
           >
             Today
           </Button>
@@ -751,7 +772,7 @@ export function AppointmentCalendar({
           onSelectAppointment={onSelectAppointment}
           onAddAppointment={onCreateAppointment}
           todayKeyMDT={todayKeyMDT}
-          isMobile={isMobile}
+          isMobile={isMobile || isNarrow}
         />
       )}
 

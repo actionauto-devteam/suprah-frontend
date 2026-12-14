@@ -20,7 +20,8 @@ export const AppointmentStatusPills = React.memo(
     return (
       <div
         className={cn(
-          "flex shrink-0 items-center gap-1.5 overflow-x-auto px-0.5 py-0.5 [scrollbar-width:thin]",
+          // Pills wrap onto another row instead of scrolling sideways (2026-12-14).
+          "flex shrink-0 flex-wrap items-center gap-1.5 px-0.5 py-0.5",
           className
         )}
         role="tablist"
@@ -39,7 +40,7 @@ export const AppointmentStatusPills = React.memo(
               aria-selected={isActive}
               onClick={() => onChange(tab.key)}
               className={cn(
-                "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold tracking-wide transition-colors",
+                "inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold tracking-wide transition-colors sm:min-h-0",
                 isActive
                   ? config
                     ? cn(config.pill, "ring-1 ring-inset ring-current/20")

@@ -57,7 +57,7 @@ export function ReschedulePickerDialog({
                 {typeIcon(appointment.type)}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
+                <span className="block text-sm font-semibold text-slate-800 [overflow-wrap:anywhere] dark:text-slate-100">
                   {appointment.title}
                 </span>
                 <span className="block text-xs text-slate-500 dark:text-slate-400">

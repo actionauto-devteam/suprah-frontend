@@ -13,8 +13,10 @@ import { Checkbox } from "@/components/ui/checkbox"
 import {
   Calendar, Car, Clock, MapPin, Users, Video, Phone, Mail,
   Edit2, Save, X, Trash2, Ban, CheckCircle, AlertCircle,
-  Link as LinkIcon, RefreshCw, History,
+  Link as LinkIcon, RefreshCw, History, UserRound,
 } from "lucide-react"
+import Link from "next/link"
+import { usePathname } from "next/navigation"
 import { useTeamMembers } from "@/hooks/useTeamPulse"
 
 const NO_SALESPERSON = "none"
@@ -39,6 +41,7 @@ import { apiClient } from "@/lib/api-client"
 import { cn, resolveImageUrl } from "@/lib/utils"
 import { useAlert } from "@/components/AlertDialog"
 import { AppointmentActivitySection } from "@/components/appointments/AppointmentActivitySection"
+import { appointmentLeadLink } from "@/lib/appointment-lead-link"
 import {
   getAppointmentStatusStyle,
   getEntryTypeStyle,
@@ -267,6 +270,9 @@ export function AppointmentDetailsModal({
   const canEdit   = !!onUpdate && (isCreator || isRegisteredParticipant || isCustomerAppointment)
   const canCancel = !!onCancel && (isCreator || isCustomerAppointment) && appointment?.status !== "cancelled"
   const canDelete = !!onDelete && isCreator
+  // Jump to the customer's lead (2026-12-14). Not on the Leads page, which already shows the lead.
+  const pathname = usePathname()
+  const leadLink = pathname?.startsWith("/crm/leads") ? null : appointmentLeadLink(appointment)
 
   React.useEffect(() => {
     if (!appointment) return
@@ -470,11 +476,11 @@ export function AppointmentDetailsModal({
   return (
     <>
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-2xl p-0 overflow-hidden gap-0">
+      <DialogContent className="flex w-[calc(100vw-1rem)] flex-col sm:max-w-2xl p-0 overflow-hidden gap-0">
 
         {/* ── Status-tinted header ── */}
         <div className={cn(
-          "px-4 sm:px-6 pt-5 pb-4 border-b border-border",
+          "shrink-0 px-4 sm:px-6 pt-5 pb-4 border-b border-border",
           appointment.status === "confirmed" ? "bg-emerald-500/5" :
           appointment.status === "cancelled" ? "bg-red-500/5"     :
           appointment.status === "completed" ? "bg-gray-500/5"    :
@@ -482,7 +488,7 @@ export function AppointmentDetailsModal({
           "bg-muted/20"
         )}>
           <DialogHeader>
-            <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-2 pr-8">
               <div className="space-y-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <Badge variant="outline" className={cn("text-[10px] font-bold uppercase tracking-wide", getEntryBadge(appointment.entryType))}>
@@ -497,9 +503,24 @@ export function AppointmentDetailsModal({
                     </span>
                   )}
                 </div>
-                <DialogTitle className="text-xl font-bold leading-tight">
+                <DialogTitle className="text-xl font-bold leading-tight [overflow-wrap:anywhere]">
                   {isEditing ? "Edit —" : ""} {appointment.title}
                 </DialogTitle>
+                {leadLink && !isEditing && (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1">
+                    <Button asChild variant="outline" size="sm" className="h-11 gap-1.5 sm:h-8">
+                      <Link href={leadLink.href} onClick={() => onOpenChange(false)}>
+                        <UserRound className="size-4" />
+                        {leadLink.label}
+                      </Link>
+                    </Button>
+                    {leadLink.kind === "find" && (
+                      <span className="min-w-0 text-left text-xs text-muted-foreground break-words">
+                        No lead is linked yet, so this searches for the customer.
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </DialogHeader>
@@ -508,8 +529,8 @@ export function AppointmentDetailsModal({
           </DialogDescription>
         </div>
 
-        {/* ── Scrollable body ── */}
-        <div className="overflow-y-auto max-h-[calc(90dvh-160px)] modal-scrollbar px-4 sm:px-6 py-5 space-y-6">
+        {/* ── Scrollable body: takes the room left between header and footer, so a taller header never cuts the footer off (2026-12-14) ── */}
+        <div className="min-h-0 flex-1 overflow-y-auto modal-scrollbar px-4 sm:px-6 py-5 space-y-6">
 
           {/* Error */}
           {error && (
@@ -726,9 +747,9 @@ export function AppointmentDetailsModal({
                 {isEditing ? (
                   <Input type="url" value={editData.meetingLink} onChange={(e) => setEditData({ ...editData, meetingLink: e.target.value })} placeholder="https://…" />
                 ) : (
-                  <a href={appointment.meetingLink} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2.5 text-sm text-primary hover:underline truncate">
-                    <LinkIcon className="size-3.5 shrink-0" />
-                    {appointment.meetingLink}
+                  <a href={appointment.meetingLink} target="_blank" rel="noopener noreferrer" className="flex items-start gap-2 rounded-lg border bg-muted/30 px-3 py-2.5 text-sm text-primary hover:underline">
+                    <LinkIcon className="mt-0.5 size-3.5 shrink-0" />
+                    <span className="min-w-0 break-all">{appointment.meetingLink}</span>
                   </a>
                 )}
               </div>
@@ -800,7 +821,7 @@ export function AppointmentDetailsModal({
                     <div key={index} className="flex items-center justify-between rounded-lg border bg-muted/20 px-3 py-2.5 gap-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-medium truncate">{guest.email}</span>
+                          <span className="min-w-0 text-sm font-medium break-all">{guest.email}</span>
                           {guest.guestName && <span className="text-xs text-muted-foreground">({guest.guestName})</span>}
                         </div>
                         {guest.guestPhone && (
@@ -1012,42 +1033,42 @@ export function AppointmentDetailsModal({
           </div>
         </div>
 
-        {/* ── Footer ── */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 sm:px-6 py-3 sm:py-4 bg-muted/10">
+        {/* ── Footer ── Labels always show; on narrow screens the buttons wrap onto another row and are easier to tap (2026-12-14). */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-4 sm:px-6 py-3 sm:py-4 bg-muted/10">
           <div className="flex gap-2 flex-wrap">
             {canDelete && !isEditing && (
               <Button variant="ghost" size="sm" onClick={handleDelete} disabled={isSubmitting}
-                className="text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5">
+                className="h-11 sm:h-8 text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5">
                 <Trash2 className="size-4" />
-                <span className="hidden xs:inline">Delete</span>
+                <span>Delete</span>
               </Button>
             )}
             {canCancel && !isEditing && (
               <Button variant="ghost" size="sm" onClick={handleCancel} disabled={isSubmitting}
-                className="text-muted-foreground hover:text-foreground gap-1.5">
+                className="h-11 sm:h-8 text-muted-foreground hover:text-foreground gap-1.5">
                 <Ban className="size-4" />
-                <span className="hidden xs:inline">Cancel Appointment</span>
+                <span>Cancel Appointment</span>
               </Button>
             )}
           </div>
 
-          <div className="flex gap-2">
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
             {isEditing ? (
               <>
-                <Button variant="outline" size="sm" onClick={() => { setIsEditing(false); setError(null) }} disabled={isSubmitting} className="gap-1.5">
+                <Button variant="outline" size="sm" onClick={() => { setIsEditing(false); setError(null) }} disabled={isSubmitting} className="h-11 sm:h-8 gap-1.5">
                   <X className="size-4" />
-                  <span className="hidden xs:inline">Discard</span>
+                  <span>Discard</span>
                 </Button>
-                <Button size="sm" onClick={handleSave} disabled={isSubmitting} className="bg-primary hover:bg-primary/90 gap-1.5">
+                <Button size="sm" onClick={handleSave} disabled={isSubmitting} className="h-11 sm:h-8 bg-primary hover:bg-primary/90 gap-1.5">
                   <Save className="size-4" />
                   {isSubmitting ? "Saving…" : "Save Changes"}
                 </Button>
               </>
             ) : (
               <>
-                <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Close</Button>
+                <Button variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => onOpenChange(false)}>Close</Button>
                 {canEdit && (
-                  <Button size="sm" onClick={() => setIsEditing(true)} className="bg-primary hover:bg-primary/90 gap-1.5">
+                  <Button size="sm" onClick={() => setIsEditing(true)} className="h-11 sm:h-8 bg-primary hover:bg-primary/90 gap-1.5">
                     <Edit2 className="size-4" /> Edit
                   </Button>
                 )}
