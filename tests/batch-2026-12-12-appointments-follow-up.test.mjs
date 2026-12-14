@@ -12,6 +12,7 @@ import {
   readAppointmentList,
 } from '../src/lib/appointment-follow-up.ts';
 import { mdtDayRangeUtc } from '../src/lib/timezone.ts';
+import { appointmentLeadLink, linkedLeadId } from '../src/lib/appointment-lead-link.ts';
 
 // Appointments page (2026-12-12): a Follow up tab for appointments that ended
 // but were never marked, plus three fixes (the last day of the month, the
@@ -200,4 +201,77 @@ test('the Follow up controls are labelled, phone-sized and do not zoom on iPhone
   assert.match(panel, /text-base sm:text-sm/);
   assert.ok((panel.match(/h-11/g) || []).length >= 4, 'buttons are tall enough to tap');
   assert.doesNotMatch(panel, /overflow-x-(auto|scroll)/);
+});
+
+// Appointment → lead (2026-12-14): from an appointment's details, jump to the
+// customer's lead to reach back out.
+const LEAD = '64b7f0c2a1b2c3d4e5f60718';
+
+test('an appointment with a linked lead opens that lead', () => {
+  assert.deepEqual(appointmentLeadLink({ leadId: LEAD }), { kind: 'open', href: `/crm/leads?leadId=${LEAD}`, label: 'Open lead' });
+  // The server may send the lead itself instead of its id.
+  assert.equal(appointmentLeadLink({ leadId: { _id: LEAD, firstName: 'Ann' } }).href, `/crm/leads?leadId=${LEAD}`);
+  // The linked lead wins over the customer's details.
+  assert.equal(appointmentLeadLink({ leadId: LEAD, customerBooking: { email: 'ann@example.com' } }).kind, 'open');
+  assert.equal(linkedLeadId({ leadId: LEAD }), LEAD);
+});
+
+test('a broken lead id is never put in a link', () => {
+  for (const leadId of ['', 'abc', `${LEAD}x`, '../admin', { _id: 'nope' }, { _id: null }, 42, null]) {
+    assert.equal(linkedLeadId({ leadId }), '', JSON.stringify(leadId));
+    assert.equal(appointmentLeadLink({ leadId }), null, JSON.stringify(leadId));
+  }
+});
+
+test('with no linked lead, Find lead searches by the email, else the phone, else the name', () => {
+  const booking = { firstName: 'Ann', lastName: 'Lee', phone: '(801) 555-0100', email: 'ann.lee+test@example.com' };
+  assert.deepEqual(appointmentLeadLink({ customerBooking: booking }), {
+    kind: 'find',
+    href: '/crm/leads?leadSearch=ann.lee%2Btest%40example.com',
+    label: 'Find lead',
+  });
+  assert.equal(appointmentLeadLink({ customerBooking: { ...booking, email: '  ' } }).href, '/crm/leads?leadSearch=(801)%20555-0100');
+  assert.equal(appointmentLeadLink({ customerBooking: { firstName: ' Ann ', lastName: 'Lee' } }).href, '/crm/leads?leadSearch=Ann%20Lee');
+  assert.equal(appointmentLeadLink({ customerBooking: { lastName: 'Lee' } }).href, '/crm/leads?leadSearch=Lee');
+  // The Leads page reads the search back exactly.
+  const href = appointmentLeadLink({ customerBooking: booking }).href;
+  assert.equal(new URL(href, 'https://x.test').searchParams.get('leadSearch'), booking.email);
+});
+
+test('the search text is safe for the Leads page and fits its search box', () => {
+  // A "%" would break the Leads page reading the link.
+  const odd = appointmentLeadLink({ customerBooking: { firstName: '100%', lastName: 'Deal' } });
+  const value = new URL(odd.href, 'https://x.test').searchParams.get('leadSearch');
+  assert.equal(value, '100 Deal');
+  assert.doesNotThrow(() => decodeURIComponent(value));
+  const long = appointmentLeadLink({ customerBooking: { firstName: 'A'.repeat(150) } });
+  assert.equal(new URL(long.href, 'https://x.test').searchParams.get('leadSearch').length, 100);
+});
+
+test('no link when there is no lead and no customer details', () => {
+  for (const appointment of [null, undefined, {}, { customerBooking: null }, { customerBooking: {} }, { customerBooking: { email: 7, phone: '' } }]) {
+    assert.equal(appointmentLeadLink(appointment), null, JSON.stringify(appointment));
+  }
+});
+
+test('the appointment details show the lead link under the title, except on the Leads page and while editing', () => {
+  const modal = read('components/AppointmentDetailsModal.tsx');
+  assert.match(modal, /const leadLink = pathname\?\.startsWith\("\/crm\/leads"\) \? null : appointmentLeadLink\(appointment\)/);
+  // Hooks run before the window's early return.
+  assert.ok(modal.indexOf('const pathname = usePathname()') < modal.indexOf('if (!appointment) return null'));
+  assert.match(modal, /<\/DialogTitle>\n\s*\{leadLink && !isEditing && \(/);
+  assert.match(modal, /<Link href=\{leadLink\.href\} onClick=\{\(\) => onOpenChange\(false\)\}>/);
+  assert.match(modal, /className="h-11 gap-1\.5 sm:h-8"/);
+  assert.match(modal, /No lead is linked yet, so this searches for the customer\./);
+  // The customer timeline for linked leads is unchanged.
+  assert.match(modal, /<AppointmentActivitySection\n\s*leadId=\{getLinkedLeadId\(appointment\)\}/);
+});
+
+test('the Leads page opens a linked lead and runs a lead search from the link', () => {
+  const leads = read('components/LeadsTab.tsx');
+  assert.match(leads, /const leadId = params\.get\("leadId"\);/);
+  assert.match(leads, /const leadSearch = params\.get\("leadSearch"\);/);
+  assert.match(leads, /setAutoSelectOnSingleResult\(true\);/);
+  // Access is still checked when the lead loads.
+  assert.match(leads, /You don't have access to this lead/);
 });
