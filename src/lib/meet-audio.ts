@@ -1,6 +1,6 @@
 /**
  * Applies the room audio policy from `clientAudio` on this device's microphone.
- * The host sets the policy; there is no per-person opt-out.
+ * Anyone in the room can change the policy; there is no per-person opt-out.
  *
  * Order: browser constraints, Amazon Chime Voice Focus when it can load,
  * then the compressor / makeup gain from the policy. None of this rejoins

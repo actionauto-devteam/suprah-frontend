@@ -19,16 +19,28 @@ interface MeetSharedScreenProps {
 
 export function MeetSharedScreen({ tileId, bind, children, filmstrip = true, portalContainer }: MeetSharedScreenProps) {
   const [expanded, setExpanded] = React.useState(false);
-  const bindVideo = React.useCallback((element: HTMLVideoElement | null) => {
+  const videoRef = React.useRef<HTMLVideoElement | null>(null);
+  // Bind after layout. A ref cleanup that clears srcObject detaches the Chime
+  // stream on ordinary re-renders, which is why a share can be invisible even
+  // though the tile exists. Re-bind once the element has a real size.
+  React.useEffect(() => {
+    const element = videoRef.current;
     if (!element) return;
-    bind(tileId, element);
-    return () => {
-      element.pause();
-      element.srcObject = null;
-    };
-  }, [bind, tileId]);
+    const attach = () => bind(tileId, element);
+    attach();
+    let sized = element.clientWidth > 0 && element.clientHeight > 0;
+    const observer = new ResizeObserver(() => {
+      const nowSized = element.clientWidth > 0 && element.clientHeight > 0;
+      if (nowSized && !sized) {
+        sized = true;
+        attach();
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [bind, tileId, expanded]);
   const video = (
-    <video ref={bindVideo} autoPlay playsInline muted aria-label="Shared screen"
+    <video ref={videoRef} autoPlay playsInline muted aria-label="Shared screen"
       className={styles.video} />
   );
 
