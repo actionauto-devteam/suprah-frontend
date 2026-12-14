@@ -524,24 +524,24 @@ export function CreateAppointmentModal({
   return (
     <>
       <Dialog open={open} onOpenChange={handleDialogOpenChange}>
-        <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[90dvh] overflow-hidden p-0 gap-0 z-200">
+        <DialogContent className="flex w-[calc(100vw-1rem)] flex-col sm:max-w-2xl max-h-[90dvh] overflow-hidden p-0 gap-0 z-200">
 
           {/* ── Header ── */}
-          <div className="flex items-center gap-3 px-6 pt-5 pb-4 border-b border-border bg-muted/20">
+          <div className="flex shrink-0 items-center gap-3 px-4 pr-12 sm:px-6 sm:pr-12 pt-5 pb-4 border-b border-border bg-muted/20">
             <DialogHeader>
               <div className="flex items-center gap-2.5">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
                   <CalendarPlus className="h-4 w-4 text-primary" />
                 </div>
-                <DialogTitle className="text-lg font-bold">
+                <DialogTitle className="text-lg font-bold [overflow-wrap:anywhere]">
                   Schedule New {entryLabel}
                 </DialogTitle>
               </div>
             </DialogHeader>
           </div>
 
-          {/* ── Scrollable body ── */}
-          <div className="overflow-y-auto max-h-[calc(90dvh-130px)] modal-scrollbar px-4 sm:px-6 py-5">
+          {/* ── Scrollable body: takes the room left between header and footer, so the buttons are never cut off (2026-12-14) ── */}
+          <div className="min-h-0 flex-1 overflow-y-auto modal-scrollbar px-4 sm:px-6 py-5">
             <form id="create-apt-form" onSubmit={handleSubmit} className="space-y-0">
 
               {errorPresentation && (
@@ -595,14 +595,14 @@ export function CreateAppointmentModal({
                     {entryTypeLock.replace("-", " ")}
                   </Badge>
                 ) : (
-                  <div className="flex gap-1 rounded-xl border bg-muted/50 p-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  <div className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/50 p-1 xs:grid-cols-4">
                     {ENTRY_TYPES.map(({ id, label, color }) => (
                       <button
                         key={id}
                         type="button"
                         onClick={() => setFormData({ ...formData, entryType: id })}
                         className={cn(
-                          "flex-1 min-w-fit rounded-lg px-2 py-1.5 text-xs sm:text-sm font-medium transition-all whitespace-nowrap",
+                          "min-h-9 min-w-0 rounded-lg px-2 py-1.5 text-xs sm:text-sm font-medium transition-all [overflow-wrap:anywhere]",
                           formData.entryType === id
                             ? `bg-card shadow-sm ring-1 ring-border/60 ${color}`
                             : "text-muted-foreground hover:text-foreground"
@@ -675,14 +675,14 @@ export function CreateAppointmentModal({
                       <div className="flex items-center gap-2.5 min-w-0">
                         <Car className="h-4 w-4 shrink-0 text-primary" />
                         <div className="min-w-0">
-                          <p className="font-medium truncate">{vehicle.year} {vehicle.make} {vehicle.model}</p>
+                          <p className="font-medium [overflow-wrap:anywhere]">{vehicle.year} {vehicle.make} {vehicle.model}</p>
                           <p className="text-xs text-muted-foreground">Stock #{vehicle.stockNumber}</p>
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleRemoveVehicle(vehicle.id)}
-                        className="ml-2 shrink-0 h-6 w-6 flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                        className="ml-2 shrink-0 h-9 w-9 sm:h-6 sm:w-6 flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
                         aria-label="Remove vehicle"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -920,7 +920,7 @@ export function CreateAppointmentModal({
           </div>
 
           {/* ── Footer ── */}
-          <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4 bg-muted/10">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 sm:px-6 py-4 bg-muted/10">
             <Button
               type="button"
               variant="outline"
