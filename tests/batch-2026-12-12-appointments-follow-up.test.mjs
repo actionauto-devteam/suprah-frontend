@@ -11,7 +11,7 @@ import {
   needsFollowUp,
   readAppointmentList,
 } from '../src/lib/appointment-follow-up.ts';
-import { mdtDayRangeUtc } from '../src/lib/timezone.ts';
+import { mdtCalendarDate, mdtDayRangeUtc } from '../src/lib/timezone.ts';
 import { appointmentLeadLink, linkedLeadId } from '../src/lib/appointment-lead-link.ts';
 
 // Appointments page (2026-12-12): a Follow up tab for appointments that ended
@@ -151,7 +151,9 @@ test('the calendar asks for the whole grid in Utah days, and Month view still sh
   assert.doesNotMatch(page, /limit: 200/);
   assert.match(page, /if \(calendarViewMode !== "month"\) return calendarAppointments;/);
   assert.match(page, /mdtMonthKey\(String\(apt\.startTime\)\) === monthKey/);
-  assert.equal((page.match(/appointments=\{calendarItems\}/g) || []).length, 2, 'both calendar spots');
+  // One shared calendar, used by the normal and full-screen views.
+  assert.equal((page.match(/appointments=\{calendarItems\}/g) || []).length, 1);
+  assert.equal((page.match(/\{renderCalendarContent\(/g) || []).length, 2, 'both calendar spots');
   assert.doesNotMatch(page, /appointments=\{calendarAppointments\}/);
 });
 
@@ -186,7 +188,7 @@ test('marking from Follow up uses the status route with required outcome notes',
   // Someone else changed it first: show the latest list.
   assert.match(panel, /status === 409\) void onMarked\(\)/);
   // Loading, failed and empty states.
-  assert.match(panel, /Couldn&apos;t load your past appointments\./);
+  assert.match(panel, /<AppointmentsLoadFailed message="Couldn't load your appointments\." onRetry=\{onRetry\} retrying=\{retrying\} \/>/);
   assert.match(panel, /Try again/);
   assert.match(panel, /Nothing to follow up/);
 });
@@ -274,4 +276,119 @@ test('the Leads page opens a linked lead and runs a lead search from the link', 
   assert.match(leads, /setAutoSelectOnSingleResult\(true\);/);
   // Access is still checked when the lead loads.
   assert.match(leads, /You don't have access to this lead/);
+});
+
+// 2026-12-14: appointments that seemed missing, and windows that cut off their buttons.
+
+test('the appointment lists reload when the page opens and when a tab is clicked', () => {
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  // Upcoming, past and calendar.
+  assert.equal((page.match(/refetchOnMount: "always"/g) || []).length, 3);
+  assert.match(page, /const handleTabChange = React\.useCallback\(\n\s*\(tab: string\) => \{\n\s*setActiveTab\(tab\);\n\s*void queryClient\.refetchQueries\(\{ queryKey: \["appointments"\], type: "active", stale: true \}\);/);
+  assert.match(page, /onChange=\{handleTabChange\}/);
+  assert.doesNotMatch(page, /onChange=\{setActiveTab\}/);
+});
+
+test('a list that cannot load says so instead of showing no appointments', () => {
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  const queries = page.slice(page.indexOf('queryKey: ["appointments", "global"]'), page.indexOf('const { data: customerBookingsCount'));
+  assert.ok(queries.includes('queryKey: ["appointments", "calendar"'));
+  // No hidden failures in the appointment lists: React Query retries, then reports the error.
+  assert.doesNotMatch(queries, /catch \{/);
+  assert.doesNotMatch(page, /return readAppointmentList\(\[\]\)/);
+  assert.match(page, /isUpcomingError \? \(\n\s*<AppointmentsLoadFailed\n\s*message="Couldn't load your upcoming appointments\."/);
+  assert.match(page, /isCalendarError \? \(\n\s*<AppointmentsLoadFailed\n\s*message="Couldn't load the calendar\."/);
+  assert.match(page, /message="Some appointments couldn't load, so History may be missing some\."/);
+  assert.equal((page.match(/\{historyLoadNote\}/g) || []).length, 2, 'both History spots');
+  assert.match(page, /failed=\{isPastError \|\| isUpcomingError\}/);
+
+  const panel = read('components/appointments/FollowUpPanel.tsx');
+  assert.match(panel, /export function AppointmentsLoadFailed\(/);
+  assert.match(panel, /onClick=\{onRetry\} disabled=\{retrying\}/);
+  assert.match(panel, /Trying again…/);
+});
+
+test('Upcoming shows 20 at a time with Show more instead of stopping at 20', () => {
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  assert.doesNotMatch(page, /\.slice\(0, 20\)/);
+  assert.match(page, /const UPCOMING_PAGE = 20;/);
+  assert.match(page, /filteredUpcomingAppointments\.slice\(0, upcomingShown\)/);
+  assert.match(page, /visibleUpcoming\.map\(/);
+  assert.match(page, /setUpcomingShown\(\(shown\) => shown \+ UPCOMING_PAGE\)/);
+  assert.match(page, /Show more \(\{filteredUpcomingAppointments\.length - visibleUpcoming\.length\} left\)/);
+  // A new status filter starts again from the first 20.
+  assert.match(page, /setUpcomingStatusFilter\(key as typeof upcomingStatusFilter\);\n\s*setUpcomingShown\(UPCOMING_PAGE\);/);
+  assert.equal((page.match(/\{renderUpcomingList\(\)\}/g) || []).length, 2, 'both Upcoming spots');
+});
+
+test('the calendar opens on today in Utah, and Today goes there', () => {
+  // 7 PM on Dec 14 in Utah is already Dec 15 in Manila; Utah's day is the one to show.
+  const evening = mdtCalendarDate(new Date('2026-12-15T02:00:00Z'));
+  assert.deepEqual([evening.getFullYear(), evening.getMonth(), evening.getDate()], [2026, 11, 14]);
+  const newYearsEve = mdtCalendarDate(new Date('2027-01-01T05:00:00Z'));
+  assert.deepEqual([newYearsEve.getFullYear(), newYearsEve.getMonth(), newYearsEve.getDate()], [2026, 11, 31]);
+
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  assert.match(page, /React\.useState\(\(\) => mdtCalendarDate\(new Date\(\)\)\)/);
+  const calendar = read('components/AppointmentCalendar.tsx');
+  assert.match(calendar, /const today = mdtCalendarDate\(new Date\(\)\)\n\s*onViewDateChange\(viewMode === "month" \? startOfMonth\(today\) : today\)/);
+});
+
+test('a calendar too narrow for the week grid shows the day list instead of scrolling sideways', () => {
+  const calendar = read('components/AppointmentCalendar.tsx');
+  assert.match(calendar, /const WEEK_GRID_MIN_WIDTH = 760/);
+  assert.match(calendar, /new ResizeObserver\(/);
+  assert.match(calendar, /setIsNarrow\(width < WEEK_GRID_MIN_WIDTH\)/);
+  assert.match(calendar, /observer\.disconnect\(\)/);
+  assert.match(calendar, /<div ref=\{rootRef\} className="overflow-hidden rounded-xl border bg-card shadow-sm">/);
+  assert.match(calendar, /isMobile=\{isMobile \|\| isNarrow\}/);
+  // Lists and the title wrap; only the fixed-size boxes in the grids keep short names (with a tooltip).
+  assert.doesNotMatch(calendar, /line-clamp-2/);
+  assert.doesNotMatch(calendar, /flex-1 truncate text-sm font-medium/);
+  assert.doesNotMatch(calendar, /tracking-tight truncate/);
+  assert.equal((calendar.match(/title=\{apt\.title\}/g) || []).length, 2);
+});
+
+test('appointment windows keep their buttons in view and cut nothing off', () => {
+  const stacked = /<DialogContent className="flex [^"]*flex-col[^"]*overflow-hidden/;
+  const body = /className="min-h-0 flex-1 overflow-y-auto/;
+
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.match(details, stacked);
+  assert.match(details, body);
+  assert.match(details, /"shrink-0 px-4 sm:px-6 pt-5 pb-4 border-b border-border",/);
+  assert.match(details, /<div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t/);
+  assert.doesNotMatch(details, /max-h-\[calc\(90dvh/);
+  assert.doesNotMatch(details, /hidden xs:inline/);
+  assert.doesNotMatch(details, /truncate/);
+  assert.match(details, /<span className="min-w-0 break-all">\{appointment\.meetingLink\}<\/span>/);
+
+  const create = read('components/CreateAppointmentModal.tsx');
+  assert.match(create, stacked);
+  assert.match(create, body);
+  assert.match(create, /<div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t/);
+  assert.doesNotMatch(create, /max-h-\[calc\(90dvh/);
+  assert.doesNotMatch(create, /overflow-x-auto|truncate|whitespace-nowrap/);
+  assert.match(create, /<div className="grid grid-cols-2 gap-1 rounded-xl border bg-muted\/50 p-1 xs:grid-cols-4">/);
+
+  const booked = read('components/BookedTab.tsx');
+  assert.match(booked, stacked);
+  assert.match(booked, body);
+  assert.doesNotMatch(booked, /truncate|max-h-\[60vh\]/);
+  assert.match(booked, /aria-label="View booking history"/);
+
+  const credentials = read('components/CustomerCredentialsTab.tsx');
+  assert.match(credentials, stacked);
+  assert.match(credentials, body);
+  assert.doesNotMatch(credentials, /max-h-\[calc\(90dvh|overflow-x-auto|truncate/);
+
+  const picker = read('components/leads/ReschedulePickerDialog.tsx');
+  assert.doesNotMatch(picker, /truncate/);
+
+  const pills = read('components/appointments/atomic/AppointmentStatusPills.tsx');
+  assert.match(pills, /"flex shrink-0 flex-wrap items-center gap-1\.5 px-0\.5 py-0\.5"/);
+  assert.doesNotMatch(pills, /overflow-x-auto/);
+
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  assert.doesNotMatch(page, /line-clamp|max-w-37\.5/);
 });
