@@ -8,7 +8,7 @@ import type { MicPath, RoomAudioFlags } from "@/lib/meet-audio";
 const PATH_LABEL: Record<MicPath, string> = {
   "voice-focus": "Amazon Voice Focus is on for your microphone, with the room compressor after it.",
   browser: "Your browser’s noise suppression and echo cancellation are on, with the room compressor.",
-  off: "The host turned noise cancellation off for this room.",
+  off: "Noise cancellation is off for this room.",
 };
 
 export function MeetAudioMenu({
@@ -16,7 +16,6 @@ export function MeetAudioMenu({
   onToggle,
   audio,
   noisePath,
-  canChange,
   busy,
   onChange,
 }: {
@@ -24,7 +23,6 @@ export function MeetAudioMenu({
   onToggle: () => void;
   audio: RoomAudioFlags;
   noisePath: MicPath;
-  canChange: boolean;
   busy?: boolean;
   onChange: (patch: { noiseCancellation?: boolean; volumeLeveling?: boolean; echoReduction?: boolean }) => void;
 }) {
@@ -32,7 +30,7 @@ export function MeetAudioMenu({
     <div className="relative">
       <button
         type="button"
-        title="Room audio"
+        title="Room audio. Anyone in the room can change it."
         aria-expanded={open}
         onClick={onToggle}
         className={cn(
@@ -49,22 +47,20 @@ export function MeetAudioMenu({
         <div className="absolute bottom-full left-1/2 z-30 mb-2 w-80 -translate-x-1/2 rounded-2xl border border-emerald-400/25 bg-[#142a21] p-3 text-left shadow-xl shadow-emerald-500/10">
           <p className="text-sm font-semibold text-emerald-50">Room audio</p>
           <p className="mt-0.5 text-[11px] leading-snug text-emerald-200/60">
-            {canChange
-              ? "On for every participant. Changing it does not reconnect the call."
-              : "The host sets this for the whole room. It is already applied on your microphone."}
+            Anyone in the room can change this. It applies to every microphone, and the call stays connected.
           </p>
           <AudioRow
             label="Noise cancellation"
             detail="Voice Focus when this browser can load it, otherwise the browser’s noise suppression."
             checked={audio.noiseCancellation}
-            disabled={!canChange || busy}
+            disabled={busy}
             onClick={() => onChange({ noiseCancellation: !audio.noiseCancellation })}
           />
           <AudioRow
             label="Volume leveling"
             detail="Compresses each microphone so everyone is heard at a similar level."
             checked={audio.volumeLeveling}
-            disabled={!canChange || busy}
+            disabled={busy}
             onClick={() => onChange({ volumeLeveling: !audio.volumeLeveling })}
           />
           <AudioRow
@@ -73,7 +69,7 @@ export function MeetAudioMenu({
               ? "Saved. It applies the next time the media room is created."
               : "Requested when the media room is created."}
             checked={audio.echoReduction}
-            disabled={!canChange || busy}
+            disabled={busy}
             onClick={() => onChange({ echoReduction: !audio.echoReduction })}
           />
           <p className="mt-2 border-t border-emerald-400/10 pt-2 text-[11px] leading-snug text-emerald-200/55">

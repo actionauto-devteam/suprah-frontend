@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arrangePurpose, isMeetLayout, isMeetTheme } from "../src/lib/meet-purpose.ts";
+import { arrangePurpose, isMeetLayout, isMeetTheme, readUpdatedBy, roomChangeNotice } from "../src/lib/meet-purpose.ts";
 import { absoluteShareUrl, isTeamDeal, parseDealContext } from "../src/lib/deal-meeting-context.ts";
 
 const people = [
@@ -66,6 +66,59 @@ test("team deal context keeps amount and email; the customer subset does not", (
   });
   assert.equal(isTeamDeal(guest), false);
   assert.equal(guest && "customerEmail" in guest, false);
+});
+
+const room = {
+  layout: "conference",
+  theme: "default",
+  noiseCancellation: true,
+  volumeLeveling: true,
+  echoReduction: true,
+};
+
+test("a layout change names the person who made it", () => {
+  assert.equal(roomChangeNotice({
+    name: "Jane",
+    from: room,
+    to: { ...room, layout: "together" },
+  }), "Jane changed the layout to Together");
+});
+
+test("a theme-only change names the theme", () => {
+  assert.equal(roomChangeNotice({
+    name: "Jane",
+    from: room,
+    to: { ...room, theme: "daylight" },
+  }), "Jane changed the theme to Daylight");
+});
+
+test("turning room audio off names the switch", () => {
+  assert.equal(roomChangeNotice({
+    name: "Sam",
+    from: room,
+    to: { ...room, noiseCancellation: false },
+  }), "Sam turned off noise cancellation");
+  assert.equal(roomChangeNotice({
+    name: "Sam",
+    from: { ...room, noiseCancellation: false, volumeLeveling: false },
+    to: { ...room, noiseCancellation: true, volumeLeveling: false },
+  }), "Sam turned on noise cancellation");
+});
+
+test("an unchanged room does not announce", () => {
+  assert.equal(roomChangeNotice({ name: "Jane", from: room, to: { ...room } }), null);
+});
+
+test("updatedBy is read from layout and audio events", () => {
+  assert.deepEqual(
+    readUpdatedBy({ layout: "together", updatedBy: { id: "1", name: "Jane" } }),
+    { id: "1", name: "Jane" },
+  );
+  assert.deepEqual(
+    readUpdatedBy({ experience: { updatedBy: { id: "1", name: "Jane" } }, audio: { updatedBy: { id: "2", name: "Sam" } } }, "audio"),
+    { id: "2", name: "Sam" },
+  );
+  assert.equal(readUpdatedBy({ updatedBy: null }), null);
 });
 
 test("customer links use /meet/d/:token", () => {

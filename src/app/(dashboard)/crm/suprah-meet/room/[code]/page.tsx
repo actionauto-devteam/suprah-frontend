@@ -251,7 +251,7 @@ function SuprahMeetRoom({ code }: { code: string }) {
   React.useEffect(() => {
     if (!toast) return;
     // Longer for error-length messages, brief for confirmations.
-    const t = setTimeout(() => setToast(null), toast.length > 40 ? 6000 : 2200);
+    const t = setTimeout(() => setToast(null), toast.length > 28 ? 6000 : 2200);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -261,8 +261,10 @@ function SuprahMeetRoom({ code }: { code: string }) {
     return h > 0 ? `${h}:${mm}` : mm;
   };
 
-  const contentTile = meet.tiles.find((t) => t.isContent);
-  const cameraTiles = meet.tiles.filter((t) => !t.isContent);
+  const isShareTile = (tile: { isContent: boolean; attendeeId: string }) =>
+    tile.isContent || tile.attendeeId.includes("#content");
+  const contentTile = meet.tiles.find(isShareTile);
+  const cameraTiles = meet.tiles.filter((tile) => !isShareTile(tile));
   const tilesByAttendee = new Map(cameraTiles.map((t) => [t.attendeeId, t]));
   const people = orderMeetPeople({
     people: Object.values(meet.roster), selfId: meet.selfAttendeeId || null,
@@ -907,7 +909,6 @@ function SuprahMeetRoom({ code }: { code: string }) {
               open={showLayouts}
               layout={meet.layout}
               theme={meet.theme}
-              canChange={meet.canEndForAll}
               onToggle={() => {
                 setShowLayouts((open) => !open);
                 setShowAudio(false); setShowReactions(false); setShowBackgrounds(false); setShowTogether(false);
@@ -919,7 +920,6 @@ function SuprahMeetRoom({ code }: { code: string }) {
               open={showAudio}
               audio={meet.roomAudio}
               noisePath={meet.noisePath}
-              canChange={meet.canEndForAll}
               busy={meet.audioBusy}
               onToggle={() => {
                 setShowAudio((open) => !open);
@@ -1081,7 +1081,7 @@ function SuprahMeetRoom({ code }: { code: string }) {
               </button>
             </div>
             <p className="mb-3 text-xs leading-snug text-emerald-200/60">
-              The host sets the shared layout and theme from the layout button. Everyone in the room follows, and the call stays connected.
+              Anyone in the room can change the shared layout, theme, and room audio. Everyone follows, and the call stays connected.
             </p>
 
             <div className="mt-4 flex items-center justify-between gap-3 border-t border-emerald-400/10 pt-3.5">
@@ -1105,7 +1105,7 @@ function SuprahMeetRoom({ code }: { code: string }) {
       )}
 
       {toast && (
-        <div className="absolute bottom-24 left-1/2 z-40 w-max max-w-[90%] -translate-x-1/2 rounded-xl border border-emerald-400/30 bg-[#142a21] px-4 py-2 text-center text-sm">
+        <div role="status" aria-live="assertive" className="absolute bottom-24 left-1/2 z-40 w-max max-w-[90%] -translate-x-1/2 rounded-xl border border-emerald-400/30 bg-[#142a21] px-4 py-2 text-center text-sm">
           {toast}
         </div>
       )}

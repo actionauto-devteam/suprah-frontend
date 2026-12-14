@@ -15,7 +15,10 @@ import {
   type ClientAudioPolicy, type MicPath, type RoomAudioFlags,
 } from "@/lib/meet-audio";
 import { parseDealContext, type PublicDealContext, type TeamDealContext } from "@/lib/deal-meeting-context";
-import { isMeetLayout, isMeetTheme, type MeetLayout, type MeetTheme } from "@/lib/meet-purpose";
+import {
+  changeStamp, isMeetLayout, isMeetTheme, readUpdatedBy, roomChangeNotice,
+  type MeetLayout, type MeetTheme, type RoomSnapshot,
+} from "@/lib/meet-purpose";
 import { postMeetAudio, postMeetHand, postMeetLayout, postMeetReaction, watchMeeting } from "@/lib/meet-sync";
 import { forgetRecentMeet, rememberRecentMeet } from "@/lib/meet-recent";
 import { meetSounds } from "@/lib/meet-sounds";
@@ -249,8 +252,15 @@ export function useSuprahMeet() {
   const seenReactionsRef = useRef<Set<string>>(new Set());
   const layoutRef = useRef<MeetLayout>("conference");
   const themeRef = useRef<MeetTheme>("default");
+  const roomAudioRef = useRef<RoomAudioFlags>(DEFAULT_ROOM_AUDIO);
+  const announcedLayoutRef = useRef("conference|default");
+  const announcedAudioRef = useRef("1|1|1");
+  const roomSeededRef = useRef(false);
+  const localRoomChangeRef = useRef<"layout" | "audio" | null>(null);
+  const localRoomChangeSeqRef = useRef(0);
   layoutRef.current = layout;
   themeRef.current = theme;
+  roomAudioRef.current = roomAudio;
   audioPolicyRef.current = roomAudio.clientAudio;
   // External-guest mode: set when join() is given a guest pass. All backend
   // calls then use the public /guest endpoints with this bearer token.
@@ -381,22 +391,72 @@ export function useSuprahMeet() {
   const applyRoomSync = useCallback((payload: unknown) => {
     if (!payload || typeof payload !== "object") return;
     const raw = payload as Record<string, unknown>;
-    const experience = (raw.experience && typeof raw.experience === "object" ? raw.experience : raw) as { layout?: unknown; theme?: unknown };
+    const experience = (raw.experience && typeof raw.experience === "object" ? raw.experience : raw) as {
+      layout?: unknown; theme?: unknown; updatedAt?: unknown; updatedBy?: unknown;
+    };
+    let nextLayout = layoutRef.current;
+    let nextTheme = themeRef.current;
     if (isMeetLayout(experience.layout)) {
+      nextLayout = experience.layout;
       layoutRef.current = experience.layout;
       setLayout(experience.layout);
     }
     if (isMeetTheme(experience.theme)) {
+      nextTheme = experience.theme;
       themeRef.current = experience.theme;
       setTheme(experience.theme);
     }
     const audioSource = raw.clientAudio ? raw : raw.audio;
     const parsed = parseRoomAudio(audioSource);
+    let nextAudio = roomAudioRef.current;
     if (parsed) {
+      nextAudio = parsed;
       const changed = JSON.stringify(parsed.clientAudio) !== JSON.stringify(audioPolicyRef.current);
       audioPolicyRef.current = parsed.clientAudio;
+      roomAudioRef.current = parsed;
       setRoomAudio(parsed);
       if (changed && micStartedRef.current) void upgradeMicrophone();
+    }
+    const layoutKey = `${nextLayout}|${nextTheme}`;
+    const audioKey = `${Number(nextAudio.noiseCancellation)}|${Number(nextAudio.volumeLeveling)}|${Number(nextAudio.echoReduction)}`;
+    if (!roomSeededRef.current) {
+      roomSeededRef.current = true;
+      announcedLayoutRef.current = layoutKey;
+      announcedAudioRef.current = audioKey;
+    } else if (announcedLayoutRef.current !== layoutKey || announcedAudioRef.current !== audioKey) {
+      const [fromLayout = "conference", fromTheme = "default"] = announcedLayoutRef.current.split("|");
+      const [fromNoise = "1", fromLevel = "1", fromEcho = "1"] = announcedAudioRef.current.split("|");
+      const from: RoomSnapshot = {
+        layout: fromLayout,
+        theme: fromTheme,
+        noiseCancellation: fromNoise === "1",
+        volumeLeveling: fromLevel === "1",
+        echoReduction: fromEcho === "1",
+      };
+      const layoutMoved = announcedLayoutRef.current !== layoutKey;
+      const audioMoved = announcedAudioRef.current !== audioKey;
+      const layoutStamp = changeStamp(experience.updatedAt) ?? (raw.layout ? changeStamp(raw.updatedAt) : null);
+      const audioRecord = raw.audio && typeof raw.audio === "object" ? raw.audio as Record<string, unknown> : null;
+      const audioStamp = changeStamp(audioRecord?.updatedAt)
+        ?? ((raw.noiseCancellation !== undefined || raw.clientAudio) ? changeStamp(raw.updatedAt) : null);
+      const fresh = (stamp: number | null) => stamp == null || Date.now() - stamp < 20_000;
+      const tellLayout = layoutMoved && fresh(layoutStamp);
+      const tellAudio = audioMoved && fresh(audioStamp);
+      const actor = readUpdatedBy(raw, tellLayout ? "layout" : "audio");
+      const initiated = (tellLayout && localRoomChangeRef.current === "layout")
+        || (tellAudio && localRoomChangeRef.current === "audio");
+      const name = actor?.name || (initiated ? selfNameRef.current : "") || "Someone";
+      const to: RoomSnapshot = {
+        layout: tellLayout ? nextLayout : from.layout,
+        theme: tellLayout ? nextTheme : from.theme,
+        noiseCancellation: tellAudio ? nextAudio.noiseCancellation : from.noiseCancellation,
+        volumeLeveling: tellAudio ? nextAudio.volumeLeveling : from.volumeLeveling,
+        echoReduction: tellAudio ? nextAudio.echoReduction : from.echoReduction,
+      };
+      announcedLayoutRef.current = layoutKey;
+      announcedAudioRef.current = audioKey;
+      const message = (tellLayout || tellAudio) ? roomChangeNotice({ name, from, to }) : null;
+      if (message) setNotice(message);
     }
     if ("deal" in raw) setDealContext(parseDealContext(raw.deal));
     const hands = Array.isArray(raw.hands) ? raw.hands as { participantId?: string; raised?: boolean }[] : null;
@@ -457,6 +517,7 @@ export function useSuprahMeet() {
     guestTokenRef.current = token;
     layoutRef.current = "conference";
     themeRef.current = "default";
+    roomSeededRef.current = false;
     setLayout("conference");
     setTheme("default");
     setDealContext(null);
@@ -1105,38 +1166,71 @@ export function useSuprahMeet() {
     void applyTogether(scene);
   }, [sendData, applyTogether]);
 
-  /** Host only. Updates the shared layout/theme without reconnecting. */
+  /** Anyone in the room. Updates the shared layout/theme without reconnecting. */
   const setRoomLayout = useCallback(async (nextLayout: MeetLayout, nextTheme?: MeetTheme) => {
-    if (!canEndForAll) return;
-    const themeToSend = nextTheme ?? themeRef.current;
+    const previousLayout = layoutRef.current;
+    const previousTheme = themeRef.current;
+    const themeToSend = nextTheme ?? previousTheme;
+    if (nextLayout === previousLayout && themeToSend === previousTheme) return;
+    const previousKey = announcedLayoutRef.current;
+    const changeSeq = ++localRoomChangeSeqRef.current;
     layoutRef.current = nextLayout;
     themeRef.current = themeToSend;
     setLayout(nextLayout);
     setTheme(themeToSend);
+    localRoomChangeRef.current = "layout";
     try {
-      const data = await postMeetLayout(codeRef.current, { layout: nextLayout, theme: themeToSend });
+      const data = await postMeetLayout(codeRef.current, { layout: nextLayout, theme: themeToSend }, guestTokenRef.current);
       applyRoomSyncRef.current(data);
     } catch (error) {
+      if (announcedLayoutRef.current === previousKey && layoutRef.current === nextLayout && themeRef.current === themeToSend) {
+        layoutRef.current = previousLayout;
+        themeRef.current = previousTheme;
+        setLayout(previousLayout);
+        setTheme(previousTheme);
+      }
       setNotice(error instanceof Error ? error.message : "Could not change the meeting layout.");
+    } finally {
+      if (localRoomChangeSeqRef.current === changeSeq) localRoomChangeRef.current = null;
     }
-  }, [canEndForAll]);
+  }, []);
 
   const setRoomTheme = useCallback((nextTheme: MeetTheme) => {
     void setRoomLayout(layoutRef.current, nextTheme);
   }, [setRoomLayout]);
 
   const updateRoomAudio = useCallback(async (patch: { noiseCancellation?: boolean; volumeLeveling?: boolean; echoReduction?: boolean }) => {
-    if (!canEndForAll) return;
+    const previous = roomAudioRef.current;
+    const nextFlags = { ...previous, ...patch };
+    if (
+      nextFlags.noiseCancellation === previous.noiseCancellation
+      && nextFlags.volumeLeveling === previous.volumeLeveling
+      && nextFlags.echoReduction === previous.echoReduction
+    ) return;
+    const previousKey = announcedAudioRef.current;
+    const changeSeq = ++localRoomChangeSeqRef.current;
+    roomAudioRef.current = nextFlags;
+    setRoomAudio(nextFlags);
     setAudioBusy(true);
+    localRoomChangeRef.current = "audio";
     try {
-      const data = await postMeetAudio(codeRef.current, patch);
+      const data = await postMeetAudio(codeRef.current, patch, guestTokenRef.current);
       applyRoomSyncRef.current(data);
     } catch (error) {
+      const current = roomAudioRef.current;
+      const stillOurs = current.noiseCancellation === nextFlags.noiseCancellation
+        && current.volumeLeveling === nextFlags.volumeLeveling
+        && current.echoReduction === nextFlags.echoReduction;
+      if (announcedAudioRef.current === previousKey && stillOurs) {
+        roomAudioRef.current = previous;
+        setRoomAudio(previous);
+      }
       setNotice(error instanceof Error ? error.message : "Could not change room audio.");
     } finally {
+      if (localRoomChangeSeqRef.current === changeSeq) localRoomChangeRef.current = null;
       setAudioBusy(false);
     }
-  }, [canEndForAll]);
+  }, []);
 
   const lowerHand = useCallback(async (participantId: string) => {
     if (!canEndForAll) return;
@@ -1365,6 +1459,11 @@ export function useSuprahMeet() {
       micDeviceRef.current = '';
       layoutRef.current = 'conference';
       themeRef.current = 'default';
+      roomAudioRef.current = DEFAULT_ROOM_AUDIO;
+      announcedLayoutRef.current = 'conference|default';
+      announcedAudioRef.current = '1|1|1';
+      roomSeededRef.current = false;
+      localRoomChangeRef.current = null;
       audioPolicyRef.current = DEFAULT_ROOM_AUDIO.clientAudio;
       seenReactionsRef.current.clear();
       setLayout('conference'); setTheme('default'); setDealContext(null); setNoisePath('browser');

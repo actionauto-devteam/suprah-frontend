@@ -37,16 +37,24 @@ function authHeaders(token: string | null) {
 }
 
 function messageOf(error: unknown, fallback: string): string {
-  const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
-  return message || fallback;
+  const response = (error as { response?: { status?: number; data?: { message?: string } } })?.response;
+  const message = response?.data?.message;
+  if (message) return message;
+  if (!response) return `${fallback} Check your connection and try again.`;
+  if (response.status === 404) return `${fallback} That control isn’t on the server yet.`;
+  return `${fallback} (${response.status})`;
 }
 
 export async function postMeetLayout(
   code: string,
   body: { layout: MeetLayout; theme?: MeetTheme },
+  token: string | null,
 ): Promise<unknown> {
+  const url = token
+    ? `/api/crm/meet/guest/${encodeURIComponent(code)}/layout`
+    : `/api/crm/meet/meetings/${encodeURIComponent(code)}/layout`;
   try {
-    const res = await apiClient.post(`/api/crm/meet/meetings/${encodeURIComponent(code)}/layout`, body);
+    const res = await apiClient.post(url, body, authHeaders(token));
     return res.data?.data;
   } catch (error) {
     throw new Error(messageOf(error, "Could not change the meeting layout."));
@@ -56,9 +64,13 @@ export async function postMeetLayout(
 export async function postMeetAudio(
   code: string,
   body: { noiseCancellation?: boolean; volumeLeveling?: boolean; echoReduction?: boolean },
+  token: string | null,
 ): Promise<unknown> {
+  const url = token
+    ? `/api/crm/meet/guest/${encodeURIComponent(code)}/audio`
+    : `/api/crm/meet/meetings/${encodeURIComponent(code)}/audio`;
   try {
-    const res = await apiClient.post(`/api/crm/meet/meetings/${encodeURIComponent(code)}/audio`, body);
+    const res = await apiClient.post(url, body, authHeaders(token));
     return res.data?.data;
   } catch (error) {
     throw new Error(messageOf(error, "Could not change room audio."));

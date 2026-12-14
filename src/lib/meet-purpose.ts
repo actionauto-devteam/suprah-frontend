@@ -1,6 +1,6 @@
 /**
  * Shared Suprah Meet layouts and themes.
- * The host changes them for the room. Switching only changes how tiles are
+ * Anyone in the room can change them. Switching only changes how tiles are
  * drawn — it does not rejoin the meeting or renegotiate media.
  *
  * Layouts: conference (default), together, classroom, presentation, gallery, speaker, sidebar.
@@ -104,4 +104,80 @@ export function arrangePurpose(layout: MeetLayout, people: PurposeSeat[]): Purpo
     audienceIds: rest(presenterId),
     featuredIds: presenterId ? [presenterId] : [],
   };
+}
+
+export interface RoomSnapshot {
+  layout: string;
+  theme: string;
+  noiseCancellation: boolean;
+  volumeLeveling: boolean;
+  echoReduction: boolean;
+}
+
+function layoutLabel(id: string): string {
+  return MEET_LAYOUT_META.find((item) => item.id === id)?.label ?? id;
+}
+
+function themeLabel(id: string): string {
+  return MEET_THEMES.find((item) => item.id === id)?.label ?? id;
+}
+
+/** One sentence for a shared layout, theme, or room-audio change. */
+export function roomChangeNotice(input: { name: string; from: RoomSnapshot; to: RoomSnapshot }): string | null {
+  const name = input.name.trim() || "Someone";
+  const bits: string[] = [];
+  const layoutChanged = input.from.layout !== input.to.layout;
+  const themeChanged = input.from.theme !== input.to.theme;
+  if (layoutChanged && themeChanged) {
+    bits.push(`changed the layout to ${layoutLabel(input.to.layout)} and the theme to ${themeLabel(input.to.theme)}`);
+  } else if (layoutChanged) {
+    bits.push(`changed the layout to ${layoutLabel(input.to.layout)}`);
+  } else if (themeChanged) {
+    bits.push(`changed the theme to ${themeLabel(input.to.theme)}`);
+  }
+  const flags: [keyof RoomSnapshot, string][] = [
+    ["noiseCancellation", "noise cancellation"],
+    ["volumeLeveling", "volume leveling"],
+    ["echoReduction", "echo reduction"],
+  ];
+  for (const [key, label] of flags) {
+    if (input.from[key] === input.to[key]) continue;
+    bits.push(`${input.to[key] ? "turned on" : "turned off"} ${label}`);
+  }
+  if (bits.length === 0) return null;
+  if (bits.length === 1) return `${name} ${bits[0]}`;
+  return `${name} ${bits.slice(0, -1).join(", ")} and ${bits[bits.length - 1]}`;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" ? value as Record<string, unknown> : null;
+}
+
+function actorOf(value: unknown): { id: string | null; name: string } | null {
+  const actor = asRecord(value);
+  const name = typeof actor?.name === "string" ? actor.name.trim() : "";
+  if (!name) return null;
+  return { id: actor?.id == null || actor.id === "" ? null : String(actor.id), name };
+}
+
+/** `meet:layout` / `meet:audio` and the matching POST body all carry `updatedBy`. */
+export function readUpdatedBy(payload: unknown, prefer: "layout" | "audio" = "layout"): { id: string | null; name: string } | null {
+  const raw = asRecord(payload);
+  if (!raw) return null;
+  const experience = asRecord(raw.experience);
+  const audio = asRecord(raw.audio);
+  const spots = prefer === "audio"
+    ? [audio?.updatedBy, raw.updatedBy, experience?.updatedBy]
+    : [experience?.updatedBy, raw.updatedBy, audio?.updatedBy];
+  for (const spot of spots) {
+    const actor = actorOf(spot);
+    if (actor) return actor;
+  }
+  return null;
+}
+
+export function changeStamp(value: unknown): number | null {
+  if (typeof value !== "string" && !(value instanceof Date)) return null;
+  const time = new Date(value).getTime();
+  return Number.isFinite(time) ? time : null;
 }

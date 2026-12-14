@@ -22,7 +22,6 @@ export function MeetLayoutSwitcher({
   onToggle,
   layout,
   theme,
-  canChange,
   onSelect,
   onTheme,
 }: {
@@ -30,7 +29,6 @@ export function MeetLayoutSwitcher({
   onToggle: () => void;
   layout: MeetLayout;
   theme: MeetTheme;
-  canChange: boolean;
   onSelect: (layout: MeetLayout) => void;
   onTheme: (theme: MeetTheme) => void;
 }) {
@@ -39,7 +37,7 @@ export function MeetLayoutSwitcher({
     <div className="relative">
       <button
         type="button"
-        title={canChange ? `Layout: ${current.label}` : `Layout: ${current.label}. Only the host can change it.`}
+        title={`Layout: ${current.label}. Anyone in the room can change it.`}
         aria-expanded={open}
         onClick={onToggle}
         className={cn(
@@ -56,9 +54,7 @@ export function MeetLayoutSwitcher({
         <div className="absolute bottom-full left-1/2 z-30 mb-2 w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-emerald-400/25 bg-[#142a21] p-3 text-left shadow-xl shadow-emerald-500/10">
           <p className="text-sm font-semibold text-emerald-50">Meeting layout</p>
           <p className="mt-0.5 text-[11px] leading-snug text-emerald-200/60">
-            {canChange
-              ? "You are the host. The room follows you, and the call stays connected."
-              : "The host chooses the layout and theme for everyone in the room."}
+            Anyone in the room can change the layout and theme. The call stays connected.
           </p>
           <div className="mt-2 grid grid-cols-2 gap-1.5">
             {MEET_LAYOUT_META.map((item) => {
@@ -67,11 +63,10 @@ export function MeetLayoutSwitcher({
                 <button
                   key={item.id}
                   type="button"
-                  disabled={!canChange}
                   onClick={() => onSelect(item.id)}
                   className={cn(
-                    "rounded-xl border p-2 text-left transition-colors disabled:cursor-default",
-                    selected ? "border-emerald-400/70 bg-emerald-400/10" : "border-emerald-400/15 hover:border-emerald-400/40 disabled:hover:border-emerald-400/15",
+                    "rounded-xl border p-2 text-left transition-colors",
+                    selected ? "border-emerald-400/70 bg-emerald-400/10" : "border-emerald-400/15 hover:border-emerald-400/40",
                   )}
                 >
                   <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-50">
@@ -89,11 +84,10 @@ export function MeetLayoutSwitcher({
                 <button
                   key={item.id}
                   type="button"
-                  disabled={!canChange}
                   onClick={() => onTheme(item.id)}
                   style={{ background: item.css }}
                   className={cn(
-                    "h-10 rounded-lg border text-[10px] font-medium disabled:cursor-default",
+                    "h-10 rounded-lg border text-[10px] font-medium",
                     item.id === "daylight" ? "text-emerald-950" : "text-emerald-50",
                     theme === item.id ? "border-emerald-300" : "border-white/15",
                   )}

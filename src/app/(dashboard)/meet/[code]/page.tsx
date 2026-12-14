@@ -241,7 +241,7 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
   }, [meet.notice, meet]);
   React.useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4000);
+    const t = setTimeout(() => setToast(null), toast.length > 28 ? 6000 : 4000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -259,8 +259,10 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
 
   const sendChat = () => { meet.sendChat(chatDraft); setChatDraft(""); };
 
-  const contentTile = meet.tiles.find((t) => t.isContent);
-  const cameraTiles = meet.tiles.filter((t) => !t.isContent);
+  const isShareTile = (tile: { isContent: boolean; attendeeId: string }) =>
+    tile.isContent || tile.attendeeId.includes("#content");
+  const contentTile = meet.tiles.find(isShareTile);
+  const cameraTiles = meet.tiles.filter((tile) => !isShareTile(tile));
   const tilesByAttendee = new Map(cameraTiles.map((t) => [t.attendeeId, t]));
   const people = orderMeetPeople({
     people: Object.values(meet.roster), selfId: meet.selfAttendeeId || null,
@@ -553,7 +555,6 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
             open={showLayouts}
             layout={meet.layout}
             theme={meet.theme}
-            canChange={meet.canEndForAll}
             onToggle={() => { setShowLayouts((open) => !open); setShowAudio(false); setShowReactions(false); }}
             onSelect={(layout) => { void meet.setRoomLayout(layout); setShowLayouts(false); }}
             onTheme={(theme) => { void meet.setRoomTheme(theme); }}
@@ -562,7 +563,6 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
             open={showAudio}
             audio={meet.roomAudio}
             noisePath={meet.noisePath}
-            canChange={meet.canEndForAll}
             busy={meet.audioBusy}
             onToggle={() => { setShowAudio((open) => !open); setShowLayouts(false); setShowReactions(false); }}
             onChange={(patch) => { void meet.updateRoomAudio(patch); }}
@@ -636,7 +636,7 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
       )}
 
       {toast && (
-        <div className="absolute bottom-24 left-1/2 z-40 w-max max-w-[90%] -translate-x-1/2 rounded-xl border border-emerald-400/30 bg-[#142a21] px-4 py-2 text-center text-sm">
+        <div role="status" aria-live="assertive" className="absolute bottom-24 left-1/2 z-40 w-max max-w-[90%] -translate-x-1/2 rounded-xl border border-emerald-400/30 bg-[#142a21] px-4 py-2 text-center text-sm">
           {toast}
         </div>
       )}

@@ -156,8 +156,10 @@ function MiniMeetWindow() {
   const clock = `${h > 0 ? `${h}:` : ""}${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 
   // Best available picture: screen share → active speaker → yourself.
-  const contentTile = meet.tiles.find((t) => t.isContent);
-  const cameraTiles = meet.tiles.filter((t) => !t.isContent);
+  const isShareTile = (tile: { isContent: boolean; attendeeId: string }) =>
+    tile.isContent || tile.attendeeId.includes("#content");
+  const contentTile = meet.tiles.find(isShareTile);
+  const cameraTiles = meet.tiles.filter((tile) => !isShareTile(tile));
   const speakerTile = meet.activeSpeakerId
     ? cameraTiles.find((t) => t.attendeeId === meet.activeSpeakerId) : undefined;
   const selfTile = cameraTiles.find((t) => t.attendeeId === meet.selfAttendeeId);
