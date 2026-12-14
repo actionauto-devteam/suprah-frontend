@@ -72,7 +72,7 @@ function StatCard({
       />
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground truncate">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground [overflow-wrap:anywhere]">
             {label}
           </p>
           {loading ? (
@@ -156,7 +156,7 @@ function BookingCard({
                 </Badge>
               )}
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5 truncate">
+            <p className="text-xs text-muted-foreground mt-0.5 [overflow-wrap:anywhere]">
               {booking.title}
             </p>
           </div>
@@ -180,9 +180,9 @@ function BookingCard({
           compact ? "gap-x-2" : "gap-x-4",
         )}>
           {customer?.email && (
-            <span className="flex items-center gap-1 truncate">
+            <span className="flex min-w-0 items-center gap-1">
               <Mail className="h-3 w-3 shrink-0" />
-              <span className="truncate max-w-40">{customer.email}</span>
+              <span className="min-w-0 break-all">{customer.email}</span>
             </span>
           )}
           {customer?.phone && (
@@ -200,9 +200,9 @@ function BookingCard({
             {start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: MDT_TZ })}
           </span>
           {booking.location && (
-            <span className="flex items-center gap-1 truncate">
-              <MapPin className="h-3 w-3 shrink-0" />
-              <span className="truncate max-w-32">{booking.location}</span>
+            <span className="flex min-w-0 items-start gap-1">
+              <MapPin className="mt-0.5 h-3 w-3 shrink-0" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{booking.location}</span>
             </span>
           )}
         </div>
@@ -214,7 +214,8 @@ function BookingCard({
           variant="ghost"
           size="sm"
           onClick={() => onViewHistory(booking)}
-          className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+          aria-label="View booking history"
+          className="h-11 gap-1.5 text-xs text-muted-foreground hover:text-foreground sm:h-8"
         >
           <History className="h-3.5 w-3.5" />
           {!compact && <span className="hidden sm:inline">History</span>}
@@ -257,15 +258,15 @@ function HistoryModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl p-0 gap-0 overflow-hidden">
+      <DialogContent className="flex w-[calc(100vw-1rem)] max-h-[90dvh] flex-col sm:max-w-2xl p-0 gap-0 overflow-hidden">
         {/* Header */}
-        <div className="flex items-center gap-3 px-6 pt-5 pb-4 border-b border-border bg-muted/20">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 font-bold text-primary select-none">
+        <div className="flex shrink-0 items-center gap-3 px-4 pr-12 sm:px-6 sm:pr-12 pt-5 pb-4 border-b border-border bg-muted/20">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 font-bold text-primary select-none">
             {(customer?.firstName?.[0] ?? "?").toUpperCase()}
             {(customer?.lastName?.[0] ?? "").toUpperCase()}
           </div>
-          <div>
-            <DialogTitle className="text-base font-bold leading-tight">
+          <div className="min-w-0">
+            <DialogTitle className="text-base font-bold leading-tight [overflow-wrap:anywhere]">
               {name}
             </DialogTitle>
             <p className="text-xs text-muted-foreground mt-0.5">
@@ -274,8 +275,8 @@ function HistoryModal({
           </div>
         </div>
 
-        {/* Body */}
-        <div className="overflow-y-auto max-h-[60vh] modal-scrollbar px-6 py-5 space-y-6">
+        {/* Body: takes the room left between header and footer, so Close is never cut off (2026-12-14) */}
+        <div className="min-h-0 flex-1 overflow-y-auto modal-scrollbar px-4 sm:px-6 py-5 space-y-6">
           {isLoading ? (
             <div className="flex flex-col items-center gap-3 py-12 text-muted-foreground">
               <Loader2 className="h-7 w-7 animate-spin text-primary" />
@@ -340,7 +341,7 @@ function HistoryModal({
                             )}
                           />
                           <div className="pl-1 flex-1 min-w-0 space-y-0.5">
-                            <p className="text-sm font-semibold truncate">
+                            <p className="text-sm font-semibold [overflow-wrap:anywhere]">
                               {b.title}
                             </p>
                             <p className="text-xs text-muted-foreground">
@@ -409,10 +410,11 @@ function HistoryModal({
         </div>
 
         {/* Footer */}
-        <div className="flex justify-end border-t border-border px-6 py-4 bg-muted/10">
+        <div className="flex shrink-0 justify-end border-t border-border px-4 sm:px-6 py-4 bg-muted/10">
           <Button
             variant="outline"
             size="sm"
+            className="h-11 sm:h-8"
             onClick={() => onOpenChange(false)}
           >
             Close
