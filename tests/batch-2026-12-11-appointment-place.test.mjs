@@ -104,7 +104,9 @@ test('every reset and saved form carries the location choice', () => {
 });
 
 test('long store names and addresses wrap instead of scrolling sideways', () => {
-  assert.match(modal, /<SelectTrigger id="appointment-location" data-testid="appointment-location" className="w-full min-w-0">/);
+  // The chosen place wraps inside the dropdown instead of being cut off (2026-12-15).
+  assert.match(modal, /<SelectTrigger id="appointment-location" data-testid="appointment-location" className=\{FIELD_SELECT_FIT\}>/);
+  assert.match(modal, /const FIELD_SELECT_FIT = "w-full [^"]*whitespace-normal[^"]*line-clamp-none/);
   const notes = modal.match(/data-testid="appointment-(store-address|meet-note)"/g) || [];
   assert.equal(notes.length, 3);
   for (const line of modal.split('\n').filter((row) => /data-testid="appointment-(store-address|meet-note)"/.test(row))) {

@@ -881,7 +881,7 @@ export function CreateAppointmentModal({
                   <div className="space-y-1.5 col-span-2 sm:col-span-1 min-w-0">
                     <FieldLabel htmlFor="appointment-location">Location</FieldLabel>
                     <Select value={formData.locationChoice} onValueChange={handleLocationChoice}>
-                      <SelectTrigger id="appointment-location" data-testid="appointment-location" className="w-full min-w-0">
+                      <SelectTrigger id="appointment-location" data-testid="appointment-location" className={FIELD_SELECT_FIT}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent className="z-300">
