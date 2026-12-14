@@ -392,3 +392,26 @@ test('appointment windows keep their buttons in view and cut nothing off', () =>
   const page = read('app/(dashboard)/crm/appointments/page.tsx');
   assert.doesNotMatch(page, /line-clamp|max-w-37\.5/);
 });
+
+test('dates and dropdowns stay inside their own field in both appointment windows', () => {
+  // The date wraps inside its box instead of running into the time next to it.
+  const datePicker = read('components/ui/date-picker.tsx');
+  assert.match(datePicker, /"h-auto min-h-9 w-full justify-start whitespace-normal py-2 text-left font-normal"/);
+  assert.match(datePicker, /<span className="min-w-0 \[overflow-wrap:anywhere\]">\{value \? format\(value, "PPP"\) : placeholder\}<\/span>/);
+
+  const fit = /const FIELD_SELECT_FIT = "w-full min-h-9 data-\[size=default\]:h-auto whitespace-normal text-left \[overflow-wrap:anywhere\] \*:data-\[slot=select-value\]:line-clamp-none \*:data-\[slot=select-value\]:min-w-0"/;
+  for (const file of ['components/CreateAppointmentModal.tsx', 'components/AppointmentDetailsModal.tsx']) {
+    const source = read(file);
+    // Phones get one field per row; two per row only from tablet width.
+    assert.doesNotMatch(source, /xxs:grid-cols-2/, file);
+    assert.match(source, /<div className="grid grid-cols-1 sm:grid-cols-2 gap-\d">/, file);
+    // Every dropdown fills its field and wraps a long name instead of cutting it off.
+    assert.match(source, fit, file);
+    const triggers = source.match(/<SelectTrigger[^>]*>/g) ?? [];
+    assert.ok(triggers.length >= 3, file);
+    for (const trigger of triggers) assert.match(trigger, /className=\{FIELD_SELECT_FIT\}/, `${file}: ${trigger}`);
+  }
+
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.match(details, /<div className="grid grid-cols-1 gap-2 text-xs \[overflow-wrap:anywhere\] xs:grid-cols-2">/);
+});

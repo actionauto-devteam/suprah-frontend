@@ -20,6 +20,8 @@ import { usePathname } from "next/navigation"
 import { useTeamMembers } from "@/hooks/useTeamPulse"
 
 const NO_SALESPERSON = "none"
+// Dropdowns fill their field and wrap a long name inside it instead of running past the edge (2026-12-15).
+const FIELD_SELECT_FIT = "w-full min-h-9 data-[size=default]:h-auto whitespace-normal text-left [overflow-wrap:anywhere] *:data-[slot=select-value]:line-clamp-none *:data-[slot=select-value]:min-w-0"
 const HISTORY_LABEL: Record<string, string> = {
   created: "Booked",
   updated: "Changed",
@@ -618,7 +620,8 @@ export function AppointmentDetailsModal({
 
           {/* ── Schedule ── */}
           <Section title="Schedule" icon={<Clock className="size-3.5" />}>
-            <div className="grid grid-cols-1 xxs:grid-cols-2 gap-4">
+            {/* One field per row on phones, two from tablet width, so each field has room for its date (2026-12-15). */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Start</Label>
                 {isEditing ? (
@@ -652,12 +655,12 @@ export function AppointmentDetailsModal({
 
           {/* ── Details ── */}
           <Section title="Details" icon={<Calendar className="size-3.5" />}>
-            <div className="grid grid-cols-1 xxs:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Type</Label>
                 {isEditing ? (
                   <Select value={editData.type} onValueChange={(v) => setEditData({ ...editData, type: v, customTypeDetails: "" })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger className={FIELD_SELECT_FIT}><SelectValue /></SelectTrigger>
                     <SelectContent className="z-350">
                       {(appointment as any).customerBooking ? (
                         <>
@@ -690,7 +693,7 @@ export function AppointmentDetailsModal({
                 <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Status</Label>
                 {isEditing ? (
                   <Select value={editData.status} onValueChange={(v) => setEditData({ ...editData, status: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger className={FIELD_SELECT_FIT}><SelectValue /></SelectTrigger>
                     <SelectContent className="z-350">
                       <SelectItem value="scheduled">Scheduled</SelectItem>
                       <SelectItem value="confirmed">Confirmed</SelectItem>
@@ -860,7 +863,7 @@ export function AppointmentDetailsModal({
                   value={editData.salespersonId || NO_SALESPERSON}
                   onValueChange={(value) => setEditData({ ...editData, salespersonId: value === NO_SALESPERSON ? "" : value })}
                 >
-                  <SelectTrigger data-testid="appointment-edit-salesperson"><SelectValue /></SelectTrigger>
+                  <SelectTrigger data-testid="appointment-edit-salesperson" className={FIELD_SELECT_FIT}><SelectValue /></SelectTrigger>
                   <SelectContent className="z-350">
                     <SelectItem value={NO_SALESPERSON}>No salesperson yet</SelectItem>
                     {editData.salespersonId && !teamMembers.some((member) => member._id === editData.salespersonId) && (
@@ -922,10 +925,10 @@ export function AppointmentDetailsModal({
               <p className="text-xs font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                 <Users className="size-3.5" /> Customer Booking Information
               </p>
-              <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="grid grid-cols-1 gap-2 text-xs [overflow-wrap:anywhere] xs:grid-cols-2">
                 <p className="text-foreground/80"><span className="font-semibold">Name:</span> {(appointment as any).customerBooking.firstName} {(appointment as any).customerBooking.lastName}</p>
                 <p className="text-foreground/80"><span className="font-semibold">Phone:</span> {(appointment as any).customerBooking.phone || "Not given"}</p>
-                <p className="col-span-2 text-foreground/80"><span className="font-semibold">Email:</span> {(appointment as any).customerBooking.email || "Not given"}</p>
+                <p className="xs:col-span-2 text-foreground/80"><span className="font-semibold">Email:</span> {(appointment as any).customerBooking.email || "Not given"}</p>
               </div>
             </div>
           )}

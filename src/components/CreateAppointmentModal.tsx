@@ -120,6 +120,9 @@ function FormSection({ title, icon, children }: {
 
 // ─── Field label ──────────────────────────────────────────────────────────────
 
+// Dropdowns fill their field and wrap a long name inside it instead of running past the edge (2026-12-15).
+const FIELD_SELECT_FIT = "w-full min-h-9 data-[size=default]:h-auto whitespace-normal text-left [overflow-wrap:anywhere] *:data-[slot=select-value]:line-clamp-none *:data-[slot=select-value]:min-w-0"
+
 function FieldLabel({ htmlFor, children, required }: { htmlFor?: string; children: React.ReactNode; required?: boolean }) {
   return (
     <Label htmlFor={htmlFor} className="text-xs font-semibold text-foreground/70">
@@ -750,7 +753,8 @@ export function CreateAppointmentModal({
 
               {/* ── Schedule ── */}
               <FormSection title="Schedule" icon={<Clock className="size-3.5" />}>
-                <div className="grid grid-cols-1 xxs:grid-cols-2 gap-3">
+                {/* One field per row on phones, two from tablet width, so each field has room for its date (2026-12-15). */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <FieldLabel required>Start Date</FieldLabel>
                     <DatePicker
@@ -794,7 +798,7 @@ export function CreateAppointmentModal({
                       value={salespersonId || NO_SALESPERSON}
                       onValueChange={(value) => setSalespersonId(value === NO_SALESPERSON ? "" : value)}
                     >
-                      <SelectTrigger id="appointment-salesperson" data-testid="appointment-salesperson"><SelectValue /></SelectTrigger>
+                      <SelectTrigger id="appointment-salesperson" data-testid="appointment-salesperson" className={FIELD_SELECT_FIT}><SelectValue /></SelectTrigger>
                       <SelectContent className="z-300">
                         <SelectItem value={NO_SALESPERSON}>No salesperson yet</SelectItem>
                         {salespersonId && !teamMembers.some((member) => member._id === salespersonId) && (
@@ -851,7 +855,7 @@ export function CreateAppointmentModal({
                         ...(formData.locationChoice === MEET_ROOM && value !== "video" ? { locationChoice: NO_LOCATION } : {}),
                       })}
                     >
-                      <SelectTrigger id="type"><SelectValue /></SelectTrigger>
+                      <SelectTrigger id="type" className={FIELD_SELECT_FIT}><SelectValue /></SelectTrigger>
                       <SelectContent className="z-300">
                         {formData.isCustomerBooking ? (
                           <>
@@ -1000,7 +1004,7 @@ export function CreateAppointmentModal({
                         setFormData({ ...formData, conversationId: value === "none" ? "" : value })
                       }
                     >
-                      <SelectTrigger id="conversation">
+                      <SelectTrigger id="conversation" className={FIELD_SELECT_FIT}>
                         <SelectValue placeholder="Select a conversation" />
                       </SelectTrigger>
                       <SelectContent className="z-300">
