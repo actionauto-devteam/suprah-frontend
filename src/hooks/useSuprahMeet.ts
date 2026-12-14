@@ -382,11 +382,27 @@ export function useSuprahMeet() {
       }
       micStopRef.current?.();
       micStopRef.current = prepared.stop;
-      await audioVideo.startAudioInput(prepared.device as never);
+      try {
+        await audioVideo.startAudioInput(prepared.device as never);
+      } catch {
+        prepared.stop();
+        micStopRef.current = null;
+        await audioVideo.startAudioInput(id);
+        if (av() !== audioVideo) return;
+        setNoisePath("off");
+        return;
+      }
       if (av() !== audioVideo) return;
       setNoisePath(prepared.path);
     } catch {
-      if (av() === audioVideo) setNoisePath(audioPolicyRef.current.noiseSuppression ? "browser" : "off");
+      if (av() === audioVideo) {
+        try {
+          await audioVideo.startAudioInput(id);
+          setNoisePath("off");
+        } catch {
+          setNoisePath(audioPolicyRef.current.noiseSuppression ? "browser" : "off");
+        }
+      }
     }
   }, []);
 

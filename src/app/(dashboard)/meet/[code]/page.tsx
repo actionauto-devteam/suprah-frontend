@@ -16,7 +16,7 @@ import { MeetCaptionsButton, MeetCaptionsPanel } from '@/components/suprah-meet/
 import * as React from "react";
 import { useParams } from "next/navigation";
 import {
-  BellRing, CalendarClock, Check, Expand, Hand, Hourglass, MessageSquare, Mic, MicOff, MonitorUp, PhoneOff,
+  BellRing, CalendarClock, Check, Expand, Hand, Hourglass, MessageSquare, Mic, MicOff, MonitorUp, MoreHorizontal, PhoneOff,
   ScreenShareOff, Send, Shrink, SmilePlus, SwitchCamera, Users, Video, VideoOff, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -69,6 +69,7 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
   const [showReactions, setShowReactions] = React.useState(false);
   const [showLayouts, setShowLayouts] = React.useState(false);
   const [showAudio, setShowAudio] = React.useState(false);
+  const [showMore, setShowMore] = React.useState(false);
   const [shellEl, setShellEl] = React.useState<HTMLDivElement | null>(null);
   const [fromDealLink, setFromDealLink] = React.useState(false);
   const [dealBoot, setDealBoot] = React.useState<"pending" | "yes" | "no">("pending");
@@ -523,7 +524,7 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
         <MeetChatPeek message={latestChat} onOpen={() => { setPanel("chat"); meet.markChatRead(); }} />
         <div className="relative z-30 shrink-0">
         <MeetCaptionsPanel meet={meet} />
-        <footer className="flex shrink-0 flex-nowrap items-center justify-start gap-1.5 overflow-x-auto rounded-2xl border border-emerald-400/15 bg-[#0a1410]/80 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur md:flex-wrap md:justify-center md:overflow-visible">
+        <footer className="flex shrink-0 flex-wrap items-center justify-center gap-1.5 overflow-visible rounded-2xl border border-emerald-400/15 bg-[#0a1410]/80 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur">
           <GuestCtl on={meet.micOn} onClick={() => void meet.toggleMic()}
             label={meet.micOn ? "Mute" : "Unmute"}
             iconOn={<Mic className="size-5" />} iconOff={<MicOff className="size-5" />} />
@@ -536,6 +537,18 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
           <GuestCtl on={!meet.sharing} accent onClick={() => void meet.toggleShare()}
             label={meet.sharing ? "Stop share" : meet.shareSupported ? "Share screen" : "Present camera"}
             iconOn={<MonitorUp className="size-5" />} iconOff={<ScreenShareOff className="size-5" />} />
+          <GuestCtl on={panel !== "chat"} accent onClick={() => setPanel(panel === "chat" ? "none" : "chat")}
+            label="Chat" badge={panel !== "chat" && meet.chatUnread > 0 ? meet.chatUnread : undefined}
+            iconOn={<MessageSquare className="size-5" />} iconOff={<MessageSquare className="size-5" />} />
+          <GuestCtl on={panel !== "people"} accent onClick={() => setPanel(panel === "people" ? "none" : "people")}
+            label="People" badge={people.length}
+            iconOn={<Users className="size-5" />} iconOff={<Users className="size-5" />} />
+          <div className="md:hidden">
+            <GuestCtl on={!showMore} accent onClick={() => setShowMore((open) => !open)}
+              label={showMore ? "Fewer controls" : "More controls"}
+              iconOn={<MoreHorizontal className="size-5" />} iconOff={<MoreHorizontal className="size-5" />} />
+          </div>
+          <div className={cn(showMore ? "contents" : "hidden", "md:contents")}>
           <GuestCtl on={!meet.handRaised} accent onClick={meet.toggleHand}
             label={meet.handRaised ? "Lower hand" : "Raise hand"}
             iconOn={<Hand className="size-5" />} iconOff={<Hand className="size-5" />} />
@@ -567,16 +580,11 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
             onToggle={() => { setShowAudio((open) => !open); setShowLayouts(false); setShowReactions(false); }}
             onChange={(patch) => { void meet.updateRoomAudio(patch); }}
           />
-          <GuestCtl on={panel !== "chat"} accent onClick={() => setPanel(panel === "chat" ? "none" : "chat")}
-            label="Chat" badge={panel !== "chat" && meet.chatUnread > 0 ? meet.chatUnread : undefined}
-            iconOn={<MessageSquare className="size-5" />} iconOff={<MessageSquare className="size-5" />} />
           <MeetCaptionsButton meet={meet} />
-          <GuestCtl on={panel !== "people"} accent onClick={() => setPanel(panel === "people" ? "none" : "people")}
-            label="People" badge={people.length}
-            iconOn={<Users className="size-5" />} iconOff={<Users className="size-5" />} />
+          </div>
           <Button variant="destructive" className="ml-1 h-11 shrink-0 rounded-xl px-4"
             onClick={() => void meet.leave()}>
-            <PhoneOff className="mr-1.5 size-4" /> Leave meeting
+            <PhoneOff className="mr-1.5 size-4" /> Leave
           </Button>
         </footer>
         </div>
@@ -672,7 +680,9 @@ function guestInitials(name: string) {
 
 function GuestBubble({ name, avatar, size = "sm" }: { name: string; avatar?: string | null; size?: "sm" | "lg" }) {
   const [broken, setBroken] = React.useState(false);
-  const cls = size === "lg" ? "size-20 text-xl ring-2 ring-emerald-400/25" : "size-8 text-xs ring-1 ring-emerald-400/20";
+  const cls = size === "lg"
+    ? "size-[42%] max-h-28 max-w-28 min-h-12 min-w-12 text-lg ring-2 ring-emerald-400/30"
+    : "size-9 text-xs ring-1 ring-emerald-400/20";
   const url = avatar ? resolveImageUrl(avatar) : "";
   return url && !broken ? (
     // eslint-disable-next-line @next/next/no-img-element
@@ -705,7 +715,7 @@ function GuestTile({ person, tile, bind, speaking, isSelf, mirror, className }: 
           <Hand className="size-3.5 text-amber-300" />
         </span>
       )}
-      <div className="absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded-full border border-emerald-400/15 bg-[#071410]/85 px-2.5 py-1 text-xs backdrop-blur">
+      <div className="absolute bottom-1.5 left-1.5 z-20 flex max-w-[calc(100%-0.75rem)] items-center gap-1 rounded-full border border-white/20 bg-[#071410]/90 px-2 py-0.5 text-[11px] text-emerald-50 shadow-md backdrop-blur sm:bottom-2 sm:left-2 sm:px-2.5 sm:py-1 sm:text-xs">
         {person.muted ? <MicOff className="size-3 shrink-0 text-rose-400" /> : <Mic className="size-3 shrink-0 text-emerald-400" />}
         <span className="truncate">{person.name}{isSelf ? " (you)" : ""}</span>
         {person.isGuest && <span className="rounded bg-sky-400/20 px-1 text-[9px] font-medium text-sky-200">GUEST</span>}
