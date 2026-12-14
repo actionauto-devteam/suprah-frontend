@@ -43,7 +43,7 @@ export function MeetPurposeStage({
         <div className={cn("relative z-10 flex items-end justify-center gap-2 overflow-x-auto px-3 pb-3 md:gap-3", content ? "h-36 shrink-0 sm:h-44" : "min-h-0 flex-1 pt-12")}>
           <div aria-hidden className="pointer-events-none absolute inset-x-[12%] bottom-6 h-16 rounded-[100%] bg-black/25 blur-md" />
           {arranged.featuredIds.map((id) => (
-            <div key={id} className={cn("relative z-10 shrink-0", content ? "h-full w-24 sm:w-32" : "h-[68%] w-28 sm:w-36 md:w-44")}>
+            <div key={id} className={cn("relative z-10 shrink-0", content ? "h-full w-20 sm:w-28 md:w-32" : "h-[62%] w-24 sm:h-[68%] sm:w-32 md:w-44")}>
               {person(id, "seat")}
             </div>
           ))}
@@ -144,7 +144,7 @@ export function MeetPurposeStage({
 
   return (
     <section className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-2" data-layout="conference">
-      <div className="relative grid h-28 grid-cols-2 gap-2 overflow-hidden rounded-2xl p-1 sm:h-36 md:h-44 md:grid-cols-4" style={{ background: backdrop }}>
+      <div className="relative grid h-36 grid-cols-2 gap-2 overflow-hidden rounded-2xl p-1 sm:h-40 md:h-44 md:grid-cols-4" style={{ background: backdrop }}>
         <LayoutChip light={light}>Conference</LayoutChip>
         {arranged.panelIds.map((id) => <div key={id} className="min-h-0">{person(id, "grid")}</div>)}
         {arranged.panelIds.length === 0 && <EmptyNote light={light}>Waiting for the panel.</EmptyNote>}

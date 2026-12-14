@@ -96,23 +96,36 @@ function num(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-/** Build the microphone Chime should send. `stop` releases the Web Audio graph. */
-export async function openRoomMicrophone(deviceId: string, policy: ClientAudioPolicy): Promise<PreparedMic> {
-  const constraints: MediaTrackConstraints = {
+function micConstraints(deviceId: string, policy: ClientAudioPolicy): MediaTrackConstraints {
+  return {
     deviceId: deviceId ? { exact: deviceId } : undefined,
     noiseSuppression: policy.noiseSuppression,
     echoCancellation: policy.echoCancellation,
     autoGainControl: policy.autoGainControl,
   };
+}
 
+function audioContext(): AudioContext | null {
+  const Ctx = window.AudioContext
+    || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  return Ctx ? new Ctx() : null;
+}
+
+/** Build the microphone Chime should send. `stop` releases the Web Audio graph. */
+export async function openRoomMicrophone(deviceId: string, policy: ClientAudioPolicy): Promise<PreparedMic> {
+  const path: MicPath = policy.noiseSuppression || policy.voiceFocus ? "browser" : "off";
+
+  // Voice Focus is a Chime transform device. Chime feeds the microphone into it.
+  // A custom graph around that device is silent unless the mic is connected to
+  // the node's input, so a failed graph falls back to the device itself.
   if (policy.voiceFocus) {
     const transformer = await voiceFocusTransformer();
     if (transformer) {
       try {
         const focused = await transformer.createTransformDevice(deviceId);
         if (focused) {
-          if (policy.volumeLeveling.enabled && focused.createAudioNode) {
-            const leveled = await levelVoiceFocus(focused, policy);
+          if (policy.volumeLeveling.enabled) {
+            const leveled = await levelVoiceFocus(deviceId, focused, policy);
             if (leveled) return leveled;
           }
           return { device: focused, path: "voice-focus", stop: () => undefined };
@@ -123,49 +136,75 @@ export async function openRoomMicrophone(deviceId: string, policy: ClientAudioPo
 
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: constraints });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(deviceId, policy) });
   } catch {
-    return { device: deviceId, path: policy.noiseSuppression ? "browser" : "off", stop: () => undefined };
+    return { device: deviceId, path, stop: () => undefined };
   }
+  const release = () => stream.getTracks().forEach((track) => track.stop());
   if (!policy.volumeLeveling.enabled) {
-    return {
-      device: stream,
-      path: policy.noiseSuppression ? "browser" : "off",
-      stop: () => stream.getTracks().forEach((track) => track.stop()),
-    };
+    return { device: stream, path, stop: release };
   }
-  const graph = compressStream(stream, policy);
+  const graph = await compressStream(stream, policy);
+  if (!graph) return { device: stream, path, stop: release };
   return {
     device: graph.stream,
-    path: policy.noiseSuppression ? "browser" : "off",
+    path,
     stop: () => {
       graph.stop();
-      stream.getTracks().forEach((track) => track.stop());
+      release();
     },
   };
 }
 
 async function levelVoiceFocus(
+  deviceId: string,
   focused: { createAudioNode?: (context: AudioContext) => Promise<{ start: AudioNode; end: AudioNode } | undefined> },
   policy: ClientAudioPolicy,
 ): Promise<PreparedMic | null> {
   if (!focused.createAudioNode) return null;
-  const Ctx = window.AudioContext
-    || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!Ctx) return null;
-  const ctx = new Ctx();
+  const ctx = audioContext();
+  if (!ctx) return null;
+  let stream: MediaStream | null = null;
   try {
-    if (ctx.state === "suspended") await ctx.resume().catch(() => undefined);
+    if (ctx.state === "suspended") await ctx.resume();
+    if (ctx.state !== "running") throw new Error("AudioContext suspended");
+    stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(deviceId, policy) });
     const graph = await focused.createAudioNode(ctx);
-    if (!graph || ctx.state !== "running") {
-      void ctx.close().catch(() => undefined);
-      return null;
-    }
+    if (!graph?.start || !graph?.end) throw new Error("Voice Focus node has no input");
+    // The node does not open the microphone. Without this connection its
+    // output is silence and the room hears nobody.
+    const source = ctx.createMediaStreamSource(stream);
+    source.connect(graph.start);
     const dest = ctx.createMediaStreamDestination();
     const stopLevel = connectLeveler(ctx, graph.end, dest, policy);
+    const captured = stream;
     return {
       device: dest.stream,
       path: "voice-focus",
+      stop: () => {
+        stopLevel();
+        captured.getTracks().forEach((track) => track.stop());
+        void ctx.close().catch(() => undefined);
+      },
+    };
+  } catch {
+    stream?.getTracks().forEach((track) => track.stop());
+    void ctx.close().catch(() => undefined);
+    return null;
+  }
+}
+
+async function compressStream(stream: MediaStream, policy: ClientAudioPolicy): Promise<{ stream: MediaStream; stop: () => void } | null> {
+  const ctx = audioContext();
+  if (!ctx) return null;
+  try {
+    if (ctx.state === "suspended") await ctx.resume();
+    if (ctx.state !== "running") throw new Error("AudioContext suspended");
+    const source = ctx.createMediaStreamSource(stream);
+    const dest = ctx.createMediaStreamDestination();
+    const stopLevel = connectLeveler(ctx, source, dest, policy);
+    return {
+      stream: dest.stream,
       stop: () => {
         stopLevel();
         void ctx.close().catch(() => undefined);
@@ -175,24 +214,6 @@ async function levelVoiceFocus(
     void ctx.close().catch(() => undefined);
     return null;
   }
-}
-
-function compressStream(stream: MediaStream, policy: ClientAudioPolicy): { stream: MediaStream; stop: () => void } {
-  const Ctx = window.AudioContext
-    || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!Ctx) return { stream, stop: () => undefined };
-  const ctx = new Ctx();
-  const source = ctx.createMediaStreamSource(stream);
-  const dest = ctx.createMediaStreamDestination();
-  const stopLevel = connectLeveler(ctx, source, dest, policy);
-  void ctx.resume().catch(() => undefined);
-  return {
-    stream: dest.stream,
-    stop: () => {
-      stopLevel();
-      void ctx.close().catch(() => undefined);
-    },
-  };
 }
 
 /** Compressor, then makeup gain aimed at targetRms and capped by maxGainDb. */
@@ -230,7 +251,7 @@ function connectLeveler(ctx: AudioContext, source: AudioNode, dest: AudioNode, p
     for (const sample of samples) sum += sample * sample;
     const rms = Math.sqrt(sum / samples.length);
     if (rms < 0.002) return;
-    const next = Math.min(maxGain, Math.max(0.25, target / rms));
+    const next = Math.min(maxGain, Math.max(0.5, target / rms));
     makeup.gain.setTargetAtTime(next, ctx.currentTime, 0.2);
   }, 200);
   return () => window.clearInterval(timer);

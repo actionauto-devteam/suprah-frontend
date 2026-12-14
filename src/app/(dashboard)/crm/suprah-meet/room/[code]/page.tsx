@@ -4,7 +4,7 @@ import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   Armchair, BellRing, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Hand, Hourglass,
-  Expand, Info, LayoutGrid, MessageSquare, Mic, MicOff, Minimize2, MonitorUp, MoreVertical, PhoneOff, Shrink,
+  Expand, Info, LayoutGrid, MessageSquare, Mic, MicOff, Minimize2, MonitorUp, MoreHorizontal, MoreVertical, PhoneOff, Shrink,
   Pin, PinOff, ScreenShareOff, Search, Send, Share2, SmilePlus, SwitchCamera, UserMinus, UserPlus, Users, Video,
   VideoOff, Wand2, X,
 } from "lucide-react";
@@ -84,6 +84,7 @@ function SuprahMeetRoom({ code }: { code: string }) {
   const [showTogether, setShowTogether] = React.useState(false);
   const [showLayouts, setShowLayouts] = React.useState(false);
   const [showAudio, setShowAudio] = React.useState(false);
+  const [showMore, setShowMore] = React.useState(false);
   const [shellEl, setShellEl] = React.useState<HTMLDivElement | null>(null);
   const fullscreen = useMeetingFullscreen(shellEl);
   const [chatDraft, setChatDraft] = React.useState("");
@@ -687,8 +688,14 @@ function SuprahMeetRoom({ code }: { code: string }) {
               renderPerson={(id, variant) => {
                 const person = stagePeople.find((p) => p.attendeeId === id);
                 if (!person) return null;
+                const listed = directory?.people.find((entry) => entry.crmUserId === person.crmUserId);
+                const shown = {
+                  ...person,
+                  name: person.name && person.name !== "Joining…" ? person.name : listed?.fullName || person.name,
+                  avatar: person.avatar || listed?.avatar || null,
+                };
                 return (
-                  <PersonTile person={person} tile={tilesByAttendee.get(person.attendeeId)}
+                  <PersonTile person={shown} tile={tilesByAttendee.get(person.attendeeId)}
                     bind={meet.bindVideoTile} speaking={meet.activeSpeakerId === person.attendeeId}
                     isSelf={person.attendeeId === meet.selfAttendeeId} mirror={!meet.isBackCamera}
                     pinned={person.attendeeId === pinnedId} onPin={() => togglePin(person.attendeeId)}
@@ -808,7 +815,7 @@ function SuprahMeetRoom({ code }: { code: string }) {
           {/* Control dock. The caption overlay is anchored to this bar so it sits on the video above the controls. */}
           <div className="relative z-30 shrink-0">
           <MeetCaptionsPanel meet={meet} />
-          <footer className="flex shrink-0 flex-nowrap items-center justify-start gap-1.5 overflow-x-auto rounded-2xl border border-emerald-400/15 bg-[#0a1410]/80 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur md:flex-wrap md:justify-center md:overflow-visible md:gap-2">
+          <footer className="flex shrink-0 flex-wrap items-center justify-center gap-1.5 overflow-visible rounded-2xl border border-emerald-400/15 bg-[#0a1410]/80 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur md:gap-2">
             <Ctl on={meet.micOn} onClick={() => void meet.toggleMic()} label={meet.micOn ? "Mute" : "Unmute"}
               iconOn={<Mic className="size-5" />} iconOff={<MicOff className="size-5" />} />
             <Ctl on={meet.camOn} onClick={() => void meet.toggleCam()} label="Camera"
@@ -821,6 +828,18 @@ function SuprahMeetRoom({ code }: { code: string }) {
             <Ctl on={!meet.sharing} accent onClick={() => void meet.toggleShare()}
               label={meet.sharing ? "Stop share" : meet.shareSupported ? "Share" : "Present cam"}
               iconOn={<MonitorUp className="size-5" />} iconOff={<ScreenShareOff className="size-5" />} />
+            <Ctl on={panel !== "chat"} accent onClick={() => setPanel(panel === "chat" ? "none" : "chat")}
+              label="Chat" badge={panel !== "chat" && meet.chatUnread > 0 ? meet.chatUnread : undefined}
+              iconOn={<MessageSquare className="size-5" />} iconOff={<MessageSquare className="size-5" />} />
+            <Ctl on={panel !== "people"} accent onClick={() => setPanel(panel === "people" ? "none" : "people")}
+              label="People" badge={people.length}
+              iconOn={<Users className="size-5" />} iconOff={<Users className="size-5" />} />
+            <div className="md:hidden">
+              <Ctl on={!showMore} accent onClick={() => setShowMore((open) => !open)}
+                label={showMore ? "Fewer controls" : "More controls"}
+                iconOn={<MoreHorizontal className="size-5" />} iconOff={<MoreHorizontal className="size-5" />} />
+            </div>
+            <div className={cn(showMore ? "contents" : "hidden", "md:contents")}>
             <Ctl on={!meet.handRaised} accent onClick={meet.toggleHand}
               label={meet.handRaised ? "Lower hand" : "Raise hand"}
               iconOn={<Hand className="size-5" />} iconOff={<Hand className="size-5" />} />
@@ -928,13 +947,7 @@ function SuprahMeetRoom({ code }: { code: string }) {
               onChange={(patch) => { void meet.updateRoomAudio(patch); }}
             />
 
-            <Ctl on={panel !== "chat"} accent onClick={() => setPanel(panel === "chat" ? "none" : "chat")}
-              label="Chat" badge={panel !== "chat" && meet.chatUnread > 0 ? meet.chatUnread : undefined}
-              iconOn={<MessageSquare className="size-5" />} iconOff={<MessageSquare className="size-5" />} />
             <MeetCaptionsButton meet={meet} />
-            <Ctl on={panel !== "people"} accent onClick={() => setPanel(panel === "people" ? "none" : "people")}
-              label="People" badge={people.length}
-              iconOn={<Users className="size-5" />} iconOff={<Users className="size-5" />} />
 
             {meet.canEndForAll && (
               <Ctl on={!meet.recording} rec
@@ -943,9 +956,6 @@ function SuprahMeetRoom({ code }: { code: string }) {
                 iconOn={<Circle className="size-5" />} iconOff={<Circle className="size-5 fill-current" />} />
             )}
 
-            <Button variant="destructive" className="ml-1 h-11 shrink-0 rounded-xl px-4 md:px-5" onClick={() => void meet.leave()}>
-              <PhoneOff className="mr-1.5 size-4" /> Leave meeting
-            </Button>
             {meet.canEndForAll && (
               <Button variant="outline"
                 title="End the meeting for everyone"
@@ -955,6 +965,10 @@ function SuprahMeetRoom({ code }: { code: string }) {
                 <span className="hidden sm:inline">End for all</span>
               </Button>
             )}
+            </div>
+            <Button variant="destructive" className="ml-1 h-11 shrink-0 rounded-xl px-4 md:px-5" onClick={() => void meet.leave()}>
+              <PhoneOff className="mr-1.5 size-4" /> Leave
+            </Button>
           </footer>
           </div>
         </main>
@@ -1135,12 +1149,14 @@ function initials(name: string) {
 
 /** CRM profile photo with initials fallback. */
 function ProfileBubble({ name, avatar, size = "sm" }: {
-  name: string; avatar?: string | null; size?: "sm" | "lg";
+  name: string; avatar?: string | null; size?: "sm" | "lg" | "fill";
 }) {
   const [broken, setBroken] = React.useState(false);
-  const cls = size === "lg"
-    ? "size-20 text-xl ring-2 ring-emerald-400/25 shadow-[0_0_24px_rgba(52,211,153,0.2)]"
-    : "size-8 text-xs ring-1 ring-emerald-400/20";
+  const cls = size === "fill"
+    ? "size-[42%] max-h-28 max-w-28 min-h-12 min-w-12 text-lg ring-2 ring-emerald-400/30"
+    : size === "lg"
+    ? "size-16 text-xl ring-2 ring-emerald-400/25 shadow-[0_0_24px_rgba(52,211,153,0.2)] sm:size-20"
+    : "size-9 text-xs ring-1 ring-emerald-400/20";
   const url = avatar ? resolveImageUrl(avatar) : "";
   return url && !broken ? (
     // eslint-disable-next-line @next/next/no-img-element
@@ -1170,7 +1186,7 @@ function PersonTile({ person, tile, bind, speaking, isSelf, mirror, className, p
           className={cn("absolute inset-0 h-full w-full object-cover", isSelf && mirror && "-scale-x-100")} />
       ) : (
         <div className="absolute inset-0 grid place-items-center">
-          <ProfileBubble name={person.name} avatar={person.avatar} size={compact ? "sm" : "lg"} />
+          <ProfileBubble name={person.name} avatar={person.avatar} size={compact ? "sm" : "fill"} />
         </div>
       )}
       {onPin && (
@@ -1191,8 +1207,8 @@ function PersonTile({ person, tile, bind, speaking, isSelf, mirror, className, p
           <Hand className="size-3.5 text-amber-300" />
         </span>
       )}
-      <div className={cn("absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded-full border border-emerald-400/15 bg-[#071410]/85 backdrop-blur",
-        compact ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-1 text-xs")}>
+      <div className={cn("absolute bottom-1.5 left-1.5 z-20 flex max-w-[calc(100%-0.75rem)] items-center gap-1 rounded-full border border-white/20 bg-[#071410]/90 text-emerald-50 shadow-md backdrop-blur",
+        compact ? "px-1.5 py-0.5 text-[11px]" : "bottom-2 left-2 px-2.5 py-1 text-xs sm:text-sm")}>
         {pinned && <Pin className="size-3 shrink-0 text-emerald-300" aria-label="Pinned" />}
         {person.muted ? <MicOff className="size-3 shrink-0 text-rose-400" /> : <Mic className="size-3 shrink-0 text-emerald-400" />}
         <span className="truncate">{person.name}{isSelf ? " (you)" : ""}</span>
@@ -1299,12 +1315,13 @@ function PeoplePanel({ people, selfId, directory, pinnedId, onTogglePin, onAddPe
           const isSelf = p.attendeeId === selfId;
           const isPinned = p.attendeeId === pinnedId;
           const info = byCrmId.get(p.crmUserId);
+          const name = p.name && p.name !== "Joining…" ? p.name : info?.fullName || p.name;
           const sub = p.crmUserId === hostId ? "Meeting host" : p.isGuest ? "Guest" : info?.department ?? "";
           return (
             <div key={p.attendeeId} className="flex items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-emerald-400/5">
-              <ProfileBubble name={p.name} avatar={p.avatar ?? info?.avatar} />
+              <ProfileBubble name={name} avatar={p.avatar ?? info?.avatar} />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm">{p.name}{isSelf ? " (You)" : ""}</p>
+                <p className="truncate text-sm">{name}{isSelf ? " (You)" : ""}</p>
                 {sub && <p className="truncate text-[11px] text-emerald-200/50">{sub}</p>}
               </div>
               {p.handRaised && <Hand className="size-4 shrink-0 text-amber-400" aria-label="Hand raised" />}
