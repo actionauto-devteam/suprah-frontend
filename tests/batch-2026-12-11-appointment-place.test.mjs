@@ -69,7 +69,8 @@ test('a form saved before the dropdown keeps its typed address', () => {
 });
 
 test('the Schedule form offers stores, a Suprah Meet room and Other address', () => {
-  assert.match(modal, /apiClient\.get\("\/api\/crm\/calendar\/appointment-locations"/);
+  assert.match(modal, /useAppointmentLocations\(open\)/);
+  assert.match(read('hooks/useAppointmentLocations.ts'), /apiClient\.get\("\/api\/crm\/calendar\/appointment-locations"/);
   assert.match(modal, /<SelectItem value=\{NO_LOCATION\}>Not set<\/SelectItem>/);
   assert.match(modal, /locationStores\.map\(\(store\) => \(\s*<SelectItem key=\{store\.code\} value=\{storeChoice\(store\.code\)\}>/);
   assert.match(modal, /<SelectItem value=\{OTHER_LOCATION\}>Other address<\/SelectItem>/);

@@ -149,7 +149,7 @@ test('the calendar asks for the whole grid in Utah days, and Month view still sh
   assert.match(page, /startDate: mdtDayRangeUtc\(first\)\.start, endDate: mdtDayRangeUtc\(last\)\.end/);
   assert.match(page, /queryKey: \["appointments", "calendar", calendarRange\.first, calendarRange\.last, checkedChoice\]/);
   assert.doesNotMatch(page, /limit: 200/);
-  assert.match(page, /if \(calendarViewMode !== "month"\) return calendarAppointments;/);
+  assert.match(page, /const found = calendarAppointments\.filter\(\(apt\) => matchesCarSearch\(apt\.cars, listSearch\)\);\n\s*if \(calendarViewMode !== "month"\) return found;/);
   assert.match(page, /mdtMonthKey\(String\(apt\.startTime\)\) === monthKey/);
   // One shared calendar, used by the normal and full-screen views.
   assert.equal((page.match(/appointments=\{calendarItems\}/g) || []).length, 1);
