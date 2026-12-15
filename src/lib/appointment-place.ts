@@ -60,6 +60,49 @@ export function placePayload(
   return {}
 }
 
+export interface AppointmentPlace {
+  choice: string
+  /** The typed address when the choice is Other address. */
+  typed: string
+}
+
+/** Where a saved appointment happens, as a choice in the same list as the Schedule form (2026-12-15). */
+export function savedPlace(
+  appointment: { location?: unknown; storeCode?: unknown; meetingRoomCode?: unknown } | null | undefined,
+  stores: AppointmentStore[],
+): AppointmentPlace {
+  const location = text(appointment?.location)
+  if (text(appointment?.meetingRoomCode)) return { choice: MEET_ROOM, typed: "" }
+  const code = text(appointment?.storeCode)
+  if (code) return { choice: storeChoice(code), typed: "" }
+  if (!location) return { choice: NO_LOCATION, typed: "" }
+  // Online bookings save the store's address without its code.
+  const store = stores.find((item) => storeAddressText(item).toLowerCase() === location.toLowerCase())
+  return store ? { choice: storeChoice(store.code), typed: "" } : { choice: OTHER_LOCATION, typed: location }
+}
+
+export const placeChanged = (saved: AppointmentPlace, edited: AppointmentPlace): boolean =>
+  saved.choice !== edited.choice || (edited.choice === OTHER_LOCATION && text(saved.typed) !== text(edited.typed))
+
+/** The place fields for an edit: nothing when it's the same, so other changes never move the appointment. */
+export function editPlacePayload(
+  saved: AppointmentPlace,
+  edited: AppointmentPlace,
+): { location?: string; locationTyped?: true; storeCode?: string } {
+  if (!placeChanged(saved, edited) || edited.choice === MEET_ROOM) return {}
+  if (edited.choice === NO_LOCATION) return { location: "" }
+  return placePayload(edited.choice, edited.typed)
+}
+
+/** How the customer hears about a new address once it's saved; null when there's no way to reach them. */
+export function newAddressNote(contact: { phone?: unknown; email?: unknown } | null | undefined): string | null {
+  const byText = Boolean(text(contact?.phone))
+  const byEmail = Boolean(text(contact?.email))
+  if (byText && byEmail) return "When you save, the customer gets the new address by text and email. They won't get the text if they turned texts off."
+  if (byText) return "When you save, the customer gets the new address by text, unless they turned texts off."
+  return byEmail ? "When you save, the customer gets the new address by email." : null
+}
+
 /** Saved forms from before the dropdown only had a typed location. */
 export function draftLocationChoice(choice: unknown, location: unknown): string {
   if (typeof choice === "string" && choice) return choice
