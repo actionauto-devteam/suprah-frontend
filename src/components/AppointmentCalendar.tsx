@@ -328,6 +328,8 @@ function TimeGridEvent({ block, onClick, showPerson }: { block: PlacedBlock<Appo
   const time = fmtTimeMDT(apt.startTime)
   const person = showPerson ? appointmentPerson(apt) : ""
   const full = [time, apt.title, person].filter(Boolean).join(", ")
+  // Next to others there is little width: the hours on the left already say AM or PM, and the title wraps.
+  const narrow = block.lanes > 1
 
   return (
     <button
@@ -340,8 +342,8 @@ function TimeGridEvent({ block, onClick, showPerson }: { block: PlacedBlock<Appo
       title={full}
       aria-label={full}
     >
-      <span className="font-bold block truncate">{time}</span>
-      <span className="truncate block">{apt.title}</span>
+      <span className="font-bold block truncate">{narrow ? time.replace(/ [AP]M$/, "") : time}</span>
+      <span className={narrow ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate block"}>{apt.title}</span>
       {person && <span className="truncate block opacity-80">{person}</span>}
     </button>
   )

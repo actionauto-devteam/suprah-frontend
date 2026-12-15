@@ -601,7 +601,7 @@ export function AppointmentDetailsModal({
             <p role="note" data-testid="appointment-view-only" className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">
               <Eye className="mt-0.5 size-4 shrink-0" />
               <span className="min-w-0">
-                <span className="font-semibold text-foreground">View only.</span> The person who booked it, the person it&apos;s assigned to, or a manager can change it.
+                <span className="font-semibold text-foreground">View only.</span>{" "}The person who booked it, the person it&apos;s assigned to, or a manager can change it.
               </span>
             </p>
           )}

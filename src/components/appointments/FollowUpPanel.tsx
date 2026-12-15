@@ -238,7 +238,7 @@ export function FollowUpPanel<T extends FollowUpItem>({
           )}
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          Appointments from the last {FOLLOW_UP_DAYS} days that have ended but aren&apos;t marked Completed or No-show yet.
+          Appointments from the last {FOLLOW_UP_DAYS}{" "}days that have ended but aren&apos;t marked Completed or No-show yet.
           Mark each one so it moves to History.
         </p>
       </div>
