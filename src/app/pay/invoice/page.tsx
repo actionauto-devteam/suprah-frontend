@@ -3,6 +3,7 @@
 /**
  * SuprahPay pay link (2026-12-09): a customer opens the link from the invoice
  * email or text and pays by card on Stripe's page, without a Suprah account.
+ * Once it's paid, the same link shows the receipt, to save or print (2026-12-15).
  *
  * The link's secret sits after "#" in the address, so browsers never send it
  * to any server or put it in a web address that gets logged. This page reads
@@ -18,11 +19,13 @@ import Link from "next/link";
 import { AlertCircle, CheckCircle2, Clock, Loader2, Lock, RotateCcw, ShieldCheck, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/suprahpay-money";
-import { invoiceMoney, isDiscountLine, savedLineDetail, type SavedInvoiceLine } from "@/lib/invoice-lines";
+import type { SavedInvoiceLine } from "@/lib/invoice-lines";
+import type { ReceiptCard } from "@/lib/pay-receipt";
+import { InvoiceItems, InvoiceReceipt } from "@/components/pay/InvoiceReceipt";
 
 type PayLinkState = "due" | "paid" | "cancelled" | "refunded" | "expired";
 
-/** What the server sends for a pay link: only what's needed to pay. */
+/** What the server sends for a pay link: only what's needed to pay, or the receipt once it's paid. */
 interface PayLinkView {
   state: PayLinkState;
   dealershipName: string;
@@ -37,6 +40,8 @@ interface PayLinkView {
   dueDate?: string;
   customerNote?: string;
   paidAt?: string;
+  card?: ReceiptCard;
+  refundedAmount?: number;
   linkExpiresAt?: string;
 }
 
@@ -146,7 +151,7 @@ const dueDay = (iso?: string) =>
     ? new Date(iso as string).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" })
     : "";
 
-/** A moment (link end, paid time) as the day in Utah. */
+/** A moment (the link's end) as the day in Utah. */
 const utahDay = (iso?: string) =>
   validTime(iso)
     ? new Date(iso as string).toLocaleDateString("en-US", { timeZone: STORE_TIME_ZONE, month: "long", day: "numeric", year: "numeric" })
@@ -214,6 +219,18 @@ export default function PayInvoicePage() {
     void start();
   }, [start]);
 
+  // Another invoice's link opened in this same tab: show that one instead.
+  React.useEffect(() => {
+    const onNewLink = () => {
+      if (!SECRET_PATTERN.test(window.location.hash.slice(1))) return;
+      setScreen({ kind: "loading" });
+      setPayError("");
+      void start();
+    };
+    window.addEventListener("hashchange", onNewLink);
+    return () => window.removeEventListener("hashchange", onNewLink);
+  }, [start]);
+
   // Coming back with the browser's Back button from Stripe's page: show the
   // invoice as it is now, with the Pay button ready again.
   React.useEffect(() => {
@@ -252,9 +269,10 @@ export default function PayInvoicePage() {
   };
 
   return (
-    <div className="flex h-dvh overflow-y-auto bg-zinc-100 px-4 py-8 dark:bg-zinc-950">
-      <div className="m-auto w-full max-w-md space-y-4">
-        <header className="flex items-center justify-between gap-3 px-1">
+    // On paper: just the receipt, dark on white in either theme, on as many pages as it needs.
+    <div className="flex h-dvh overflow-y-auto bg-zinc-100 px-4 py-8 dark:bg-zinc-950 print:block print:h-auto print:overflow-visible print:bg-white print:p-0 print:text-black print:[--border:#d4d4d8] print:[--card:#fff] print:[--foreground:#18181b] print:[--muted-foreground:#52525b]">
+      <div className="m-auto w-full max-w-md space-y-4 print:max-w-none">
+        <header className="flex items-center justify-between gap-3 px-1 print:hidden">
           {/* The Suprah AI logo, shown like the app's sidebar: as is on dark, inverted on light. */}
           <Image src="/favicon.png" alt="Suprah AI" width={128} height={64} priority className="h-14 w-28 object-contain invert dark:invert-0" />
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-green-600/30 bg-green-600/10 px-3 py-1 text-xs font-semibold text-green-800 dark:text-green-400">
@@ -263,7 +281,7 @@ export default function PayInvoicePage() {
           </span>
         </header>
 
-        <section className="rounded-2xl border bg-card p-5 shadow-sm sm:p-6">
+        <section className="rounded-2xl border bg-card p-5 shadow-sm sm:p-6 print:rounded-none print:border-0 print:p-0 print:shadow-none">
           {screen.kind === "loading" && (
             <div role="status" className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
               <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
@@ -336,7 +354,7 @@ export default function PayInvoicePage() {
 
         <footer className="space-y-1 px-1 text-center text-xs text-muted-foreground">
           <p>SuprahPay is Suprah AI&apos;s payment service. Card payments are handled by Stripe.</p>
-          <Link href="/privacy-policy" className="underline underline-offset-2 hover:text-foreground">
+          <Link href="/privacy-policy" className="underline underline-offset-2 hover:text-foreground print:hidden">
             Privacy policy
           </Link>
         </footer>
@@ -395,7 +413,6 @@ function DueInvoice({
 }) {
   const dealer = dealerOf(view);
   const total = formatCurrency(view.amount);
-  const lines = view.lineItems ?? [];
   const tax = view.taxAmount && view.taxAmount > 0 ? view.taxAmount : 0;
   const due = dueDay(view.dueDate);
   const linkEnds = utahDay(view.linkExpiresAt);
@@ -423,21 +440,7 @@ function DueInvoice({
         </div>
       )}
 
-      {lines.length > 0 && (
-        <ul className="divide-y rounded-xl border" aria-label="What's on this invoice">
-          {lines.map((line, index) => (
-            <li key={index} className="flex justify-between gap-3 px-3 py-2.5 text-sm">
-              <div className="min-w-0">
-                <p className={cn("[overflow-wrap:anywhere]", isDiscountLine(line) && "text-green-700 dark:text-green-500")}>{line.label}</p>
-                <p className="text-xs text-muted-foreground">{savedLineDetail(line)}</p>
-              </div>
-              <span className={cn("shrink-0 tabular-nums", isDiscountLine(line) && "text-green-700 dark:text-green-500")}>
-                {invoiceMoney(line.lineTotal)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <InvoiceItems lines={view.lineItems ?? []} />
 
       <dl className="space-y-1.5 text-sm">
         {tax > 0 && (
@@ -518,29 +521,29 @@ function DueInvoice({
 }
 
 function PaidInvoice({ view }: { view: PayLinkView }) {
-  const paidOn = utahDay(view.paidAt);
   return (
     <div className="space-y-4">
-      <Message icon={CheckCircle2} tone="good" title="Paid. Thank you!">
-        {`Your payment of ${formatCurrency(view.amount)} to ${dealerOf(view)} went through.`}
-      </Message>
-      {(view.invoiceNumber || paidOn) && (
-        <dl className="space-y-1.5 rounded-xl border px-3 py-2.5 text-sm">
-          {view.invoiceNumber && (
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Invoice</dt>
-              <dd className="min-w-0 text-right [overflow-wrap:anywhere]">{view.invoiceNumber}</dd>
-            </div>
-          )}
-          {paidOn && (
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Paid on</dt>
-              <dd className="text-right">{paidOn}</dd>
-            </div>
-          )}
-        </dl>
-      )}
-      <p className="text-center text-xs text-muted-foreground">You can close this page.</p>
+      <div className="print:hidden">
+        <Message icon={CheckCircle2} tone="good" title="Paid. Thank you!">
+          {`Your payment of ${formatCurrency(view.amount)} to ${dealerOf(view)} went through. Here's your receipt.`}
+        </Message>
+      </div>
+      <InvoiceReceipt
+        dealer={dealerOf(view)}
+        invoiceNumber={view.invoiceNumber}
+        description={view.description}
+        lineItems={view.lineItems}
+        amount={view.amount}
+        subtotal={view.subtotal}
+        taxRate={view.taxRate}
+        taxAmount={view.taxAmount}
+        refundedAmount={view.refundedAmount}
+        paidAt={view.paidAt}
+        card={view.card}
+      />
+      <p className="text-center text-xs text-muted-foreground print:hidden">
+        To see this receipt again, open the same link from your email or text message.
+      </p>
     </div>
   );
 }
