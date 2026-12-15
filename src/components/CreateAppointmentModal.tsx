@@ -12,7 +12,6 @@ import {
   AlertCircle, MapPin, Link as LinkIcon, Loader2,
   Calendar, Clock, Users, Car, StickyNote, CalendarPlus, X, Video,
 } from "lucide-react"
-import { useQuery } from "@tanstack/react-query"
 import { Conversation, EntryType } from "@/types/appointment"
 import { UserSearch } from "@/components/UserSearch"
 import { GuestEmailInput } from "@/components/GuestEmailInput"
@@ -22,11 +21,11 @@ import { TimePicker } from "@/components/ui/time-picker"
 import { VehiclePickerModal } from "@/components/VehiclePickerModal"
 import type { Vehicle } from "@/types/inventory"
 import { cn } from "@/lib/utils"
-import { useAuth, useUser } from "@/providers/AuthProvider"
-import { apiClient } from "@/lib/api-client"
+import { useUser } from "@/providers/AuthProvider"
+import { useAppointmentLocations } from "@/hooks/useAppointmentLocations"
 import {
   MEET_ROOM, NO_LOCATION, OTHER_LOCATION,
-  draftLocationChoice, placePayload, readAppointmentLocations, storeAddressText, storeChoice, storeCodeOf,
+  draftLocationChoice, placePayload, storeAddressText, storeChoice, storeCodeOf,
 } from "@/lib/appointment-place"
 import { appointmentEnd, isDoubleBooking } from "@/lib/appointment-times"
 import { mdtWallTimeToUtc } from "@/lib/timezone"
@@ -231,21 +230,7 @@ export function CreateAppointmentModal({
   }, [error])
   const [pickerModalOpen, setPickerModalOpen] = React.useState(false)  // senior dev: inline vehicle picker
   const { user: currentUser } = useUser()
-  const { getToken, isLoaded: authLoaded, isSignedIn } = useAuth()
-  // The stores (with their Online booking address) and whether Suprah Meet rooms can be made (2026-12-11).
-  const locationsQuery = useQuery({
-    queryKey: ["appointment-locations"],
-    queryFn: async () => {
-      const token = await getToken()
-      const response = await apiClient.get("/api/crm/calendar/appointment-locations", {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      return readAppointmentLocations(response.data)
-    },
-    enabled: open && authLoaded && isSignedIn,
-    staleTime: 60_000,
-    retry: 1,
-  })
+  const locationsQuery = useAppointmentLocations(open)
   const locationStores = locationsQuery.data?.stores ?? []
 
   const [formData, setFormData] = React.useState({

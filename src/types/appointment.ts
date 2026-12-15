@@ -1,3 +1,5 @@
+import type { AppointmentCar } from '@/lib/appointment-cars';
+
 export type AppointmentType = 'in-person' | 'phone' | 'video' | 'other';
 export type AppointmentStatus = 'scheduled' | 'confirmed' | 'cancelled' | 'completed' | 'no-show';
 export type EntryType = 'event' | 'task' | 'reminder' | 'appointment';
@@ -55,6 +57,12 @@ export interface Appointment {
   startTime: string;
   endTime: string;
   location?: string;
+  /** The store picked in the Location list; its address is in `location`. */
+  storeCode?: string;
+  /** `location` is an address staff typed, so the customer's texts send it as it is. */
+  locationTyped?: boolean;
+  /** The appointment's own Suprah Meet room. */
+  meetingRoomCode?: string;
   type: AppointmentType;
   status: AppointmentStatus;
   entryType: EntryType;
@@ -66,6 +74,10 @@ export interface Appointment {
   leadId?: string;
   conversationId?: string;
   vehicleId?: string;
+  /** Cars picked for the appointment: ids in the lists, full records on the live update. */
+  vehicleIds?: Array<string | { _id: string }>;
+  /** On the Appointments page's lists: its own cars, else the one on the customer's lead (2026-12-15). */
+  cars?: AppointmentCar[];
   quoteId?: string;
   shipmentId?: string;
 
