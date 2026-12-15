@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -12,7 +12,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Calendar, Car, Clock, MapPin, Users, Video, Phone, Mail,
-  Edit2, Save, X, Trash2, Ban, CheckCircle, AlertCircle,
+  Edit2, Save, X, Trash2, Ban, CheckCircle, AlertCircle, Eye,
   Link as LinkIcon, RefreshCw, History, UserRound,
 } from "lucide-react"
 import Link from "next/link"
@@ -37,6 +37,7 @@ import { TimePicker } from "@/components/ui/time-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { UserSearch } from "@/components/UserSearch"
 import { GuestEmailInput } from "@/components/GuestEmailInput"
+import { useAppointmentAccess } from "@/hooks/useAppointmentAccess"
 import { useAppointmentPolling } from "@/hooks/useAppointmentPolling"
 import { useNotifications } from "@/context/NotificationContext"
 import { apiClient } from "@/lib/api-client"
@@ -269,9 +270,17 @@ export function AppointmentDetailsModal({
   const isCustomerAppointment = Boolean(appointment?.customerBooking?.isCustomerBooking)
   const { data: teamMembers = [] } = useTeamMembers()
   const lastEdit = appointment?.changeHistory?.length ? appointment.changeHistory[appointment.changeHistory.length - 1] : null
-  const canEdit   = !!onUpdate && (isCreator || isRegisteredParticipant || isCustomerAppointment)
-  const canCancel = !!onCancel && (isCreator || isCustomerAppointment) && appointment?.status !== "cancelled"
-  const canDelete = !!onDelete && isCreator
+  // The server says who may change it: the booker, the assigned person or a manager (2026-12-15).
+  // If that answer can't load, the earlier rule shows the buttons and the server still decides.
+  const queryClient = useQueryClient()
+  const { data: access, isError: accessFailed } = useAppointmentAccess(appointment?._id, open)
+  const mayChange = access ? access.canChange : accessFailed && (isCreator || isRegisteredParticipant || isCustomerAppointment)
+  const mayCancel = access ? access.canRemove : accessFailed && (isCreator || isCustomerAppointment)
+  const mayDelete = access ? access.canRemove : accessFailed && isCreator
+  const canEdit   = !!onUpdate && mayChange
+  const canCancel = !!onCancel && mayCancel && appointment?.status !== "cancelled"
+  const canDelete = !!onDelete && mayDelete
+  const viewOnly  = !!onUpdate && access?.canChange === false
   // Jump to the customer's lead (2026-12-14). Not on the Leads page, which already shows the lead.
   const pathname = usePathname()
   const leadLink = pathname?.startsWith("/crm/leads") ? null : appointmentLeadLink(appointment)
@@ -422,6 +431,8 @@ export function AppointmentDetailsModal({
       } : current)
       setIsEditing(false)
       setError(null)
+      // A new salesperson can change who may edit it.
+      void queryClient.invalidateQueries({ queryKey: ["appointment-access", appointment._id] })
     } catch (err: any) {
       setError(err?.response?.data?.message || err.message || "Failed to update")
     } finally {
@@ -547,6 +558,15 @@ export function AppointmentDetailsModal({
                 </div>
               </div>
             </Alert>
+          )}
+
+          {viewOnly && (
+            <p role="note" data-testid="appointment-view-only" className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">
+              <Eye className="mt-0.5 size-4 shrink-0" />
+              <span className="min-w-0">
+                <span className="font-semibold text-foreground">View only.</span> The person who booked it, the person it&apos;s assigned to, or a manager can change it.
+              </span>
+            </p>
           )}
 
           {appointment.customerEmailNotice && (
@@ -964,7 +984,10 @@ export function AppointmentDetailsModal({
 
           {/* ── Metadata ── */}
           <div className="rounded-lg border bg-muted/20 px-3 py-3 text-[11px] text-muted-foreground space-y-1">
-            <p>Created by: <span className="font-medium text-foreground/70">{appointment.createdBy.fullName || appointment.createdBy.name}</span> ({appointment.createdBy.email})</p>
+            {/* Their account may be gone, or not come with the live update. */}
+            {appointment.createdBy && (
+              <p>Created by: <span className="font-medium text-foreground/70">{appointment.createdBy.fullName || appointment.createdBy.name}</span> ({appointment.createdBy.email})</p>
+            )}
             <p>Created: {fmtLongDateTimeMDT(appointment.createdAt)}</p>
             {appointment.updatedAt !== appointment.createdAt && (
               <p>Last updated: {fmtLongDateTimeMDT(appointment.updatedAt)}</p>
