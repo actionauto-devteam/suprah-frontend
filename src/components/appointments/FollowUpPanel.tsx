@@ -216,6 +216,7 @@ export function FollowUpPanel<T extends FollowUpItem>({
   loadingView,
   renderCard,
   onMarked,
+  emptyView,
 }: {
   appointments: T[]
   loading: boolean
@@ -225,6 +226,8 @@ export function FollowUpPanel<T extends FollowUpItem>({
   loadingView: React.ReactNode
   renderCard: (appointment: T) => React.ReactNode
   onMarked: () => Promise<unknown> | void
+  /** In place of "Nothing to follow up", for example when a search hides them all (2026-12-15). */
+  emptyView?: React.ReactNode
 }) {
   return (
     <div className="space-y-3">
@@ -247,6 +250,8 @@ export function FollowUpPanel<T extends FollowUpItem>({
         loadingView
       ) : failed ? (
         <AppointmentsLoadFailed message="Couldn't load the appointments." onRetry={onRetry} retrying={retrying} />
+      ) : appointments.length === 0 && emptyView ? (
+        emptyView
       ) : appointments.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed bg-muted/20 px-4 py-12 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted">

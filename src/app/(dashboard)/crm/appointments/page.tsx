@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   Calendar,
+  Car,
   Clock,
   Users,
   Plus,
@@ -51,6 +52,20 @@ import { getAppointmentStatusStyle as getStatusStyle } from "@/lib/appointmentSt
 import { AppointmentStatusPills, AppointmentStatusPillTab } from "@/components/appointments/atomic/AppointmentStatusPills";
 import { AppointmentsLoadFailed, FollowUpPanel } from "@/components/appointments/FollowUpPanel";
 import { AppointmentStaffFilter } from "@/components/appointments/AppointmentStaffFilter";
+import { AppointmentCarSearch, NoCarMatches } from "@/components/appointments/AppointmentCarSearch";
+import {
+  NO_CAR_SEARCH,
+  carChoices,
+  carLine,
+  carSearchResult,
+  cardCars,
+  isCarSearchOn,
+  isOnCalendar,
+  matchesCarSearch,
+  nearestAppointment,
+  type CarSearch,
+  type CarSearchTab,
+} from "@/lib/appointment-cars";
 import { FOLLOW_UP_DAYS, calendarGridDays, followUpAppointments, mergeAppointments, readAppointmentList } from "@/lib/appointment-follow-up";
 import type { Appointment } from "@/types/appointment";
 import {
@@ -76,6 +91,9 @@ const TAB_OPTIONS: TabOption[] = [
   { id: "booked",    label: "Booked",               icon: <Users    className="h-3.5 w-3.5" /> },
   { id: "customers", label: "Customer Credentials", icon: <Contact  className="h-3.5 w-3.5" /> },
 ];
+
+// The tabs that list appointments, so they can be searched by vehicle (2026-12-15).
+const CAR_SEARCH_TABS = new Set<string>(["calendar", "upcoming", "follow-up", "history"] satisfies CarSearchTab[]);
 
 // Upcoming shows this many at a time, with Show more (2026-12-14).
 const UPCOMING_PAGE = 20;
@@ -148,15 +166,19 @@ function UpcomingAppointmentCard({
   appointment,
   onClick,
   showPerson = false,
+  carSearch = NO_CAR_SEARCH,
 }: {
   appointment: any;
   onClick: () => void;
   /** Whose appointment it is, when the list has more than one person's (2026-12-15). */
   showPerson?: boolean;
+  /** The car being searched for shows first (2026-12-15). */
+  carSearch?: CarSearch;
 }) {
   const start = new Date(appointment.startTime);
   const style = getStatusStyle(appointment.status);
   const person = showPerson ? appointmentPerson(appointment) : "";
+  const cars = cardCars(appointment.cars, carSearch);
 
   return (
     <div
@@ -200,6 +222,19 @@ function UpcomingAppointmentCard({
           <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
             {appointment.description}
           </p>
+        )}
+
+        {cars.shown.length > 0 && (
+          <div className="space-y-0.5 text-xs text-foreground/80" data-testid="appointment-cars">
+            {cars.shown.map((car) => (
+              <p key={car.key} className="flex min-w-0 items-start gap-1">
+                <Car className="mt-0.5 h-3 w-3 shrink-0 text-muted-foreground" />
+                <span className="sr-only">Vehicle: </span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{carLine(car)}</span>
+              </p>
+            ))}
+            {cars.more > 0 && <p className="pl-4 text-muted-foreground">+{cars.more} more</p>}
+          </div>
         )}
 
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -464,6 +499,7 @@ function HistoryPanel({
   counts,
   onAppointmentClick,
   showPerson,
+  carSearch,
 }: {
   appointments: any[];
   loading: boolean;
@@ -472,6 +508,7 @@ function HistoryPanel({
   counts: { all: number; cancelled: number; completed: number; noShow: number };
   onAppointmentClick: (appointment: any) => void;
   showPerson: boolean;
+  carSearch: CarSearch;
 }) {
   const filters: AppointmentStatusPillTab[] = [
     { key: "all", label: "All", count: counts.all },
@@ -496,6 +533,8 @@ function HistoryPanel({
 
       {loading ? (
         <AppointmentSkeleton />
+      ) : appointments.length === 0 && isCarSearchOn(carSearch) ? (
+        <NoCarMatches />
       ) : appointments.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed bg-muted/20 py-12 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted">
@@ -515,6 +554,7 @@ function HistoryPanel({
             appointment={apt}
             onClick={() => onAppointmentClick(apt)}
             showPerson={showPerson}
+            carSearch={carSearch}
           />
         ))
       )}
@@ -558,6 +598,16 @@ function AppointmentsPageInner() {
     setStaffChoice(choice);
     setUpcomingShown(UPCOMING_PAGE);
     window.localStorage.setItem(STAFF_FILTER_STORAGE_KEY, choice);
+  }, []);
+
+  // Find by vehicle (2026-12-15): narrows the four appointment tabs and their counts.
+  // The lists follow a moment behind the typing, so the box never feels slow.
+  const [carSearch, setCarSearch] = React.useState<CarSearch>(NO_CAR_SEARCH);
+  const listSearch = React.useDeferredValue(carSearch);
+  const isSearching = isCarSearchOn(listSearch);
+  const changeCarSearch = React.useCallback((search: CarSearch) => {
+    setCarSearch(search);
+    setUpcomingShown(UPCOMING_PAGE);
   }, []);
 
   const handleLeadNavigate = React.useCallback(
@@ -799,14 +849,15 @@ function AppointmentsPageInner() {
         const start = new Date(apt.startTime);
         return (
           start >= today &&
-          !["cancelled", "completed", "no-show"].includes(apt.status)
+          !["cancelled", "completed", "no-show"].includes(apt.status) &&
+          matchesCarSearch(apt.cars, listSearch)
         );
       })
       .sort(
         (a: any, b: any) =>
           new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
       );
-  }, [globalAppointments]);
+  }, [globalAppointments, listSearch]);
 
   const historyAppointments = React.useMemo(() => {
     const terminalStatuses = new Set(["cancelled", "completed", "no-show"]);
@@ -832,12 +883,12 @@ function AppointmentsPageInner() {
 
     // History is activity-oriented: a recently cancelled/completed appointment
     // should be easy to find even when its original scheduled date is older.
-    return Array.from(byId.values()).sort((a: any, b: any) => {
+    return Array.from(byId.values()).filter((apt) => matchesCarSearch(apt.cars, listSearch)).sort((a: any, b: any) => {
       const aDate = new Date(a.updatedAt || a.startTime).getTime();
       const bDate = new Date(b.updatedAt || b.startTime).getTime();
       return bDate - aDate;
     });
-  }, [allAppointments, customerBookingHistoryAppointments]);
+  }, [allAppointments, customerBookingHistoryAppointments, listSearch]);
 
   // Follow up (2026-12-12): ended in the last 30 days, never marked Completed or No-show.
   const [followUpNow, setFollowUpNow] = React.useState(() => Date.now());
@@ -846,17 +897,24 @@ function AppointmentsPageInner() {
     return () => window.clearInterval(timer);
   }, []);
   const followUpList = React.useMemo(
-    () => followUpAppointments(allAppointments, followUpNow),
-    [allAppointments, followUpNow]
+    () => followUpAppointments(allAppointments, followUpNow).filter((apt) => matchesCarSearch(apt.cars, listSearch)),
+    [allAppointments, followUpNow, listSearch]
   );
 
   // Month view shows only that month, as before; week, day and agenda use the
   // whole grid so days in the next or previous month show their appointments.
   const calendarItems = React.useMemo(() => {
-    if (calendarViewMode !== "month") return calendarAppointments;
+    const found = calendarAppointments.filter((apt) => matchesCarSearch(apt.cars, listSearch));
+    if (calendarViewMode !== "month") return found;
     const monthKey = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, "0")}`;
-    return calendarAppointments.filter((apt: { startTime?: string }) => Boolean(apt?.startTime) && mdtMonthKey(String(apt.startTime)) === monthKey);
-  }, [calendarAppointments, calendarViewMode, currentMonth]);
+    return found.filter((apt: { startTime?: string }) => Boolean(apt?.startTime) && mdtMonthKey(String(apt.startTime)) === monthKey);
+  }, [calendarAppointments, calendarViewMode, currentMonth, listSearch]);
+
+  // Year, Make and Model list only what these appointments have.
+  const vehicleChoices = React.useMemo(
+    () => carChoices([...allAppointments, ...customerBookingHistoryAppointments, ...calendarAppointments], carSearch),
+    [allAppointments, customerBookingHistoryAppointments, calendarAppointments, carSearch]
+  );
 
   const historyCounts = React.useMemo(() => ({
     all: historyAppointments.length,
@@ -886,6 +944,24 @@ function AppointmentsPageInner() {
     () => filteredUpcomingAppointments.slice(0, upcomingShown),
     [filteredUpcomingAppointments, upcomingShown]
   );
+
+  // What the vehicle search found, and the closest date that has a match (2026-12-15).
+  const carMatches = React.useMemo(() => {
+    if (!isSearching) return null;
+    const dated = allAppointments.filter((apt) => matchesCarSearch(apt.cars, listSearch));
+    const listed = new Set([...upcomingAppointments, ...followUpList, ...historyAppointments].map((apt) => String(apt._id)));
+    const onDates = calendarItems.filter((apt) => isOnCalendar(mdtCalendarDate(new Date(apt.startTime)), calendarViewMode, currentMonth)).length;
+    return {
+      counts: {
+        upcoming: upcomingAppointments.length,
+        followUp: followUpList.length,
+        history: historyAppointments.length,
+        older: dated.filter((apt) => !listed.has(String(apt._id))).length,
+      },
+      onDates,
+      nearest: onDates ? null : nearestAppointment(dated, followUpNow),
+    };
+  }, [isSearching, allAppointments, listSearch, upcomingAppointments, followUpList, historyAppointments, calendarItems, calendarViewMode, currentMonth, followUpNow]);
 
   const upcomingStatusTabs: AppointmentStatusPillTab[] = React.useMemo(() => [
     { key: "all", label: "All", count: upcomingStatusCounts.all },
@@ -1016,12 +1092,13 @@ function AppointmentsPageInner() {
         }}
         loadingView={<AppointmentSkeleton />}
         renderCard={(apt) => (
-          <UpcomingAppointmentCard appointment={apt} onClick={() => handleAppointmentClick(apt)} showPerson={!isMine} />
+          <UpcomingAppointmentCard appointment={apt} onClick={() => handleAppointmentClick(apt)} showPerson={!isMine} carSearch={listSearch} />
         )}
         onMarked={handleOutcomeMarked}
+        emptyView={isSearching ? <NoCarMatches /> : undefined}
       />
     ),
-    [followUpList, isGlobalLoading, isPastLoading, isPastError, isUpcomingError, isPastFetching, isUpcomingFetching, refetchGlobal, handleAppointmentClick, handleOutcomeMarked, isMine]
+    [followUpList, isGlobalLoading, isPastLoading, isPastError, isUpcomingError, isPastFetching, isUpcomingFetching, refetchGlobal, handleAppointmentClick, handleOutcomeMarked, isMine, listSearch, isSearching]
   );
   const whoseAppointments = isMine ? null : checkedChoice === ALL_STAFF ? "Your team" : staffChoiceLabel(checkedChoice, staff);
 
@@ -1045,6 +1122,8 @@ function AppointmentsPageInner() {
             onRetry={() => void refetchUpcoming()}
             retrying={isUpcomingFetching}
           />
+        ) : filteredUpcomingAppointments.length === 0 && isSearching ? (
+          <NoCarMatches />
         ) : filteredUpcomingAppointments.length === 0 ? (
           <UpcomingEmpty onCreateAppointment={handleCreateAppointment} whose={whoseAppointments} />
         ) : (
@@ -1055,6 +1134,7 @@ function AppointmentsPageInner() {
                 appointment={apt}
                 onClick={() => handleAppointmentClick(apt)}
                 showPerson={!isMine}
+                carSearch={listSearch}
               />
             ))}
             {filteredUpcomingAppointments.length > visibleUpcoming.length && (
@@ -1084,6 +1164,8 @@ function AppointmentsPageInner() {
       handleAppointmentClick,
       isMine,
       whoseAppointments,
+      listSearch,
+      isSearching,
     ]
   );
 
@@ -1122,6 +1204,26 @@ function AppointmentsPageInner() {
     ]
   );
 
+  // The closest date with a match, when the calendar's dates have none (2026-12-15).
+  const nearestMatch = carMatches?.nearest;
+  const renderCarDateLink = React.useCallback(() => {
+    if (!nearestMatch || isCalendarLoading || isCalendarError) return null;
+    const day = mdtCalendarDate(new Date(nearestMatch.startTime));
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-11 sm:h-8"
+        data-testid="appointment-car-date"
+        onClick={() => setCurrentMonth(day)}
+      >
+        <Calendar className="h-3.5 w-3.5" />
+        Show {day.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+      </Button>
+    );
+  }, [nearestMatch, isCalendarLoading, isCalendarError]);
+
   // History is built from these lists; say so when one of them couldn't load.
   const historyLoadNote = React.useMemo(
     () =>
@@ -1147,7 +1249,8 @@ function AppointmentsPageInner() {
         case "calendar":
           return (
             <div className="p-4 space-y-3">
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {renderCarDateLink()}
                 <CalendarViewSwitcher value={calendarViewMode} onChange={setCalendarViewMode} />
               </div>
               {renderCalendarContent(
@@ -1176,6 +1279,7 @@ function AppointmentsPageInner() {
                 counts={historyCounts}
                 onAppointmentClick={handleAppointmentClick}
                 showPerson={!isMine}
+                carSearch={listSearch}
               />
             </div>
           );
@@ -1217,6 +1321,8 @@ function AppointmentsPageInner() {
       handleAppointmentClick,
       handleLeadNavigate,
       isMine,
+      listSearch,
+      renderCarDateLink,
     ]
   );
 
@@ -1229,6 +1335,33 @@ function AppointmentsPageInner() {
       failed={isStaffError}
       onRetry={() => void refetchStaff()}
       className={className}
+    />
+  );
+
+  // The search says what it found once the lists it looks in have loaded.
+  const searchTab = !isFullscreen && CAR_SEARCH_TABS.has(activeTab) ? (activeTab as CarSearchTab) : null;
+  const isTabLoading = searchTab === "calendar" ? isCalendarLoading : searchTab === "upcoming" ? isGlobalLoading : false;
+  const areListsLoading = isGlobalLoading || isPastLoading || isCustomerBookingHistoryLoading;
+  const shownOnTab = !carMatches || !searchTab ? 0 : {
+    calendar: carMatches.onDates,
+    upcoming: filteredUpcomingAppointments.length,
+    "follow-up": followUpList.length,
+    history: filteredHistoryAppointments.length,
+  }[searchTab];
+  const carSearchBar = (
+    <AppointmentCarSearch
+      value={carSearch}
+      onChange={changeCarSearch}
+      choices={vehicleChoices}
+      result={carMatches && !isTabLoading && (shownOnTab > 0 || !areListsLoading)
+        ? carSearchResult({
+            tab: searchTab,
+            shown: shownOnTab,
+            counts: carMatches.counts,
+            canSearchTeam: isMine,
+            incomplete: isUpcomingError || isPastError || isCustomerBookingHistoryError || (searchTab === "calendar" && isCalendarError),
+          })
+        : null}
     />
   );
 
@@ -1325,7 +1458,12 @@ function AppointmentsPageInner() {
         >
           {isFullscreen ? fullscreenHeader : normalHeader}
 
-          {isFullscreen && staffFilter("shrink-0 border-b border-border/50 bg-card px-3 py-2 sm:px-5")}
+          {isFullscreen && (
+            <div className="max-h-[45dvh] shrink-0 space-y-2 overflow-y-auto border-b border-border/50 bg-card px-3 py-2 sm:px-5">
+              {staffFilter()}
+              {carSearchBar}
+            </div>
+          )}
 
           {isFullscreen ? (
             <div className="flex-1 overflow-hidden">
@@ -1405,18 +1543,21 @@ function AppointmentsPageInner() {
               <CustomTabBar
                 value={activeTab}
                 onChange={handleTabChange}
-                upcomingCount={stats.upcoming}
+                upcomingCount={upcomingAppointments.length}
                 followUpCount={followUpList.length}
                 historyCount={historyCounts.all}
                 bookedCount={customerBookingsCount}
                 customerCount={customerCount}
               />
 
+              {searchTab && carSearchBar}
+
               {/* Tab content */}
               <div className="min-h-0">
                 {activeTab === "calendar" && (
                   <>
-                    <div className="mb-3 flex justify-end">
+                    <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+                      {renderCarDateLink()}
                       <CalendarViewSwitcher value={calendarViewMode} onChange={setCalendarViewMode} />
                     </div>
                     {renderCalendarContent(
@@ -1435,7 +1576,7 @@ function AppointmentsPageInner() {
                     <SectionHeader
                       title="Upcoming Appointments"
                       subtitle="Sorted by earliest date"
-                      count={stats.upcoming}
+                      count={upcomingAppointments.length}
                     />
                     {renderUpcomingList()}
                   </div>
@@ -1454,6 +1595,7 @@ function AppointmentsPageInner() {
                       counts={historyCounts}
                       onAppointmentClick={handleAppointmentClick}
                       showPerson={!isMine}
+                      carSearch={listSearch}
                     />
                   </div>
                 )}
