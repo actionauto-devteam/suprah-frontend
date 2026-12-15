@@ -133,8 +133,8 @@ test('appointments late on the last day of the month are now inside the range', 
 
 test('the page reads upcoming and past appointments separately, past ones newest first', () => {
   const page = read('app/(dashboard)/crm/appointments/page.tsx');
-  assert.match(page, /queryKey: \["appointments", "global"\][\s\S]*?params: \{ startDate: mdtDayRangeUtc\(todayStrMDT\(\)\)\.start, limit: 500 \}/);
-  assert.match(page, /queryKey: \["appointments", "past"\][\s\S]*?params: \{ endDate: new Date\(todayStart - 1\)\.toISOString\(\), sort: "desc", limit: 500 \}/);
+  assert.match(page, /queryKey: \["appointments", "global", checkedChoice\],\n\s*queryFn: \(\) => loadAppointments\(\{ startDate: mdtDayRangeUtc\(todayStrMDT\(\)\)\.start \}\)/);
+  assert.match(page, /queryKey: \["appointments", "past", checkedChoice\][\s\S]*?\{ endDate: new Date\(todayStart - 1\)\.toISOString\(\), sort: "desc" \}/);
   assert.match(page, /mergeAppointments\(pastList\?\.items \?\? \[\], globalAppointments\)/);
   // The total counts every appointment, not just the ones loaded.
   assert.match(page, /total: \(upcomingList\?\.total \?\? 0\) \+ \(pastList\?\.total \?\? 0\)/);
@@ -147,7 +147,7 @@ test('the calendar asks for the whole grid in Utah days, and Month view still sh
   const page = read('app/(dashboard)/crm/appointments/page.tsx');
   assert.match(page, /calendarGridDays\(currentMonth\)/);
   assert.match(page, /startDate: mdtDayRangeUtc\(first\)\.start, endDate: mdtDayRangeUtc\(last\)\.end/);
-  assert.match(page, /queryKey: \["appointments", "calendar", calendarRange\.first, calendarRange\.last\]/);
+  assert.match(page, /queryKey: \["appointments", "calendar", calendarRange\.first, calendarRange\.last, checkedChoice\]/);
   assert.doesNotMatch(page, /limit: 200/);
   assert.match(page, /if \(calendarViewMode !== "month"\) return calendarAppointments;/);
   assert.match(page, /mdtMonthKey\(String\(apt\.startTime\)\) === monthKey/);
@@ -188,7 +188,7 @@ test('marking from Follow up uses the status route with required outcome notes',
   // Someone else changed it first: show the latest list.
   assert.match(panel, /status === 409\) void onMarked\(\)/);
   // Loading, failed and empty states.
-  assert.match(panel, /<AppointmentsLoadFailed message="Couldn't load your appointments\." onRetry=\{onRetry\} retrying=\{retrying\} \/>/);
+  assert.match(panel, /<AppointmentsLoadFailed message="Couldn't load the appointments\." onRetry=\{onRetry\} retrying=\{retrying\} \/>/);
   assert.match(panel, /Try again/);
   assert.match(panel, /Nothing to follow up/);
 });
@@ -291,12 +291,12 @@ test('the appointment lists reload when the page opens and when a tab is clicked
 
 test('a list that cannot load says so instead of showing no appointments', () => {
   const page = read('app/(dashboard)/crm/appointments/page.tsx');
-  const queries = page.slice(page.indexOf('queryKey: ["appointments", "global"]'), page.indexOf('const { data: customerBookingsCount'));
+  const queries = page.slice(page.indexOf('queryKey: ["appointments", "global", checkedChoice]'), page.indexOf('const { data: customerBookingsCount'));
   assert.ok(queries.includes('queryKey: ["appointments", "calendar"'));
   // No hidden failures in the appointment lists: React Query retries, then reports the error.
   assert.doesNotMatch(queries, /catch \{/);
   assert.doesNotMatch(page, /return readAppointmentList\(\[\]\)/);
-  assert.match(page, /isUpcomingError \? \(\n\s*<AppointmentsLoadFailed\n\s*message="Couldn't load your upcoming appointments\."/);
+  assert.match(page, /isUpcomingError \? \(\n\s*<AppointmentsLoadFailed\n\s*message="Couldn't load the upcoming appointments\."/);
   assert.match(page, /isCalendarError \? \(\n\s*<AppointmentsLoadFailed\n\s*message="Couldn't load the calendar\."/);
   assert.match(page, /message="Some appointments couldn't load, so History may be missing some\."/);
   assert.equal((page.match(/\{historyLoadNote\}/g) || []).length, 2, 'both History spots');
@@ -346,7 +346,8 @@ test('a calendar too narrow for the week grid shows the day list instead of scro
   assert.doesNotMatch(calendar, /line-clamp-2/);
   assert.doesNotMatch(calendar, /flex-1 truncate text-sm font-medium/);
   assert.doesNotMatch(calendar, /tracking-tight truncate/);
-  assert.equal((calendar.match(/title=\{apt\.title\}/g) || []).length, 2);
+  assert.equal((calendar.match(/title=\{apt\.title\}/g) || []).length, 1, 'month view');
+  assert.match(calendar, /title=\{full\}\n\s*aria-label=\{full\}/, 'week and day views');
 });
 
 test('appointment windows keep their buttons in view and cut nothing off', () => {
