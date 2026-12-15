@@ -14,6 +14,7 @@ import {
   staffChoiceLabel,
   staffParams,
 } from '../src/lib/appointment-staff-filter.ts';
+import { appointmentEnd, doubleBookingText, isDoubleBooking, isStartOnly } from '../src/lib/appointment-times.ts';
 import { lanesThatFit, placeSideBySide } from '../src/lib/calendar-lanes.ts';
 
 const read = (rel) =>
@@ -132,6 +133,46 @@ test('only people allowed to change an appointment get the buttons', () => {
 
   const panel = read('components/appointments/FollowUpPanel.tsx');
   assert.match(panel, /appointment\.canChange === false \? \(/);
+});
+
+test('a new appointment lasts one hour, and an existing one keeps its length', () => {
+  assert.equal(appointmentEnd('2026-12-15T17:00:00.000Z'), '2026-12-15T18:00:00.000Z');
+  const existing = (minutes) => ({ startTime: '2026-12-10T17:00:00.000Z', endTime: new Date(Date.parse('2026-12-10T17:00:00.000Z') + minutes * 60000).toISOString() });
+  assert.equal(appointmentEnd('2026-12-16T20:00:00.000Z', existing(30)), '2026-12-16T20:30:00.000Z');
+  assert.equal(appointmentEnd(new Date('2026-12-16T20:00:00.000Z'), existing(45)), '2026-12-16T20:45:00.000Z');
+  // A missing or backwards end falls back to one hour.
+  for (const broken of [existing(0), existing(-15), { startTime: '2026-12-10T17:00:00.000Z' }, {}, null]) {
+    assert.equal(appointmentEnd('2026-12-16T20:00:00.000Z', broken), '2026-12-16T21:00:00.000Z');
+  }
+});
+
+test('only appointments drop their end; events, tasks and reminders keep it', () => {
+  assert.equal(isStartOnly({ entryType: 'appointment' }), true);
+  assert.equal(isStartOnly({}), true, 'older records have no entry type');
+  for (const entryType of ['event', 'task', 'reminder']) assert.equal(isStartOnly({ entryType }), false, entryType);
+
+  const create = read('components/CreateAppointmentModal.tsx');
+  assert.match(create, /\(entryTypeLock \|\| formData\.entryType\) !== "appointment" && \(\n\s*<>\n\s*<div className="space-y-1\.5">\n\s*<FieldLabel required>End Date/);
+  assert.match(create, /const endDateTime   = startOnly \? appointmentEnd\(startDateTime\) : combineDateTime\(formData\.endDate, formData\.endTime\)/);
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.match(details, /\{!startOnly && \(\n\s*<div className="space-y-1\.5">\n\s*<Label [^>]*>End<\/Label>/);
+  assert.match(details, /new Date\(appointmentEnd\(startDateTime, appointment\)\)/);
+});
+
+test('a same-time answer from the server offers Book anyway and Save anyway', () => {
+  const answer = 'Double-Booking Conflict: Maria already has "Test drive" from Dec 15, 10:00 AM to 11:00 AM. Pick another time or another salesperson.';
+  assert.equal(isDoubleBooking(answer), true);
+  assert.equal(doubleBookingText(answer), 'Maria already has "Test drive" from Dec 15, 10:00 AM to 11:00 AM. Pick another time or another salesperson.');
+  for (const other of [null, undefined, '', 'Failed to update', 'About a double-booking conflict: no']) assert.equal(isDoubleBooking(other), false);
+
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.match(details, /\.\.\.\(allowDoubleBooking \? \{ allowDoubleBooking: true \} : \{\}\)/);
+  assert.match(details, /onClick=\{\(\) => void handleSave\(true\)\}/);
+  // A click must not pass its event as "yes, save anyway".
+  assert.match(details, /onClick=\{\(\) => void handleSave\(\)\}/);
+  // Changing the time or salesperson asks the server again.
+  assert.equal((details.match(/changeWhen\(\{/g) || []).length, 3);
+  assert.equal((read('components/CreateAppointmentModal.tsx').match(/; clearConflict\(\)/g) || []).length, 3);
 });
 
 const block = (item, start, end) => ({ item, start, end });
