@@ -343,7 +343,8 @@ test('a calendar too narrow for the week grid shows the day list instead of scro
   assert.match(calendar, /<div ref=\{rootRef\} className="overflow-hidden rounded-xl border bg-card shadow-sm">/);
   assert.match(calendar, /isMobile=\{isMobile \|\| isNarrow\}/);
   // Lists and the title wrap; only the fixed-size boxes in the grids keep short names (with a tooltip).
-  assert.doesNotMatch(calendar, /line-clamp-2/);
+  assert.equal((calendar.match(/line-clamp-2/g) || []).length, 1, 'only the small side-by-side blocks');
+  assert.match(calendar, /className=\{narrow \? "line-clamp-2 /);
   assert.doesNotMatch(calendar, /flex-1 truncate text-sm font-medium/);
   assert.doesNotMatch(calendar, /tracking-tight truncate/);
   assert.equal((calendar.match(/title=\{apt\.title\}/g) || []).length, 1, 'month view');

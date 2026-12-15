@@ -16,6 +16,7 @@ import {
 } from '../src/lib/appointment-staff-filter.ts';
 import { appointmentEnd, doubleBookingText, isDoubleBooking, isStartOnly } from '../src/lib/appointment-times.ts';
 import { lanesThatFit, placeSideBySide } from '../src/lib/calendar-lanes.ts';
+import { matchesInventorySearch } from '../src/lib/inventory-search.ts';
 
 const read = (rel) =>
   fs.readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
@@ -128,7 +129,8 @@ test('only people allowed to change an appointment get the buttons', () => {
   // No buttons until the server answers; the earlier rule only when it can't.
   assert.match(modal, /access \? access\.canChange : accessFailed && /);
   assert.equal((modal.match(/access \? access\.canRemove : accessFailed && /g) || []).length, 2);
-  assert.match(modal, /View only\./);
+  // The space is written out: the compiler drops it when the text wraps onto a second line.
+  assert.match(modal, /View only\.<\/span>\{" "\}The person/);
   assert.match(modal, /invalidateQueries\(\{ queryKey: \["appointment-access", appointment\._id\] \}\)/);
 
   const panel = read('components/appointments/FollowUpPanel.tsx');
@@ -173,6 +175,40 @@ test('a same-time answer from the server offers Book anyway and Save anyway', ()
   // Changing the time or salesperson asks the server again.
   assert.equal((details.match(/changeWhen\(\{/g) || []).length, 3);
   assert.equal((read('components/CreateAppointmentModal.tsx').match(/; clearConflict\(\)/g) || []).length, 3);
+});
+
+test('the vehicle picker finds cars like the Inventory page: part of any word, in any order', () => {
+  const car = { year: 2024, make: 'Acura', model: 'TLX', vin: '19UUB6F40RA001234', stockNumber: 'M21704' };
+  for (const search of ['', '   ', 'acu', '2024 acura', 'tlx 24', '001234', 'm217', 'ACURA tlx 2024']) {
+    assert.equal(matchesInventorySearch(car, search), true, search);
+  }
+  for (const search of ['honda', '2024 honda', 'tlx 2023']) assert.equal(matchesInventorySearch(car, search), false, search);
+  assert.equal(matchesInventorySearch({ year: null, make: undefined }, 'acura'), false);
+
+  assert.match(read('app/(dashboard)/inventory/page.tsx'), /if \(!matchesInventorySearch\(vehicle, debouncedSearch\)\) return false;/);
+  const picker = read('components/VehiclePickerModal.tsx');
+  assert.match(picker, /matchesInventorySearch\(car, deferredSearch\)/);
+  assert.match(picker, /\{ \.\.\.params, all: "true" \}/);
+  assert.match(picker, /sm:max-w-450/, 'wide on computers');
+  assert.doesNotMatch(picker, /overflow-x-auto/);
+  assert.doesNotMatch(picker, /\btruncate\b/, 'long car names wrap');
+});
+
+test('the Filters panel and its lists open above the vehicle picker', () => {
+  const picker = read('components/VehiclePickerModal.tsx');
+  const filters = read('components/inventory-filters.tsx');
+  const layer = (source, pattern) => Number(source.match(pattern)[1]);
+  const window = layer(picker, /z-(\d+) flex flex-col rounded-3xl/);
+  const panel = layer(filters, /SHEET_LAYER = "z-(\d+)"/);
+  const list = layer(filters, /LIST_LAYER = "z-(\d+)"/);
+  assert.ok(window < panel && panel < list, [window, panel, list].join(' < '));
+  assert.match(filters, /<SheetContent className=\{cn\([^)]*SHEET_LAYER\)\} overlayClassName=\{SHEET_LAYER\}>/);
+  const lists = filters.match(/<SelectContent[^>]*>/g) ?? [];
+  assert.equal(lists.length, 6);
+  for (const tag of lists) assert.match(tag, /className=\{LIST_LAYER\}/);
+  // "All statuses" is no filter, and a failed load waits for Retry.
+  assert.match(filters, /filters\[key\] && filters\[key\] !== "all"/);
+  assert.match(filters, /if \(hasFetched \|\| isLoading \|\| fetchError\) return;/);
 });
 
 const block = (item, start, end) => ({ item, start, end });
