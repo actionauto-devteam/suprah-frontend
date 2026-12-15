@@ -37,6 +37,7 @@ import { TimePicker } from "@/components/ui/time-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { UserSearch } from "@/components/UserSearch"
 import { GuestEmailInput } from "@/components/GuestEmailInput"
+import { appointmentEnd, doubleBookingText, isDoubleBooking, isStartOnly } from "@/lib/appointment-times"
 import { useAppointmentAccess } from "@/hooks/useAppointmentAccess"
 import { useAppointmentPolling } from "@/hooks/useAppointmentPolling"
 import { useNotifications } from "@/context/NotificationContext"
@@ -201,6 +202,10 @@ export function AppointmentDetailsModal({
   const [isEditing,    setIsEditing]    = React.useState(false)
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const [error,        setError]        = React.useState<string | null>(null)
+  const errorBoxRef = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    if (error) errorBoxRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+  }, [error])
   const [editData,     setEditData]     = React.useState<any>({})
   const [cancelAsk,    setCancelAsk]    = React.useState(false)
   const [textOnCancel, setTextOnCancel] = React.useState(true)
@@ -338,7 +343,16 @@ export function AppointmentDetailsModal({
     }
   }
 
-  const handleSave = async () => {
+  // Appointments show and change only their start; they keep their length (2026-12-15).
+  const startOnly = isStartOnly(appointment)
+  const sameTime = isDoubleBooking(error)
+  // A new time or salesperson is checked again, so the earlier conflict no longer applies.
+  const changeWhen = (change: Record<string, unknown>) => {
+    setEditData({ ...editData, ...change })
+    if (sameTime) setError(null)
+  }
+
+  const handleSave = async (allowDoubleBooking = false) => {
     if (!onUpdate) return
     setIsSubmitting(true)
     setError(null)
@@ -350,10 +364,12 @@ export function AppointmentDetailsModal({
       )
 
       const endTime = new Date(editData.endTime)
-      const endDateTime = mdtWallTimeToUtc(
-        editData.endDate.getFullYear(), editData.endDate.getMonth() + 1, editData.endDate.getDate(),
-        endTime.getHours(), endTime.getMinutes(),
-      )
+      const endDateTime = startOnly
+        ? new Date(appointmentEnd(startDateTime, appointment))
+        : mdtWallTimeToUtc(
+            editData.endDate.getFullYear(), editData.endDate.getMonth() + 1, editData.endDate.getDate(),
+            endTime.getHours(), endTime.getMinutes(),
+          )
 
       if (endDateTime <= startDateTime) {
         setError("End time must be after start time")
@@ -408,6 +424,7 @@ export function AppointmentDetailsModal({
         ...(participantsChanged ? { participants: editData.participants } : {}),
         ...(guestsChanged ? { guestEmails: formattedGuestEmails } : {}),
         ...(salespersonChanged ? { salespersonUserId: editData.salespersonId || null } : {}),
+        ...(allowDoubleBooking ? { allowDoubleBooking: true } : {}),
       })
       setAppointment((current) => current ? {
         ...current,
@@ -547,14 +564,34 @@ export function AppointmentDetailsModal({
 
           {/* Error */}
           {error && (
-            <Alert variant="destructive" className="border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50">
+            <Alert ref={errorBoxRef} variant="destructive" className="border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50">
               <div className="col-span-2 flex items-start gap-3">
                 <div className="mt-0.5 shrink-0 rounded-full bg-red-100 dark:bg-red-900 p-1">
                   <AlertCircle className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
                 </div>
                 <div>
-                  <p className="text-sm font-semibold text-red-900 dark:text-red-100">Error</p>
-                  <AlertDescription className="text-sm text-red-800 dark:text-red-200">{error}</AlertDescription>
+                  <p className="text-sm font-semibold text-red-900 dark:text-red-100">{sameTime ? "Schedule conflict" : "Error"}</p>
+                  <AlertDescription className="text-sm text-red-800 dark:text-red-200">
+                    {sameTime ? doubleBookingText(error) : error}
+                  </AlertDescription>
+                  {sameTime && isEditing && (
+                    <>
+                      <p className="mt-1.5 text-xs text-red-800 dark:text-red-200">
+                        Choose another time, or save anyway if they can meet both customers.
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="mt-3 h-11 sm:h-9"
+                        disabled={isSubmitting}
+                        data-testid="save-anyway"
+                        onClick={() => void handleSave(true)}
+                      >
+                        Save anyway
+                      </Button>
+                    </>
+                  )}
                 </div>
               </div>
             </Alert>
@@ -641,13 +678,13 @@ export function AppointmentDetailsModal({
           {/* ── Schedule ── */}
           <Section title="Schedule" icon={<Clock className="size-3.5" />}>
             {/* One field per row on phones, two from tablet width, so each field has room for its date (2026-12-15). */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className={cn("grid grid-cols-1 gap-4", !startOnly && "sm:grid-cols-2")}>
               <div className="space-y-1.5">
                 <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Start</Label>
                 {isEditing ? (
-                  <div className="space-y-2">
-                    <DatePicker value={editData.startDate} onChange={(d) => d && setEditData({ ...editData, startDate: d })} />
-                    <TimePicker value={editData.startTime} onChange={(t) => setEditData({ ...editData, startTime: t })} />
+                  <div className={cn("grid grid-cols-1 gap-2", startOnly && "sm:grid-cols-2 sm:gap-4")}>
+                    <DatePicker value={editData.startDate} onChange={(d) => d && changeWhen({ startDate: d })} />
+                    <TimePicker value={editData.startTime} onChange={(t) => changeWhen({ startTime: t })} />
                   </div>
                 ) : (
                   <div className="rounded-lg border bg-muted/30 px-3 py-2.5 space-y-0.5">
@@ -656,20 +693,22 @@ export function AppointmentDetailsModal({
                   </div>
                 )}
               </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">End</Label>
-                {isEditing ? (
-                  <div className="space-y-2">
-                    <DatePicker value={editData.endDate} onChange={(d) => d && setEditData({ ...editData, endDate: d })} />
-                    <TimePicker value={editData.endTime} onChange={(t) => setEditData({ ...editData, endTime: t })} />
-                  </div>
-                ) : (
-                  <div className="rounded-lg border bg-muted/30 px-3 py-2.5 space-y-0.5">
-                    <p className="text-sm font-semibold">{fmtLongDateMDT(appointment.endTime)}</p>
-                    <p className="text-xs text-muted-foreground">{fmtTimeMDT(appointment.endTime)}</p>
-                  </div>
-                )}
-              </div>
+              {!startOnly && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">End</Label>
+                  {isEditing ? (
+                    <div className="space-y-2">
+                      <DatePicker value={editData.endDate} onChange={(d) => d && setEditData({ ...editData, endDate: d })} />
+                      <TimePicker value={editData.endTime} onChange={(t) => setEditData({ ...editData, endTime: t })} />
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border bg-muted/30 px-3 py-2.5 space-y-0.5">
+                      <p className="text-sm font-semibold">{fmtLongDateMDT(appointment.endTime)}</p>
+                      <p className="text-xs text-muted-foreground">{fmtTimeMDT(appointment.endTime)}</p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </Section>
 
@@ -881,7 +920,7 @@ export function AppointmentDetailsModal({
               {isEditing ? (
                 <Select
                   value={editData.salespersonId || NO_SALESPERSON}
-                  onValueChange={(value) => setEditData({ ...editData, salespersonId: value === NO_SALESPERSON ? "" : value })}
+                  onValueChange={(value) => changeWhen({ salespersonId: value === NO_SALESPERSON ? "" : value })}
                 >
                   <SelectTrigger data-testid="appointment-edit-salesperson" className={FIELD_SELECT_FIT}><SelectValue /></SelectTrigger>
                   <SelectContent className="z-350">
@@ -1085,7 +1124,7 @@ export function AppointmentDetailsModal({
                   <X className="size-4" />
                   <span>Discard</span>
                 </Button>
-                <Button size="sm" onClick={handleSave} disabled={isSubmitting} className="h-11 sm:h-8 bg-primary hover:bg-primary/90 gap-1.5">
+                <Button size="sm" onClick={() => void handleSave()} disabled={isSubmitting} className="h-11 sm:h-8 bg-primary hover:bg-primary/90 gap-1.5">
                   <Save className="size-4" />
                   {isSubmitting ? "Saving…" : "Save Changes"}
                 </Button>
