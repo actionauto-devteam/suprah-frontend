@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Appointment } from "@/types/appointment"
 import { cn } from "@/lib/utils"
 import {
-  ChevronLeft, ChevronRight, Plus, CalendarDays, Clock, MapPin,
+  ChevronLeft, ChevronRight, Plus, CalendarDays, Clock, MapPin, UserRound,
 } from "lucide-react"
 import {
   format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth,
@@ -16,6 +16,8 @@ import {
 import { fmtTimeMDT, fmtMonthYearMDT, mdtDateKey, mdtMonthKey, mdtCalendarDate, todayStrMDT, MDT_TZ } from "@/lib/timezone"
 import { ENTRY_TYPE_CONFIG as ENTRY_STYLES, getEntryTypeStyle as getEntryStyle } from "@/lib/appointmentStatus"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { appointmentPerson } from "@/lib/appointment-staff-filter"
+import { lanesThatFit, placeSideBySide, type MoreBlock, type PlacedBlock } from "@/lib/calendar-lanes"
 
 export type CalendarViewMode = "month" | "week" | "day" | "agenda"
 
@@ -28,6 +30,8 @@ interface AppointmentCalendarProps {
   onCreateAppointment: (date?: Date) => void
   onSelectAppointment: (appointment: Appointment) => void
   viewMode?: CalendarViewMode
+  /** Whose appointment each one is, when the calendar shows more than one person's (2026-12-15). */
+  showPerson?: boolean
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -113,6 +117,50 @@ function EventChip({ apt, onClick }: { apt: Appointment; onClick: () => void }) 
   )
 }
 
+// ─── Event card (inside a "+N more" list) ─────────────────────────────────────
+
+function EventListCard({ apt, onClick, showPerson }: { apt: Appointment; onClick: () => void; showPerson: boolean }) {
+  const start = safeDate(apt.startTime)
+  const end = safeDate(apt.endTime)
+  const style = getEntryStyle(apt.entryType)
+  const person = showPerson ? appointmentPerson(apt) : ""
+  return (
+    <button
+      className={cn(
+        "w-full rounded-xl border p-3 text-left transition-all hover:scale-[1.01] hover:shadow-md active:scale-[0.99]",
+        style.popover
+      )}
+      onClick={(e) => { e.stopPropagation(); onClick() }}
+    >
+      <div className="flex items-start justify-between gap-2 mb-1.5">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1 text-[10px] font-bold opacity-60 mb-0.5">
+            <Clock className="size-3" />
+            {start ? fmtTimeMDT(start) : ""}
+            {end && ` – ${fmtTimeMDT(end)}`}
+          </div>
+          <span className="font-bold text-sm leading-tight [overflow-wrap:anywhere]">{apt.title}</span>
+        </div>
+        <span className="shrink-0 rounded border bg-white/20 dark:bg-black/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide">
+          {apt.entryType}
+        </span>
+      </div>
+      {person && (
+        <div className="flex items-start gap-1 text-[11px] font-medium opacity-80 mt-1">
+          <UserRound className="mt-px size-3 shrink-0" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{person}</span>
+        </div>
+      )}
+      {apt.location && (
+        <div className="flex items-start gap-1 text-[10px] opacity-60 mt-1">
+          <MapPin className="mt-px size-3 shrink-0" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{apt.location}</span>
+        </div>
+      )}
+    </button>
+  )
+}
+
 // ─── Day cell ─────────────────────────────────────────────────────────────────
 
 interface DayCellProps {
@@ -122,9 +170,10 @@ interface DayCellProps {
   onAddAppointment: (day: Date) => void
   onSelectAppointment: (apt: Appointment) => void
   todayKeyMDT: string
+  showPerson: boolean
 }
 
-function DayCell({ day, inCurrentMonth, dayAppointments, onAddAppointment, onSelectAppointment, todayKeyMDT }: DayCellProps) {
+function DayCell({ day, inCurrentMonth, dayAppointments, onAddAppointment, onSelectAppointment, todayKeyMDT, showPerson }: DayCellProps) {
   const todayFlag = format(day, "yyyy-MM-dd") === todayKeyMDT
   const visible = dayAppointments.slice(0, 3)
   const overflow = dayAppointments.length - visible.length
@@ -192,41 +241,9 @@ function DayCell({ day, inCurrentMonth, dayAppointments, onAddAppointment, onSel
 
               {/* Popover list */}
               <div className="p-2 space-y-1.5 max-h-87.5 overflow-y-auto [scrollbar-width:thin]">
-                {dayAppointments.map((apt) => {
-                  const start = safeDate(apt.startTime)
-                  const end = safeDate(apt.endTime)
-                  const style = getEntryStyle(apt.entryType)
-                  return (
-                    <button
-                      key={apt._id}
-                      className={cn(
-                        "w-full rounded-xl border p-3 text-left transition-all hover:scale-[1.01] hover:shadow-md active:scale-[0.99]",
-                        style.popover
-                      )}
-                      onClick={(e) => { e.stopPropagation(); onSelectAppointment(apt) }}
-                    >
-                      <div className="flex items-start justify-between gap-2 mb-1.5">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1 text-[10px] font-bold opacity-60 mb-0.5">
-                            <Clock className="size-3" />
-                            {start ? fmtTimeMDT(start) : ""}
-                            {end && ` – ${fmtTimeMDT(end)}`}
-                          </div>
-                          <span className="font-bold text-sm leading-tight [overflow-wrap:anywhere]">{apt.title}</span>
-                        </div>
-                        <span className="shrink-0 rounded border bg-white/20 dark:bg-black/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide">
-                          {apt.entryType}
-                        </span>
-                      </div>
-                      {apt.location && (
-                        <div className="flex items-start gap-1 text-[10px] opacity-60 mt-1">
-                          <MapPin className="mt-px size-3 shrink-0" />
-                          <span className="min-w-0 [overflow-wrap:anywhere]">{apt.location}</span>
-                        </div>
-                      )}
-                    </button>
-                  )
-                })}
+                {dayAppointments.map((apt) => (
+                  <EventListCard key={apt._id} apt={apt} onClick={() => onSelectAppointment(apt)} showPerson={showPerson} />
+                ))}
               </div>
             </PopoverContent>
           </Popover>
@@ -286,43 +303,107 @@ function HourLabelColumn() {
   )
 }
 
-function TimeGridEvent({ apt, onClick }: { apt: Appointment; onClick: () => void }) {
-  const start = safeDate(apt.startTime)
-  const end = safeDate(apt.endTime)
-  if (!start) return null
+/** Where an appointment sits on the day, in minutes since midnight; a very short one still gets a readable block. */
+function dayMinutes(apt: Appointment): { start: number; end: number } | null {
+  const startAt = safeDate(apt.startTime)
+  if (!startAt) return null
+  const endAt = safeDate(apt.endTime)
+  const start = minutesSinceMidnightMDT(startAt)
+  return { start, end: start + Math.max((endAt ? minutesSinceMidnightMDT(endAt) : start + 30) - start, 20) }
+}
 
+/** Same-time appointments share the width, side by side (2026-12-15). */
+function blockPosition(block: { start: number; end: number; lane: number; lanes: number }): React.CSSProperties {
+  return {
+    top: (block.start / 60) * HOUR_HEIGHT,
+    height: Math.max(((block.end - block.start) / 60) * HOUR_HEIGHT, 18),
+    left: `calc(${(block.lane / block.lanes) * 100}% + 2px)`,
+    width: `calc(${100 / block.lanes}% - 4px)`,
+  }
+}
+
+function TimeGridEvent({ block, onClick, showPerson }: { block: PlacedBlock<Appointment>; onClick: () => void; showPerson: boolean }) {
+  const apt = block.item
   const style = getEntryStyle(apt.entryType)
-  const startMin = minutesSinceMidnightMDT(start)
-  const endMin = end ? minutesSinceMidnightMDT(end) : startMin + 30
-  const durationMin = Math.max(endMin - startMin, 20)
-  const top = (startMin / 60) * HOUR_HEIGHT
-  const height = Math.max((durationMin / 60) * HOUR_HEIGHT, 18)
+  const time = fmtTimeMDT(apt.startTime)
+  const person = showPerson ? appointmentPerson(apt) : ""
+  const full = [time, apt.title, person].filter(Boolean).join(", ")
 
   return (
     <button
       className={cn(
-        "absolute left-0.5 right-0.5 sm:left-1 sm:right-1 overflow-hidden rounded-md border-l-2 px-1.5 py-0.5 text-left text-[10px] leading-tight transition-all hover:z-10 hover:shadow-md active:scale-[0.98]",
+        "absolute overflow-hidden rounded-md border-l-2 px-1 sm:px-1.5 py-0.5 text-left text-[10px] leading-tight transition-all hover:z-10 hover:shadow-md active:scale-[0.98]",
         style.chip
       )}
-      style={{ top, height }}
+      style={blockPosition(block)}
       onClick={(e) => { e.stopPropagation(); onClick() }}
-      title={apt.title}
+      title={full}
+      aria-label={full}
     >
-      <span className="font-bold block truncate">{fmtTimeMDT(start)}</span>
+      <span className="font-bold block truncate">{time}</span>
       <span className="truncate block">{apt.title}</span>
+      {person && <span className="truncate block opacity-80">{person}</span>}
     </button>
   )
 }
 
+/** The appointments that don't fit next to the others at this time. */
+function MoreEvents({
+  block, onSelectAppointment, showPerson,
+}: {
+  block: MoreBlock<Appointment>
+  onSelectAppointment: (apt: Appointment) => void
+  showPerson: boolean
+}) {
+  const [open, setOpen] = React.useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          className="absolute flex items-start justify-center overflow-hidden rounded-md border border-dashed border-primary/40 bg-background px-1 py-1 text-[10px] font-bold text-primary transition-colors hover:z-10 hover:bg-primary/10"
+          style={blockPosition(block)}
+          onClick={(e) => e.stopPropagation()}
+          aria-label={`${block.items.length} more appointments at this time`}
+        >
+          +{block.items.length}
+        </button>
+      </PopoverTrigger>
+      {/* A click in this list must not also count as a click on the day behind it. */}
+      <PopoverContent
+        className="w-[min(20rem,calc(100vw-2rem))] p-2 shadow-2xl border-border"
+        align="end"
+        collisionPadding={16}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="space-y-1.5 max-h-87.5 overflow-y-auto [scrollbar-width:thin]">
+          {block.items.map((apt) => (
+            <EventListCard key={apt._id} apt={apt} showPerson={showPerson} onClick={() => { setOpen(false); onSelectAppointment(apt) }} />
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 function DayTimeColumn({
-  day, appointments, onSelectAppointment, onAddAppointment,
+  day, appointments, onSelectAppointment, onAddAppointment, lanes, showPerson,
 }: {
   day: Date
   appointments: Appointment[]
   onSelectAppointment: (apt: Appointment) => void
   onAddAppointment: (day: Date) => void
+  lanes: number
+  showPerson: boolean
 }) {
-  const dayAppointments = appointments.filter((apt) => appointmentIsOnDay(apt, day))
+  const { placed, more } = placeSideBySide(
+    appointments
+      .filter((apt) => appointmentIsOnDay(apt, day))
+      .flatMap((apt) => {
+        const minutes = dayMinutes(apt)
+        return minutes ? [{ item: apt, ...minutes }] : []
+      }),
+    lanes,
+  )
   const totalHeight = HOUR_HEIGHT * HOUR_LABELS.length
 
   return (
@@ -332,20 +413,25 @@ function DayTimeColumn({
       onClick={() => onAddAppointment(day)}
     >
       <HourRows />
-      {dayAppointments.map((apt) => (
-        <TimeGridEvent key={apt._id} apt={apt} onClick={() => onSelectAppointment(apt)} />
+      {placed.map((block) => (
+        <TimeGridEvent key={block.item._id} block={block} onClick={() => onSelectAppointment(block.item)} showPerson={showPerson} />
+      ))}
+      {more.map((block) => (
+        <MoreEvents key={block.items[0]._id} block={block} onSelectAppointment={onSelectAppointment} showPerson={showPerson} />
       ))}
     </div>
   )
 }
 
 function DayView({
-  day, appointments, onSelectAppointment, onAddAppointment,
+  day, appointments, onSelectAppointment, onAddAppointment, lanes, showPerson,
 }: {
   day: Date
   appointments: Appointment[]
   onSelectAppointment: (apt: Appointment) => void
   onAddAppointment: (day: Date) => void
+  lanes: number
+  showPerson: boolean
 }) {
   const scrollRef = React.useRef<HTMLDivElement | null>(null)
   const dayAppointments = appointments.filter((apt) => appointmentIsOnDay(apt, day))
@@ -368,12 +454,14 @@ function DayView({
         <div className="w-14 sm:w-16 shrink-0 border-r bg-muted/10">
           <HourLabelColumn />
         </div>
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           <DayTimeColumn
             day={day}
             appointments={appointments}
             onSelectAppointment={onSelectAppointment}
             onAddAppointment={onAddAppointment}
+            lanes={lanes}
+            showPerson={showPerson}
           />
         </div>
       </div>
@@ -386,7 +474,7 @@ function DayView({
 }
 
 function WeekView({
-  weekStart, appointments, onSelectAppointment, onAddAppointment, todayKeyMDT, isMobile,
+  weekStart, appointments, onSelectAppointment, onAddAppointment, todayKeyMDT, isMobile, lanes, showPerson,
 }: {
   weekStart: Date
   appointments: Appointment[]
@@ -394,6 +482,8 @@ function WeekView({
   onAddAppointment: (day: Date) => void
   todayKeyMDT: string
   isMobile: boolean
+  lanes: number
+  showPerson: boolean
 }) {
   const days = React.useMemo(
     () => eachDayOfInterval({ start: weekStart, end: endOfWeek(weekStart) }),
@@ -415,6 +505,7 @@ function WeekView({
         onSelectAppointment={onSelectAppointment}
         onAddAppointment={onAddAppointment}
         todayKeyMDT={todayKeyMDT}
+        showPerson={showPerson}
       />
     )
   }
@@ -448,6 +539,8 @@ function WeekView({
                   appointments={appointments}
                   onSelectAppointment={onSelectAppointment}
                   onAddAppointment={onAddAppointment}
+                  lanes={lanes}
+                  showPerson={showPerson}
                 />
               </div>
             )
@@ -459,13 +552,14 @@ function WeekView({
 }
 
 function AgendaList({
-  days, appointments, onSelectAppointment, onAddAppointment, todayKeyMDT,
+  days, appointments, onSelectAppointment, onAddAppointment, todayKeyMDT, showPerson,
 }: {
   days: Date[]
   appointments: Appointment[]
   onSelectAppointment: (apt: Appointment) => void
   onAddAppointment: (day: Date) => void
   todayKeyMDT: string
+  showPerson: boolean
 }) {
   return (
     <div className="p-2 sm:p-4 space-y-3">
@@ -510,6 +604,7 @@ function AgendaList({
                 {dayAppointments.map((apt) => {
                   const start = safeDate(apt.startTime)
                   const style = getEntryStyle(apt.entryType)
+                  const person = showPerson ? appointmentPerson(apt) : ""
                   return (
                     <button
                       key={apt._id}
@@ -520,7 +615,10 @@ function AgendaList({
                       <span className="w-16 shrink-0 text-xs font-semibold text-muted-foreground">
                         {start ? fmtTimeMDT(start) : ""}
                       </span>
-                      <span className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere]">{apt.title}</span>
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                        <span className="block text-sm font-medium">{apt.title}</span>
+                        {person && <span className="block text-xs text-muted-foreground">{person}</span>}
+                      </span>
                     </button>
                   )
                 })}
@@ -607,6 +705,10 @@ function JumpToNearestButton({
 
 // The week grid needs about this much room; a narrower calendar shows the day list instead (2026-12-14).
 const WEEK_GRID_MIN_WIDTH = 760
+// The hour labels and the space around the grid, and the narrowest readable block (2026-12-15).
+const GRID_SIDES = 72
+const WEEK_BLOCK_MIN = 48
+const DAY_BLOCK_MIN = 72
 
 export function AppointmentCalendar({
   appointments,
@@ -615,6 +717,7 @@ export function AppointmentCalendar({
   onCreateAppointment,
   onSelectAppointment,
   viewMode = "month",
+  showPerson = false,
 }: AppointmentCalendarProps) {
   const [todayDate] = React.useState(() => new Date())
   const todayKeyMDT = todayStrMDT()
@@ -624,12 +727,17 @@ export function AppointmentCalendar({
   // even on a computer: show the day list then instead of scrolling sideways (2026-12-14).
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   const [isNarrow, setIsNarrow] = React.useState(false)
+  // How many same-time appointments fit side by side.
+  const [weekLanes, setWeekLanes] = React.useState(2)
+  const [dayLanes, setDayLanes] = React.useState(3)
   React.useEffect(() => {
     const node = rootRef.current
     if (!node || typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect.width ?? node.clientWidth
       setIsNarrow(width < WEEK_GRID_MIN_WIDTH)
+      setWeekLanes(lanesThatFit((width - GRID_SIDES) / 7, WEEK_BLOCK_MIN, 6))
+      setDayLanes(lanesThatFit(width - GRID_SIDES, DAY_BLOCK_MIN, 10))
     })
     observer.observe(node)
     return () => observer.disconnect()
@@ -773,6 +881,8 @@ export function AppointmentCalendar({
           onAddAppointment={onCreateAppointment}
           todayKeyMDT={todayKeyMDT}
           isMobile={isMobile || isNarrow}
+          lanes={weekLanes}
+          showPerson={showPerson}
         />
       )}
 
@@ -782,6 +892,8 @@ export function AppointmentCalendar({
           appointments={appointments}
           onSelectAppointment={onSelectAppointment}
           onAddAppointment={onCreateAppointment}
+          lanes={dayLanes}
+          showPerson={showPerson}
         />
       )}
 
@@ -792,6 +904,7 @@ export function AppointmentCalendar({
           onSelectAppointment={onSelectAppointment}
           onAddAppointment={onCreateAppointment}
           todayKeyMDT={todayKeyMDT}
+          showPerson={showPerson}
         />
       )}
 
@@ -821,6 +934,7 @@ export function AppointmentCalendar({
                   onAddAppointment={onCreateAppointment}
                   onSelectAppointment={onSelectAppointment}
                   todayKeyMDT={todayKeyMDT}
+                  showPerson={showPerson}
                 />
               ))}
             </div>
