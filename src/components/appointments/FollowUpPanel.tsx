@@ -33,7 +33,11 @@ const OUTCOMES: Record<Outcome, { label: string; done: string; hint: string }> =
   },
 }
 
-type FollowUpItem = { _id?: unknown }
+type FollowUpItem = {
+  _id?: unknown
+  /** False when it's someone else's and only they or a manager can mark it (2026-12-15). */
+  canChange?: unknown
+}
 
 function requestMessage(error: unknown): string | null {
   const message = (error as { response?: { data?: { message?: unknown } } } | null)?.response?.data?.message
@@ -242,7 +246,7 @@ export function FollowUpPanel<T extends FollowUpItem>({
       {loading ? (
         loadingView
       ) : failed ? (
-        <AppointmentsLoadFailed message="Couldn't load your appointments." onRetry={onRetry} retrying={retrying} />
+        <AppointmentsLoadFailed message="Couldn't load the appointments." onRetry={onRetry} retrying={retrying} />
       ) : appointments.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed bg-muted/20 px-4 py-12 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted">
@@ -261,7 +265,13 @@ export function FollowUpPanel<T extends FollowUpItem>({
           return (
             <div key={id} className="space-y-2">
               {renderCard(appointment)}
-              {id && <OutcomeActions appointmentId={id} onMarked={onMarked} />}
+              {id && (appointment.canChange === false ? (
+                <p className="rounded-xl border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground">
+                  View only. The person who booked it, the person it&apos;s assigned to, or a manager can mark how it went.
+                </p>
+              ) : (
+                <OutcomeActions appointmentId={id} onMarked={onMarked} />
+              ))}
             </div>
           )
         })
