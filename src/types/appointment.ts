@@ -107,6 +107,8 @@ export interface Appointment {
   customerBooking?: CustomerBooking;
 
   salesperson?: { userId: string; crmUserId?: string | null; name: string } | null;
+  /** On the Appointments page's lists: whether the signed-in staff member may edit or mark it. */
+  canChange?: boolean;
   changeHistory?: AppointmentHistoryEntry[];
 
   createdAt: string;

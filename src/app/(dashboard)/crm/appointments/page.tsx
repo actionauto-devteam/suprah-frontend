@@ -19,6 +19,7 @@ import {
   ChevronRight,
   History,
   ClipboardCheck,
+  UserRound,
 } from "lucide-react";
 import { AppointmentCalendar, CalendarViewMode } from "@/components/AppointmentCalendar";
 import { BookedTab } from "@/components/BookedTab";
@@ -49,7 +50,20 @@ import { fmtWeekdayDateMDT, fmtTimeMDT, MDT_TZ, mdtCalendarDate, mdtDayRangeUtc,
 import { getAppointmentStatusStyle as getStatusStyle } from "@/lib/appointmentStatus";
 import { AppointmentStatusPills, AppointmentStatusPillTab } from "@/components/appointments/atomic/AppointmentStatusPills";
 import { AppointmentsLoadFailed, FollowUpPanel } from "@/components/appointments/FollowUpPanel";
-import { calendarGridDays, followUpAppointments, mergeAppointments, readAppointmentList } from "@/lib/appointment-follow-up";
+import { AppointmentStaffFilter } from "@/components/appointments/AppointmentStaffFilter";
+import { FOLLOW_UP_DAYS, calendarGridDays, followUpAppointments, mergeAppointments, readAppointmentList } from "@/lib/appointment-follow-up";
+import type { Appointment } from "@/types/appointment";
+import {
+  ALL_STAFF,
+  MY_APPOINTMENTS,
+  STAFF_FILTER_STORAGE_KEY,
+  appointmentPerson,
+  checkedStaffChoice,
+  readAllParts,
+  readAppointmentStaff,
+  staffChoiceLabel,
+  staffParams,
+} from "@/lib/appointment-staff-filter";
 
 
 const CALENDAR_VIEW_MODE_STORAGE_KEY = "crm-appointments-calendar-view-mode";
@@ -133,12 +147,16 @@ function StatCard({
 function UpcomingAppointmentCard({
   appointment,
   onClick,
+  showPerson = false,
 }: {
   appointment: any;
   onClick: () => void;
+  /** Whose appointment it is, when the list has more than one person's (2026-12-15). */
+  showPerson?: boolean;
 }) {
   const start = new Date(appointment.startTime);
   const style = getStatusStyle(appointment.status);
+  const person = showPerson ? appointmentPerson(appointment) : "";
 
   return (
     <div
@@ -189,6 +207,13 @@ function UpcomingAppointmentCard({
             <Clock className="h-3 w-3" />
             {start.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric', timeZone: MDT_TZ })}
           </span>
+          {person && (
+            <span className="flex min-w-0 items-start gap-1 font-medium text-foreground/80" data-testid="appointment-person">
+              <UserRound className="mt-0.5 h-3 w-3 shrink-0" />
+              <span className="sr-only">With </span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{person}</span>
+            </span>
+          )}
           {appointment.location && (
             <span className="flex min-w-0 items-start gap-1">
               <MapPin className="mt-0.5 h-3 w-3 shrink-0" />
@@ -378,7 +403,7 @@ function AppointmentSkeleton() {
 }
 
 
-function UpcomingEmpty({ onCreateAppointment }: { onCreateAppointment: () => void }) {
+function UpcomingEmpty({ onCreateAppointment, whose }: { onCreateAppointment: () => void; whose: string | null }) {
   return (
     <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-dashed bg-muted/20 py-16 text-center">
       <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10">
@@ -386,8 +411,10 @@ function UpcomingEmpty({ onCreateAppointment }: { onCreateAppointment: () => voi
       </div>
       <div className="space-y-1">
         <p className="text-base font-semibold">No upcoming appointments</p>
-        <p className="text-sm text-muted-foreground max-w-xs">
-          Schedule your first appointment to keep track of your customer meetings.
+        <p className="text-sm text-muted-foreground max-w-xs [overflow-wrap:anywhere]">
+          {whose
+            ? `${whose} has no customer appointments coming up.`
+            : "Schedule your first appointment to keep track of your customer meetings."}
         </p>
       </div>
       <Button onClick={onCreateAppointment} size="sm" className="mt-1">
@@ -436,6 +463,7 @@ function HistoryPanel({
   onFilterChange,
   counts,
   onAppointmentClick,
+  showPerson,
 }: {
   appointments: any[];
   loading: boolean;
@@ -443,6 +471,7 @@ function HistoryPanel({
   onFilterChange: (filter: HistoryFilter) => void;
   counts: { all: number; cancelled: number; completed: number; noShow: number };
   onAppointmentClick: (appointment: any) => void;
+  showPerson: boolean;
 }) {
   const filters: AppointmentStatusPillTab[] = [
     { key: "all", label: "All", count: counts.all },
@@ -485,6 +514,7 @@ function HistoryPanel({
             key={apt._id}
             appointment={apt}
             onClick={() => onAppointmentClick(apt)}
+            showPerson={showPerson}
           />
         ))
       )}
@@ -518,6 +548,17 @@ function AppointmentsPageInner() {
   React.useEffect(() => {
     window.localStorage.setItem(CALENDAR_VIEW_MODE_STORAGE_KEY, calendarViewMode);
   }, [calendarViewMode]);
+
+  // Whose appointments the page shows (2026-12-15); this device remembers the last choice.
+  const [staffChoice, setStaffChoice] = React.useState(() => {
+    if (typeof window === "undefined") return MY_APPOINTMENTS;
+    return window.localStorage.getItem(STAFF_FILTER_STORAGE_KEY) || MY_APPOINTMENTS;
+  });
+  const chooseStaff = React.useCallback((choice: string) => {
+    setStaffChoice(choice);
+    setUpcomingShown(UPCOMING_PAGE);
+    window.localStorage.setItem(STAFF_FILTER_STORAGE_KEY, choice);
+  }, []);
 
   const handleLeadNavigate = React.useCallback(
     (params: LeadNavParams) => {
@@ -555,6 +596,38 @@ function AppointmentsPageInner() {
 
   // ── Data queries ──────────────────────────────────────────────────────────
 
+  const {
+    data: staff = [],
+    isSuccess: isStaffLoaded,
+    isError: isStaffError,
+    refetch: refetchStaff,
+  } = useQuery({
+    queryKey: ["appointment-staff"],
+    queryFn: async () => {
+      const headers = await getAuthHeaders();
+      const response = await apiClient.get("/api/crm/calendar/appointment-staff", headers);
+      return readAppointmentStaff(response.data);
+    },
+    staleTime: 5 * 60_000,
+  });
+  // Someone who left the team can't stay chosen.
+  const checkedChoice = isStaffLoaded ? checkedStaffChoice(staffChoice, staff) : staffChoice;
+  React.useEffect(() => {
+    if (checkedChoice !== staffChoice) chooseStaff(checkedChoice);
+  }, [checkedChoice, staffChoice, chooseStaff]);
+  const isMine = checkedChoice === MY_APPOINTMENTS;
+
+  // A whole team's list can be longer than one answer from the server, so it's read in parts.
+  const loadAppointments = (params: Record<string, unknown>, enough?: (items: Appointment[]) => boolean) =>
+    readAllParts<Appointment>(async (part) => {
+      const headers = await getAuthHeaders();
+      const response = await apiClient.get("/api/crm/calendar/appointments", {
+        ...headers,
+        params: { ...params, ...staffParams(checkedChoice), ...part },
+      });
+      return readAppointmentList<Appointment>(response.data);
+    }, enough);
+
   // Upcoming = from the start of today, oldest first; past = before today,
   // newest first (2026-12-12). One list of the oldest 500 used to hide the
   // newest appointments once someone had more than 500.
@@ -568,15 +641,8 @@ function AppointmentsPageInner() {
     isFetching: isUpcomingFetching,
     refetch: refetchUpcoming,
   } = useQuery({
-    queryKey: ["appointments", "global"],
-    queryFn: async () => {
-      const headers = await getAuthHeaders();
-      const response = await apiClient.get("/api/crm/calendar/appointments", {
-        ...headers,
-        params: { startDate: mdtDayRangeUtc(todayStrMDT()).start, limit: 500 },
-      });
-      return readAppointmentList(response.data);
-    },
+    queryKey: ["appointments", "global", checkedChoice],
+    queryFn: () => loadAppointments({ startDate: mdtDayRangeUtc(todayStrMDT()).start }),
     staleTime: 30_000,
     refetchOnMount: "always",
   });
@@ -588,15 +654,15 @@ function AppointmentsPageInner() {
     isFetching: isPastFetching,
     refetch: refetchPast,
   } = useQuery({
-    queryKey: ["appointments", "past"],
-    queryFn: async () => {
-      const headers = await getAuthHeaders();
+    queryKey: ["appointments", "past", checkedChoice],
+    queryFn: () => {
       const todayStart = Date.parse(mdtDayRangeUtc(todayStrMDT()).start);
-      const response = await apiClient.get("/api/crm/calendar/appointments", {
-        ...headers,
-        params: { endDate: new Date(todayStart - 1).toISOString(), sort: "desc", limit: 500 },
-      });
-      return readAppointmentList(response.data);
+      // The latest ones, and always at least the days Follow up needs.
+      const oldestNeeded = todayStart - (FOLLOW_UP_DAYS + 1) * 24 * 60 * 60 * 1000;
+      return loadAppointments(
+        { endDate: new Date(todayStart - 1).toISOString(), sort: "desc" },
+        (items) => Date.parse(String(items[items.length - 1]?.startTime)) < oldestNeeded
+      );
     },
     staleTime: 30_000,
     refetchOnMount: "always",
@@ -636,21 +702,9 @@ function AppointmentsPageInner() {
     isFetching: isCalendarFetching,
     refetch: refetchCalendar,
   } = useQuery({
-    queryKey: ["appointments", "calendar", calendarRange.first, calendarRange.last],
-    queryFn: async () => {
-      const headers = await getAuthHeaders();
-      const response = await apiClient.get("/api/crm/calendar/appointments", {
-        ...headers,
-        params: {
-          startDate: calendarRange.startDate,
-          endDate: calendarRange.endDate,
-          limit: 500,
-        },
-      });
-      const data = response.data?.data || response.data;
-      if (Array.isArray(data)) return data;
-      return data?.appointments || [];
-    },
+    queryKey: ["appointments", "calendar", calendarRange.first, calendarRange.last, checkedChoice],
+    queryFn: async () =>
+      (await loadAppointments({ startDate: calendarRange.startDate, endDate: calendarRange.endDate })).items,
     staleTime: 60_000,
     refetchOnMount: "always",
   });
@@ -675,26 +729,15 @@ function AppointmentsPageInner() {
   const {
     data: customerBookingHistoryAppointments = [],
     isLoading: isCustomerBookingHistoryLoading,
+    isError: isCustomerBookingHistoryError,
+    isFetching: isCustomerBookingHistoryFetching,
+    refetch: refetchCustomerBookingHistory,
   } = useQuery({
-    // History needs the organization-wide customer-booking records as well as
-    // the user-scoped appointments query. Use a separate cache key so the
-    // existing customer-bookings-count query keeps its numeric data contract.
-    queryKey: ["customer-bookings-history-source"],
-    queryFn: async () => {
-      try {
-        const headers = await getAuthHeaders();
-        const response = await apiClient.get(
-          "/api/appointments/customer-bookings/list",
-          headers
-        );
-        const data = response.data?.data || response.data;
-        if (Array.isArray(data?.appointments)) return data.appointments;
-        if (Array.isArray(data)) return data;
-        return [];
-      } catch {
-        return [];
-      }
-    },
+    // The lists above leave out cancelled appointments, so History reads the
+    // finished and cancelled customer appointments itself, for the same people
+    // as the rest of the page (2026-12-15).
+    queryKey: ["customer-bookings-history-source", checkedChoice],
+    queryFn: async () => (await loadAppointments({ history: "true" })).items,
     staleTime: 30_000,
   });
 
@@ -769,10 +812,8 @@ function AppointmentsPageInner() {
     const terminalStatuses = new Set(["cancelled", "completed", "no-show"]);
     const byId = new Map<string, any>();
 
-    // Customer bookings are organization-wide and are not guaranteed to be
-    // returned by the user-scoped appointment lists. Add them first,
-    // then let those lists replace duplicates because they normally have
-    // the richer populated participant data used by the details modal.
+    // Cancelled customer appointments only come with this list. Add it first,
+    // then let the other lists replace duplicates.
     for (const apt of customerBookingHistoryAppointments) {
       const status = String(apt?.status || "").toLowerCase();
       const id = String(apt?._id || "");
@@ -975,13 +1016,14 @@ function AppointmentsPageInner() {
         }}
         loadingView={<AppointmentSkeleton />}
         renderCard={(apt) => (
-          <UpcomingAppointmentCard appointment={apt} onClick={() => handleAppointmentClick(apt)} />
+          <UpcomingAppointmentCard appointment={apt} onClick={() => handleAppointmentClick(apt)} showPerson={!isMine} />
         )}
         onMarked={handleOutcomeMarked}
       />
     ),
-    [followUpList, isGlobalLoading, isPastLoading, isPastError, isUpcomingError, isPastFetching, isUpcomingFetching, refetchGlobal, handleAppointmentClick, handleOutcomeMarked]
+    [followUpList, isGlobalLoading, isPastLoading, isPastError, isUpcomingError, isPastFetching, isUpcomingFetching, refetchGlobal, handleAppointmentClick, handleOutcomeMarked, isMine]
   );
+  const whoseAppointments = isMine ? null : checkedChoice === ALL_STAFF ? "Your team" : staffChoiceLabel(checkedChoice, staff);
 
   // Shared by the normal and full-screen views (2026-12-14).
   const renderUpcomingList = React.useCallback(
@@ -999,12 +1041,12 @@ function AppointmentsPageInner() {
           <AppointmentSkeleton />
         ) : isUpcomingError ? (
           <AppointmentsLoadFailed
-            message="Couldn't load your upcoming appointments."
+            message="Couldn't load the upcoming appointments."
             onRetry={() => void refetchUpcoming()}
             retrying={isUpcomingFetching}
           />
         ) : filteredUpcomingAppointments.length === 0 ? (
-          <UpcomingEmpty onCreateAppointment={handleCreateAppointment} />
+          <UpcomingEmpty onCreateAppointment={handleCreateAppointment} whose={whoseAppointments} />
         ) : (
           <>
             {visibleUpcoming.map((apt: any) => (
@@ -1012,6 +1054,7 @@ function AppointmentsPageInner() {
                 key={apt._id}
                 appointment={apt}
                 onClick={() => handleAppointmentClick(apt)}
+                showPerson={!isMine}
               />
             ))}
             {filteredUpcomingAppointments.length > visibleUpcoming.length && (
@@ -1039,6 +1082,8 @@ function AppointmentsPageInner() {
       visibleUpcoming,
       handleCreateAppointment,
       handleAppointmentClick,
+      isMine,
+      whoseAppointments,
     ]
   );
 
@@ -1060,6 +1105,7 @@ function AppointmentsPageInner() {
           onCreateAppointment={handleDateClick}
           onSelectAppointment={handleAppointmentClick}
           viewMode={calendarViewMode}
+          showPerson={!isMine}
         />
       ),
     [
@@ -1072,21 +1118,25 @@ function AppointmentsPageInner() {
       handleDateClick,
       handleAppointmentClick,
       calendarViewMode,
+      isMine,
     ]
   );
 
-  // History is built from both lists; say so when one of them couldn't load.
+  // History is built from these lists; say so when one of them couldn't load.
   const historyLoadNote = React.useMemo(
     () =>
-      (isPastError || isUpcomingError) && !isPastLoading && !isGlobalLoading ? (
+      (isPastError || isUpcomingError || isCustomerBookingHistoryError) && !isPastLoading && !isGlobalLoading ? (
         <AppointmentsLoadFailed
           compact
           message="Some appointments couldn't load, so History may be missing some."
-          onRetry={() => void refetchGlobal()}
-          retrying={isPastFetching || isUpcomingFetching}
+          onRetry={() => {
+            void refetchGlobal();
+            void refetchCustomerBookingHistory();
+          }}
+          retrying={isPastFetching || isUpcomingFetching || isCustomerBookingHistoryFetching}
         />
       ) : null,
-    [isPastError, isUpcomingError, isPastLoading, isGlobalLoading, refetchGlobal, isPastFetching, isUpcomingFetching]
+    [isPastError, isUpcomingError, isCustomerBookingHistoryError, isPastLoading, isGlobalLoading, refetchGlobal, refetchCustomerBookingHistory, isPastFetching, isUpcomingFetching, isCustomerBookingHistoryFetching]
   );
 
   // ── renderTabContent (fullscreen multi-pane mode) ─────────────────────────
@@ -1125,6 +1175,7 @@ function AppointmentsPageInner() {
                 onFilterChange={setHistoryFilter}
                 counts={historyCounts}
                 onAppointmentClick={handleAppointmentClick}
+                showPerson={!isMine}
               />
             </div>
           );
@@ -1165,7 +1216,20 @@ function AppointmentsPageInner() {
       isGlobalLoading,
       handleAppointmentClick,
       handleLeadNavigate,
+      isMine,
     ]
+  );
+
+  const staffFilter = (className?: string) => (
+    <AppointmentStaffFilter
+      value={checkedChoice}
+      onChange={chooseStaff}
+      staff={staff}
+      loading={!isStaffLoaded && !isStaffError}
+      failed={isStaffError}
+      onRetry={() => void refetchStaff()}
+      className={className}
+    />
   );
 
   // ── Normal mode header ────────────────────────────────────────────────────
@@ -1261,6 +1325,8 @@ function AppointmentsPageInner() {
         >
           {isFullscreen ? fullscreenHeader : normalHeader}
 
+          {isFullscreen && staffFilter("shrink-0 border-b border-border/50 bg-card px-3 py-2 sm:px-5")}
+
           {isFullscreen ? (
             <div className="flex-1 overflow-hidden">
               <MultiPaneContainer
@@ -1277,6 +1343,8 @@ function AppointmentsPageInner() {
               </div>
 
               <BookedTodayCard />
+
+              {staffFilter()}
 
               {/* Stats grid */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -1385,6 +1453,7 @@ function AppointmentsPageInner() {
                       onFilterChange={setHistoryFilter}
                       counts={historyCounts}
                       onAppointmentClick={handleAppointmentClick}
+                      showPerson={!isMine}
                     />
                   </div>
                 )}
