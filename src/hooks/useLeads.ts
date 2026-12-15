@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/providers/AuthProvider";
-import { useRef, useCallback, useEffect, useMemo, useState } from "react";
+import { useRef, useCallback, useEffect } from "react";
 import type { LeadStatus } from "@/lib/leadStatus";
 import type { Lead as LinkedLead } from "@/types/lead";
 import type { CustomerArea } from "@/lib/customerArea";
@@ -135,7 +135,6 @@ interface UseLeadsOptions {
   dateFrom?: string | null
   dateTo?: string | null
   liveRefreshMs?: number
-  scrollMore?: boolean
 }
 
 const delay = (ms: number) => new Promise((res) => setTimeout(res, ms));
@@ -164,7 +163,6 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
   dateFrom = null,
   dateTo = null,
   liveRefreshMs = 0,
-  scrollMore = false,
   } = options
   const { getToken } = useAuth();
   const queryClient = useQueryClient();
@@ -318,105 +316,6 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
 
     retryDelay: 2000,
   });
-
-  const moreKeyText = JSON.stringify([
-    limit,
-    search,
-    status,
-    statusGroup,
-    sortBy,
-    assignedTo,
-    handledBy,
-    location,
-    source,
-    leadType,
-    dateFrom,
-    dateTo,
-    customerArea,
-    stockLetter,
-    needsReply,
-  ]);
-  const moreKey = useMemo(() => ["leads", "more", moreKeyText], [moreKeyText]);
-  const currentMoreKeyRef = useRef(moreKeyText);
-  useEffect(() => {
-    currentMoreKeyRef.current = moreKeyText;
-  }, [moreKeyText]);
-
-  const { data: moreData } = useQuery<PaginatedLeads>({
-    queryKey: moreKey,
-    queryFn: async () => queryClient.getQueryData<PaginatedLeads>(moreKey) ?? { leads: [], total: 0, page: 1, pages: 1 },
-    enabled: false,
-    gcTime: 0,
-  });
-
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [failedMoreKey, setFailedMoreKey] = useState<string | null>(null);
-  const loadingMoreRef = useRef(false);
-  const fetchPageRef = useRef(fetchLeadsPage);
-  useEffect(() => {
-    fetchPageRef.current = fetchLeadsPage;
-  });
-
-  const loadedPages = scrollMore ? moreData?.page ?? 1 : 1;
-  const totalPages = data?.pages || 1;
-  const hasMore = scrollMore && Boolean(data) && !isPlaceholderData && loadedPages < totalPages;
-  const loadMoreFailed = failedMoreKey === moreKeyText;
-
-  const loadMore = useCallback(async () => {
-    if (!scrollMore || loadingMoreRef.current || !data || isPlaceholderData) return;
-    const keyText = moreKeyText;
-    const nextPage = (queryClient.getQueryData<PaginatedLeads>(moreKey)?.page ?? 1) + 1;
-    if (nextPage > (data.pages || 1)) return;
-    loadingMoreRef.current = true;
-    setIsLoadingMore(true);
-    setFailedMoreKey(null);
-    try {
-      const result = await fetchPageRef.current(nextPage);
-      if (currentMoreKeyRef.current !== keyText) return;
-      queryClient.setQueryData<PaginatedLeads>(moreKey, (previous) => ({
-        leads: [...(previous?.leads ?? []), ...(result.leads ?? [])],
-        total: result.total,
-        page: nextPage,
-        pages: result.pages,
-      }));
-    } catch {
-      setFailedMoreKey(keyText);
-    } finally {
-      loadingMoreRef.current = false;
-      setIsLoadingMore(false);
-    }
-  }, [scrollMore, data, isPlaceholderData, moreKey, moreKeyText, queryClient]);
-
-  const firstLeads = data?.leads;
-  const previousFirstRef = useRef<{ key: string; leads: Lead[] }>({ key: moreKeyText, leads: [] });
-  useEffect(() => {
-    const previous = previousFirstRef.current;
-    if (isPlaceholderData) {
-      previousFirstRef.current = { key: moreKeyText, leads: [] };
-      return;
-    }
-    const current = firstLeads || [];
-    previousFirstRef.current = { key: moreKeyText, leads: current };
-    if (!scrollMore || previous.key !== moreKeyText || !previous.leads.length) return;
-    const extra = queryClient.getQueryData<PaginatedLeads>(moreKey);
-    if (!extra || (extra.page ?? 1) < 2) return;
-    const kept = new Set([...current.map((lead) => lead._id), ...extra.leads.map((lead) => lead._id)]);
-    const dropped = previous.leads.filter((lead) => !kept.has(lead._id));
-    if (!dropped.length) return;
-    queryClient.setQueryData<PaginatedLeads>(moreKey, (old) => (old ? { ...old, leads: [...dropped, ...old.leads] } : old));
-  }, [firstLeads, isPlaceholderData, moreKey, moreKeyText, queryClient, scrollMore]);
-  const moreLeads = scrollMore ? moreData?.leads : undefined;
-  const listedLeads = useMemo(() => {
-    const first = firstLeads || [];
-    if (!moreLeads?.length) return first;
-    const seen = new Set(first.map((lead) => lead._id));
-    const extra = moreLeads.filter((lead) => {
-      if (seen.has(lead._id)) return false;
-      seen.add(lead._id);
-      return true;
-    });
-    return extra.length ? [...first, ...extra] : first;
-  }, [firstLeads, moreLeads]);
 
   // ── Shared invalidation helper — guards against concurrent calls ──────────
   const invalidateAndRefetch = useCallback(
@@ -614,12 +513,8 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
   ]);
 
   return {
-    leads: listedLeads,
+    leads: data?.leads || [],
     total: data?.total || 0,
-    loadMore,
-    hasMore,
-    isLoadingMore,
-    loadMoreFailed,
     page: data?.page || 1,
     pages: data?.pages || 1,
     isLoading,

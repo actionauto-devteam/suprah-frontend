@@ -355,7 +355,7 @@ export const ReplySection = React.memo(
       updateAiDraft(draftKey, { pending: undefined, drafted: true });
     };
 
-    const resizeTextarea = React.useCallback(() => {
+    const resizeTextarea = React.useCallback((keepBottom = true) => {
       const textarea = textareaRef.current;
       if (!textarea) return;
 
@@ -378,6 +378,7 @@ export const ReplySection = React.memo(
       textarea.style.overflowY =
         textarea.scrollHeight > maxHeight ? "auto" : "hidden";
 
+      if (!keepBottom) return;
       window.dispatchEvent(
         new CustomEvent("crm-leads:keep-conversation-bottom"),
       );
@@ -389,10 +390,13 @@ export const ReplySection = React.memo(
 
     React.useEffect(() => {
       const handleResize = () => resizeTextarea();
+      const handleTextSize = () => resizeTextarea(false);
       window.addEventListener("resize", handleResize);
+      window.addEventListener("crm-leads:text-size", handleTextSize);
 
       return () => {
         window.removeEventListener("resize", handleResize);
+        window.removeEventListener("crm-leads:text-size", handleTextSize);
       };
     }, [resizeTextarea]);
 
@@ -403,7 +407,7 @@ export const ReplySection = React.memo(
       const observer = new ResizeObserver(() => {
         if (textarea.clientWidth === lastWidth) return;
         lastWidth = textarea.clientWidth;
-        window.requestAnimationFrame(resizeTextarea);
+        window.requestAnimationFrame(() => resizeTextarea());
       });
       observer.observe(textarea);
       return () => observer.disconnect();
@@ -879,7 +883,7 @@ export const ReplySection = React.memo(
                 disabled={replyBlocked}
                 onChange={(event) => emailSubject.onChange(event.target.value)}
                 placeholder="Email subject"
-                className="min-w-0 flex-1 bg-transparent py-1 text-[13px] text-slate-800 outline-none placeholder:text-slate-400 read-only:text-slate-500 disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100 dark:read-only:text-slate-400"
+                className="min-w-0 flex-1 bg-transparent py-1 !lead-text-13 text-slate-800 outline-none placeholder:text-slate-400 read-only:text-slate-500 disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100 dark:read-only:text-slate-400"
               />
               {emailSubject.locked && (
                 <p className="w-full text-[11px] leading-snug text-slate-500 dark:text-slate-400">
@@ -944,7 +948,7 @@ export const ReplySection = React.memo(
                 setReplyMessage(event.target.value);
                 slash.sync(event.target.value, event.target.selectionStart ?? event.target.value.length);
                 if (!event.target.value.trim() && draftKey && draftSlot.drafted) updateAiDraft(draftKey, { drafted: false });
-                window.requestAnimationFrame(resizeTextarea);
+                window.requestAnimationFrame(() => resizeTextarea());
               }}
               onSelect={(event) => slash.sync(event.currentTarget.value, event.currentTarget.selectionStart ?? 0)}
               onBlur={slash.closeSoon}
@@ -959,7 +963,7 @@ export const ReplySection = React.memo(
                   void handleSendReply();
                 }
               }}
-              className="suprah-composer-field suprah-composer-message suprah-reply-textarea block w-full resize-none bg-transparent px-3 pb-2 pt-3 text-[14px] leading-snug text-slate-800 outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100 dark:placeholder:text-slate-500 sm:px-4"
+              className="suprah-composer-field suprah-composer-message suprah-reply-textarea block w-full resize-none bg-transparent px-3 pb-2 pt-3 !lead-text-14 leading-snug text-slate-800 outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100 dark:placeholder:text-slate-500 sm:px-4"
               style={{
                 minHeight: 56,
                 maxHeight: "24vh",
