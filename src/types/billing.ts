@@ -74,6 +74,8 @@ export interface Payment {
   payLinkSentAt?: string;
   /** When that link stops working (30 days after it was sent). */
   payLinkExpiresAt?: string;
+  /** Where the customer asked for their receipt on the pay page, after paying (2026-12-16). */
+  receiptEmail?: string;
 
   /** Total refunded so far. A partly refunded payment stays "succeeded". */
   refundedAmount?: number;

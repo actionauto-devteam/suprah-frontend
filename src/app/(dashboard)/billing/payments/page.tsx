@@ -358,6 +358,8 @@ function DetailDrawer({
     { label: "Customer", val: payment.customerName },
     { label: "Email", val: payment.customerEmail },
     ...(payment.customerPhone ? [{ label: "Phone", val: payment.customerPhone }] : []),
+    // Typed by the customer on the pay page after paying (2026-12-16).
+    ...(payment.receiptEmail ? [{ label: "Receipt email", val: `${payment.receiptEmail} (added by the customer after paying)` }] : []),
   ];
 
   const transactionRows: Array<{ label: string; val: React.ReactNode }> = [
