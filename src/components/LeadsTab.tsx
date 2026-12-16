@@ -41,7 +41,6 @@ import { toast } from "sonner"
 import { useSuprahPaySettings } from "@/hooks/useSuprahPay"
 import { formatCurrency } from "@/lib/suprahpay-money"
 import { PAYMENT_PURPOSES } from "@/lib/payment-purpose"
-import { playMessageSound } from "@/lib/notification-sound"
 import { useAiOperatingModes } from "@/hooks/useAiOperatingModes"
 import { useAiAgentIdentity } from "@/hooks/useAiAgentIdentity"
 import { useTeamMembers } from "@/hooks/useTeamPulse"
@@ -87,11 +86,14 @@ import {
   LEAD_STATUS_CATEGORY_LABEL,
   LEAD_STATUS_CATEGORY_ORDER,
   LEAD_STATUS_CATEGORIES,
+  MY_LEADS_CLOSED_STATUSES,
   NOT_A_LEAD_REASONS,
   NOT_A_LEAD_STATUS,
   REASON_REQUIRED_STATUSES,
   getLeadStatusStyle,
   isContactRestrictedStatus,
+  isTestLeadReason,
+  notALeadReason,
   type LeadStatusCategory,
   type MyLeadsBucket,
 } from "@/lib/leadStatus";
@@ -527,6 +529,11 @@ export function LeadsTab({
   const othersView = inboxView === "others";
   const [myLeadsBucket, setMyLeadsBucket] = React.useState<MyLeadsBucket>("open");
   const waitingBucketRef = React.useRef(false);
+  const linkedSearchBucketRef = React.useRef(false);
+  const myLeadsBucketRef = React.useRef(myLeadsBucket);
+  React.useEffect(() => {
+    myLeadsBucketRef.current = myLeadsBucket;
+  }, [myLeadsBucket]);
   const myLeadsView = inboxView === "leads" && assignmentFilter === "mine";
   const statusCategory = myLeadsView ? null : activeStatusCategory;
   const [highlight, setHighlight] = React.useState<{ leadId: string; noteId: string; seq: number } | null>(null);
@@ -564,7 +571,7 @@ export function LeadsTab({
     status: othersView ? NOT_A_LEAD_STATUS : statusFilter,
     statusGroup: othersView || statusFilter
       ? null
-      : statusCategory ?? (myLeadsView && myLeadsBucket !== "all" ? myLeadsBucket : null),
+      : statusCategory ?? (myLeadsBucket !== "all" ? myLeadsBucket : null),
     sortBy: othersView ? DEFAULT_LEAD_SORT : sortBy,
     assignedTo: othersView ? null : assignmentFilter === "mine" ? currentUserId : assigneeFilterId,
     handledBy: othersView ? null : handledByFilterId,
@@ -659,11 +666,11 @@ export function LeadsTab({
   const newLeadsCount = Number(leadStatusCounts?.New) || 0;
 
   const inboxTabTotals = React.useMemo(() => {
-    let all = 0;
+    let open = 0;
     for (const [status, count] of Object.entries(leadStatusCounts || {})) {
-      if (status !== NOT_A_LEAD_STATUS) all += Number(count) || 0;
+      if (status !== NOT_A_LEAD_STATUS && !MY_LEADS_CLOSED_STATUSES.includes(status)) open += Number(count) || 0;
     }
-    return { all, others: Number(leadStatusCounts?.[NOT_A_LEAD_STATUS]) || 0 };
+    return { open, others: Number(leadStatusCounts?.[NOT_A_LEAD_STATUS]) || 0 };
   }, [leadStatusCounts]);
 
   const categoryTabCounts = React.useMemo(() => {
@@ -738,6 +745,8 @@ export function LeadsTab({
         stayOnLeadIdRef.current = leadId;
       }
     } else if (leadSearch) {
+      if (myLeadsBucketRef.current !== "all") linkedSearchBucketRef.current = true;
+      setMyLeadsBucket("all");
       setSearchQuery(decodeURIComponent(leadSearch));
       setAutoSelectOnSingleResult(true);
     } else if (urlLeadId) {
@@ -760,6 +769,8 @@ export function LeadsTab({
     if (pendingNav.leadId) {
       setPendingLeadId(pendingNav.leadId);
     } else if (pendingNav.leadSearch) {
+      if (myLeadsBucketRef.current !== "all") linkedSearchBucketRef.current = true;
+      setMyLeadsBucket("all");
       setSearchQuery(pendingNav.leadSearch);
       setAutoSelectOnSingleResult(true);
     }
@@ -946,6 +957,8 @@ export function LeadsTab({
         setStatusFilter((current) => (current === "Inbound Calls" ? null : current));
         if (linkedNote || linkedId !== selectedLeadIdRef.current) setPendingLeadId(linkedId);
       } else if (linkedSearch) {
+        if (myLeadsBucketRef.current !== "all") linkedSearchBucketRef.current = true;
+        setMyLeadsBucket("all");
         setSearchQuery(linkedSearch);
         setAutoSelectOnSingleResult(true);
       }
@@ -1595,26 +1608,8 @@ export function LeadsTab({
       listen("disconnect", () => setLiveUpdates(false));
       listen("connect_error", () => setLiveUpdates(false));
 
-      const announceNewLead = (newLead: { _id?: string; firstName?: string; lastName?: string; phone?: string; email?: string; source?: string }) => {
-        const digits = String(newLead?.phone || "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
-        const phone = digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : newLead?.phone;
-        const name = [newLead?.firstName, newLead?.lastName]
-          .filter((part) => part && !/^unknown$/i.test(part.trim()))
-          .join(" ").trim()
-          || phone || newLead?.email || "a new customer";
-        playMessageSound();
-        toast.success(`New lead: ${name}`, {
-          id: `lead-new-${newLead?._id || name}`,
-          description: newLead?.source ? `From ${newLead.source}` : undefined,
-          action: newLead?._id
-            ? { label: "Open", onClick: () => setPendingLeadId(String(newLead._id)) }
-            : undefined,
-        });
-      };
-
       listen("lead:new", (newLead: any) => {
         refreshLeadCounts();
-        announceNewLead(newLead);
         if (currentPageRef.current === 1) {
           refetch();
           setHighlightedLeadIds((prev) => new Set(prev).add(newLead._id));
@@ -2281,9 +2276,16 @@ export function LeadsTab({
       return;
     }
     threadFetchSeqRef.current.set(leadToUpdate._id, (threadFetchSeqRef.current.get(leadToUpdate._id) || 0) + 1);
-    _setSelectedLead((p) =>
-      p && p._id === leadToUpdate._id ? { ...p, status: status as any } : p,
-    );
+    _setSelectedLead((p) => {
+      if (!p || p._id !== leadToUpdate._id) return p;
+      if (p.status === status) return p;
+      const savedReason = reason?.trim() || (status === NOT_A_LEAD_STATUS ? "Not a lead" : undefined);
+      const statusHistory = [
+        ...(Array.isArray(p.statusHistory) ? p.statusHistory : []),
+        { from: String(p.status || ""), to: status, changedAt: new Date().toISOString(), reason: savedReason },
+      ];
+      return { ...p, status: status as Lead["status"], statusHistory };
+    });
     if (leadToUpdate._id === selectedLead?._id) {
       if (status === "Closed") setIsClosed(true);
       else setIsClosed(false);
@@ -3212,6 +3214,7 @@ export function LeadsTab({
     setAssigneeFilterId(null);
     setMyLeadsBucket("all");
     waitingBucketRef.current = true;
+    linkedSearchBucketRef.current = false;
     handleNeedsReplyFilter(true);
   };
 
@@ -3314,12 +3317,13 @@ export function LeadsTab({
       : []),
   ];
 
-  if (myLeadsView && !statusFilter && myLeadsBucket !== "open") {
+  if (!statusFilter && myLeadsBucket !== "open") {
     activeFilterChips.unshift({
       key: "my-leads-bucket",
-      label: myLeadsBucket === "closed" ? "Status: Closed leads" : "Status: All my leads",
+      label: myLeadsBucket === "closed" ? "Status: Closed leads" : myLeadsView ? "Status: All my leads" : "Status: All leads",
       onRemove: () => {
         waitingBucketRef.current = false;
+        linkedSearchBucketRef.current = false;
         setMyLeadsBucket("open");
         setCurrentPage(1);
         setSelectedLead(null);
@@ -3331,6 +3335,7 @@ export function LeadsTab({
     setActiveStatusCategory(null);
     setStatusFilter(null);
     setMyLeadsBucket("open");
+    linkedSearchBucketRef.current = false;
     handleSourceFilterChange(null);
     handleClearDateFilter();
     setLocationFilter(null);
@@ -3408,7 +3413,7 @@ export function LeadsTab({
             : inboxView === "leads" && assignmentFilter === key && !(key === "all" && assigneeFilterId);
         const label = key === "mine" ? "My Leads" : key === "all" ? "All Leads" : key === "mentioned" ? "Mentioned" : key === "tasks" ? "My Tasks" : "Others";
         const newCount = key === "mine" ? assignedNewCount : key === "mentioned" ? mentionCount : key === "tasks" ? followUpCounts.due : 0;
-        const total = key === "all" ? inboxTabTotals.all : key === "others" ? inboxTabTotals.others : key === "mine" ? assignedLeads.open ?? assignedLeads.total : key === "tasks" ? followUpCounts.open : null;
+        const total = key === "all" ? inboxTabTotals.open : key === "others" ? inboxTabTotals.others : key === "mine" ? assignedLeads.open ?? assignedLeads.total : key === "tasks" ? followUpCounts.open : null;
         const newLabel =
           key === "mine"
             ? `${newCount} new lead${newCount === 1 ? "" : "s"} assigned to you`
@@ -3469,7 +3474,7 @@ export function LeadsTab({
                 <span
                   className={cn("flex h-4 max-w-full items-center overflow-hidden whitespace-nowrap text-[11px] font-medium leading-4 tabular-nums", selected ? "text-white/80" : "")}
                   style={selected ? undefined : { color: "var(--text-tertiary)" }}
-                  aria-label={key === "others" ? `${total} in Others` : key === "mine" ? `${total} open leads assigned to you` : key === "tasks" ? `${total} open tasks` : `${total} leads`}
+                  aria-label={key === "others" ? `${total} in Others` : key === "mine" ? `${total} open leads assigned to you` : key === "tasks" ? `${total} open tasks` : `${total} open leads`}
                   data-testid={`inbox-tab-${key}-count`}
                 >
                   {total >= 10000 ? `${Math.floor(total / 1000)}k` : total.toLocaleString("en-US")}
@@ -3910,6 +3915,10 @@ export function LeadsTab({
                 onSearchChange={(query) => {
                   setSearchQuery(query);
                   setCurrentPage(1);
+                  if (!query.trim() && linkedSearchBucketRef.current) {
+                    linkedSearchBucketRef.current = false;
+                    setMyLeadsBucket("open");
+                  }
                 }}
                 onLeadSelect={selectLeadFromList}
                 focusLeadId={selectedLead ? null : lastViewedLeadId}
@@ -3976,18 +3985,20 @@ export function LeadsTab({
                               setCurrentPage(1);
                               setSelectedLead(null);
                             }}
-                            myLeads={myLeadsView ? {
+                            myLeads={{
                               bucket: myLeadsBucket,
-                              counts: myLeadStatusCounts,
+                              counts: myLeadsView ? myLeadStatusCounts : leadStatusCounts,
+                              allLabel: myLeadsView ? "All my leads" : "All leads",
                               onBucket: (bucket) => {
                                 waitingBucketRef.current = false;
+                                linkedSearchBucketRef.current = false;
                                 setMyLeadsBucket(bucket);
                                 setActiveStatusCategory(null);
                                 setStatusFilter(null);
                                 setCurrentPage(1);
                                 setSelectedLead(null);
                               },
-                            } : undefined}
+                            }}
                             onSource={(source) => {
                               handleSourceFilterChange(source);
                               setSelectedLead(null);
@@ -4253,6 +4264,7 @@ export function LeadsTab({
                     <ClosedLeadComposer
                       leadId={selectedLead._id}
                       status={selectedLead.status}
+                      testLead={isTestLeadReason(notALeadReason(selectedLead))}
                       onOpenLead={openLeadById}
                       onReopen={(reason) => handleStatus(selectedLead.status === NOT_A_LEAD_STATUS ? "New" : "Pending", reason)}
                       onNotice={addToast}
@@ -4424,7 +4436,7 @@ export function LeadsTab({
                       </button>
                       <button
                         type="button"
-                        onClick={() => { setInboxView("leads"); setStatusFilter(null); setSearchQuery(''); setCurrentPage(1); }}
+                        onClick={() => { setInboxView("leads"); setStatusFilter(null); waitingBucketRef.current = false; linkedSearchBucketRef.current = false; setMyLeadsBucket("all"); setSearchQuery(''); setCurrentPage(1); }}
                         className="rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md"
                         style={{ background: 'var(--surface-1)', borderColor: 'var(--border-1)' }}
                       >

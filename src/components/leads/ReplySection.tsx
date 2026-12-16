@@ -24,6 +24,9 @@ import {
   MoreHorizontal,
   UserPlus,
   BellRing,
+  ChevronUp,
+  ChevronDown,
+  MessageCircle,
 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -112,6 +115,39 @@ export interface ReplyChannelSelector {
 }
 
 const CHANNEL_LABELS: Record<"sms" | "email", string> = { sms: "Text", email: "Email" };
+
+const COMPACT_CHANNELS: Record<AiDraftChannel, { label: string; Icon: typeof MessageSquare }> = {
+  sms: { label: "Text", Icon: MessageSquare },
+  email: { label: "Email", Icon: Mail },
+  webchat: { label: "Chat", Icon: MessageCircle },
+};
+
+const REPLY_PINNED_KEY = "crm-leads-reply-pinned";
+const REPLY_HEIGHT_KEY = "crm-leads-reply-height";
+const REPLY_RESIZE_STEP = 24;
+const REPLY_COLLAPSE_PAST_MIN = 40;
+const REPLY_OVERLAY_ROLES = '[data-radix-popper-content-wrapper], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+
+const readReplyPreference = (key: string) => {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const writeReplyPreference = (key: string, value: string | null) => {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    return;
+  }
+};
+
+const canDragResizeReply = () =>
+  window.innerWidth >= 640 &&
+  (typeof window.matchMedia !== "function" || window.matchMedia("(pointer: fine)").matches);
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 
@@ -229,6 +265,11 @@ export const ReplySection = React.memo(
 
     const [composerMode, setComposerMode] = React.useState<"reply" | "note">("reply");
     const [assigningToMe, setAssigningToMe] = React.useState(false);
+    const [replyPinned, setReplyPinnedState] = React.useState(false);
+    const [replyEngaged, setReplyEngaged] = React.useState(false);
+    const [subjectEdited, setSubjectEdited] = React.useState(false);
+    const [replySizePercent, setReplySizePercent] = React.useState(0);
+    const [replyResizing, setReplyResizing] = React.useState(false);
 
     const assignToMe = async () => {
       if (!onAssignToMe || assigningToMe) return;
@@ -253,6 +294,8 @@ export const ReplySection = React.memo(
       setNoteMentionedGroupIds([]);
       setAttachments([]);
       setAttachmentError("");
+      setSubjectEdited(false);
+      if (document.activeElement !== textareaRef.current) setReplyEngaged(false);
     }, [leadId]);
 
     const lastNoteToggleRef = React.useRef(noteToggleRequest);
@@ -322,6 +365,94 @@ export const ReplySection = React.memo(
       draftAvailable && !isSending && !replyBlocked && !currentPending && (drafting || !replyMessage.trim());
     const showNameNotice =
       draftAvailable && !replyBlocked && (nameMissing ? showDraftChip : Boolean(currentFailure?.nameRequired));
+    const replyNoticeShowing =
+      showNameNotice ||
+      Boolean(currentPending) ||
+      replyBlocked ||
+      Boolean(sendNotice) ||
+      Boolean(replyRecipientNote) ||
+      Boolean(attachmentError) ||
+      Boolean(currentFailure) ||
+      Boolean(currentNote) ||
+      (aiDrafted && Boolean(currentWarning));
+    const compact =
+      !replyPinned &&
+      !replyEngaged &&
+      composerMode === "reply" &&
+      !replyMessage.trim() &&
+      attachments.length === 0 &&
+      !replyNoticeShowing &&
+      !drafting &&
+      !emojiOpen &&
+      !(emailSubject && subjectEdited && emailSubject.value.trim());
+    const compactChannel = COMPACT_CHANNELS[channelSelector?.value ?? draftChannel ?? "sms"];
+    const CompactChannelIcon = compactChannel.Icon;
+    const replyFieldId = React.useId();
+
+    const sectionRef = React.useRef<HTMLDivElement | null>(null);
+    const expandButtonRef = React.useRef<HTMLButtonElement | null>(null);
+    const collapseButtonRef = React.useRef<HTMLButtonElement | null>(null);
+    const compactRef = React.useRef(compact);
+    const userHeightRef = React.useRef<number | null>(null);
+    const dragRef = React.useRef<{ pointerId: number; startY: number; startHeight: number | null } | null>(null);
+    const dragFrameRef = React.useRef<number | null>(null);
+    const releaseTimerRef = React.useRef<number | null>(null);
+    const releaseOutsideRef = React.useRef(false);
+    const lastInsidePointerRef = React.useRef(0);
+    const holdOpenRef = React.useRef(false);
+
+    React.useEffect(() => {
+      holdOpenRef.current = emojiOpen || Boolean(reasonModal) || remindOpen;
+    }, [emojiOpen, reasonModal, remindOpen]);
+
+    const setReplyPinned = React.useCallback((next: boolean) => {
+      setReplyPinnedState(next);
+      writeReplyPreference(REPLY_PINNED_KEY, next ? "1" : null);
+    }, []);
+
+    const cancelRelease = React.useCallback(() => {
+      if (releaseTimerRef.current !== null) window.clearTimeout(releaseTimerRef.current);
+      releaseTimerRef.current = null;
+      releaseOutsideRef.current = false;
+    }, []);
+
+    const releaseSoon = React.useCallback((fromOutside: boolean) => {
+      const outside = fromOutside || releaseOutsideRef.current;
+      if (releaseTimerRef.current !== null) window.clearTimeout(releaseTimerRef.current);
+      releaseOutsideRef.current = outside;
+      releaseTimerRef.current = window.setTimeout(() => {
+        releaseTimerRef.current = null;
+        releaseOutsideRef.current = false;
+        const section = sectionRef.current;
+        if (!section) return;
+        const active = document.activeElement;
+        if (active && active !== document.body && (section.contains(active) || active.closest(REPLY_OVERLAY_ROLES))) return;
+        if (holdOpenRef.current || section.querySelector('[aria-expanded="true"]')) return;
+        if (!outside && Date.now() - lastInsidePointerRef.current < 600) return;
+        setReplyEngaged(false);
+      }, 200);
+    }, []);
+
+    React.useEffect(() => {
+      if (!replyEngaged) return;
+      const handleOutsidePointer = (event: PointerEvent) => {
+        const section = sectionRef.current;
+        const target = event.target;
+        if (!section || !(target instanceof Element) || section.contains(target)) return;
+        if (target.closest(REPLY_OVERLAY_ROLES)) return;
+        releaseSoon(true);
+      };
+      document.addEventListener("pointerdown", handleOutsidePointer, true);
+      return () => document.removeEventListener("pointerdown", handleOutsidePointer, true);
+    }, [replyEngaged, releaseSoon]);
+
+    React.useEffect(
+      () => () => {
+        if (releaseTimerRef.current !== null) window.clearTimeout(releaseTimerRef.current);
+        if (dragFrameRef.current !== null) window.cancelAnimationFrame(dragFrameRef.current);
+      },
+      [],
+    );
 
     const handleAiDraft = async () => {
       const key = draftKey;
@@ -355,17 +486,52 @@ export const ReplySection = React.memo(
       updateAiDraft(draftKey, { pending: undefined, drafted: true });
     };
 
-    const resizeTextarea = React.useCallback((keepBottom = true) => {
+    const measureReplyLimits = React.useCallback(() => {
       const textarea = textareaRef.current;
-      if (!textarea) return;
+      if (!textarea) return null;
 
       const computedStyle = window.getComputedStyle(textarea);
       const lineHeight =
         Number.parseFloat(computedStyle.lineHeight) || 20;
-      const minHeight = lineHeight * 2 + 20;
-      const maxHeight = window.innerWidth < 640
+      const padding =
+        (Number.parseFloat(computedStyle.paddingTop) || 0) +
+        (Number.parseFloat(computedStyle.paddingBottom) || 0);
+      const minHeight = lineHeight * 2 + padding;
+      const autoMaxHeight = window.innerWidth < 640
         ? Math.min(Math.max(window.innerHeight * 0.2, 88), 160)
         : Math.min(Math.max(window.innerHeight * 0.22, 120), 220);
+      const section = sectionRef.current;
+      const columnHeight = section?.parentElement?.clientHeight || window.innerHeight;
+      const otherHeight = section ? Math.max(0, section.offsetHeight - textarea.offsetHeight) : 0;
+      const dragMaxHeight = Math.max(minHeight, Math.round(columnHeight * 0.5 - otherHeight));
+
+      return {
+        compactHeight: lineHeight + padding,
+        minHeight,
+        autoMaxHeight,
+        dragMaxHeight,
+        resizable: canDragResizeReply(),
+      };
+    }, []);
+
+    const resizeTextarea = React.useCallback((keepBottom = true) => {
+      const textarea = textareaRef.current;
+      const limits = measureReplyLimits();
+      if (!textarea || !limits) return;
+
+      if (compactRef.current) {
+        textarea.style.height = `${limits.compactHeight}px`;
+        textarea.style.overflowY = "hidden";
+        return;
+      }
+
+      const savedHeight = limits.resizable ? userHeightRef.current : null;
+      const minHeight = savedHeight
+        ? Math.min(Math.max(savedHeight, limits.minHeight), limits.dragMaxHeight)
+        : limits.minHeight;
+      const maxHeight = savedHeight
+        ? Math.max(minHeight, limits.dragMaxHeight)
+        : Math.max(minHeight, limits.autoMaxHeight);
 
       textarea.style.height = "auto";
 
@@ -382,7 +548,12 @@ export const ReplySection = React.memo(
       window.dispatchEvent(
         new CustomEvent("crm-leads:keep-conversation-bottom"),
       );
-    }, []);
+    }, [measureReplyLimits]);
+
+    React.useLayoutEffect(() => {
+      compactRef.current = compact;
+      resizeTextarea(false);
+    }, [compact, composerMode, isClosed, resizeTextarea]);
 
     React.useLayoutEffect(() => {
       resizeTextarea();
@@ -404,14 +575,161 @@ export const ReplySection = React.memo(
       const textarea = textareaRef.current;
       if (!textarea || typeof ResizeObserver === "undefined") return;
       let lastWidth = textarea.clientWidth;
+      let lastCompact = compactRef.current;
       const observer = new ResizeObserver(() => {
         if (textarea.clientWidth === lastWidth) return;
         lastWidth = textarea.clientWidth;
-        window.requestAnimationFrame(() => resizeTextarea());
+        const modeChanged = lastCompact !== compactRef.current;
+        lastCompact = compactRef.current;
+        window.requestAnimationFrame(() => resizeTextarea(!modeChanged));
       });
       observer.observe(textarea);
       return () => observer.disconnect();
     }, [resizeTextarea, composerMode, isClosed]);
+
+    const sizePercentFor = React.useCallback((height: number | null) => {
+      const limits = measureReplyLimits();
+      if (height === null || !limits) return 0;
+      const range = limits.dragMaxHeight - limits.minHeight;
+      if (range <= 0) return 100;
+      return Math.min(100, Math.max(0, Math.round(((height - limits.minHeight) / range) * 100)));
+    }, [measureReplyLimits]);
+
+    const saveReplyHeight = React.useCallback((next: number | null) => {
+      const rounded = next === null ? null : Math.round(next);
+      userHeightRef.current = rounded;
+      writeReplyPreference(REPLY_HEIGHT_KEY, rounded === null ? null : String(rounded));
+      setReplySizePercent(sizePercentFor(rounded));
+    }, [sizePercentFor]);
+
+    React.useLayoutEffect(() => {
+      setReplyPinnedState(readReplyPreference(REPLY_PINNED_KEY) === "1");
+      const saved = Math.round(Number(readReplyPreference(REPLY_HEIGHT_KEY)));
+      if (!Number.isFinite(saved) || saved <= 0) return;
+      userHeightRef.current = saved;
+      setReplySizePercent(sizePercentFor(saved));
+      resizeTextarea(false);
+    }, [sizePercentFor, resizeTextarea]);
+
+    const expandReply = () => {
+      const hadFocus = document.activeElement === expandButtonRef.current;
+      setReplyPinned(true);
+      if (hadFocus) window.requestAnimationFrame(() => collapseButtonRef.current?.focus());
+    };
+
+    const collapseReply = () => {
+      const hadFocus = document.activeElement === collapseButtonRef.current;
+      setReplyPinned(false);
+      setReplyEngaged(false);
+      if (hadFocus) window.requestAnimationFrame(() => (expandButtonRef.current ?? textareaRef.current)?.focus());
+    };
+
+    const foldReplyFromHandle = () => {
+      saveReplyHeight(null);
+      setReplyPinned(false);
+      setReplyEngaged(false);
+      const textarea = textareaRef.current;
+      if (textarea && document.activeElement === textarea && !textarea.value.trim()) textarea.blur();
+    };
+
+    const resetReplyHeight = () => {
+      saveReplyHeight(null);
+      resizeTextarea();
+    };
+
+    const startReplyResize = (event: React.PointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0 || !canDragResizeReply()) return;
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      dragRef.current = {
+        pointerId: event.pointerId,
+        startY: event.clientY,
+        startHeight: compact ? null : textareaRef.current?.offsetHeight ?? null,
+      };
+      setReplyResizing(true);
+    };
+
+    const moveReplyResize = (event: React.PointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      const delta = drag.startY - event.clientY;
+
+      if (drag.startHeight === null) {
+        if (delta < 8) return;
+        setReplyPinned(true);
+        drag.startY = event.clientY;
+        drag.startHeight = -1;
+        return;
+      }
+
+      const textarea = textareaRef.current;
+      const limits = measureReplyLimits();
+      if (!textarea || !limits) return;
+
+      if (drag.startHeight < 0) {
+        drag.startHeight = textarea.offsetHeight;
+        drag.startY = event.clientY;
+        return;
+      }
+
+      const next = drag.startHeight + delta;
+      if (next < limits.minHeight - REPLY_COLLAPSE_PAST_MIN) {
+        foldReplyFromHandle();
+        drag.startY = event.clientY;
+        drag.startHeight = null;
+        return;
+      }
+
+      userHeightRef.current = next <= limits.minHeight ? null : Math.round(Math.min(next, limits.dragMaxHeight));
+      if (dragFrameRef.current !== null) return;
+      dragFrameRef.current = window.requestAnimationFrame(() => {
+        dragFrameRef.current = null;
+        resizeTextarea();
+      });
+    };
+
+    const endReplyResize = (event: React.PointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      dragRef.current = null;
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      setReplyResizing(false);
+      if (drag.startHeight === null) return;
+      saveReplyHeight(userHeightRef.current);
+      resizeTextarea(false);
+    };
+
+    const handleReplyResizeKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown" && event.key !== "Home") return;
+      event.preventDefault();
+
+      if (event.key === "Home") {
+        resetReplyHeight();
+        return;
+      }
+
+      if (compact) {
+        if (event.key === "ArrowUp") setReplyPinned(true);
+        return;
+      }
+
+      const textarea = textareaRef.current;
+      const limits = measureReplyLimits();
+      if (!textarea || !limits) return;
+
+      if (event.key === "ArrowUp") {
+        saveReplyHeight(Math.min(textarea.offsetHeight + REPLY_RESIZE_STEP, limits.dragMaxHeight));
+      } else if (userHeightRef.current === null) {
+        foldReplyFromHandle();
+        return;
+      } else {
+        const next = Math.min(userHeightRef.current, limits.dragMaxHeight) - REPLY_RESIZE_STEP;
+        saveReplyHeight(next <= limits.minHeight ? null : next);
+      }
+      resizeTextarea();
+    };
 
     const handleReasonConfirm = (reason: string) => {
       if (reasonModal && typeof reasonModal === "object" && reasonModal.kind === "status") {
@@ -617,7 +935,47 @@ export const ReplySection = React.memo(
     }
 
     return (
-      <div className="suprah-reply-section shrink-0 border-t border-slate-200 bg-slate-50 px-2 py-2 dark:border-emerald-400/15 dark:bg-[#0a1410] sm:px-4 sm:py-2.5">
+      <div
+        ref={sectionRef}
+        className="suprah-reply-section shrink-0 border-t border-slate-200 bg-slate-50 px-2 py-2 dark:border-emerald-400/15 dark:bg-[#0a1410] max-sm:[&:not(:focus-within)]:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-2.5"
+        data-compact={compact ? "true" : "false"}
+        onFocus={(event) => {
+          const target: EventTarget = event.target;
+          cancelRelease();
+          if (target === textareaRef.current) setReplyEngaged(true);
+        }}
+        onBlur={(event) => {
+          const next = event.relatedTarget;
+          if (next instanceof Node && event.currentTarget.contains(next)) return;
+          releaseSoon(false);
+        }}
+        onPointerDownCapture={() => {
+          lastInsidePointerRef.current = Date.now();
+        }}
+      >
+        {composerMode === "reply" && (
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize reply box"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={compact ? 0 : replySizePercent}
+            aria-valuetext={compact ? "Reply box folded" : replySizePercent > 0 ? "Reply box made taller" : "Reply box at normal size"}
+            tabIndex={0}
+            title="Drag up or down to resize. Double-click to reset."
+            data-testid="reply-resize-handle"
+            data-dragging={replyResizing ? "true" : undefined}
+            className="suprah-reply-resize-handle cursor-row-resize touch-none"
+            onPointerDown={startReplyResize}
+            onPointerMove={moveReplyResize}
+            onPointerUp={endReplyResize}
+            onPointerCancel={endReplyResize}
+            onLostPointerCapture={endReplyResize}
+            onDoubleClick={resetReplyHeight}
+            onKeyDown={handleReplyResizeKey}
+          />
+        )}
         <div
           ref={composerRef}
           className={
@@ -626,7 +984,7 @@ export const ReplySection = React.memo(
               : "@container relative overflow-visible rounded-2xl border border-slate-200 bg-white shadow-sm transition focus-within:border-emerald-500/50 focus-within:ring-2 focus-within:ring-emerald-500/15 dark:border-emerald-400/15 dark:bg-[#0f1f19]"
           }
         >
-          {composerMode === "reply" && channelSelector && (
+          {!compact && composerMode === "reply" && channelSelector && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4 sm:py-2">
               <div
                 role="radiogroup"
@@ -720,13 +1078,13 @@ export const ReplySection = React.memo(
             </div>
           )}
 
-          {composerMode === "reply" && !channelSelector && aiStatusChip && (
+          {!compact && composerMode === "reply" && !channelSelector && aiStatusChip && (
             <div className="flex items-center justify-end border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4">
               {aiStatusChip}
             </div>
           )}
 
-          {composerMode === "reply" && showDraftChip && (!channelSelector || drafting) && (
+          {!compact && composerMode === "reply" && showDraftChip && (!channelSelector || drafting) && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4">
               {!channelSelector && (
                 <button
@@ -848,6 +1206,7 @@ export const ReplySection = React.memo(
             <div
               className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4"
               data-testid="composer-templates-row"
+              hidden={compact}
             >
               <QuickTemplateButtons
                 templates={shortcutTemplates}
@@ -866,7 +1225,7 @@ export const ReplySection = React.memo(
             </div>
           )}
 
-          {composerMode === "reply" && emailSubject && (
+          {!compact && composerMode === "reply" && emailSubject && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-100 px-3 py-1.5 dark:border-emerald-400/10 sm:px-4">
               <label
                 htmlFor={subjectInputId}
@@ -881,7 +1240,10 @@ export const ReplySection = React.memo(
                 maxLength={200}
                 readOnly={emailSubject.locked}
                 disabled={replyBlocked}
-                onChange={(event) => emailSubject.onChange(event.target.value)}
+                onChange={(event) => {
+                  setSubjectEdited(true);
+                  emailSubject.onChange(event.target.value);
+                }}
                 placeholder="Email subject"
                 className="min-w-0 flex-1 bg-transparent py-1 !lead-text-13 text-slate-800 outline-none placeholder:text-slate-400 read-only:text-slate-500 disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100 dark:read-only:text-slate-400"
               />
@@ -940,36 +1302,66 @@ export const ReplySection = React.memo(
               />
             </div>
           ) : (
-            <textarea
-              ref={textareaRef}
-              value={replyMessage}
-              disabled={replyBlocked}
-              onChange={(event) => {
-                setReplyMessage(event.target.value);
-                slash.sync(event.target.value, event.target.selectionStart ?? event.target.value.length);
-                if (!event.target.value.trim() && draftKey && draftSlot.drafted) updateAiDraft(draftKey, { drafted: false });
-                window.requestAnimationFrame(() => resizeTextarea());
-              }}
-              onSelect={(event) => slash.sync(event.currentTarget.value, event.currentTarget.selectionStart ?? 0)}
-              onBlur={slash.closeSoon}
-              onFocus={slash.cancelClose}
-              {...slash.textareaProps}
-              placeholder={enterSends && plainEnterSends ? `Write a reply…${slashHint} (Enter to send, Shift+Enter for a new line)` : `Write a reply…${slashHint}`}
-              rows={2}
-              onKeyDown={(event) => {
-                if (slash.handleKeyDown(event)) return;
-                if (isSendShortcut(event, plainEnterSends)) {
-                  event.preventDefault();
-                  void handleSendReply();
-                }
-              }}
-              className="suprah-composer-field suprah-composer-message suprah-reply-textarea block w-full resize-none bg-transparent px-3 pb-2 pt-3 !lead-text-14 leading-snug text-slate-800 outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100 dark:placeholder:text-slate-500 sm:px-4"
-              style={{
-                minHeight: 56,
-                maxHeight: "24vh",
-                overflowY: "hidden",
-              }}
-            />
+            <div
+              className={compact ? "flex min-w-0 items-center gap-1.5 pl-2 pr-1 sm:pl-3 sm:pr-1.5" : undefined}
+              data-testid={compact ? "reply-compact" : undefined}
+            >
+              {compact && (
+                <label
+                  htmlFor={replyFieldId}
+                  className="inline-flex shrink-0 cursor-text items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:border-emerald-400/15 dark:bg-[#0a1410] dark:text-emerald-300"
+                >
+                  <CompactChannelIcon className="h-3 w-3 shrink-0" />
+                  <span className="sr-only">Reply by </span>
+                  {compactChannel.label}
+                </label>
+              )}
+              <textarea
+                ref={textareaRef}
+                id={replyFieldId}
+                value={replyMessage}
+                disabled={replyBlocked}
+                onChange={(event) => {
+                  setReplyMessage(event.target.value);
+                  slash.sync(event.target.value, event.target.selectionStart ?? event.target.value.length);
+                  if (!event.target.value.trim() && draftKey && draftSlot.drafted) updateAiDraft(draftKey, { drafted: false });
+                  window.requestAnimationFrame(() => resizeTextarea());
+                }}
+                onSelect={(event) => slash.sync(event.currentTarget.value, event.currentTarget.selectionStart ?? 0)}
+                onBlur={slash.closeSoon}
+                onFocus={slash.cancelClose}
+                {...slash.textareaProps}
+                placeholder={compact ? "Write a reply…" : enterSends && plainEnterSends ? `Write a reply…${slashHint} (Enter to send, Shift+Enter for a new line)` : `Write a reply…${slashHint}`}
+                rows={compact ? 1 : 2}
+                onKeyDown={(event) => {
+                  if (slash.handleKeyDown(event)) return;
+                  if (isSendShortcut(event, plainEnterSends)) {
+                    event.preventDefault();
+                    void handleSendReply();
+                  }
+                }}
+                className={`suprah-composer-field suprah-composer-message suprah-reply-textarea block resize-none bg-transparent !lead-text-14 leading-snug text-slate-800 outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100 dark:placeholder:text-slate-500 ${compact ? "min-w-0 flex-1 overflow-x-hidden whitespace-nowrap px-1 py-3" : "w-full px-3 pb-2 pt-3 sm:px-4"}`}
+                style={{
+                  overflowY: "hidden",
+                }}
+              />
+              {compact && aiStatusChip ? (
+                <span className="hidden min-w-0 shrink-0 sm:flex">{aiStatusChip}</span>
+              ) : null}
+              {compact && (
+                <button
+                  ref={expandButtonRef}
+                  type="button"
+                  onClick={expandReply}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-emerald-400/10 dark:hover:text-slate-200 sm:h-8 sm:w-8"
+                  title="Show reply options"
+                  aria-label="Show reply options"
+                  data-testid="reply-expand"
+                >
+                  <ChevronUp className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           )}
 
           {composerMode === "reply" && attachments.length > 0 && (
@@ -1071,7 +1463,7 @@ export const ReplySection = React.memo(
             </p>
           )}
 
-          <div className="flex select-none items-center gap-2 border-t border-slate-100 px-2 py-1.5 dark:border-emerald-400/10 @min-[32rem]:flex-wrap sm:px-2.5 sm:py-2">
+          <div className="flex select-none items-center gap-2 border-t border-slate-100 px-2 py-1.5 dark:border-emerald-400/10 @min-[32rem]:flex-wrap sm:px-2.5 sm:py-2" hidden={compact}>
             <div className="flex min-w-0 flex-1 items-center gap-1.5 @min-[32rem]:flex-wrap">
               {!hideBarActions && (
                 <LeadStatusSelect
@@ -1240,6 +1632,20 @@ export const ReplySection = React.memo(
             <div className="flex shrink-0 items-center justify-end gap-1 self-stretch @min-[32rem]:ml-auto @min-[32rem]:self-auto">
               {composerMode === "reply" && (
                 <>
+                  {replyPinned && (
+                    <button
+                      ref={collapseButtonRef}
+                      type="button"
+                      onClick={collapseReply}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-emerald-400/10 dark:hover:text-slate-300 sm:h-7 sm:w-7"
+                      title="Hide reply options"
+                      aria-label="Hide reply options"
+                      data-testid="reply-collapse"
+                    >
+                      <ChevronDown className="h-4 w-4" />
+                    </button>
+                  )}
+
                   <BookingLinkButton
                     leadId={leadId}
                     disabled={isSending || selectedLeadStatus === NOT_A_LEAD_STATUS}

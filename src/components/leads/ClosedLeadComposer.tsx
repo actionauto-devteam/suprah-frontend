@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Archive, ArrowRight, Loader2, Lock, LockOpen, Plus, StickyNote, Undo2 } from "lucide-react";
+import { Archive, ArrowRight, FlaskConical, Loader2, Lock, LockOpen, Plus, StickyNote, Undo2 } from "lucide-react";
 import { StatusReasonModal } from "./StatusReasonModal";
 import { LeadNoteComposer } from "./LeadNoteComposer";
 import { NOT_A_LEAD_STATUS } from "@/lib/leadStatus";
@@ -25,6 +25,7 @@ interface ClosedLeadComposerProps {
   onAddNote?: (payload: { text: string; mentionedUserIds: string[]; mentionedGroupIds: string[] }) => Promise<void>;
   isSavingNote?: boolean;
   noteOpenRequest?: number;
+  testLead?: boolean;
 }
 
 function LeadButton({ lead, onOpen }: { lead: ReviewLeadSummary; onOpen: (id: string) => void }) {
@@ -41,7 +42,7 @@ function LeadButton({ lead, onOpen }: { lead: ReviewLeadSummary; onOpen: (id: st
   );
 }
 
-export function ClosedLeadComposer({ leadId, status, onOpenLead, onReopen, onNotice, linkedTo = null, onAddNote, isSavingNote = false, noteOpenRequest = 0 }: ClosedLeadComposerProps) {
+export function ClosedLeadComposer({ leadId, status, onOpenLead, onReopen, onNotice, linkedTo = null, onAddNote, isSavingNote = false, noteOpenRequest = 0, testLead = false }: ClosedLeadComposerProps) {
   const [lookup, setLookup] = React.useState<ActiveLeadLookup | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [starting, setStarting] = React.useState(false);
@@ -165,10 +166,16 @@ export function ClosedLeadComposer({ leadId, status, onOpenLead, onReopen, onNot
           data-testid="not-a-lead-composer"
         >
           <div className="flex items-start gap-2">
-            <Archive className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+            {testLead ? (
+              <FlaskConical className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+            ) : (
+              <Archive className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+            )}
             <div className="min-w-0 flex-1">
-              <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
-                This is in Others because it was marked Not a lead, so replies are turned off here.
+              <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200" data-testid="not-a-lead-composer-title">
+                {testLead
+                  ? "This is a test lead, so it's in Others and replies are turned off here."
+                  : "This is in Others because it was marked Not a lead, so replies are turned off here."}
               </p>
               <p className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
                 It is not counted as a lead. If this is a real customer, move it back to leads.

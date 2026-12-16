@@ -583,7 +583,10 @@ export function LeadInquiryDetails({
       </button>
 
       {expanded && (
-        <div className="grid grid-cols-1 gap-x-8 px-3.5 pb-2.5 lg:grid-cols-2">
+        <div
+          className="grid max-h-[40vh] grid-cols-1 gap-x-8 overflow-y-auto overscroll-contain px-3.5 pb-2.5 lg:grid-cols-2"
+          data-testid="lead-details-strip-body"
+        >
           {sections.map((section) => (
             <section
               key={section.title}
@@ -650,6 +653,7 @@ export function ConversationView({
   const messageContentRef = React.useRef<HTMLDivElement | null>(null);
   const pinnedRef = React.useRef(true);
   const autoTopRef = React.useRef(0);
+  const userScrollAtRef = React.useRef(0);
   const newestSeenRef = React.useRef<{ leadId: string | null; at: number }>({ leadId: null, at: 0 });
   const [newMessageFor, setNewMessageFor] = React.useState<string | null>(null);
   const highlightShownAtRef = React.useRef(0);
@@ -813,7 +817,11 @@ export function ConversationView({
       if (newMessageFor) setNewMessageFor(null);
       return;
     }
-    if (top < autoTopRef.current - 2) pinnedRef.current = false;
+    if (top < autoTopRef.current - 2 && Date.now() - userScrollAtRef.current < 1500) pinnedRef.current = false;
+  };
+
+  const markUserScroll = () => {
+    userScrollAtRef.current = Date.now();
   };
 
   const showNewMessage = Boolean(currentLeadId) && newMessageFor === currentLeadId;
@@ -988,6 +996,10 @@ export function ConversationView({
         <div
           ref={messageAreaRef}
           onScroll={handleThreadScroll}
+          onWheel={markUserScroll}
+          onTouchMove={markUserScroll}
+          onPointerDown={markUserScroll}
+          onKeyDown={markUserScroll}
           className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-6"
         >
           <div ref={messageContentRef} className="mx-auto w-full max-w-4xl">
