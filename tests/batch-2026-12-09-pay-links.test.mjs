@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { invoiceAwaitingPayment } from '../src/lib/load-billing.ts';
 import { receiptEmailProblem, receiptPaidAt, receiptPaidWith, receiptTitle, receiptTotals } from '../src/lib/pay-receipt.ts';
-import { paymentContactProblem, paymentLinkGoesTo, phoneMatches } from '../src/lib/payment-request.ts';
+import { paymentContactProblem, paymentLinkGoesTo, paymentPhoneProblem, phoneMatches, tidyPaymentPhone } from '../src/lib/payment-request.ts';
 
 // Invoice pay links (2026-12-09): sending a load's unpaid invoice again from
 // its Billing card, and the pay page after a customer paid an old link.
@@ -150,12 +150,52 @@ test('a payment request can go to only a phone number while invoice texts are on
   assert.equal(paymentContactProblem(contact('', '(801) 555-0100', true)), null);
   assert.equal(paymentContactProblem(contact('pat@example.com', '', false)), null);
   assert.match(paymentContactProblem(contact('', '(801) 555-0100', false)), /invoice texts are turned off/);
-  assert.match(paymentContactProblem(contact('', '555-0100', true)), /email, or a mobile number/);
+  assert.match(paymentContactProblem(contact('', '', true)), /email, or a mobile number/);
+  assert.match(paymentContactProblem(contact('', '555-0100', true)), /can't go to this phone number/);
   assert.match(paymentContactProblem(contact('pat@', '(801) 555-0100', true)), /Check the customer's email/);
 
   assert.match(paymentLinkGoesTo(contact('', '(801) 555-0100', true)), /by text only/);
   assert.match(paymentLinkGoesTo(contact('pat@example.com', '(801) 555-0100', true)), /email, and to the phone number by text/);
   assert.equal(paymentLinkGoesTo(contact('pat@example.com', '(801) 555-0100', false)), "The link to pay goes to the customer's email.");
+});
+
+test('a phone number is put in the format texts need when it can only mean one number', () => {
+  const us = '(801) 555-0100';
+  for (const typed of ['8015550100', '801.555.0100', '1 801 555 0100', '+1 801-555-0100', '801–555–0100', '801/555-0100', '\u202a+1 801 555 0100\u202c', us]) {
+    assert.equal(tidyPaymentPhone(typed), us, typed);
+  }
+  for (const typed of ['+639171234567', '+63 0917 123 4567', '011 63 917 123 4567', '0063 917 123 4567']) assert.equal(tidyPaymentPhone(typed), '+63 917 123 4567', typed);
+  assert.equal(tidyPaymentPhone('+44 (0)7911 123456'), '+447911123456');
+  assert.equal(tidyPaymentPhone('  '), '');
+  assert.equal(tidyPaymentPhone(undefined), '');
+  // What was tidied has nothing left to fix, and tidying it again changes nothing.
+  for (const tidy of [us, '+63 917 123 4567', '+447911123456', '']) {
+    assert.equal(paymentPhoneProblem(tidy), null, tidy);
+    assert.equal(tidyPaymentPhone(tidy), tidy);
+  }
+});
+
+test('a number whose country would be a guess is never changed by itself: the form says what to fix', () => {
+  const fix = (typed) => { assert.equal(tidyPaymentPhone(typed), typed); return paymentPhoneProblem(typed); };
+  for (const typed of ['0917 123 4567', '639171234567', '9171234567']) assert.equal(fix(typed).suggestion, '+63 917 123 4567', typed);
+  assert.match(fix('0917 123 4567').message, /instead of the 0/);
+  assert.match(fix('801 555 010').message, /missing digits.*\(801\) 555-0100/);
+  assert.match(fix('80155501001').message, /more than the 10 digits/);
+  assert.match(fix('(123) 555-0100').message, /isn't a US number/);
+  assert.match(fix('(801) 555-0100 x12').message, /without letters, an extension/);
+  assert.match(fix('+1 555').message, /After \+1 it needs 10 digits/);
+  assert.match(fix('+63 917 123 45').message, /country code/);
+  for (const typed of ['801 555 010', '80155501001', '(801) 555-0100 x12', '0801 555 0100']) assert.equal(fix(typed).suggestion, undefined, typed);
+
+  // With an email the request still goes out, and the form says the text won't.
+  const contact = { email: 'pat@example.com', phone: '0917 123 4567', textsOn: true };
+  assert.equal(paymentContactProblem(contact), null);
+  assert.match(paymentLinkGoesTo(contact), /email only, until the phone number is fixed/);
+
+  const leads = read('components/LeadsTab.tsx');
+  assert.match(leads, /customerPhone: tidyPaymentPhone\(selectedLead\.phone\)/);
+  assert.match(leads, /const customerPhone = tidyPaymentPhone\(paymentForm\.customerPhone\);/);
+  assert.match(leads, /onBlur=\{\(\) => \{\s*setTyping\(false\);\s*onChange\(tidyPaymentPhone\(value\)\);/);
 });
 
 test("a lead's payment request never starts with the address of the service that sent the lead", () => {
