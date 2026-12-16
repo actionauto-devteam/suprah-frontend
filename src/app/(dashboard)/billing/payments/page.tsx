@@ -356,7 +356,7 @@ function DetailDrawer({
 
   const customerRows: Array<{ label: string; val: React.ReactNode }> = [
     { label: "Customer", val: payment.customerName },
-    { label: "Email", val: payment.customerEmail },
+    { label: "Email", val: payment.customerEmail || "None (sent by text)" },
     ...(payment.customerPhone ? [{ label: "Phone", val: payment.customerPhone }] : []),
     // Typed by the customer on the pay page after paying (2026-12-16).
     ...(payment.receiptEmail ? [{ label: "Receipt email", val: `${payment.receiptEmail} (added by the customer after paying)` }] : []),
@@ -710,7 +710,11 @@ function DetailDrawer({
           {showSend && (
             <p style={{ margin: 0, fontSize: 12, color: T.textSub, lineHeight: 1.5 }}>
               {/* Texts go only once a super admin turns invoice texts on (2026-12-10). */}
-              {suprahPay?.invoiceTexts
+              {!payment.customerEmail
+                ? suprahPay?.invoiceTexts
+                  ? "Goes to the customer's phone by text with a private link to pay, because this invoice has no email."
+                  : "This invoice has no email, and invoice texts are turned off, so it can't be sent right now."
+                : suprahPay?.invoiceTexts
                 ? "Goes to the customer's email (and phone, if there's one) with a private link to pay."
                 : "Goes to the customer's email with a private link to pay."}{" "}
               They don&apos;t need a Suprah account.
@@ -1001,7 +1005,7 @@ function PaymentRow({
             overflowWrap: "anywhere",
           }}
         >
-          {payment.customerEmail}
+          {payment.customerEmail || payment.customerPhone}
         </span>
       </span>
 
@@ -1546,7 +1550,7 @@ export default function PaymentsPage() {
                     setPage(1);
                   }}
                   aria-label="Search payments"
-                  placeholder="Search name, email, invoice..."
+                  placeholder="Search name, email, phone, invoice..."
                   style={{
                     width: "100%",
                     boxSizing: "border-box",

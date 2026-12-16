@@ -31,7 +31,8 @@ export interface Payment {
   customerId: string;
 
   customerName: string;
-  customerEmail: string;
+  /** Missing when the invoice was sent to only a phone number (2026-12-16). */
+  customerEmail?: string;
   customerPhone?: string;
 
   amount: number;

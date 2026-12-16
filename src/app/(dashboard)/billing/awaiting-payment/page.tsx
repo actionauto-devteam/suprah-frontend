@@ -9,6 +9,7 @@ import { Payment } from "@/types/billing";
 import { useSuprahPaySettings } from "@/hooks/useSuprahPay";
 import { useSuprahPayLiveRefresh } from "@/hooks/useSuprahPayLiveRefresh";
 import { formatCurrency } from "@/lib/suprahpay-money";
+import { phoneMatches } from "@/lib/payment-request";
 import {
   AlertCircle,
   ChevronLeft,
@@ -252,6 +253,7 @@ export default function AwaitingPaymentPage() {
       return (
         payment.customerName?.toLowerCase().includes(q) ||
         payment.customerEmail?.toLowerCase().includes(q) ||
+        phoneMatches(payment.customerPhone, q) ||
         payment.description?.toLowerCase().includes(q) ||
         payment.invoiceNumber?.toLowerCase().includes(q)
       );
@@ -430,7 +432,7 @@ export default function AwaitingPaymentPage() {
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search customer, email, invoice..."
+                  placeholder="Search customer, email, phone, invoice..."
                   style={{
                     width: "100%",
                     boxSizing: "border-box",
@@ -607,7 +609,7 @@ export default function AwaitingPaymentPage() {
                           ...WRAP,
                         }}
                       >
-                        {payment.customerEmail}
+                        {payment.customerEmail || payment.customerPhone}
                       </p>
                     </div>
 
