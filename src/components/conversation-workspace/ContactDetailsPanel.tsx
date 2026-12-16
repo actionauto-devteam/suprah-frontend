@@ -121,6 +121,8 @@ export interface ContactDetailsPanelProps {
   contactEditor?: WorkspaceContactEditor;
   sectionEditors?: Record<string, WorkspaceSectionEditor | undefined>;
   openNoteSignal?: number;
+  scrollWholePanel?: boolean;
+  headerAction?: React.ReactNode;
 }
 
 export function ContactDetailsPanel({
@@ -151,6 +153,8 @@ export function ContactDetailsPanel({
   contactEditor,
   sectionEditors = {},
   openNoteSignal = 0,
+  scrollWholePanel = false,
+  headerAction,
 }: ContactDetailsPanelProps) {
   const [internalTab, setInternalTab] = React.useState<WorkspaceDetailsTab>("details");
   const tab = controlledTab ?? internalTab;
@@ -168,6 +172,11 @@ export function ContactDetailsPanel({
   const [activityFilter, setActivityFilter] = React.useState<ActivityFilter>("all");
 
   const lastOpenNoteSignalRef = React.useRef(openNoteSignal);
+  const asideRef = React.useRef<HTMLElement | null>(null);
+
+  React.useEffect(() => {
+    if (scrollWholePanel && asideRef.current) asideRef.current.scrollTop = 0;
+  }, [contact.id, scrollWholePanel]);
 
   React.useEffect(() => {
     if (openNoteSignal > lastOpenNoteSignalRef.current && onAddNote) {
@@ -293,78 +302,119 @@ export function ContactDetailsPanel({
     </div>
   ) : null;
 
-  return (
-    <aside className="cw-details-panel flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-l max-lg:overflow-y-auto max-lg:overscroll-contain" style={{ borderColor: "var(--border-1)", background: "var(--bg-elevated)" }}>
-      <div className="cw-profile-header shrink-0 border-b p-4" style={{ borderColor: "var(--border-1)" }}>
-        <div className="flex min-w-0 items-center gap-3">
-          <Avatar first={contact.firstName} last={contact.lastName} size="lg" />
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-base font-bold">{workspaceContactName(contact)}</h2>
-            <p className="truncate text-xs" style={{ color: "var(--text-tertiary)" }}>
-              {workspaceContactSubtitle(contact)}
-            </p>
+  const nameRow = (
+    <div className="flex min-w-0 items-center gap-3">
+      <Avatar first={contact.firstName} last={contact.lastName} size="lg" />
+      <div className="min-w-0 flex-1">
+        {headerAction ? (
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="min-w-0 truncate text-base font-bold">{workspaceContactName(contact)}</h2>
+            <div className="flex shrink-0 items-center">{headerAction}</div>
           </div>
-          <button type="button" onClick={onClose} className="ss4-icon-btn h-9 w-9 shrink-0 max-lg:order-first" aria-label="Close details panel" title="Close details panel">
-            <ArrowLeft className="h-4 w-4 lg:hidden" />
-            <PanelRightClose className="hidden h-4 w-4 lg:block" />
-          </button>
-        </div>
-
-        {contactTypeLabel ? (
-          <p className="mt-2 text-[10px] uppercase tracking-[0.16em]" style={{ color: "var(--text-tertiary)" }}>
-            {contactTypeLabel}
-          </p>
-        ) : null}
-
-        {overview}
-
-        {!summaryInScroll && summaryBlock}
-
-        {!summaryInScroll && belowSummary}
-
-        {quickActions.length > 0 ? (
-          <div
-            className={cn("cw-quick-actions mt-3 grid gap-1.5", !quickActionColumns && "grid-cols-5")}
-            style={quickActionColumns ? { gridTemplateColumns: `repeat(${quickActionColumns}, minmax(0, 1fr))` } : undefined}
-          >
-            {quickActions.map((action) => (
-              <button
-                key={action.id}
-                type="button"
-                onClick={action.onClick}
-                disabled={action.disabled}
-                title={action.title || action.label}
-                aria-pressed={action.isActive || undefined}
-                className={cn(
-                  "flex min-w-0 items-center justify-center rounded-lg border px-1 font-medium transition hover:bg-(--bg-active) disabled:cursor-not-allowed disabled:opacity-40",
-                  compactActions ? "h-10 flex-row gap-1.5 text-[11px]" : "h-14 flex-col gap-1 text-[9px]",
-                  actionTone(action.tone),
-                  action.isActive && "border-emerald-400/60 bg-emerald-500/15 text-emerald-700 shadow-sm shadow-emerald-500/10 dark:text-emerald-300",
-                )}
-              >
-                {action.icon}
-                <span className="max-w-full truncate">{action.label}</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
-
-        {status && statusOptions && onStatusChange ? (
-          <div className="mt-3">
-            <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: "var(--text-tertiary)" }}>
-              Lead status
-            </label>
-            <WorkspaceStatusSelect value={status} options={statusOptions} onChange={onStatusChange} />
-          </div>
-        ) : null}
-
-        <div className="mt-3 grid grid-cols-2 rounded-lg border p-1" style={{ borderColor: "var(--border-1)", background: "var(--surface-2)" }}>
-          <button type="button" onClick={() => setTab("details")} className={cn("h-8 rounded-md text-xs font-semibold", tab === "details" ? "bg-(--bg-elevated) shadow-sm" : "text-(--text-tertiary)")}>Details</button>
-          <button type="button" onClick={() => setTab("activity")} className={cn("h-8 rounded-md text-xs font-semibold", tab === "activity" ? "bg-(--bg-elevated) shadow-sm" : "text-(--text-tertiary)")}>Activity</button>
-        </div>
+        ) : (
+          <h2 className="truncate text-base font-bold">{workspaceContactName(contact)}</h2>
+        )}
+        <p className="truncate text-xs" style={{ color: "var(--text-tertiary)" }}>
+          {workspaceContactSubtitle(contact)}
+        </p>
       </div>
+      <button type="button" onClick={onClose} className="ss4-icon-btn h-9 w-9 shrink-0 max-lg:order-first" aria-label="Close details panel" title="Close details panel">
+        <ArrowLeft className="h-4 w-4 lg:hidden" />
+        <PanelRightClose className="hidden h-4 w-4 lg:block" />
+      </button>
+    </div>
+  );
 
-      <div className="cw-details-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 max-lg:flex-none max-lg:overflow-y-visible max-lg:pb-8">
+  const headerBody = (
+    <>
+      {contactTypeLabel ? (
+        <p className="mt-2 text-[10px] uppercase tracking-[0.16em]" style={{ color: "var(--text-tertiary)" }}>
+          {contactTypeLabel}
+        </p>
+      ) : null}
+
+      {overview}
+
+      {!summaryInScroll && summaryBlock}
+
+      {!summaryInScroll && belowSummary}
+
+      {quickActions.length > 0 ? (
+        <div
+          className={cn("cw-quick-actions mt-3 grid gap-1.5", !quickActionColumns && "grid-cols-5")}
+          style={quickActionColumns ? { gridTemplateColumns: `repeat(${quickActionColumns}, minmax(0, 1fr))` } : undefined}
+        >
+          {quickActions.map((action) => (
+            <button
+              key={action.id}
+              type="button"
+              onClick={action.onClick}
+              disabled={action.disabled}
+              title={action.title || action.label}
+              aria-pressed={action.isActive || undefined}
+              className={cn(
+                "flex min-w-0 items-center justify-center rounded-lg border px-1 font-medium transition hover:bg-(--bg-active) disabled:cursor-not-allowed disabled:opacity-40",
+                compactActions ? "h-10 flex-row gap-1.5 text-[11px]" : "h-14 flex-col gap-1 text-[9px]",
+                actionTone(action.tone),
+                action.isActive && "border-emerald-400/60 bg-emerald-500/15 text-emerald-700 shadow-sm shadow-emerald-500/10 dark:text-emerald-300",
+              )}
+            >
+              {action.icon}
+              <span className="max-w-full truncate">{action.label}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {status && statusOptions && onStatusChange ? (
+        <div className="mt-3">
+          <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: "var(--text-tertiary)" }}>
+            Lead status
+          </label>
+          <WorkspaceStatusSelect value={status} options={statusOptions} onChange={onStatusChange} />
+        </div>
+      ) : null}
+
+      <div className="mt-3 grid grid-cols-2 rounded-lg border p-1" style={{ borderColor: "var(--border-1)", background: "var(--surface-2)" }}>
+        <button type="button" onClick={() => setTab("details")} className={cn("h-8 rounded-md text-xs font-semibold", tab === "details" ? "bg-(--bg-elevated) shadow-sm" : "text-(--text-tertiary)")}>Details</button>
+        <button type="button" onClick={() => setTab("activity")} className={cn("h-8 rounded-md text-xs font-semibold", tab === "activity" ? "bg-(--bg-elevated) shadow-sm" : "text-(--text-tertiary)")}>Activity</button>
+      </div>
+    </>
+  );
+
+  return (
+    <aside
+      ref={asideRef}
+      className={
+        scrollWholePanel
+          ? "cw-details-panel flex h-full min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain border-l"
+          : "cw-details-panel flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-l max-lg:overflow-y-auto max-lg:overscroll-contain"
+      }
+      style={{ borderColor: "var(--border-1)", background: "var(--bg-elevated)" }}
+    >
+      {scrollWholePanel ? (
+        <>
+          <div className="cw-profile-header sticky top-0 z-20 shrink-0 border-b px-4 py-3" style={{ borderColor: "var(--border-1)", background: "var(--bg-elevated)" }} data-testid="details-name-bar">
+            {nameRow}
+          </div>
+          <div className="cw-profile-overview shrink-0 border-b p-4 [&>*:first-child]:mt-0 [&_*]:scroll-mt-24" style={{ borderColor: "var(--border-1)" }}>
+            {headerBody}
+          </div>
+        </>
+      ) : (
+        <div className="cw-profile-header shrink-0 border-b p-4" style={{ borderColor: "var(--border-1)" }}>
+          {nameRow}
+          {headerBody}
+        </div>
+      )}
+
+      <div
+        className={
+          scrollWholePanel
+            ? "cw-details-scroll min-w-0 flex-none p-4 pb-8 [&_*]:scroll-mt-24"
+            : "cw-details-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 max-lg:flex-none max-lg:overflow-y-visible max-lg:pb-8"
+        }
+      >
         {summaryInScroll && (summaryBlock || belowSummary) ? (
           <div className="mb-3 min-w-0 [&>*:first-child]:mt-0" data-testid="details-summary">
             {summaryBlock}

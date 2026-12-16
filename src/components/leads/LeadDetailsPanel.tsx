@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Layers, Save, ScanBarcode } from "lucide-react";
+import { Layers, Pencil, Save, ScanBarcode } from "lucide-react";
 import { ContactDetailsPanel } from "@/components/conversation-workspace/ContactDetailsPanel";
 import { LeadOverview } from "./LeadOverview";
 import { resolveCustomerEmail } from "@/components/conversation-workspace/customer-email";
@@ -18,6 +18,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { AiAgentTasksSection } from "./AiAgentTasksSection";
 import { VehicleOfInterestCard } from "./VehicleOfInterestCard";
 import { DriverLicenseScanDialog, type LicenseAppliedValues } from "./DriverLicenseScanDialog";
+import { EditLeadDialog } from "./EditLeadDialog";
 import { CustomerRecordLink } from "./CustomerRecordLink";
 import { LeadHandlersCard } from "./LeadHandlersCard";
 import { StartDealButton } from "./StartDealButton";
@@ -260,6 +261,13 @@ export function LeadDetailsPanel({
   const [scanApplied, setScanApplied] = React.useState(false);
   const scanLeadRef = React.useRef<string | null>(null);
   const leadId = lead?._id ? String(lead._id) : null;
+  const [editLeadId, setEditLeadId] = React.useState<string | null>(null);
+  const editOpen = Boolean(leadId) && editLeadId === leadId;
+  const editInitial = React.useMemo(() => ({ ...initialContact, ...initialLeadInfo }), [initialContact, initialLeadInfo]);
+  const setEditOpen = (open: boolean) => {
+    const id = leadId;
+    setEditLeadId((current) => (open ? id : current === id ? null : current));
+  };
 
   React.useEffect(() => {
     setContactDraft(initialContact);
@@ -372,10 +380,36 @@ export function LeadDetailsPanel({
     }
   };
 
+  const editAction = leadId ? (
+    <>
+      <button
+        type="button"
+        onClick={() => setEditOpen(true)}
+        className="ss4-pill-btn inline-flex h-9 items-center gap-1.5 px-3 text-xs font-semibold max-lg:h-11"
+        aria-label="Edit lead"
+        title="Edit lead"
+        data-testid="lead-edit-button"
+      >
+        <Pencil className="h-3.5 w-3.5" />
+        Edit
+      </button>
+      <EditLeadDialog
+        key={leadId}
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        initial={editInitial}
+        locations={vehicleLocations}
+        onSave={onUpdateDetails}
+      />
+    </>
+  ) : null;
+
   return (
     <ContactDetailsPanel
       contact={contact}
       contactTypeLabel=""
+      scrollWholePanel
+      headerAction={editAction}
       summary={
         summaryOverride?.summary ||
         lead?.aiSummary ||

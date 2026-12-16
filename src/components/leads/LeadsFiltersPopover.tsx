@@ -80,6 +80,7 @@ export interface LeadNeedsReplyFilterControl {
 export interface LeadMyLeadsStatusControl {
   bucket: MyLeadsBucket;
   counts: Record<string, number>;
+  allLabel?: string;
   onBucket: (bucket: MyLeadsBucket) => void;
 }
 
@@ -225,7 +226,7 @@ function MyLeadsStatusOptions({
           Closed leads
         </OptionButton>
         <OptionButton selected={bucketSelected("all")} onClick={() => control.onBucket("all")} count={openTotal + closedTotal}>
-          All my leads
+          {control.allLabel ?? MY_LEADS_BUCKET_LABEL.all}
         </OptionButton>
         <OptionButton selected={statusFilter === "Inbound Calls"} onClick={onInboundCalls}>Inbound Calls</OptionButton>
       </div>
@@ -314,7 +315,7 @@ export function LeadsFiltersPopover({
         : activeCategory
           ? LEAD_STATUS_CATEGORY_LABEL[activeCategory]
           : myLeads
-            ? MY_LEADS_BUCKET_LABEL[myLeads.bucket]
+            ? myLeads.bucket === "all" && myLeads.allLabel ? myLeads.allLabel : MY_LEADS_BUCKET_LABEL[myLeads.bucket]
             : "All statuses";
   const statusOptions = activeCategory ? LEAD_STATUS_CATEGORIES[activeCategory] : [];
   const showExactStatuses = statusOptions.length > 1;

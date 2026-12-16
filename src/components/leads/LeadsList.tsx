@@ -7,7 +7,7 @@
  */
 
 import * as React from "react";
-import { Search, Inbox, CheckSquare, Phone, TriangleAlert, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, Inbox, CheckSquare, Phone, TriangleAlert, Loader2, ChevronLeft, ChevronRight, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./atomic/Avatar";
 import { STATUS_CONFIG } from "./atomic/StatusPill";
@@ -20,7 +20,7 @@ import { formatSmsRecipient } from "@/lib/api/leadComposer";
 import { MDT_TZ, isTodayMDT } from "@/lib/timezone";
 import { liveCallLabel, type ActiveLeadCall } from "@/hooks/useActiveCalls";
 import { campaignKindLabel } from "@/lib/leadType";
-import { notALeadReason } from "@/lib/leadStatus";
+import { isOnlyTestLeadReason, isTestLeadReason, notALeadReason } from "@/lib/leadStatus";
 import { NO_CONTACT_HINT, NO_CONTACT_LABEL, leadHasNoContact } from "@/lib/leadContact";
 
 interface LeadsListProps {
@@ -585,6 +585,8 @@ export const LeadsList = React.memo(
                 const contactLine = lead?.phone ? formatSmsRecipient(lead.phone) : lead?.email || "";
                 const activityAt = latestActivity(lead);
                 const newForYou = Boolean(currentUserId) && lead?.assignmentUnseenBy === currentUserId;
+                const notLeadWhy = notALeadReason(lead);
+                const testLead = isTestLeadReason(notLeadWhy);
 
                 return (
                   <li key={lead._id} className="group relative" data-lead-id={lead._id}>
@@ -681,13 +683,23 @@ export const LeadsList = React.memo(
                           </p>
                         )}
 
-                        {notALeadReason(lead) && (
+                        {notLeadWhy && !isOnlyTestLeadReason(notLeadWhy) && (
                           <p className="mt-0.5 truncate lead-text-12 text-slate-500 dark:text-slate-400" data-testid="lead-not-a-lead-reason">
-                            Why: {notALeadReason(lead)}
+                            Why: {notLeadWhy}
                           </p>
                         )}
 
                         <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5 pr-7 md:pr-0">
+                          {testLead && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-700 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-white dark:border-slate-200 dark:bg-slate-200 dark:text-slate-900"
+                              title="Marked as a test lead. It's in Others and doesn't count as a lead."
+                              data-testid="lead-test-badge"
+                            >
+                              <FlaskConical className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              Test lead
+                            </span>
+                          )}
                           {newForYou && (
                             <span
                               className="rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300"
