@@ -39,7 +39,7 @@ import { toast } from "sonner"
 import { useSuprahPaySettings } from "@/hooks/useSuprahPay"
 import { formatCurrency } from "@/lib/suprahpay-money"
 import { PAYMENT_PURPOSES } from "@/lib/payment-purpose"
-import { paymentContactProblem, paymentLinkGoesTo } from "@/lib/payment-request"
+import { PHONE_FORMAT_HELP, paymentContactProblem, paymentLinkGoesTo, paymentPhoneProblem, tidyPaymentPhone } from "@/lib/payment-request"
 import { playMessageSound } from "@/lib/notification-sound"
 import { useAiOperatingModes } from "@/hooks/useAiOperatingModes"
 import { useAiAgentIdentity } from "@/hooks/useAiAgentIdentity"
@@ -2823,7 +2823,7 @@ export function LeadsTab({
     setPaymentForm({
       customerName,
       customerEmail,
-      customerPhone: selectedLead.phone || "",
+      customerPhone: tidyPaymentPhone(selectedLead.phone),
       amount: 0,
       description: vehicleDescription
         ? `Payment for ${vehicleDescription}`
@@ -2853,9 +2853,10 @@ export function LeadsTab({
       setPaymentError("Add the customer's name, an amount and a description, then try again.");
       return;
     }
+    const customerPhone = tidyPaymentPhone(paymentForm.customerPhone);
     const contactProblem = paymentContactProblem({
       email: customerEmail,
-      phone: paymentForm.customerPhone ?? "",
+      phone: customerPhone,
       textsOn: suprahPay?.invoiceTexts === true,
     });
     if (contactProblem) {
@@ -2879,7 +2880,7 @@ export function LeadsTab({
         {
           customerName,
           customerEmail: customerEmail || undefined,
-          customerPhone: paymentForm.customerPhone?.trim() || undefined,
+          customerPhone: customerPhone || undefined,
           // One item for the amount, so the request shows its tax like an
           // invoice: the server adds the tax and works out the total.
           lineItems: [{ label: description.slice(0, 200), kind: "product", quantity: 1, unitPrice: amount }],
@@ -4676,19 +4677,13 @@ function LeadPaymentDialog({
               </PaymentField>
             </div>
 
-            <PaymentField label="Phone" required={textsOn && !form.customerEmail.trim()}>
-              <input
-                type="tel"
-                aria-describedby="lead-payment-contact"
-                value={form.customerPhone || ""}
-                onChange={(event) =>
-                  onFormChange({ ...form, customerPhone: event.target.value })
-                }
-                className={fieldClass}
-                placeholder="Phone number"
-                disabled={isCreating}
-              />
-            </PaymentField>
+            <PaymentPhoneField
+              value={form.customerPhone ?? ""}
+              onChange={(customerPhone) => onFormChange({ ...form, customerPhone })}
+              required={textsOn && !form.customerEmail.trim()}
+              disabled={isCreating}
+              className={fieldClass}
+            />
 
             <p id="lead-payment-contact" className="text-xs text-muted-foreground break-words">
               {contactProblem ?? paymentLinkGoesTo(contact)}
@@ -4853,5 +4848,72 @@ function PaymentField({
       </span>
       {children}
     </label>
+  );
+}
+
+/**
+ * The phone number for a payment request (2026-12-16). Leaving the box puts it
+ * in the format texts need; when that can't be done, it says what to fix.
+ */
+function PaymentPhoneField({
+  value,
+  onChange,
+  required,
+  disabled,
+  className,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  required: boolean;
+  disabled: boolean;
+  className: string;
+}) {
+  const input = React.useRef<HTMLInputElement>(null);
+  // Nothing is called wrong while it's still being typed.
+  const [typing, setTyping] = React.useState(false);
+  const problem = typing ? null : paymentPhoneProblem(value);
+  const suggestion = problem?.suggestion;
+
+  return (
+    <div className="space-y-2">
+      <PaymentField label="Phone" required={required}>
+        <input
+          ref={input}
+          type="tel"
+          aria-describedby="lead-payment-phone lead-payment-contact"
+          aria-invalid={problem ? true : undefined}
+          value={value}
+          onFocus={() => setTyping(true)}
+          onBlur={() => {
+            setTyping(false);
+            onChange(tidyPaymentPhone(value));
+          }}
+          onChange={(event) => onChange(event.target.value)}
+          className={cn(className, problem && "border-destructive")}
+          placeholder="(801) 555-0100"
+          disabled={disabled}
+        />
+      </PaymentField>
+      <p
+        id="lead-payment-phone"
+        aria-live="polite"
+        className={cn("text-xs break-words", problem ? "text-destructive" : "text-muted-foreground")}
+      >
+        {problem?.message ?? PHONE_FORMAT_HELP}
+      </p>
+      {suggestion && (
+        <button
+          type="button"
+          onClick={() => {
+            onChange(suggestion);
+            input.current?.focus();
+          }}
+          disabled={disabled}
+          className="inline-flex min-h-11 items-center rounded-md border border-primary px-3 py-2 text-left text-sm font-medium text-primary transition hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+        >
+          {`Use ${suggestion} (Philippines)`}
+        </button>
+      )}
+    </div>
   );
 }
