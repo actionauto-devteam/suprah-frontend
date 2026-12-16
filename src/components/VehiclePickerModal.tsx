@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, Check, Loader2, X, Car, Tag, Milestone, ShieldCheck, MapPin, Info } from "lucide-react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { AlertCircle, Check, Car, Info } from "lucide-react";
 
 import { InventoryFilters } from "@/components/inventory-filters";
 import { InventoryPagination } from "@/components/inventory-pagination";
@@ -11,7 +12,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import type { Vehicle } from "@/types/inventory";
 import { apiClient } from "@/lib/api-client";
+import { matchesInventorySearch } from "@/lib/inventory-search";
+import { userErrorMessage } from "@/lib/user-error";
 import { useAuth } from "@/providers/AuthProvider";
+
+const CARS_PER_PAGE = 12;
 
 interface VehiclePickerModalProps {
   open: boolean;
@@ -50,7 +55,8 @@ const STYLES = `
 
 .vpm-vehicle-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr));
+  /* auto-fill: one or two matches keep a normal card size instead of stretching across the window. */
+  grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr));
   gap: 16px;
   width: 100%;
 }
@@ -64,7 +70,7 @@ const STYLES = `
   align-items: center;
   gap: 16px;
   width: 100%;
-  height: 125px;
+  min-height: 125px;
   transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   text-align: left;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.01);
@@ -78,7 +84,6 @@ const STYLES = `
   .vpm-h-gallery-card {
     gap: 12px;
     padding: 10px;
-    height: 125px;
   }
 }
 
@@ -184,12 +189,13 @@ const STYLES = `
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  height: 100px;
+  gap: 8px;
+  min-height: 100px;
 }
 
 @media (max-width: 540px) {
   .vpm-details-data-pane {
-    height: 95px;
+    min-height: 95px;
   }
 }
 
@@ -254,13 +260,7 @@ export function VehiclePickerModal({
   const { getToken } = useAuth();
 
   const [vehicleFilters, setVehicleFilters] = React.useState(createVehicleFilters);
-  const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [vehiclePage, setVehiclePage] = React.useState(1);
-  const [vehicleTotalPages, setVehicleTotalPages] = React.useState(1);
-  const [vehicleTotal, setVehicleTotal] = React.useState(0);
-  const [vehicles, setVehicles] = React.useState<Vehicle[]>([]);
-  const [isLoading, setIsLoading] = React.useState(false);
-  const [vehicleError, setVehicleError] = React.useState<string | null>(null);
   const [selectedVehicles, setSelectedVehicles] = React.useState<Vehicle[]>([]);
 
   React.useEffect(() => {
@@ -281,63 +281,50 @@ export function VehiclePickerModal({
     }
   }, [open, initialSelectedVehicles]);
 
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(vehicleFilters.search.trim());
-      setVehiclePage(1);
-    }, 350);
+  // The server applies the filters and sends every matching car once, like the
+  // Inventory page. Typing then searches those cars here, so part of a name,
+  // VIN or stock number is enough and nothing reloads while typing (2026-12-15).
+  const { search, ...serverFilters } = vehicleFilters;
+  const {
+    data: cars = [],
+    isLoading,
+    isFetching,
+    isPlaceholderData,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["vehicle-picker", serverFilters],
+    queryFn: async ({ signal }): Promise<Vehicle[]> => {
+      const token = await getToken();
+      const params = Object.fromEntries(
+        Object.entries(serverFilters).filter(([, value]) => value !== undefined && value !== "" && value !== "all"),
+      );
+      const response = await apiClient.get("/api/vehicles", {
+        headers: { Authorization: `Bearer ${token}` },
+        params: { ...params, all: "true" },
+        signal,
+      });
+      const data = response.data?.data || response.data;
+      return Array.isArray(data?.vehicles) ? data.vehicles : [];
+    },
+    enabled: open,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+    retry: 1,
+  });
 
-    return () => clearTimeout(timer);
-  }, [vehicleFilters.search]);
+  const deferredSearch = React.useDeferredValue(search);
+  const matches = React.useMemo(() => cars.filter((car) => matchesInventorySearch(car, deferredSearch)), [cars, deferredSearch]);
+  const vehicleTotal = matches.length;
+  const vehicleTotalPages = Math.max(1, Math.ceil(vehicleTotal / CARS_PER_PAGE));
+  const currentPage = Math.min(vehiclePage, vehicleTotalPages);
+  const vehicles = matches.slice((currentPage - 1) * CARS_PER_PAGE, currentPage * CARS_PER_PAGE);
 
-  React.useEffect(() => {
-    if (!open) return;
-    let isActive = true;
-
-    const fetchVehicles = async () => {
-      setIsLoading(true);
-      setVehicleError(null);
-
-      try {
-        const token = await getToken();
-        if (!token) throw new Error("Authentication required");
-
-        const requestParams: Record<string, unknown> = {
-          page: vehiclePage,
-          limit: 12,
-          ...vehicleFilters,
-          search: debouncedSearch || undefined,
-        };
-
-        Object.keys(requestParams).forEach((key) => {
-          const value = requestParams[key];
-          if (value === undefined || value === "" || value === "all") delete requestParams[key];
-        });
-
-        const response = await apiClient.get("/api/vehicles", {
-          headers: { Authorization: `Bearer ${token}` },
-          params: requestParams,
-        });
-
-        const data = response.data?.data || response.data;
-        if (!isActive) return;
-
-        setVehicles(data.vehicles || []);
-        setVehicleTotalPages(data.pagination?.totalPages || 1);
-        setVehicleTotal(data.pagination?.total || 0);
-      } catch (err: any) {
-        if (!isActive) return;
-        setVehicleError(err?.response?.data?.message || err?.message || "Failed to load inventory");
-        setVehicles([]);
-      } finally {
-        /* FIXED: Replaced internal instruction token with valid finally handler block */
-        if (isActive) setIsLoading(false);
-      }
-    };
-
-    fetchVehicles();
-    return () => { isActive = false; };
-  }, [open, vehiclePage, debouncedSearch, vehicleFilters, getToken]);
+  // A new search or filter starts from the first page.
+  const changeFilters = (change: Partial<ReturnType<typeof createVehicleFilters>>) => {
+    setVehicleFilters((current) => ({ ...current, ...change }));
+    setVehiclePage(1);
+  };
 
   const toggleVehicleSelection = (vehicle: Vehicle) => {
     setSelectedVehicles((prev) => {
@@ -352,25 +339,25 @@ export function VehiclePickerModal({
     onOpenChange(false);
   };
 
-  const handleClearSelection = () => {
-    setSelectedVehicles([]);
-  };
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="vpm-container max-w-450 w-[98vw] h-[95vh] overflow-hidden p-0 z-250 flex flex-col rounded-3xl border-none shadow-2xl bg-white dark:bg-gray-950">
+      {/* The sm: width is needed too: without it the window stays at the small default size (2026-12-15). */}
+      <DialogContent
+        overlayClassName="z-240"
+        className="vpm-container max-w-[98vw] sm:max-w-450 w-[98vw] h-[95vh] overflow-hidden p-0 gap-0 z-250 flex flex-col rounded-3xl border-none shadow-2xl bg-white dark:bg-gray-950"
+      >
 
         {/* Modal Header */}
-        <DialogHeader className="px-8 py-6 border-b bg-white dark:bg-gray-900/50 backdrop-blur-xl shrink-0 flex flex-row items-center justify-between gap-6">
-          <div className="space-y-1 flex-1 min-w-0">
-            <DialogTitle className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white truncate">
+        <DialogHeader className="px-4 sm:px-8 py-4 sm:py-6 pr-14 sm:pr-16 border-b bg-white dark:bg-gray-900/50 backdrop-blur-xl shrink-0 flex flex-row flex-wrap items-center justify-between gap-x-6 gap-y-3 text-left">
+          <div className="space-y-1 flex-1 basis-60 min-w-0">
+            <DialogTitle className="text-xl sm:text-2xl font-bold leading-tight tracking-tight text-gray-900 dark:text-white [overflow-wrap:anywhere]">
               Select Inventory Assets
             </DialogTitle>
-            <DialogDescription className="text-sm text-gray-500 truncate">
+            <DialogDescription className="text-sm text-gray-500 dark:text-gray-400">
               Browse the inventory below and select vehicles to attach to this appointment.
             </DialogDescription>
           </div>
-          <div className="flex items-center gap-4 shrink-0">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <Badge variant="secondary" className="px-3.5 py-1.5 text-xs rounded-full font-bold">
               {selectedVehicles.length} Selected
             </Badge>
@@ -385,26 +372,31 @@ export function VehiclePickerModal({
         </DialogHeader>
 
         {/* Outer Content Body Area */}
-        <div className="flex-1 overflow-y-auto p-6 sm:p-8 modal-scrollbar bg-gray-50/50 dark:bg-black/10 flex flex-col gap-6 justify-start">
-          <div className="w-full bg-white dark:bg-gray-900 p-5 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 shrink-0">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-8 modal-scrollbar bg-gray-50/50 dark:bg-black/10 flex flex-col gap-4 sm:gap-6 justify-start">
+          <div className="w-full bg-white dark:bg-gray-900 p-3 sm:p-5 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 shrink-0">
             <InventoryFilters
               filters={vehicleFilters}
-              onFilterChange={(k, v) => setVehicleFilters(p => ({ ...p, [k]: v }))}
-              onBulkFilterChange={(f) => setVehicleFilters(f)}
-              onClearFilters={() => setVehicleFilters(createVehicleFilters())}
+              onFilterChange={(k, v) => changeFilters({ [k]: v })}
+              onBulkFilterChange={changeFilters}
+              onClearFilters={() => changeFilters({ ...createVehicleFilters(), search })}
             />
           </div>
 
-          {vehicleError && (
+          {error && (
             <Alert variant="destructive" className="rounded-xl py-3 border-2 shrink-0">
               <AlertCircle className="h-4 w-4" />
-              <AlertDescription className="font-semibold text-xs">{vehicleError}</AlertDescription>
+              <AlertDescription className="font-semibold text-xs">
+                {userErrorMessage(error, "load your inventory")}
+                <Button type="button" variant="outline" size="sm" className="mt-2 h-11 sm:h-8" disabled={isFetching} onClick={() => void refetch()}>
+                  {isFetching ? "Trying again…" : "Try again"}
+                </Button>
+              </AlertDescription>
             </Alert>
           )}
 
           <div className="flex-1 w-full pt-2">
-            {isLoading ? (
-              <div className="vpm-vehicle-grid">
+            {isLoading || isPlaceholderData ? (
+              <div className="vpm-vehicle-grid" role="status" aria-label="Loading cars">
                 {[...Array(6)].map((_, i) => (
                   <div key={i} className="vpm-h-gallery-card bg-muted/20 animate-pulse border-dashed" />
                 ))}
@@ -420,8 +412,16 @@ export function VehiclePickerModal({
                   return (
                     <div
                       key={vehicle.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={isSelected}
                       onClick={() => toggleVehicleSelection(vehicle)}
-                      className={`vpm-h-gallery-card group ${isSelected ? "active-selection" : ""}`}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter" && event.key !== " ") return;
+                        event.preventDefault();
+                        toggleVehicleSelection(vehicle);
+                      }}
+                      className={`vpm-h-gallery-card group cursor-pointer focus-visible:outline-2 focus-visible:outline-emerald-500 ${isSelected ? "is-selected" : ""}`}
                     >
                       {/* Thumbnail Image frame */}
                       <div className="vpm-thumb-wrapper-frame">
@@ -455,10 +455,10 @@ export function VehiclePickerModal({
                       <div className="vpm-details-data-pane">
                         <div className="vpm-headline-row">
                           <div className="min-w-0">
-                            <div className="vpm-vehicle-heading truncate">
+                            <div className="vpm-vehicle-heading [overflow-wrap:anywhere]">
                               {vehicle.year} {vehicle.make} {vehicle.model}
                             </div>
-                            <div className="vpm-vehicle-sub-trim truncate">
+                            <div className="vpm-vehicle-sub-trim [overflow-wrap:anywhere]">
                               {vehicle.trim || "A-SPEC"}
                             </div>
                           </div>
@@ -480,29 +480,29 @@ export function VehiclePickerModal({
                   );
                 })}
               </div>
-            ) : (
-              <div className="w-full text-center py-12 border border-dashed rounded-2xl bg-muted/10 space-y-1">
+            ) : error ? null : (
+              <div className="w-full text-center py-12 border border-dashed rounded-2xl bg-muted/10 space-y-1" role="status">
                 <Car className="h-10 w-10 mx-auto opacity-20 text-muted-foreground" />
-                <p className="text-sm font-medium text-gray-400">No matching vehicle assets found in stock.</p>
+                <p className="text-sm font-medium text-gray-500 dark:text-gray-400">No cars match your search and filters.</p>
               </div>
             )}
           </div>
         </div>
 
         {/* Modal Pagination Footer Controls Row */}
-        <div className="px-8 py-5 border-t bg-card flex flex-col sm:flex-row gap-4 justify-between items-center shrink-0">
-          <div className="w-full sm:w-auto overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {(vehicleTotalPages > 1 || vehicleTotal > 0) && (
+        <div className="px-4 sm:px-8 py-3 sm:py-5 border-t bg-card flex flex-col sm:flex-row gap-3 sm:gap-4 justify-between items-center shrink-0">
+          <div className="w-full min-w-0 sm:w-auto">
+            {vehicleTotal > 0 && (
               <InventoryPagination
-                currentPage={vehiclePage}
+                currentPage={currentPage}
                 totalPages={vehicleTotalPages}
                 onPageChange={setVehiclePage}
-                limit={12}
+                limit={CARS_PER_PAGE}
                 totalCount={vehicleTotal}
               />
             )}
           </div>
-          <Button variant="outline" size="sm" className="text-xs h-8 px-5 w-full sm:w-auto rounded-xl" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" size="sm" className="hidden sm:inline-flex text-xs h-8 px-5 rounded-xl" onClick={() => onOpenChange(false)}>
             Close View
           </Button>
         </div>

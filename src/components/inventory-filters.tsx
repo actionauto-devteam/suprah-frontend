@@ -25,8 +25,29 @@ import { apiClient } from "@/lib/api-client";
 import type { FilterOptions } from "@/types/inventory";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 
 import { useAuth } from "@/providers/AuthProvider";
+
+// These filters open on top of the vehicle picker (z-250), so the panel and its
+// lists sit above it (2026-12-15).
+const SHEET_LAYER = "z-260";
+const LIST_LAYER = "z-270";
+
+const FILTER_LABELS: Record<string, string> = {
+  make: "Make",
+  model: "Model",
+  status: "Status",
+  year: "Year",
+  location: "Location",
+  bodyStyle: "Body style",
+  minPrice: "Min price",
+  maxPrice: "Max price",
+  minMileage: "Min mileage",
+  maxMileage: "Max mileage",
+  highDemand: "High demand",
+  lowPerforming: "Low performing",
+};
 
 interface InventoryFiltersProps {
   filters: any;
@@ -115,9 +136,10 @@ export function InventoryFilters({
   );
 
   React.useEffect(() => {
-    if (hasFetched || isLoading) return;
+    // After a failure the Retry button asks again; asking here would repeat forever (2026-12-15).
+    if (hasFetched || isLoading || fetchError) return;
     fetchFilters(filters);
-  }, [hasFetched, isLoading, fetchFilters, filters]);
+  }, [hasFetched, isLoading, fetchError, fetchFilters, filters]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -178,15 +200,9 @@ export function InventoryFilters({
     setPendingFilters(clearedState);
   };
 
-  const activeFiltersCount = Object.keys(filters).filter(
-    (key) =>
-      key !== "search" &&
-      key !== "page" &&
-      key !== "limit" &&
-      key !== "sortBy" &&
-      key !== "sortOrder" &&
-      filters[key],
-  ).length;
+  // "all" means no filter, so it isn't counted or listed (2026-12-15).
+  const activeFilters = Object.keys(FILTER_LABELS).filter((key) => filters[key] && filters[key] !== "all");
+  const activeFiltersCount = activeFilters.length;
 
   return (
     <div className="space-y-4">
@@ -194,6 +210,8 @@ export function InventoryFilters({
         <div className="relative flex-1">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
+            type="search"
+            aria-label="Search by VIN, make, model, year or stock number"
             placeholder="Search by VIN, Make, Model, or Stock #..."
             className="pl-9"
             value={filters.search || ""}
@@ -202,9 +220,9 @@ export function InventoryFilters({
         </div>
         <Sheet open={isOpen} onOpenChange={setIsOpen}>
           <SheetTrigger asChild>
-            <Button variant="outline" className="gap-2 shrink-0 px-3 sm:px-4">
+            <Button type="button" variant="outline" className="gap-2 shrink-0 px-3 sm:px-4">
               <Filter className="h-4 w-4" />
-              <span className="hidden sm:inline">Filters</span>
+              <span className="sr-only sm:not-sr-only">Filters</span>
               {activeFiltersCount > 0 && (
                 <Badge
                   variant="secondary"
@@ -215,7 +233,7 @@ export function InventoryFilters({
               )}
             </Button>
           </SheetTrigger>
-          <SheetContent className="w-75 sm:w-100 flex flex-col h-full">
+          <SheetContent className={cn("w-75 sm:w-100 flex flex-col h-full", SHEET_LAYER)} overlayClassName={SHEET_LAYER}>
             <SheetHeader>
               <SheetTitle>Filter Inventory</SheetTitle>
               <SheetDescription>
@@ -257,7 +275,7 @@ export function InventoryFilters({
                     <SelectTrigger>
                       <SelectValue placeholder="All Makes" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className={LIST_LAYER}>
                       <SelectItem value="all">All Makes</SelectItem>
                       {(filterOptions?.makes ?? []).map((make) => (
                         <SelectItem key={make} value={make}>
@@ -283,7 +301,7 @@ export function InventoryFilters({
                     <SelectTrigger>
                       <SelectValue placeholder="All Models" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className={LIST_LAYER}>
                       <SelectItem value="all">All Models</SelectItem>
                       {(filterOptions?.models ?? []).map((model) => (
                         <SelectItem key={model} value={model}>
@@ -311,7 +329,7 @@ export function InventoryFilters({
                     <SelectTrigger>
                       <SelectValue placeholder="All Statuses" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className={LIST_LAYER}>
                       <SelectItem value="all">All Statuses</SelectItem>
                       {(filterOptions?.statuses?.length
                         ? filterOptions.statuses
@@ -340,7 +358,7 @@ export function InventoryFilters({
                     <SelectTrigger>
                       <SelectValue placeholder="All Years" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className={LIST_LAYER}>
                       <SelectItem value="all">All Years</SelectItem>
                       {(filterOptions?.years ?? []).map((year) => (
                         <SelectItem key={year} value={String(year)}>
@@ -434,7 +452,7 @@ export function InventoryFilters({
                     <SelectTrigger>
                       <SelectValue placeholder="All Body Styles" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className={LIST_LAYER}>
                       <SelectItem value="all">All Styles</SelectItem>
                       {(filterOptions?.bodyStyles ?? []).map((style) => (
                         <SelectItem key={style} value={style}>
@@ -460,7 +478,7 @@ export function InventoryFilters({
                     <SelectTrigger className="w-full">
                       <SelectValue placeholder="All Locations" />
                     </SelectTrigger>
-                    <SelectContent position="popper" className="z-70">
+                    <SelectContent position="popper" className={LIST_LAYER}>
                       <SelectItem value="all">All Locations</SelectItem>
                       {(filterOptions?.locations ?? []).map((loc) => (
                         <SelectItem key={loc} value={loc}>
@@ -535,32 +553,29 @@ export function InventoryFilters({
       {/* Active Filters Summary (Optional, good for UX) */}
       {activeFiltersCount > 0 && (
         <div className="flex flex-wrap gap-2 pt-2">
-          {Object.entries(filters).map(([key, value]) => {
-            if (
-              !value ||
-              key === "search" ||
-              key === "page" ||
-              key === "limit" ||
-              key === "sortBy" ||
-              key === "sortOrder"
-            )
-              return null;
+          {activeFilters.map((key) => {
+            const value = filters[key];
+            const label = value === true ? FILTER_LABELS[key] : `${FILTER_LABELS[key]}: ${value}`;
             return (
               <Badge
                 key={key}
                 variant="secondary"
-                className="flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium leading-none"
+                className="flex max-w-full items-center gap-1 whitespace-normal px-2 py-0.5 text-[11px] font-medium leading-tight [overflow-wrap:anywhere]"
               >
-                {key}: {value as React.ReactNode}
-                <X
-                  className="h-3 w-3 cursor-pointer hover:text-destructive"
-                  // Clearing a single filter immediately or we could technically defer this too but immediate is standard for "chips"
+                {label}
+                <button
+                  type="button"
+                  aria-label={`Remove ${label}`}
+                  className="-my-0.5 -mr-1 flex size-7 shrink-0 items-center justify-center rounded-full hover:text-destructive sm:size-5"
                   onClick={() => onFilterChange(key, undefined)}
-                />
+                >
+                  <X className="h-3 w-3" />
+                </button>
               </Badge>
             );
           })}
           <Button
+            type="button"
             variant="ghost"
             size="sm"
             onClick={onClearFilters}

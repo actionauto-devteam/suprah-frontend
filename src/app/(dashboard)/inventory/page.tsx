@@ -17,6 +17,7 @@ import { checkableVins, inventoryShippingStates, type VehicleShippingResult } fr
 import { toast } from "@/lib/readable-toast";
 import { Button } from "@/components/ui/button";
 import type { Vehicle, ShippingQuoteFormData } from "@/types/inventory";
+import { matchesInventorySearch } from "@/lib/inventory-search";
 import { INVENTORY_VERSION_URL, inventoryUnchanged, inventoryVersionOf } from "@/lib/inventory-version";
 import { apiClient } from "@/lib/api-client";
 import { AxiosError } from "axios";
@@ -37,28 +38,8 @@ const VehicleInquiryModal = React.lazy(() => import("@/components/vehicle-inquir
 const FinanceApplicationModal = React.lazy(() => import("@/components/finance-application-modal").then((m) => ({ default: m.FinanceApplicationModal })));
 
 function filterInventoryVehicles(allVehicles: Vehicle[], filters: any, debouncedSearch: string, metricsReady: boolean) {
-    const search = debouncedSearch.trim().toLowerCase();
-
     return allVehicles.filter((vehicle) => {
-      if (search) {
-        const haystack = [
-          vehicle.make,
-          vehicle.model,
-          vehicle.vin,
-          vehicle.stockNumber,
-          vehicle.year?.toString(),
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-
-        // A single .includes(search) check requires the whole typed phrase to appear as one
-        // exact, adjacent substring — so "2024 acura" would never match a vehicle whose
-        // haystack has make before year ("acura ... 2024"), even though it's a real match.
-        // Matching each typed word independently (any order) is what users actually expect.
-        const searchTerms = search.split(/\s+/).filter(Boolean);
-        if (!searchTerms.every((term: string) => haystack.includes(term))) return false;
-      }
+      if (!matchesInventorySearch(vehicle, debouncedSearch)) return false;
 
       if (
         filters.make &&

@@ -28,6 +28,7 @@ import {
   MEET_ROOM, NO_LOCATION, OTHER_LOCATION,
   draftLocationChoice, placePayload, readAppointmentLocations, storeAddressText, storeChoice, storeCodeOf,
 } from "@/lib/appointment-place"
+import { appointmentEnd, isDoubleBooking } from "@/lib/appointment-times"
 import { mdtWallTimeToUtc } from "@/lib/timezone"
 import { useTeamMembers } from "@/hooks/useTeamPulse"
 
@@ -153,7 +154,7 @@ function isExpectedAppointmentSchedulingConflict(err: any, message: string): boo
   if (err?.response?.status !== 409) return false
 
   return (
-    /^double-booking conflict:/i.test(message) ||
+    isDoubleBooking(message) ||
     /time slot is no longer available/i.test(message)
   )
 }
@@ -169,7 +170,7 @@ const CUSTOMER_DETAILS_ERROR = "Please check the customer details below"
 function getAppointmentErrorPresentation(error: string): AppointmentErrorPresentation {
   const message = error.trim()
 
-  if (/^double-booking conflict:/i.test(message)) {
+  if (isDoubleBooking(message)) {
     return {
       title: "Schedule conflict",
       message: message.replace(/^double-booking conflict:\s*/i, ""),
@@ -414,6 +415,10 @@ export function CreateAppointmentModal({
     setSelectedVehicles((prev) => prev.filter((v) => v.id !== id))
   }
 
+  // A new time or salesperson is checked again, so an earlier conflict (and its
+  // Book anyway button) no longer applies (2026-12-15).
+  const clearConflict = () => setError((current) => (isDoubleBooking(current) ? null : current))
+
   // ── Validation ────────────────────────────────────────────────────────────
 
   const validateCustomerBooking = (): boolean => {
@@ -458,13 +463,16 @@ export function CreateAppointmentModal({
         setError(CUSTOMER_DETAILS_ERROR)
         setIsSubmitting(false); return
       }
-      if (!formData.startTime || !formData.endTime) {
-        setError("Please select both start and end times")
+      // Appointments only ask for a start and last one hour (2026-12-15).
+      const resolvedEntryType = entryTypeLock || formData.entryType
+      const startOnly = resolvedEntryType === "appointment"
+      if (!formData.startTime || (!startOnly && !formData.endTime)) {
+        setError(startOnly ? "Please select a start time" : "Please select both start and end times")
         setIsSubmitting(false); return
       }
 
       const startDateTime = combineDateTime(formData.startDate, formData.startTime)
-      const endDateTime   = combineDateTime(formData.endDate,   formData.endTime)
+      const endDateTime   = startOnly ? appointmentEnd(startDateTime) : combineDateTime(formData.endDate, formData.endTime)
 
       if (new Date(endDateTime) <= new Date(startDateTime)) {
         setError("End time must be after start time"); setIsSubmitting(false); return
@@ -476,7 +484,6 @@ export function CreateAppointmentModal({
         setError("Please add at least one participant or guest"); setIsSubmitting(false); return
       }
 
-      const resolvedEntryType    = entryTypeLock || formData.entryType
       const resolvedExtraPayload = extraPayload  || draftMeta?.extraPayload
 
       const appointmentData: Record<string, unknown> = {
@@ -759,7 +766,7 @@ export function CreateAppointmentModal({
                     <FieldLabel required>Start Date</FieldLabel>
                     <DatePicker
                       value={formData.startDate}
-                      onChange={(date) => date && setFormData({ ...formData, startDate: date })}
+                      onChange={(date) => { if (date) { setFormData({ ...formData, startDate: date }); clearConflict() } }}
                       disablePastDates
                     />
                   </div>
@@ -767,26 +774,31 @@ export function CreateAppointmentModal({
                     <FieldLabel required>Start Time</FieldLabel>
                     <TimePicker
                       value={formData.startTime}
-                      onChange={(time) => setFormData({ ...formData, startTime: time })}
+                      onChange={(time) => { setFormData({ ...formData, startTime: time }); clearConflict() }}
                       placeholder="Select start time"
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <FieldLabel required>End Date</FieldLabel>
-                    <DatePicker
-                      value={formData.endDate}
-                      onChange={(date) => date && setFormData({ ...formData, endDate: date })}
-                      disablePastDates
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <FieldLabel required>End Time</FieldLabel>
-                    <TimePicker
-                      value={formData.endTime}
-                      onChange={(time) => setFormData({ ...formData, endTime: time })}
-                      placeholder="Select end time"
-                    />
-                  </div>
+                  {/* Appointments last one hour, so they don't ask for an end (2026-12-15). */}
+                  {(entryTypeLock || formData.entryType) !== "appointment" && (
+                    <>
+                      <div className="space-y-1.5">
+                        <FieldLabel required>End Date</FieldLabel>
+                        <DatePicker
+                          value={formData.endDate}
+                          onChange={(date) => date && setFormData({ ...formData, endDate: date })}
+                          disablePastDates
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <FieldLabel required>End Time</FieldLabel>
+                        <TimePicker
+                          value={formData.endTime}
+                          onChange={(time) => setFormData({ ...formData, endTime: time })}
+                          placeholder="Select end time"
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               </FormSection>
 
@@ -796,7 +808,7 @@ export function CreateAppointmentModal({
                     <FieldLabel htmlFor="appointment-salesperson">Who will meet this customer?</FieldLabel>
                     <Select
                       value={salespersonId || NO_SALESPERSON}
-                      onValueChange={(value) => setSalespersonId(value === NO_SALESPERSON ? "" : value)}
+                      onValueChange={(value) => { setSalespersonId(value === NO_SALESPERSON ? "" : value); clearConflict() }}
                     >
                       <SelectTrigger id="appointment-salesperson" data-testid="appointment-salesperson" className={FIELD_SELECT_FIT}><SelectValue /></SelectTrigger>
                       <SelectContent className="z-300">
