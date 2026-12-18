@@ -32,6 +32,8 @@ import {
   readAppointmentCars,
 } from '../src/lib/appointment-cars.ts';
 import { editPlacePayload, newAddressNote, placeChanged, savedPlace } from '../src/lib/appointment-place.ts';
+import { appointmentCustomer, customerHeadline } from '../src/lib/appointment-customer.ts';
+import { bookingFields, editMessageFields, isVisitOver } from '../src/lib/appointment-messages.ts';
 
 const read = (rel) =>
   fs.readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
@@ -143,13 +145,14 @@ test('only people allowed to change an appointment get the buttons', () => {
   assert.match(modal, /const canDelete = !!onDelete && mayDelete/);
   // No buttons until the server answers; the earlier rule only when it can't.
   assert.match(modal, /access \? access\.canChange : accessFailed && /);
-  assert.equal((modal.match(/access \? access\.canRemove : accessFailed && /g) || []).length, 2);
+  assert.match(modal, /const mayCancel = access \? access\.canCancel : accessFailed && /);
+  assert.match(modal, /const mayDelete = access \? access\.canRemove : accessFailed && isCreator/);
   // The space is written out: the compiler drops it when the text wraps onto a second line.
-  assert.match(modal, /View only\.<\/span>\{" "\}The person/);
+  assert.match(modal, /View only\.<\/span>\{" "\}Only the people on it/);
   assert.match(modal, /invalidateQueries\(\{ queryKey: \["appointment-access", appointment\._id\] \}\)/);
 
-  const panel = read('components/appointments/FollowUpPanel.tsx');
-  assert.match(panel, /appointment\.canChange === false \? \(/);
+  // Everyone on the team can mark a customer's visit in Follow up (2026-12-19).
+  assert.doesNotMatch(read('components/appointments/FollowUpPanel.tsx'), /canChange|View only/);
 });
 
 test('a new appointment lasts one hour, and an existing one keeps its length', () => {
@@ -431,4 +434,82 @@ test('the search is on the four appointment tabs and in full screen, and the cou
   const details = read('components/AppointmentDetailsModal.tsx');
   assert.match(details, /\.\.\.placeFields,\n\s*\.\.\.carFields,/);
   assert.match(details, /const placeFields = editPlacePayload\(placeBefore, place\)/);
+});
+
+test('the calendar and cards name the customer, and only what is known', () => {
+  const visit = (customerBooking) => ({ title: 'Test drive', customerBooking });
+  assert.equal(appointmentCustomer(visit({ firstName: ' Alex ', lastName: 'Lee', phone: '(801) 555-0100' })), 'Alex Lee');
+  assert.equal(appointmentCustomer(visit({ firstName: 'Alex', lastName: '' })), 'Alex');
+  assert.equal(appointmentCustomer(visit({ firstName: '', phone: '(801) 555-0100', email: 'a@b.c' })), '(801) 555-0100');
+  assert.equal(appointmentCustomer(visit({ email: 'a@b.c' })), 'a@b.c');
+  for (const none of [visit(undefined), visit(null), visit({}), {}, null, undefined]) assert.equal(appointmentCustomer(none), '');
+
+  const alex = visit({ firstName: 'Alex', lastName: 'Lee' });
+  assert.equal(customerHeadline(alex, { name: '2023 Toyota Highlander XLE', stockNumber: 'L22877' }), 'Alex Lee – 2023 Toyota Highlander XLE – Stock #L22877');
+  assert.equal(customerHeadline(alex, { name: '2023 Toyota Highlander XLE', stockNumber: '' }), 'Alex Lee – 2023 Toyota Highlander XLE');
+  assert.equal(customerHeadline(alex), 'Alex Lee');
+  // A team meeting keeps its own title on top.
+  assert.equal(customerHeadline(visit(undefined), { name: '2023 Toyota Highlander XLE', stockNumber: 'L22877' }), '');
+
+  const calendar = read('components/AppointmentCalendar.tsx');
+  assert.equal((calendar.match(/data-testid="calendar-customer"/g) || []).length, 4, 'day box, pop-up list, week and day, agenda');
+  assert.match(calendar, /\{!customer && apt\.location && \(/);
+  assert.match(read('app/(dashboard)/crm/appointments/page.tsx'), /\{headline \|\| appointment\.title\}/);
+});
+
+test('a past visit is saved with how it went, and only a finished one goes quiet', () => {
+  const coming = { passed: false, today: true };
+  const earlierToday = { passed: true, today: true };
+  const lastWeek = { passed: true, today: false };
+  assert.deepEqual([isVisitOver(coming, 'completed'), isVisitOver(earlierToday, ''), isVisitOver(earlierToday, 'no-show'), isVisitOver(lastWeek, '')], [false, false, true, true]);
+
+  const fields = (time, over = {}) => bookingFields({ time, result: '', notes: '', messagesOn: true, textBooked: true, ...over });
+  assert.deepEqual(fields(coming), { textCustomer: true });
+  assert.deepEqual(fields(coming, { textBooked: false }), { textCustomer: false });
+  assert.deepEqual(fields(coming, { messagesOn: false }), { textCustomer: false, customerMessagesOff: true });
+  // A result picked before the time was moved forward isn't sent.
+  assert.deepEqual(fields(coming, { result: 'completed', notes: 'x' }), { textCustomer: true });
+  assert.deepEqual(fields(earlierToday), { textCustomer: false });
+  assert.deepEqual(fields(earlierToday, { messagesOn: false }), { textCustomer: false, customerMessagesOff: true });
+  assert.deepEqual(fields(lastWeek), { textCustomer: false });
+  assert.deepEqual(fields(lastWeek, { result: 'no-show', notes: ' Never came ' }), { textCustomer: false, visitResult: 'no-show', outcomeNotes: 'Never came' });
+
+  const create = read('components/CreateAppointmentModal.tsx');
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.doesNotMatch(create, /Cannot schedule in the past/);
+  assert.match(create, /if \(!value\) return\n\s*setFormData\(\{\n\s*\.\.\.formData,\n\s*type: value,/, 'ticking the customer box keeps its meeting type');
+  assert.equal((create.match(/disablePastDates=\{false\}/g) || []).length, 2, 'start and end');
+  assert.equal((details.match(/disablePastDates=\{false\}/g) || []).length, 2);
+  // It opens on today in Utah, so nobody saves a past visit by accident.
+  assert.match(create, /const date = preselectedDate \|\| todayInUtah\(\)/);
+  assert.doesNotMatch(create, /(start|end)Date: +(preselectedDate \|\| )?new Date\(\)/);
+  assert.equal((create.match(/resetVisitChoices\(\)/g) || []).length, 2, 'after saving and after closing');
+});
+
+test('an edit sends the messages switch only when it changed, and can be kept quiet', () => {
+  const fields = (over) => editMessageFields({ wasOff: false, messagesOn: true, mayBeTold: true, tellCustomer: true, ...over });
+  assert.deepEqual(fields({}), {});
+  assert.deepEqual(fields({ tellCustomer: false }), { notifyCustomer: false });
+  assert.deepEqual(fields({ messagesOn: false, mayBeTold: false }), { customerMessagesOff: true });
+  assert.deepEqual(fields({ wasOff: true }), { customerMessagesOff: false });
+  assert.deepEqual(fields({ wasOff: true, messagesOn: false, mayBeTold: false, tellCustomer: false }), {});
+
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.match(details, /isCustomerAppointment \? editMessageFields\(/);
+  assert.match(details, /const customerNote = mayBeTold && tellCustomer && hasNewAddress/);
+  assert.match(details, /setTextOnCancel\(canTextOnCancel && !messagesOff\)/);
+});
+
+test('taking a vehicle off asks first, in the Schedule form and in the appointment', () => {
+  const layer = (source, pattern) => Number(source.match(pattern)[1]);
+  const dialog = read('components/appointments/RemoveVehicleDialog.tsx');
+  assert.ok(layer(dialog, /overlayClassName="z-(\d+)"/) > layer(read('components/VehiclePickerModal.tsx'), /className="vpm-container [^"]*\bz-(\d+)/), 'above the vehicle window');
+  for (const file of ['components/CreateAppointmentModal.tsx', 'components/appointments/AppointmentCarsSection.tsx']) {
+    const source = read(file);
+    assert.match(source, /<RemoveVehicleDialog request=/, file);
+    assert.match(source, /onConfirmSelection=\{(handlePickedVehicles|choose)\}/, file);
+  }
+  for (const file of ['RemoveVehicleDialog', 'VisitResultField', 'CustomerMessagesField']) {
+    assert.doesNotMatch(read(`components/appointments/${file}.tsx`), /\btruncate\b|overflow-x-(auto|scroll)/, file);
+  }
 });
