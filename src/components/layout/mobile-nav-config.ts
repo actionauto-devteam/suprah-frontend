@@ -10,6 +10,7 @@ import {
     CreditCard,
     Crown,
     FolderKanban,
+    GitCommitHorizontal,
     Heart,
     HeartHandshake,
     LayoutDashboard,
@@ -75,6 +76,7 @@ export const dealershipMobileModules: BottomNavItem[] = [
 
     // Platform / premium / account
     { label: "What's New", href: "/whats-new", icon: Megaphone },
+    { label: "Repo Update", href: "/repo-updates", icon: GitCommitHorizontal },
     { label: "Subscription", href: "/subscription", icon: Crown },
     { label: "Profile", href: "/profile", icon: User },
     { label: "Settings", href: "/settings", icon: Settings },
