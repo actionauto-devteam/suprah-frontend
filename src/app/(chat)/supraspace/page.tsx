@@ -60,6 +60,8 @@ import { findSupraSpaceUnreadBoundary } from '@/lib/supraspace-unread-boundary';
 import { getSupraSpaceLatestReadReceiptMessageIds } from '@/lib/supraspace-read-receipts';
 import { isSoundEnabled, setSoundEnabled } from '@/lib/notification-sound';
 import { useCrmWebPush } from '@/hooks/useCrmWebPush';
+import { CrmPushPrompt } from '@/components/crm/CrmPushPrompt';
+import { HideInNativeApp } from '@/components/mobile/HideInNativeApp';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { usePersistentPromptDismissal } from '@/hooks/usePersistentPromptDismissal';
 
@@ -14504,21 +14506,26 @@ export default function SupraSpacePage() {
   };
 
   if (loading) return (
-    <div className={cn('ss4 flex items-center justify-center h-full min-h-screen')} data-theme={theme}>
-      <div className="flex flex-col items-center gap-4">
-        <SupraSpaceLogo size={56} />
-        <div className="flex flex-col items-center gap-2">
-          <p className="ss4-display font-bold" style={{ fontSize: 16, color: 'var(--text-primary)' }}>Suprah <span style={{ color: 'var(--accent-text)' }}>Space</span></p>
-          <p style={{ fontSize: 11, color: 'var(--text-tertiary)', letterSpacing: '0.01em' }}>The Communication Hub That Drives Every Deal</p>
-          <div className="flex gap-1.5">{[0, 1, 2].map(i => <span key={i} className="ss4-typing-dot h-1.5 w-1.5 rounded-full" style={{ background: 'var(--accent)', animationDelay: `${i * 0.2}s` }} />)}</div>
-          {initSlow && (
-            <div className="flex flex-col items-center gap-2 mt-2">
-              <p style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>This is taking longer than usual.</p>
-            </div>
-          )}
+    <>
+      <div className={cn('ss4 flex items-center justify-center h-full min-h-screen')} data-theme={theme}>
+        <div className="flex flex-col items-center gap-4">
+          <SupraSpaceLogo size={56} />
+          <div className="flex flex-col items-center gap-2">
+            <p className="ss4-display font-bold" style={{ fontSize: 16, color: 'var(--text-primary)' }}>Suprah <span style={{ color: 'var(--accent-text)' }}>Space</span></p>
+            <p style={{ fontSize: 11, color: 'var(--text-tertiary)', letterSpacing: '0.01em' }}>The Communication Hub That Drives Every Deal</p>
+            <div className="flex gap-1.5">{[0, 1, 2].map(i => <span key={i} className="ss4-typing-dot h-1.5 w-1.5 rounded-full" style={{ background: 'var(--accent)', animationDelay: `${i * 0.2}s` }} />)}</div>
+            {initSlow && (
+              <div className="flex flex-col items-center gap-2 mt-2">
+                <p style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>This is taking longer than usual.</p>
+              </div>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+      <HideInNativeApp>
+        <CrmPushPrompt role={me?.role || 'employee'} />
+      </HideInNativeApp>
+    </>
   );
 
   const visualViewportShellActive = isIOSDevice || (isMobileViewport && keyboardViewportOpen);
@@ -17179,6 +17186,9 @@ export default function SupraSpacePage() {
           </div>
         )}
       </div>
+      <HideInNativeApp>
+        <CrmPushPrompt role={me?.role || 'employee'} />
+      </HideInNativeApp>
       <SupraLeoAI hideTrigger />
     </>
   );

@@ -842,6 +842,8 @@ self.addEventListener("push", (event: any) => {
           body: data.body || "You have a new notification.",
           icon: DEFAULT_NOTIFICATION_ICON,
           badge: DEFAULT_NOTIFICATION_ICON,
+          ...(notificationTag ? { tag: notificationTag } : {}),
+          data: options.data,
         });
       }
     })(),

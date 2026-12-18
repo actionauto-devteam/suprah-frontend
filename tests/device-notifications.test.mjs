@@ -7,11 +7,11 @@ const compiled = ts.transpileModule(fs.readFileSync(new URL('../src/sw.ts', impo
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function setup({ active = false, notifications = new Map(), clock = { now: 1_000_000 }, failFirst = false, failHistory = false } = {}) {
+function setup({ active = false, notifications = new Map(), clock = { now: 1_000_000 }, failFirst = false, failHistory = false, origin = 'https://suprah.example' } = {}) {
   const handlers = new Map(), shown = [], opened = [];
   let closed = 0;
   const fakeSelf = {
-    __SW_MANIFEST: [], location: { origin: 'https://suprah.example', href: 'https://suprah.example/sw.js' },
+    __SW_MANIFEST: [], location: { origin, href: `${origin}/sw.js` },
     navigator: { userAgent: 'Chrome Windows' }, addEventListener: (name, handler) => handlers.set(name, handler),
     registration: {
       pushManager: { getSubscription: async () => null },
@@ -134,6 +134,32 @@ test('missing and malformed payload fallbacks use the same non-sticky device pol
     assert.ok(worker.shown.every(notification => notification.requireInteraction === false));
     assert.equal(worker.closed, 0);
   }
+});
+
+test('a failed channel notification fallback keeps conversation data and opens the channel when the app is closed', async () => {
+  const dedicated = setup({ failFirst: true, origin: 'https://space.suprah-app.com' });
+  await dedicated.push(message(1));
+  const shown = dedicated.shown.at(-1);
+  assert.equal(dedicated.shown.length, 1);
+  assert.equal(shown.tag, 'conversation:general');
+  assert.equal(shown.data.conversationId, 'general');
+  assert.equal(shown.data.messageId, 'message-1');
+  const clicks = [];
+  dedicated.handlers.get('notificationclick')({ notification: shown, action: '', waitUntil: promise => clicks.push(promise) });
+  await Promise.all(clicks);
+  assert.equal(dedicated.opened.length, 1);
+  assert.equal(dedicated.opened[0], 'https://space.suprah-app.com/?conversationId=general&messageId=message-1');
+
+  const embedded = setup({ failFirst: true });
+  await embedded.push(message(1));
+  const embeddedClicks = [];
+  embedded.handlers.get('notificationclick')({
+    notification: embedded.shown.at(-1),
+    action: '',
+    waitUntil: promise => embeddedClicks.push(promise),
+  });
+  await Promise.all(embeddedClicks);
+  assert.equal(embedded.opened[0], 'https://suprah.example/crm/supra-space?conversationId=general&messageId=message-1');
 });
 
 test('a failed native display does not block the next notification for the same tag', async () => {
