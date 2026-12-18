@@ -29,7 +29,8 @@ import {
   draftLocationChoice, placePayload, readAppointmentLocations, storeAddressText, storeChoice, storeCodeOf,
 } from "@/lib/appointment-place"
 import { appointmentEnd, isDoubleBooking } from "@/lib/appointment-times"
-import { mdtWallTimeToUtc } from "@/lib/timezone"
+import { isTodayMDT, mdtWallTimeToUtc } from "@/lib/timezone"
+import { Checkbox } from "@/components/ui/checkbox"
 import { useTeamMembers } from "@/hooks/useTeamPulse"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -190,7 +191,7 @@ function getAppointmentErrorPresentation(error: string): AppointmentErrorPresent
     return {
       title: "Invalid schedule",
       message,
-      hint: "Select a future date and time, then try again.",
+      hint: "Pick today or a later date. An earlier time today is OK.",
     }
   }
 
@@ -223,6 +224,7 @@ export function CreateAppointmentModal({
     if (open) setSalespersonId(initialSalespersonId ? String(initialSalespersonId) : "")
   }, [open, initialSalespersonId])
   const [isSubmitting,    setIsSubmitting]    = React.useState(false)
+  const [textCustomer,    setTextCustomer]    = React.useState(true)
   const bookAnywayRef = React.useRef(false)
   const errorBoxRef = React.useRef<HTMLDivElement>(null)
   const [error,           setError]           = React.useState<string | null>(null)
@@ -477,7 +479,8 @@ export function CreateAppointmentModal({
       if (new Date(endDateTime) <= new Date(startDateTime)) {
         setError("End time must be after start time"); setIsSubmitting(false); return
       }
-      if (new Date(startDateTime) < new Date()) {
+      const startHasPassed = new Date(startDateTime) < new Date()
+      if (startHasPassed && !isTodayMDT(startDateTime)) {
         setError("Cannot schedule in the past"); setIsSubmitting(false); return
       }
       if (!formData.isCustomerBooking && formData.participants.length === 0 && formData.guestEmails.length === 0) {
@@ -518,6 +521,7 @@ export function CreateAppointmentModal({
           isCustomerBooking: true,
         }
         if (salespersonId) appointmentData.salespersonUserId = salespersonId
+        appointmentData.textCustomer = textCustomer && !startHasPassed
       }
 
       await onCreateAppointment(appointmentData)
@@ -530,6 +534,7 @@ export function CreateAppointmentModal({
         isCustomerBooking: false, customerBooking: { firstName: "", lastName: "", email: "", phone: "" },
       })
       setSelectedVehicles([])
+      setTextCustomer(true)
       clearDraft()
       setError(null)
       setCustomerErrors({})
@@ -556,6 +561,7 @@ export function CreateAppointmentModal({
       setIsSubmitting(false)
       setPickerModalOpen(false)
       setSelectedVehicles([])
+      setTextCustomer(true)
       setDraftMeta(null)
       setFormData({
         title: "", description: "", startDate: new Date(), startTime: "", endDate: new Date(), endTime: "",
@@ -570,6 +576,8 @@ export function CreateAppointmentModal({
   const entryLabel = (entryTypeLock || formData.entryType).charAt(0).toUpperCase() +
     (entryTypeLock || formData.entryType).slice(1)
   const errorPresentation = error ? getAppointmentErrorPresentation(error) : null
+  const pickedStart = formData.startTime ? new Date(combineDateTime(formData.startDate, formData.startTime)) : null
+  const pickedStartPassed = Boolean(pickedStart && pickedStart < new Date() && isTodayMDT(pickedStart))
 
   return (
     <>
@@ -800,6 +808,29 @@ export function CreateAppointmentModal({
                     </>
                   )}
                 </div>
+                {formData.isCustomerBooking && (
+                  <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/30 p-3" data-testid="appointment-text-customer">
+                    <Checkbox
+                      id="appointment-text-customer"
+                      checked={textCustomer && !pickedStartPassed}
+                      disabled={pickedStartPassed}
+                      onCheckedChange={(checked) => setTextCustomer(checked === true)}
+                      className="mt-0.5"
+                    />
+                    <div className="space-y-0.5">
+                      <Label htmlFor="appointment-text-customer" className="text-sm font-normal leading-snug cursor-pointer">
+                        Text the customer that they&apos;re booked
+                      </Label>
+                      <p className="text-[11px] text-muted-foreground" data-testid="appointment-text-customer-hint">
+                        {pickedStartPassed
+                          ? "This time already passed, so no text or reminder goes out."
+                          : textCustomer
+                            ? "Sends the booked text with the time and place."
+                            : "No booked text. Reminder texts before the visit still go out."}
+                      </p>
+                    </div>
+                  </div>
+                )}
               </FormSection>
 
               {formData.isCustomerBooking && (
