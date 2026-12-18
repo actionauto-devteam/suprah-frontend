@@ -5,10 +5,10 @@ import { useIsNativeApp } from "./useIsNativeApp";
 /**
  * Hides children when running inside the native (Capacitor) iOS app.
  *
- * Wrap PWA-only UI with this — InstallPrompt, PushReminder, PushPrompt,
- * IOSInstallHint, CrmPushPrompt — so the app doesn't offer "Install this app" / browser
- * web-push to someone already inside the native app. (Native push comes
- * later via APNs + the Capacitor Push Notifications plugin.)
+ * Wrap browser-only install and web-push UI with this — InstallPrompt,
+ * PushPrompt, IOSInstallHint, CrmPushPrompt — so the native app does not
+ * offer "Install this app" or a browser push dialog. PushReminder is mounted
+ * outside this gate: on Capacitor iOS it asks for APNs instead.
  */
 export function HideInNativeApp({
   children,

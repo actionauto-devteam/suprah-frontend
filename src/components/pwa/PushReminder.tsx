@@ -11,6 +11,7 @@ import { useCrmWebPush } from "@/hooks/useCrmWebPush";
 import { usePwaNagSlot } from "@/hooks/usePwaNagSlot";
 import { usePersistentPromptDismissal } from "@/hooks/usePersistentPromptDismissal";
 import { useIsNativeApp } from "@/components/mobile/useIsNativeApp";
+import { useNativePushController } from "@/components/pwa/NativePushManager";
 import {
   PUSH_REMINDER_DISMISSAL_KEY,
   PUSH_REMINDER_NAG_ID,
@@ -38,22 +39,24 @@ function readPermission(): PushReminderPermission {
 
 /**
  * One-time December 2026 ask for every signed-in user who is not currently
- * subscribed. Mounted once from the root layout (inside HideInNativeApp) so
- * dashboards, other main-app routes, and SupraSpace share a single card.
- * Only one push hook is allowed to touch the service worker: CRM and
- * SupraSpace use `useCrmWebPush`, everything else uses `useWebPush`.
+ * subscribed. Mounted once from the root layout so dashboards, other
+ * main-app routes, and SupraSpace share a single card. Inside the Capacitor
+ * iOS app the card asks for APNs instead of web push. Only one web push hook
+ * is allowed to touch the service worker, and neither runs in the native app:
+ * CRM and SupraSpace use `useCrmWebPush`, everything else uses `useWebPush`.
  */
 export function PushReminder() {
   const pathname = usePathname();
   const { isLoaded, isSignedIn } = useAuth();
   const isNativeApp = useIsNativeApp();
+  const native = useNativePushController();
   const hostname = typeof window !== "undefined" ? window.location.hostname : null;
   const isCrmContext = isCrmOrSupraSpacePushContext(pathname, hostname);
   const surface = pushReminderSurface(pathname, hostname);
   const target = pushSubscribeTarget(isCrmContext);
 
-  const web = useWebPush({ disabled: isCrmContext });
-  const crm = useCrmWebPush({ disabled: !isCrmContext });
+  const web = useWebPush({ disabled: isCrmContext || isNativeApp });
+  const crm = useCrmWebPush({ disabled: !isCrmContext || isNativeApp });
   const active = target === "crm" ? crm : web;
 
   const { isDismissed, dismiss: dismissCampaign } = usePersistentPromptDismissal(PUSH_REMINDER_DISMISSAL_KEY);
@@ -97,12 +100,20 @@ export function PushReminder() {
     signedIn: isLoaded && isSignedIn,
     dismissed: isDismissed,
     isSubscribed: active.isSubscribed,
-    isLoading: !envReady || !active.hasChecked,
+    isLoading: isNativeApp ? false : (!envReady || !active.hasChecked),
     isSupported: active.isSupported,
     permission,
     isIos,
     isStandalone,
     isNativeApp,
+    nativeIos: isNativeApp
+      ? {
+          permission: native.permission,
+          registered: native.registered,
+          checking: !native.active || native.checking,
+          syncing: native.syncing,
+        }
+      : null,
   });
 
   useEffect(() => {
@@ -133,6 +144,10 @@ export function PushReminder() {
     if (pending) return;
     setPending(true);
     try {
+      if (isNativeApp) {
+        await native.requestAndRegister();
+        return;
+      }
       const subscribe = target === "crm" ? crm.subscribe : web.subscribe;
       const result = await subscribe();
       readEnvironmentRef.current();
@@ -147,7 +162,7 @@ export function PushReminder() {
 
   if (!visible || !slot.isActive || mode === "hidden") return null;
 
-  const copy = pushReminderCopy(mode, surface);
+  const copy = pushReminderCopy(mode, surface, { nativeIos: isNativeApp });
   const Icon = mode === "blocked" ? BellOff : mode === "ios-home-screen" ? Share : Bell;
   const iconClass = mode === "blocked"
     ? "bg-amber-500/10 text-amber-500"
@@ -169,6 +184,7 @@ export function PushReminder() {
         aria-live="polite"
         data-push-reminder-mode={mode}
         data-push-reminder-surface={surface}
+        data-push-reminder-native={isNativeApp ? "ios" : "web"}
         initial={{ y: -16, opacity: 0, scale: 0.98 }}
         animate={{ y: 0, opacity: 1, scale: 1 }}
         exit={{ y: -8, opacity: 0, scale: 0.98 }}

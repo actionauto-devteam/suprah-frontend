@@ -47,6 +47,7 @@ export const viewport: Viewport = {
 import { AuthProvider } from "@/providers/AuthProvider";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { PushReminder } from "@/components/pwa/PushReminder";
+import { NativePushManager } from "@/components/pwa/NativePushManager";
 import { PushPrompt } from "@/components/pwa/PushPrompt";
 import { IOSInstallHint } from "@/components/pwa/IOSInstallHint";
 import { ServiceWorkerRegistration } from "@/components/pwa/ServiceWorkerRegistration";
@@ -122,14 +123,17 @@ export default function RootLayout({
               {process.env.NEXT_PUBLIC_ENABLE_DEV_TOOLS === "true" && <DevRoleSwitcher />}
               <ServiceWorkerRegistration />
               <TrayAutoConnect />
-              {/* PWA install/push prompts make no sense inside the native
-                  iOS app — hide them there, keep them on the website */}
-              <HideInNativeApp>
-                <InstallPrompt />
+              {/* Browser install and web-push prompts stay off in the native
+                  shell. The December reminder stays mounted so Capacitor iOS
+                  can ask for APNs from the same card. */}
+              <NativePushManager>
+                <HideInNativeApp>
+                  <InstallPrompt />
+                  <PushPrompt />
+                  <IOSInstallHint />
+                </HideInNativeApp>
                 <PushReminder />
-                <PushPrompt />
-                <IOSInstallHint />
-              </HideInNativeApp>
+              </NativePushManager>
             </HideOnEmbed>
           </ThemeProvider>
         </AuthProvider>

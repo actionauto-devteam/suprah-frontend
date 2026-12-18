@@ -7,9 +7,9 @@
  * re-scoping later is a one-line change (flip RESTRICT_NATIVE_APP).
  *
  * isNativeApp() is still used for real platform differences and stays
- * fully active: hiding PWA install/web-push prompts in-app, unregistering
- * the service worker inside the shell, and routing geolocation through
- * the native plugin (src/lib/geolocation.ts).
+ * fully active: hiding PWA install/web-push prompts in-app, registering
+ * APNs through NativePushManager, and routing geolocation through the
+ * native plugin (src/lib/geolocation.ts).
  */
 
 /** Master switch: true = scope the native app to NATIVE_ROUTE_PREFIXES. */
