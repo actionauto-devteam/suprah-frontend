@@ -1,0 +1,170 @@
+// December 2026 one-time reminder. Older prompts store their own permanent
+// dismissals (`push_prompt_disabled`, `crm_push_prompt_disabled`) and also
+// stay silent when permission is denied or iOS Safari is not installed to
+// the Home Screen. This campaign intentionally ignores those keys so every
+// signed-in device that is not currently subscribed is asked once.
+
+export const PUSH_REMINDER_DISMISSAL_KEY = "push_reminder_dec_2026_dismissed";
+export const PUSH_REMINDER_NAG_ID = "push-reminder-dec-2026";
+// Above legacy push prompts (1) so this campaign wins the shared slot, and
+// below install hints (2) so Add to Home Screen still goes first.
+export const PUSH_REMINDER_NAG_PRIORITY = 1.5;
+export const PUSH_REMINDER_SHOW_DELAY_MS = 600;
+export const SUPRASPACE_HOSTNAME = "space.suprah-app.com";
+
+export const LEGACY_PUSH_PROMPT_DISMISSAL_KEY = "push_prompt_disabled";
+export const LEGACY_CRM_PUSH_PROMPT_DISMISSAL_KEY = "crm_push_prompt_disabled";
+/** Same key and value IOSInstallHint already persists. */
+export const IOS_INSTALL_HINT_DISMISSAL_KEY = "ios_install_hint_dismissed";
+export const IOS_INSTALL_HINT_DISMISSAL_VALUE = "true";
+
+export type PushReminderPermission = "default" | "granted" | "denied" | "unsupported";
+export type PushReminderMode = "hidden" | "enable" | "blocked" | "ios-home-screen";
+export type PushReminderSurface = "main" | "crm" | "supraspace";
+export type PushSubscribeTarget = "web" | "crm";
+
+export interface PushReminderSignals {
+  signedIn: boolean;
+  /** `null` while the dismissal store is still hydrating. */
+  dismissed: boolean | null;
+  isSubscribed: boolean;
+  /** True until the active push hook has finished its first subscription check. */
+  isLoading: boolean;
+  isSupported: boolean;
+  permission: PushReminderPermission;
+  isIos: boolean;
+  isStandalone: boolean;
+  isNativeApp: boolean;
+}
+
+export interface PushReminderCopy {
+  title: string;
+  body: string;
+  actionLabel: string | null;
+  dismissLabel: string;
+}
+
+export function isSupraSpaceSurface(
+  pathname: string | null | undefined,
+  hostname: string | null | undefined,
+): boolean {
+  return !!pathname?.startsWith("/supraspace")
+    || !!pathname?.startsWith("/crm/supra-space")
+    || !!pathname?.startsWith("/crm/conversations")
+    || hostname === SUPRASPACE_HOSTNAME;
+}
+
+/** CRM and SupraSpace subscribe through `useCrmWebPush`. Everywhere else uses `useWebPush`. */
+export function isCrmOrSupraSpacePushContext(
+  pathname: string | null | undefined,
+  hostname: string | null | undefined,
+): boolean {
+  return !!pathname?.startsWith("/crm")
+    || !!pathname?.startsWith("/supraspace")
+    || hostname === SUPRASPACE_HOSTNAME;
+}
+
+export function pushReminderSurface(
+  pathname: string | null | undefined,
+  hostname: string | null | undefined,
+): PushReminderSurface {
+  if (isSupraSpaceSurface(pathname, hostname)) return "supraspace";
+  if (isCrmOrSupraSpacePushContext(pathname, hostname)) return "crm";
+  return "main";
+}
+
+export function pushSubscribeTarget(isCrmContext: boolean): PushSubscribeTarget {
+  return isCrmContext ? "crm" : "web";
+}
+
+export function pushReminderAppName(surface: PushReminderSurface): "Suprah" | "SupraSpace" {
+  return surface === "supraspace" ? "SupraSpace" : "Suprah";
+}
+
+/**
+ * Legacy push prompts stay quiet until this campaign has been dismissed, so
+ * the two cards cannot stack. `null` is the pre-hydration snapshot.
+ */
+export function legacyPushPromptSuppressed(campaignDismissed: boolean | null): boolean {
+  return campaignDismissed !== true;
+}
+
+/**
+ * "Not now" on this campaign also retires the older push cards and the iOS
+ * Home Screen sheet, so answering once does not reveal a second nag.
+ * Successful subscribe does not call this — those prompts already hide while
+ * the device is subscribed.
+ */
+export function dismissSupersededPushNags(
+  storage: { setItem(key: string, value: string): void },
+  dismissLegacyPush: () => void,
+  dismissLegacyCrm: () => void,
+): void {
+  dismissLegacyPush();
+  dismissLegacyCrm();
+  storage.setItem(IOS_INSTALL_HINT_DISMISSAL_KEY, IOS_INSTALL_HINT_DISMISSAL_VALUE);
+}
+
+/** Matches the iOS check used by IOSInstallHint / usePWAInstall (MSStream excludes old IE). */
+export function detectIosBrowser(userAgent: string, hasMsStream = false): boolean {
+  if (hasMsStream) return false;
+  return /iPad|iPhone|iPod/.test(userAgent);
+}
+
+export function detectStandaloneDisplay(
+  displayModeStandalone: boolean,
+  navigatorStandalone = false,
+): boolean {
+  return displayModeStandalone || navigatorStandalone === true;
+}
+
+export function resolvePushReminderMode(signals: PushReminderSignals): PushReminderMode {
+  if (!signals.signedIn || signals.isNativeApp) return "hidden";
+  if (signals.dismissed !== false) return "hidden";
+  if (signals.isSubscribed || signals.isLoading) return "hidden";
+  // iOS Safari cannot subscribe until the site is a Home Screen app (16.4+),
+  // so this wins over a denied or missing Notification permission.
+  if (signals.isIos && !signals.isStandalone) return "ios-home-screen";
+  if (signals.permission === "denied") return "blocked";
+  if (
+    signals.isSupported
+    && (signals.permission === "default" || signals.permission === "granted")
+  ) {
+    return "enable";
+  }
+  return "hidden";
+}
+
+export function pushReminderCopy(
+  mode: Exclude<PushReminderMode, "hidden">,
+  surface: PushReminderSurface,
+): PushReminderCopy {
+  const appName = pushReminderAppName(surface);
+  if (mode === "enable") {
+    const body = surface === "supraspace"
+      ? "Get notified when you receive messages or mentions — even when SupraSpace is closed."
+      : surface === "crm"
+        ? "Get notified on this device when you receive messages or are mentioned — even when the app is closed."
+        : "Get instant alerts for shipments, payouts, and messages — even when you're away.";
+    return {
+      title: "Turn on notifications",
+      body,
+      actionLabel: "Turn On Notifications",
+      dismissLabel: "Not now",
+    };
+  }
+  if (mode === "blocked") {
+    return {
+      title: "Notifications are blocked",
+      body: "Notifications are currently blocked in your browser or device settings. To turn them on for this site, open the lock or site-settings icon in the address bar (or Settings → Notifications on your device), set notifications to Allow, then refresh.",
+      actionLabel: null,
+      dismissLabel: "Dismiss",
+    };
+  }
+  return {
+    title: "Turn on notifications",
+    body: `Tap Share, then Add to Home Screen in Safari (iOS 16.4 or later). Open ${appName} from your Home Screen to turn on notifications.`,
+    actionLabel: null,
+    dismissLabel: "Dismiss",
+  };
+}

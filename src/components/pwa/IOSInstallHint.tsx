@@ -5,6 +5,13 @@ import { usePathname } from "next/navigation";
 import { Share, PlusSquare, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { usePwaNagSlot } from "@/hooks/usePwaNagSlot";
+import { usePersistentPromptDismissal } from "@/hooks/usePersistentPromptDismissal";
+import {
+    IOS_INSTALL_HINT_DISMISSAL_KEY,
+    IOS_INSTALL_HINT_DISMISSAL_VALUE,
+    legacyPushPromptSuppressed,
+    PUSH_REMINDER_DISMISSAL_KEY,
+} from "@/lib/push-reminder";
 
 /**
  * Technical Note: iOS Web Push requires the app to be "Added to Home Screen".
@@ -19,8 +26,17 @@ export function IOSInstallHint() {
     // exclusive by platform (Android/desktop vs iOS), this just keeps a stray
     // PushPrompt from landing underneath/on top of it.
     const slot = usePwaNagSlot("ios-install-hint", 2);
+    const { isDismissed: campaignDismissed } = usePersistentPromptDismissal(PUSH_REMINDER_DISMISSAL_KEY);
 
     useEffect(() => {
+        // The Dec 2026 reminder already explains Add to Home Screen. This
+        // sheet stays down until that reminder is dismissed, and a "Not now"
+        // on the reminder writes this hint's own dismissal key.
+        if (legacyPushPromptSuppressed(campaignDismissed)) {
+            setShow(false);
+            slot.release();
+            return;
+        }
         // SupraSpace has its own iOS install hint (different manifest/copy) —
         // skip this one there so the two don't stack. Covers every surface
         // SupraSpace's page.tsx is reached from — see the matching comment
@@ -39,7 +55,7 @@ export function IOSInstallHint() {
         const isStandalone = (window.matchMedia("(display-mode: standalone)").matches) || (navigator as any).standalone === true;
 
         // Don't bug the user if explicitly dismissed in localStorage
-        const dismissed = localStorage.getItem("ios_install_hint_dismissed");
+        const dismissed = localStorage.getItem(IOS_INSTALL_HINT_DISMISSAL_KEY);
 
         if (isIOS && !isStandalone && !dismissed) {
             // Delay presentation so it doesn't steal focus from initial splash
@@ -49,12 +65,12 @@ export function IOSInstallHint() {
             }, 6000);
             return () => clearTimeout(timer);
         }
-    }, [pathname, slot.request]);
+    }, [pathname, campaignDismissed, slot.request, slot.release]);
 
     const handleDismiss = () => {
         setShow(false);
         slot.release();
-        localStorage.setItem("ios_install_hint_dismissed", "true");
+        localStorage.setItem(IOS_INSTALL_HINT_DISMISSAL_KEY, IOS_INSTALL_HINT_DISMISSAL_VALUE);
     };
 
     if (!show || !slot.isActive) return null;

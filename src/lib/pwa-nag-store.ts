@@ -27,7 +27,7 @@ export function getPwaNagSnapshot() {
 // useSyncExternalStore contract) — returning a fresh object literal here
 // every render made React log "The result of getServerSnapshot should be
 // cached to avoid an infinite loop" on every one of this hook's consumers
-// (InstallPrompt, PushPrompt, IOSInstallHint, CrmPushPrompt,
+// (InstallPrompt, PushPrompt, PushReminder, IOSInstallHint, CrmPushPrompt,
 // DashboardNotifications, AutrixWelcomeSystem, InstallSupraSpaceButton) —
 // a real runtime bug that never showed up in tsc/build, only in the browser
 // console, and could plausibly present as sluggish/glitchy mobile behavior
