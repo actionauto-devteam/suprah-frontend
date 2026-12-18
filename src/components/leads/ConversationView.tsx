@@ -583,7 +583,10 @@ export function LeadInquiryDetails({
       </button>
 
       {expanded && (
-        <div className="grid grid-cols-1 gap-x-8 px-3.5 pb-2.5 lg:grid-cols-2">
+        <div
+          className="grid max-h-[40vh] grid-cols-1 gap-x-8 overflow-y-auto overscroll-contain px-3.5 pb-2.5 lg:grid-cols-2"
+          data-testid="lead-details-strip-body"
+        >
           {sections.map((section) => (
             <section
               key={section.title}
@@ -609,7 +612,7 @@ export function LeadInquiryDetails({
                     <span className="text-right text-[11px] text-slate-400 dark:text-slate-500">
                       {field.label}
                     </span>
-                    <span className="min-w-0 wrap-break-word text-[12px] font-medium text-slate-700 dark:text-slate-200">
+                    <span className="min-w-0 wrap-break-word lead-text-12 font-medium text-slate-700 dark:text-slate-200">
                       {field.value}
                     </span>
                   </div>
@@ -650,6 +653,7 @@ export function ConversationView({
   const messageContentRef = React.useRef<HTMLDivElement | null>(null);
   const pinnedRef = React.useRef(true);
   const autoTopRef = React.useRef(0);
+  const userScrollAtRef = React.useRef(0);
   const newestSeenRef = React.useRef<{ leadId: string | null; at: number }>({ leadId: null, at: 0 });
   const [newMessageFor, setNewMessageFor] = React.useState<string | null>(null);
   const highlightShownAtRef = React.useRef(0);
@@ -813,7 +817,11 @@ export function ConversationView({
       if (newMessageFor) setNewMessageFor(null);
       return;
     }
-    if (top < autoTopRef.current - 2) pinnedRef.current = false;
+    if (top < autoTopRef.current - 2 && Date.now() - userScrollAtRef.current < 1500) pinnedRef.current = false;
+  };
+
+  const markUserScroll = () => {
+    userScrollAtRef.current = Date.now();
   };
 
   const showNewMessage = Boolean(currentLeadId) && newMessageFor === currentLeadId;
@@ -988,6 +996,10 @@ export function ConversationView({
         <div
           ref={messageAreaRef}
           onScroll={handleThreadScroll}
+          onWheel={markUserScroll}
+          onTouchMove={markUserScroll}
+          onPointerDown={markUserScroll}
+          onKeyDown={markUserScroll}
           className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-6"
         >
           <div ref={messageContentRef} className="mx-auto w-full max-w-4xl">
@@ -1068,13 +1080,13 @@ export function ConversationView({
                           data-note-id={note?._id ? String(note._id) : undefined}
                           data-highlighted={highlighted ? "true" : undefined}
                           className={cn(
-                            "mx-auto flex w-full max-w-2xl items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200",
+                            "mx-auto flex w-full max-w-2xl items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 lead-text-13 text-amber-900 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200",
                             highlighted && "ring-2 ring-amber-500 ring-offset-2 ring-offset-(--bg-base)",
                           )}
                         >
                           <ClipboardList className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
                           <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-300">
+                            <div className="flex flex-wrap items-center gap-1.5 lead-text-11 font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-300">
                               <span>{note?.noteKind === "appointment" ? "Appointment" : note?.milestone ? "Milestone" : "Internal note"}</span>
                               {note?.authorType === "ai" && (
                                 <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold normal-case tracking-normal text-amber-700 dark:text-amber-200">
@@ -1086,7 +1098,7 @@ export function ConversationView({
                                 · {note?.authorName || "Team member"} · {formatTimestamp(stamp)}
                               </span>
                             </div>
-                            <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-[13px] leading-relaxed text-amber-900 dark:text-amber-100">
+                            <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] lead-text-13 leading-relaxed text-amber-900 dark:text-amber-100">
                               {linkifyText(String(note?.text ?? ""), `${noteKey}-note`)}
                             </p>
                             <p className="mt-1 text-[10px] font-medium uppercase tracking-wide text-amber-500/80 dark:text-amber-400/70">
@@ -1130,15 +1142,15 @@ export function ConversationView({
                     return (
                       <React.Fragment key={key}>
                         {showDayChip && <DayChip label={dayChipLabel(stamp)} />}
-                        <div className="mx-auto w-full max-w-2xl rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-[13px] text-sky-900 dark:border-sky-400/20 dark:bg-sky-400/10 dark:text-sky-100">
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300">
+                        <div className="mx-auto w-full max-w-2xl rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 lead-text-13 text-sky-900 dark:border-sky-400/20 dark:bg-sky-400/10 dark:text-sky-100">
+                          <div className="flex flex-wrap items-center gap-1.5 lead-text-11 font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300">
                             <ClipboardList className="h-3.5 w-3.5" />
                             <span>New inquiry</span>
                             <span className="font-normal normal-case text-sky-600/80 dark:text-sky-300/80">
                               {[source, formatTimestamp(stamp)].filter(Boolean).join(" · ")}
                             </span>
                           </div>
-                          {vehicle && <p className="mt-1 text-[12px] font-medium">Vehicle: {vehicle}</p>}
+                          {vehicle && <p className="mt-1 lead-text-12 font-medium">Vehicle: {vehicle}</p>}
                           {getMessageText(message) && (
                             <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">{linkifyText(String(getMessageText(message)), `${key}-inquiry`)}</p>
                           )}
@@ -1165,10 +1177,10 @@ export function ConversationView({
                               size="sm"
                             />
                             <div className="flex min-w-0 max-w-[78%] flex-col items-start sm:max-w-[62%]">
-                              <div className="min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-2.5 text-[14px] leading-relaxed text-slate-800 shadow-[0_1px_2px_rgba(16,24,40,0.05)] dark:border-emerald-400/15 dark:bg-[#0f1f19] dark:text-slate-100">
+                              <div className="min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-2.5 lead-text-14 leading-relaxed text-slate-800 shadow-[0_1px_2px_rgba(16,24,40,0.05)] dark:border-emerald-400/15 dark:bg-[#0f1f19] dark:text-slate-100">
                                 {linkifyText(inquiryText, `${key}-comments`)}
                               </div>
-                              <span className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">
+                              <span className="mt-1 lead-text-11 text-slate-400 dark:text-slate-500">
                                 {getLeadName(lead)} · {formatTimestamp(stamp)}
                               </span>
                             </div>
@@ -1234,14 +1246,14 @@ export function ConversationView({
                         >
                           <div
                             className={cn(
-                              "min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl px-3.5 py-2.5 text-[14px] leading-relaxed shadow-[0_1px_2px_rgba(16,24,40,0.05)]",
+                              "min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl px-3.5 py-2.5 lead-text-14 leading-relaxed shadow-[0_1px_2px_rgba(16,24,40,0.05)]",
                               outbound
                                 ? "rounded-br-md bg-gradient-to-br from-emerald-600 to-emerald-500 text-white shadow-emerald-500/20 dark:from-emerald-500 dark:to-cyan-600"
                                 : "rounded-bl-md border border-slate-200 bg-white text-slate-800 dark:border-emerald-400/15 dark:bg-[#0f1f19] dark:text-slate-100",
                             )}
                           >
                             {message?.channel === "email" && message?.subject && (
-                              <span className={cn("mb-1 block text-[12px] font-semibold", outbound ? "text-white/90" : "text-slate-600 dark:text-slate-300")}>
+                              <span className={cn("mb-1 block lead-text-12 font-semibold", outbound ? "text-white/90" : "text-slate-600 dark:text-slate-300")}>
                                 {message.subject}
                               </span>
                             )}
@@ -1278,7 +1290,7 @@ export function ConversationView({
                             )}
                           </div>
 
-                          <span className="mt-1 flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500">
+                          <span className="mt-1 flex items-center gap-1 lead-text-11 text-slate-400 dark:text-slate-500">
                             {isAiAgentMessage && lead?._id && (message?._id || message?.id) && (
                               <>
                                 <CoachAiPopover
@@ -1299,7 +1311,7 @@ export function ConversationView({
                             {deliveryLabel && (
                               <span
                                 className={cn(
-                                  "text-[10px] font-medium",
+                                  "lead-text-10 font-medium",
                                   message?.status === "unconfirmed" ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-slate-500",
                                 )}
                               >
@@ -1335,7 +1347,7 @@ export function ConversationView({
                                 onClick={() =>
                                   setExpandedFailureKey((current) => (current === key ? null : key))
                                 }
-                                className="flex items-center gap-1 text-[11px] font-medium text-red-500 hover:text-red-600 dark:text-red-400"
+                                className="flex items-center gap-1 lead-text-11 font-medium text-red-500 hover:text-red-600 dark:text-red-400"
                               >
                                 <AlertTriangle className="h-3 w-3 shrink-0" />
                                 {message?.smsFailureMessage || "This message could not be delivered"}

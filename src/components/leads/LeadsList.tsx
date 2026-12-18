@@ -7,7 +7,7 @@
  */
 
 import * as React from "react";
-import { Search, Inbox, CheckSquare, Phone, TriangleAlert, Loader2 } from "lucide-react";
+import { Search, Inbox, CheckSquare, Phone, TriangleAlert, Loader2, ChevronLeft, ChevronRight, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./atomic/Avatar";
 import { STATUS_CONFIG } from "./atomic/StatusPill";
@@ -20,7 +20,7 @@ import { formatSmsRecipient } from "@/lib/api/leadComposer";
 import { MDT_TZ, isTodayMDT } from "@/lib/timezone";
 import { liveCallLabel, type ActiveLeadCall } from "@/hooks/useActiveCalls";
 import { campaignKindLabel } from "@/lib/leadType";
-import { notALeadReason } from "@/lib/leadStatus";
+import { isOnlyTestLeadReason, isTestLeadReason, notALeadReason } from "@/lib/leadStatus";
 import { NO_CONTACT_HINT, NO_CONTACT_LABEL, leadHasNoContact } from "@/lib/leadContact";
 
 interface LeadsListProps {
@@ -29,10 +29,13 @@ interface LeadsListProps {
   loadFailed?: boolean;
   onRetry?: () => void;
   total: number;
-  hasMore?: boolean;
-  isLoadingMore?: boolean;
-  loadMoreFailed?: boolean;
-  onLoadMore?: () => void;
+  page?: number;
+  shownPage?: number;
+  pages?: number;
+  pageSize?: number;
+  onPageChange?: (page: number) => void;
+  onPageSizeChange?: (size: number) => void;
+  isPageLoading?: boolean;
   selectedLeadId?: string;
   searchQuery: string;
   onSearchChange: (q: string) => void;
@@ -48,7 +51,7 @@ interface LeadsListProps {
   topContent?: React.ReactNode;
   focusLeadId?: string | null;
   activeCalls?: Map<string, ActiveLeadCall>;
-  timeMode?: "all" | "customer" | "attempt";
+  timeMode?: LeadTimeMode;
   currentUserId?: string | null;
   showCampaign?: boolean;
   emptyTitle?: string;
@@ -73,6 +76,8 @@ const listTime = (value: any) => {
 };
 
 type ActivityTime = string | number | Date | null | undefined;
+
+type LeadTimeMode = "all" | "customer" | "attempt" | "created";
 
 type LeadActivitySource = {
   createdAt?: ActivityTime;
@@ -108,7 +113,23 @@ const lastCustomerTime = (lead: LeadActivitySource) => {
 
 const lastAttemptTime = (lead: LeadActivitySource) => lead?.followUp?.lastAttemptAt || lead?.followUp?.lastRepResponseAt || null;
 
-const rowTime = (lead: LeadActivitySource, timeMode: "all" | "customer" | "attempt") => {
+const denverYear = (date: Date) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: MDT_TZ, year: "numeric" }).format(date);
+
+const createdTime = (value: ActivityTime) => {
+  const date = new Date(value || 0);
+  if (Number.isNaN(date.getTime()) || date.getTime() <= 0) return "";
+  if (denverYear(date) === denverYear(new Date())) return listTime(date);
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: MDT_TZ,
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+};
+
+const rowTime = (lead: LeadActivitySource, timeMode: LeadTimeMode) => {
+  if (timeMode === "created") return createdTime(lead?.createdAt);
   if (timeMode === "attempt") {
     const attempt = lastAttemptTime(lead);
     return attempt ? `Tried ${listTime(attempt)}` : "Not tried yet";
@@ -288,6 +309,150 @@ export function LeadsListHeader({
   );
 }
 
+export const LEADS_PAGE_SIZE_OPTIONS = [25, 50, 75, 100];
+export const LEADS_PAGE_SIZE_MAX = 200;
+
+const pagerButtonClass =
+  "flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent md:h-7 md:w-7 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:bg-emerald-400/10";
+const pagerFieldClass =
+  "h-10 rounded-lg border border-slate-200 bg-white px-2 text-[16px] text-slate-600 outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/15 md:h-7 md:text-[11px] dark:border-emerald-400/15 dark:bg-[#0f1f19] dark:text-slate-300";
+
+function LeadsPager({
+  shown,
+  total,
+  page,
+  shownPage,
+  pages,
+  pageSize,
+  isPageLoading,
+  onPageChange,
+  onPageSizeChange,
+}: {
+  shown: number;
+  total: number;
+  page: number;
+  shownPage: number;
+  pages: number;
+  pageSize: number;
+  isPageLoading: boolean;
+  onPageChange?: (page: number) => void;
+  onPageSizeChange?: (size: number) => void;
+}) {
+  const [customOpen, setCustomOpen] = React.useState(false);
+  const [customText, setCustomText] = React.useState("");
+  const lastPage = Math.max(1, pages);
+  const currentPage = Math.min(Math.max(1, page), lastPage);
+  const rowsPage = Math.min(Math.max(1, shownPage), lastPage);
+  const first = Math.min(total, (rowsPage - 1) * pageSize + 1);
+  const last = Math.min(total, (rowsPage - 1) * pageSize + shown);
+  const isPreset = LEADS_PAGE_SIZE_OPTIONS.includes(pageSize);
+
+  const applyCustom = () => {
+    const value = Math.round(Number(customText));
+    setCustomOpen(false);
+    if (!Number.isFinite(value) || value < 1) return;
+    onPageSizeChange?.(Math.min(LEADS_PAGE_SIZE_MAX, value));
+  };
+
+  return (
+    <div
+      className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-slate-200 px-3 py-1.5 text-[11px] text-slate-500 max-md:pb-[calc(var(--mobile-bottom-nav-offset,0px)-3.75rem)] dark:border-emerald-400/15 dark:text-slate-400"
+      data-testid="leads-pager"
+    >
+      <div className="flex min-w-0 flex-col leading-tight">
+        <span className="flex items-center gap-1.5" data-testid="leads-list-count">
+          {isPageLoading && <Loader2 className="h-3 w-3 animate-spin" />}
+          Showing {first.toLocaleString()}–{last.toLocaleString()} of {total.toLocaleString()}
+        </span>
+        <span className="text-[10px] text-slate-400 dark:text-slate-500" data-testid="leads-page-indicator">
+          Page {rowsPage.toLocaleString()} of {lastPage.toLocaleString()}
+        </span>
+      </div>
+      <div className="flex items-center gap-1.5">
+        {onPageSizeChange ? (
+          customOpen ? (
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={LEADS_PAGE_SIZE_MAX}
+              autoFocus
+              value={customText}
+              onChange={(event) => setCustomText(event.target.value)}
+              onBlur={applyCustom}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  applyCustom();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  setCustomOpen(false);
+                }
+              }}
+              placeholder={`Up to ${LEADS_PAGE_SIZE_MAX}`}
+              aria-label={`Leads per page, up to ${LEADS_PAGE_SIZE_MAX}`}
+              title={`Type how many leads to show on each page, up to ${LEADS_PAGE_SIZE_MAX}. Press Enter to apply.`}
+              className={cn(pagerFieldClass, "w-24")}
+              data-testid="leads-page-size-custom"
+            />
+          ) : (
+            <select
+              value={isPreset ? String(pageSize) : "current"}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === "custom") {
+                  setCustomText(String(pageSize));
+                  setCustomOpen(true);
+                  return;
+                }
+                if (value !== "current") onPageSizeChange(Number(value));
+              }}
+              aria-label="Leads per page"
+              title="Leads per page"
+              className={pagerFieldClass}
+              data-testid="leads-page-size"
+            >
+              {LEADS_PAGE_SIZE_OPTIONS.map((size) => (
+                <option key={size} value={size}>
+                  {size} per page
+                </option>
+              ))}
+              {!isPreset && <option value="current">{pageSize} per page</option>}
+              <option value="custom">Custom…</option>
+            </select>
+          )
+        ) : null}
+        {onPageChange ? (
+          <>
+            <button
+              type="button"
+              onClick={() => onPageChange(currentPage - 1)}
+              disabled={currentPage <= 1}
+              aria-label="Previous page"
+              title="Previous page"
+              className={pagerButtonClass}
+              data-testid="leads-page-prev"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onPageChange(currentPage + 1)}
+              disabled={currentPage >= lastPage}
+              aria-label="Next page"
+              title="Next page"
+              className={pagerButtonClass}
+              data-testid="leads-page-next"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export const LeadsList = React.memo(
   ({
     leads,
@@ -295,10 +460,13 @@ export const LeadsList = React.memo(
     loadFailed,
     onRetry,
     total,
-    hasMore = false,
-    isLoadingMore = false,
-    loadMoreFailed = false,
-    onLoadMore,
+    page = 1,
+    shownPage,
+    pages = 1,
+    pageSize,
+    onPageChange,
+    onPageSizeChange,
+    isPageLoading = false,
     selectedLeadId,
     searchQuery,
     onSearchChange,
@@ -338,26 +506,9 @@ export const LeadsList = React.memo(
     }, [leads]);
 
     const rowsRef = React.useRef<HTMLDivElement | null>(null);
-    const moreRef = React.useRef<HTMLDivElement | null>(null);
-    const loadMoreRef = React.useRef(onLoadMore);
     React.useEffect(() => {
-      loadMoreRef.current = onLoadMore;
-    }, [onLoadMore]);
-
-    const canLoadMore = hasMore && !isLoading && !isLoadingMore && !loadMoreFailed;
-    React.useEffect(() => {
-      const root = rowsRef.current;
-      const target = moreRef.current;
-      if (!canLoadMore || !root || !target || typeof IntersectionObserver === "undefined") return;
-      const observer = new IntersectionObserver(
-        (entries) => {
-          if (entries.some((entry) => entry.isIntersecting)) loadMoreRef.current?.();
-        },
-        { root, rootMargin: "0px 0px 400px 0px" },
-      );
-      observer.observe(target);
-      return () => observer.disconnect();
-    }, [canLoadMore, leads.length]);
+      if (rowsRef.current) rowsRef.current.scrollTop = 0;
+    }, [page]);
     const focusedRef = React.useRef<string | null>(null);
 
     React.useEffect(() => {
@@ -434,6 +585,8 @@ export const LeadsList = React.memo(
                 const contactLine = lead?.phone ? formatSmsRecipient(lead.phone) : lead?.email || "";
                 const activityAt = latestActivity(lead);
                 const newForYou = Boolean(currentUserId) && lead?.assignmentUnseenBy === currentUserId;
+                const notLeadWhy = notALeadReason(lead);
+                const testLead = isTestLeadReason(notLeadWhy);
 
                 return (
                   <li key={lead._id} className="group relative" data-lead-id={lead._id}>
@@ -489,19 +642,19 @@ export const LeadsList = React.memo(
                         <div className="flex items-baseline justify-between gap-2">
                           <p
                             className={cn(
-                              "truncate text-[14px] text-slate-800 dark:text-slate-100",
+                              "truncate lead-text-14 text-slate-800 dark:text-slate-100",
                               unread ? "font-semibold" : "font-medium",
                             )}
                           >
                             {leadName(lead)}
                           </p>
-                          <time className="shrink-0 text-[11px] text-slate-400 dark:text-slate-500">
+                          <time className="shrink-0 lead-text-11 text-slate-400 dark:text-slate-500">
                             {rowTime(lead, timeMode)}
                           </time>
                         </div>
 
                         {(contactLine || vehicle) && (
-                          <p className="truncate text-[12px] text-slate-500 dark:text-slate-400">
+                          <p className="truncate lead-text-12 text-slate-500 dark:text-slate-400">
                             {contactLine}
                             {contactLine && vehicle ? " · " : ""}
                             {vehicle && <span className="text-slate-600 dark:text-slate-300">{vehicle}</span>}
@@ -510,7 +663,7 @@ export const LeadsList = React.memo(
 
                         {hasRepeatedName && identifier && (
                           <p
-                            className="mt-0.5 truncate text-[11px] text-slate-400 dark:text-slate-500"
+                            className="mt-0.5 truncate lead-text-11 text-slate-400 dark:text-slate-500"
                             title={identifier}
                           >
                             {identifier}
@@ -518,25 +671,35 @@ export const LeadsList = React.memo(
                         )}
 
                         {activeCalls?.has(lead._id) && (
-                          <p className="mt-0.5 flex items-center gap-1 text-[12px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          <p className="mt-0.5 flex items-center gap-1 lead-text-12 font-semibold text-emerald-600 dark:text-emerald-400">
                             <Phone className="h-3 w-3 shrink-0 motion-safe:animate-pulse" />
                             {liveCallLabel(activeCalls.get(lead._id)?.status)}
                           </p>
                         )}
 
                         {lead?.subject && (
-                          <p className="mt-0.5 truncate text-[12px] text-slate-400 dark:text-slate-500">
+                          <p className="mt-0.5 truncate lead-text-12 text-slate-400 dark:text-slate-500">
                             {lead.subject}
                           </p>
                         )}
 
-                        {notALeadReason(lead) && (
-                          <p className="mt-0.5 truncate text-[12px] text-slate-500 dark:text-slate-400" data-testid="lead-not-a-lead-reason">
-                            Why: {notALeadReason(lead)}
+                        {notLeadWhy && !isOnlyTestLeadReason(notLeadWhy) && (
+                          <p className="mt-0.5 truncate lead-text-12 text-slate-500 dark:text-slate-400" data-testid="lead-not-a-lead-reason">
+                            Why: {notLeadWhy}
                           </p>
                         )}
 
                         <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5 pr-7 md:pr-0">
+                          {testLead && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-700 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-white dark:border-slate-200 dark:bg-slate-200 dark:text-slate-900"
+                              title="Marked as a test lead. It's in Others and doesn't count as a lead."
+                              data-testid="lead-test-badge"
+                            >
+                              <FlaskConical className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              Test lead
+                            </span>
+                          )}
                           {newForYou && (
                             <span
                               className="rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300"
@@ -619,36 +782,20 @@ export const LeadsList = React.memo(
               })}
             </ul>
           )}
-          {!isLoading && leads.length > 0 && (hasMore || isLoadingMore) && (
-            <div ref={moreRef} className="flex min-h-10 items-center justify-center py-2" data-testid="leads-load-more">
-              {loadMoreFailed ? (
-                <button
-                  type="button"
-                  onClick={() => onLoadMore?.()}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-emerald-400/15 dark:text-slate-300 dark:hover:bg-emerald-400/10"
-                >
-                  Couldn&apos;t load more leads. Try again
-                </button>
-              ) : (
-                <span className="flex items-center gap-2 text-xs text-slate-400">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Loading more leads
-                </span>
-              )}
-            </div>
-          )}
         </div>
 
         {!isLoading && leads.length > 0 && (
-          <div
-            className="flex shrink-0 items-center justify-center gap-2 border-t border-slate-200 px-3 py-1.5 text-[11px] text-slate-500 max-md:pb-[calc(var(--mobile-bottom-nav-offset,0px)-3.75rem)] dark:border-emerald-400/15 dark:text-slate-400"
-            data-testid="leads-list-count"
-          >
-            {isLoadingMore && <Loader2 className="h-3 w-3 animate-spin" />}
-            <span>
-              Showing {Math.min(leads.length, total || leads.length).toLocaleString()} of {(total || leads.length).toLocaleString()}
-            </span>
-          </div>
+          <LeadsPager
+            shown={leads.length}
+            total={total || leads.length}
+            page={page}
+            shownPage={isPageLoading && shownPage ? shownPage : page}
+            pages={pages}
+            pageSize={pageSize ?? leads.length}
+            isPageLoading={isPageLoading}
+            onPageChange={onPageChange}
+            onPageSizeChange={onPageSizeChange}
+          />
         )}
       </div>
     );

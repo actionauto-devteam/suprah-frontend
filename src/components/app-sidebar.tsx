@@ -31,6 +31,7 @@ import {
   Rss,
   CalendarDays,
   Megaphone,
+  GitCommitHorizontal,
   Crown,
   Video, // ➕ SUPRAH MEET
   Snowflake,
@@ -261,12 +262,17 @@ const data = {
     },
   ] satisfies SidebarNavItem[],
 
-  // Platform — global announcements, visible to every org.
+  // Platform — global announcements and repository activity, visible to every org.
   platform: [
     {
       title: "What's New",
       url: "/whats-new",
       icon: Megaphone,
+    },
+    {
+      title: "Repo Update",
+      url: "/repo-updates",
+      icon: GitCommitHorizontal,
     },
   ] satisfies SidebarNavItem[],
 
@@ -800,7 +806,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           </>
         )}
 
-        {/* ── Platform (What's New — global release notes) ── */}
+        {/* ── Platform (What's New + Repo Update) ── */}
         {!isCustomer && platformItems.length > 0 && (
           <>
             <SectionLabel>Platform</SectionLabel>
@@ -809,6 +815,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               {platformItems.map((item) => {
                 const isActive =
                   pathname === item.url || pathname.startsWith(item.url + "/");
+                const isWhatsNew = item.url === "/whats-new";
                 return (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton
@@ -822,7 +829,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                         <item.icon
                           className={cn(
                             "transition-transform duration-200 group-hover/item:scale-110",
-                            whatsNewUnread > 0 && "text-amber-500",
+                            isWhatsNew && whatsNewUnread > 0 && "text-amber-500",
                           )}
                         />
                         <span className="tracking-widest">{item.title}</span>
@@ -830,7 +837,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                         {/* What's New: count of releases this user hasn't opened yet.
                             Comes from WhatsNewContext — drops as soon as a release's
                             walkthrough modal is opened. */}
-                        {whatsNewUnread > 0 && (
+                        {isWhatsNew && whatsNewUnread > 0 && (
                           <Badge
                             variant="secondary"
                             className="ml-auto text-[9px] h-4 min-w-4 px-1 leading-none bg-amber-500 text-white border-none animate-pulse group-data-[collapsible=icon]:hidden"

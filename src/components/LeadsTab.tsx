@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import {
+  ALargeSmall,
   AlertTriangle,
   ArrowRight,
   ArrowUpDown,
@@ -23,6 +24,7 @@ import {
   RefreshCw,
   Search,
   Sun,
+  UserX,
   X,
 } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -40,7 +42,6 @@ import { useSuprahPaySettings } from "@/hooks/useSuprahPay"
 import { formatCurrency } from "@/lib/suprahpay-money"
 import { PAYMENT_PURPOSES } from "@/lib/payment-purpose"
 import { PHONE_FORMAT_HELP, paymentContactProblem, paymentLinkGoesTo, paymentPhoneProblem, tidyPaymentPhone } from "@/lib/payment-request"
-import { playMessageSound } from "@/lib/notification-sound"
 import { useAiOperatingModes } from "@/hooks/useAiOperatingModes"
 import { useAiAgentIdentity } from "@/hooks/useAiAgentIdentity"
 import { useTeamMembers } from "@/hooks/useTeamPulse"
@@ -65,8 +66,18 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  DEFAULT_SUPRASPACE_MESSAGE_TEXT_SIZE,
+  getSupraSpaceMessageTextSizeOptions,
+  isSupraSpaceMessageTextSize,
+  type SupraSpaceMessageTextSize,
+} from "@/lib/supraspace-message-text-size"
 
 // Atomic & Modular Components
 import { SyncStatus } from "./leads/atomic/SyncStatus";
@@ -76,17 +87,20 @@ import {
   LEAD_STATUS_CATEGORY_LABEL,
   LEAD_STATUS_CATEGORY_ORDER,
   LEAD_STATUS_CATEGORIES,
+  MY_LEADS_CLOSED_STATUSES,
   NOT_A_LEAD_REASONS,
   NOT_A_LEAD_STATUS,
   REASON_REQUIRED_STATUSES,
   getLeadStatusStyle,
   isContactRestrictedStatus,
+  isTestLeadReason,
+  notALeadReason,
   type LeadStatusCategory,
   type MyLeadsBucket,
 } from "@/lib/leadStatus";
 import { StatusReasonModal } from "./leads/StatusReasonModal";
 import { fmtTimeMDT, todayStrMDT } from "@/lib/timezone";
-import { LeadsList } from "./leads/LeadsList";
+import { LeadsList, LEADS_PAGE_SIZE_MAX } from "./leads/LeadsList";
 import { MentionsList } from "./leads/MentionsList";
 import { MyTasksList, useFollowUpCounts } from "./leads/MyTasksList";
 import {
@@ -154,7 +168,7 @@ import { announceLeadShipmentsChanged } from "@/lib/lead-shipping";
 
 // Constants
 const LEADS_SOURCE_EMAIL = "leads@dealerscloud.com";
-const LEADS_PER_PAGE = 20;
+const DEFAULT_LEADS_PER_PAGE = 25;
 const THREAD_POLL_INTERVAL_MS = 15_000;
 
 type LeadNote = NonNullable<Lead["notes"]>[number];
@@ -304,11 +318,14 @@ const isEmailLead = (lead: Lead | null | undefined): boolean => {
 type LeadSortOption = "latest_activity" | "customer_activity" | "oldest" | "waiting_longest" | "last_attempt";
 
 const LEAD_SORT_STORAGE_KEY = "crm-leads-sort-activity";
+const LEAD_TEXT_SIZE_STORAGE_KEY = "crm-leads-text-size";
+const LEAD_PAGE_SIZE_STORAGE_KEY = "crm-leads-page-size";
+const LEAD_TEXT_SIZE_OPTIONS = getSupraSpaceMessageTextSizeOptions();
 const DEFAULT_LEAD_SORT: LeadSortOption = "customer_activity";
 const LEAD_SORT_OPTIONS: Array<{ value: LeadSortOption; label: string }> = [
   { value: "latest_activity", label: "Recent" },
   { value: "customer_activity", label: "Newest" },
-  { value: "oldest", label: "Oldest" },
+  { value: "oldest", label: "Oldest first" },
   { value: "waiting_longest", label: "Longest waiting" },
   { value: "last_attempt", label: "Last attempt" },
 ];
@@ -425,8 +442,45 @@ export function LeadsTab({
       window.localStorage.setItem(LEAD_SORT_STORAGE_KEY, sortBy);
     } catch {}
   }, [sortBy]);
+  const [leadTextSize, setLeadTextSize] = React.useState<SupraSpaceMessageTextSize>(DEFAULT_SUPRASPACE_MESSAGE_TEXT_SIZE);
+  React.useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(LEAD_TEXT_SIZE_STORAGE_KEY);
+      if (isSupraSpaceMessageTextSize(saved)) setLeadTextSize(saved);
+    } catch {}
+  }, []);
+  const changeLeadTextSize = React.useCallback((value: string) => {
+    if (!isSupraSpaceMessageTextSize(value)) return;
+    setLeadTextSize(value);
+    try {
+      window.localStorage.setItem(LEAD_TEXT_SIZE_STORAGE_KEY, value);
+    } catch {}
+  }, []);
+  React.useEffect(() => {
+    window.dispatchEvent(new Event("crm-leads:text-size"));
+  }, [leadTextSize]);
+  const leadTextScale = LEAD_TEXT_SIZE_OPTIONS.find((option) => option.value === leadTextSize)?.scale ?? 1;
   const [searchQuery, setSearchQuery] = React.useState("");
   const [currentPage, setCurrentPage] = React.useState(1);
+  const currentPageRef = React.useRef(currentPage);
+  React.useEffect(() => {
+    currentPageRef.current = currentPage;
+  }, [currentPage]);
+  const [leadsPerPage, setLeadsPerPage] = React.useState(DEFAULT_LEADS_PER_PAGE);
+  React.useEffect(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(LEAD_PAGE_SIZE_STORAGE_KEY));
+      if (Number.isInteger(saved) && saved >= 1 && saved <= LEADS_PAGE_SIZE_MAX) setLeadsPerPage(saved);
+    } catch {}
+  }, []);
+  const changeLeadsPerPage = React.useCallback((value: number) => {
+    if (!Number.isFinite(value)) return;
+    const next = Math.min(LEADS_PAGE_SIZE_MAX, Math.max(1, Math.round(value)));
+    setLeadsPerPage(next);
+    try {
+      window.localStorage.setItem(LEAD_PAGE_SIZE_STORAGE_KEY, String(next));
+    } catch {}
+  }, []);
   const [isChatHovered, setIsChatHovered] = React.useState(false);
   const [viewportMode, setViewportMode] =
     React.useState<LeadsViewportMode>("wide");
@@ -476,6 +530,11 @@ export function LeadsTab({
   const othersView = inboxView === "others";
   const [myLeadsBucket, setMyLeadsBucket] = React.useState<MyLeadsBucket>("open");
   const waitingBucketRef = React.useRef(false);
+  const linkedSearchBucketRef = React.useRef(false);
+  const myLeadsBucketRef = React.useRef(myLeadsBucket);
+  React.useEffect(() => {
+    myLeadsBucketRef.current = myLeadsBucket;
+  }, [myLeadsBucket]);
   const myLeadsView = inboxView === "leads" && assignmentFilter === "mine";
   const statusCategory = myLeadsView ? null : activeStatusCategory;
   const [highlight, setHighlight] = React.useState<{ leadId: string; noteId: string; seq: number } | null>(null);
@@ -507,34 +566,13 @@ export function LeadsTab({
     [dateFilter],
   );
 
-  const {
-    leads,
-    isLoading,
-    isPlaceholderData,
-    isError: leadsLoadFailed,
-    total,
-    loadMore: loadMoreLeads,
-    hasMore: hasMoreLeads,
-    isLoadingMore: isLoadingMoreLeads,
-    loadMoreFailed: loadMoreLeadsFailed,
-    updateLeadStatus,
-    assignLead,
-    markAsRead,
-    addLeadNote,
-    isAddingNote,
-    refetch,
-    sync,
-    isSyncing: isWorkerSyncing,
-    bulkReply,
-    isBulkReplying,
-  } = useLeads({
-    page: currentPage,
-    limit: LEADS_PER_PAGE,
+  const leadsQuery: NonNullable<Parameters<typeof useLeads>[0]> = {
+    limit: leadsPerPage,
     search: searchQuery,
     status: othersView ? NOT_A_LEAD_STATUS : statusFilter,
     statusGroup: othersView || statusFilter
       ? null
-      : statusCategory ?? (myLeadsView && myLeadsBucket !== "all" ? myLeadsBucket : null),
+      : statusCategory ?? (myLeadsBucket !== "all" ? myLeadsBucket : null),
     sortBy: othersView ? DEFAULT_LEAD_SORT : sortBy,
     assignedTo: othersView ? null : assignmentFilter === "mine" ? currentUserId : assigneeFilterId,
     handledBy: othersView ? null : handledByFilterId,
@@ -547,8 +585,37 @@ export function LeadsTab({
     dateFrom: othersView ? null : resolvedDateFilter.from,
     dateTo: othersView ? null : resolvedDateFilter.to,
     liveRefreshMs: LEADS_LIVE_REFRESH_MS,
-    scrollMore: true,
-  });
+  };
+  const leadsQueryKey = JSON.stringify(leadsQuery);
+  const [pagedQueryKey, setPagedQueryKey] = React.useState(leadsQueryKey);
+  if (pagedQueryKey !== leadsQueryKey) {
+    setPagedQueryKey(leadsQueryKey);
+    if (currentPage !== 1) setCurrentPage(1);
+  }
+
+  const {
+    leads,
+    isLoading,
+    isPlaceholderData,
+    isError: leadsLoadFailed,
+    total,
+    page: shownLeadPage,
+    pages: leadPages,
+    updateLeadStatus,
+    assignLead,
+    markAsRead,
+    addLeadNote,
+    isAddingNote,
+    refetch,
+    sync,
+    isSyncing: isWorkerSyncing,
+    bulkReply,
+    isBulkReplying,
+  } = useLeads({ ...leadsQuery, page: currentPage });
+
+  React.useEffect(() => {
+    if (!isPlaceholderData && !leadsLoadFailed && currentPage > leadPages) setCurrentPage(leadPages);
+  }, [currentPage, isPlaceholderData, leadsLoadFailed, leadPages]);
 
   const { counts: leadStatusCounts, isLoading: leadStatusCountsLoading } = useLeadStatusCounts(LEADS_LIVE_REFRESH_MS);
   const { counts: myLeadStatusCounts } = useLeadStatusCounts(LEADS_LIVE_REFRESH_MS, { mine: true, enabled: myLeadsView });
@@ -600,11 +667,11 @@ export function LeadsTab({
   const newLeadsCount = Number(leadStatusCounts?.New) || 0;
 
   const inboxTabTotals = React.useMemo(() => {
-    let all = 0;
+    let open = 0;
     for (const [status, count] of Object.entries(leadStatusCounts || {})) {
-      if (status !== NOT_A_LEAD_STATUS) all += Number(count) || 0;
+      if (status !== NOT_A_LEAD_STATUS && !MY_LEADS_CLOSED_STATUSES.includes(status)) open += Number(count) || 0;
     }
-    return { all, others: Number(leadStatusCounts?.[NOT_A_LEAD_STATUS]) || 0 };
+    return { open, others: Number(leadStatusCounts?.[NOT_A_LEAD_STATUS]) || 0 };
   }, [leadStatusCounts]);
 
   const categoryTabCounts = React.useMemo(() => {
@@ -679,6 +746,8 @@ export function LeadsTab({
         stayOnLeadIdRef.current = leadId;
       }
     } else if (leadSearch) {
+      if (myLeadsBucketRef.current !== "all") linkedSearchBucketRef.current = true;
+      setMyLeadsBucket("all");
       setSearchQuery(decodeURIComponent(leadSearch));
       setAutoSelectOnSingleResult(true);
     } else if (urlLeadId) {
@@ -701,6 +770,8 @@ export function LeadsTab({
     if (pendingNav.leadId) {
       setPendingLeadId(pendingNav.leadId);
     } else if (pendingNav.leadSearch) {
+      if (myLeadsBucketRef.current !== "all") linkedSearchBucketRef.current = true;
+      setMyLeadsBucket("all");
       setSearchQuery(pendingNav.leadSearch);
       setAutoSelectOnSingleResult(true);
     }
@@ -887,6 +958,8 @@ export function LeadsTab({
         setStatusFilter((current) => (current === "Inbound Calls" ? null : current));
         if (linkedNote || linkedId !== selectedLeadIdRef.current) setPendingLeadId(linkedId);
       } else if (linkedSearch) {
+        if (myLeadsBucketRef.current !== "all") linkedSearchBucketRef.current = true;
+        setMyLeadsBucket("all");
         setSearchQuery(linkedSearch);
         setAutoSelectOnSingleResult(true);
       }
@@ -1288,21 +1361,24 @@ export function LeadsTab({
     });
   };
 
-  const bulkRecipients: BulkReplyRecipient[] = React.useMemo(
-    () =>
-      leads
-        .filter((l) => selectedLeadIds.has(l._id))
-        .map((l) => ({
-          _id: l._id,
-          firstName: l.firstName,
-          lastName: l.lastName,
-          email: l.email,
-        })),
-    [leads, selectedLeadIds],
-  );
+  const seenLeadRecipientsRef = React.useRef(new Map<string, BulkReplyRecipient>());
+  const bulkRecipients: BulkReplyRecipient[] = React.useMemo(() => {
+    const seen = seenLeadRecipientsRef.current;
+    for (const l of leads) {
+      seen.set(l._id, {
+        _id: l._id,
+        firstName: l.firstName,
+        lastName: l.lastName,
+        email: l.email,
+      });
+    }
+    return Array.from(selectedLeadIds)
+      .map((id) => seen.get(id))
+      .filter((recipient): recipient is BulkReplyRecipient => Boolean(recipient));
+  }, [leads, selectedLeadIds]);
 
   const handleBulkSend = async (message: string) => {
-    const leadIds = Array.from(selectedLeadIds);
+    const leadIds = bulkRecipients.map((recipient) => recipient._id);
     try {
       const result = await bulkReply({ leadIds, message });
       addToast(
@@ -1533,27 +1609,9 @@ export function LeadsTab({
       listen("disconnect", () => setLiveUpdates(false));
       listen("connect_error", () => setLiveUpdates(false));
 
-      const announceNewLead = (newLead: { _id?: string; firstName?: string; lastName?: string; phone?: string; email?: string; source?: string }) => {
-        const digits = String(newLead?.phone || "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
-        const phone = digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : newLead?.phone;
-        const name = [newLead?.firstName, newLead?.lastName]
-          .filter((part) => part && !/^unknown$/i.test(part.trim()))
-          .join(" ").trim()
-          || phone || newLead?.email || "a new customer";
-        playMessageSound();
-        toast.success(`New lead: ${name}`, {
-          id: `lead-new-${newLead?._id || name}`,
-          description: newLead?.source ? `From ${newLead.source}` : undefined,
-          action: newLead?._id
-            ? { label: "Open", onClick: () => setPendingLeadId(String(newLead._id)) }
-            : undefined,
-        });
-      };
-
       listen("lead:new", (newLead: any) => {
         refreshLeadCounts();
-        announceNewLead(newLead);
-        if (currentPage === 1) {
+        if (currentPageRef.current === 1) {
           refetch();
           setHighlightedLeadIds((prev) => new Set(prev).add(newLead._id));
           setTimeout(() => {
@@ -1729,7 +1787,7 @@ export function LeadsTab({
         registered.forEach(([event, handler]) => socket.off(event, handler));
       }
     };
-  }, [getToken, currentPage, refetch, refreshLeadCounts, queryClient]);
+  }, [getToken, refetch, refreshLeadCounts, queryClient]);
 
   // 3. Central Status Fetch
   React.useEffect(() => {
@@ -2219,9 +2277,16 @@ export function LeadsTab({
       return;
     }
     threadFetchSeqRef.current.set(leadToUpdate._id, (threadFetchSeqRef.current.get(leadToUpdate._id) || 0) + 1);
-    _setSelectedLead((p) =>
-      p && p._id === leadToUpdate._id ? { ...p, status: status as any } : p,
-    );
+    _setSelectedLead((p) => {
+      if (!p || p._id !== leadToUpdate._id) return p;
+      if (p.status === status) return p;
+      const savedReason = reason?.trim() || (status === NOT_A_LEAD_STATUS ? "Not a lead" : undefined);
+      const statusHistory = [
+        ...(Array.isArray(p.statusHistory) ? p.statusHistory : []),
+        { from: String(p.status || ""), to: status, changedAt: new Date().toISOString(), reason: savedReason },
+      ];
+      return { ...p, status: status as Lead["status"], statusHistory };
+    });
     if (leadToUpdate._id === selectedLead?._id) {
       if (status === "Closed") setIsClosed(true);
       else setIsClosed(false);
@@ -3157,6 +3222,7 @@ export function LeadsTab({
     setAssigneeFilterId(null);
     setMyLeadsBucket("all");
     waitingBucketRef.current = true;
+    linkedSearchBucketRef.current = false;
     handleNeedsReplyFilter(true);
   };
 
@@ -3259,12 +3325,13 @@ export function LeadsTab({
       : []),
   ];
 
-  if (myLeadsView && !statusFilter && myLeadsBucket !== "open") {
+  if (!statusFilter && myLeadsBucket !== "open") {
     activeFilterChips.unshift({
       key: "my-leads-bucket",
-      label: myLeadsBucket === "closed" ? "Status: Closed leads" : "Status: All my leads",
+      label: myLeadsBucket === "closed" ? "Status: Closed leads" : myLeadsView ? "Status: All my leads" : "Status: All leads",
       onRemove: () => {
         waitingBucketRef.current = false;
+        linkedSearchBucketRef.current = false;
         setMyLeadsBucket("open");
         setCurrentPage(1);
         setSelectedLead(null);
@@ -3276,6 +3343,7 @@ export function LeadsTab({
     setActiveStatusCategory(null);
     setStatusFilter(null);
     setMyLeadsBucket("open");
+    linkedSearchBucketRef.current = false;
     handleSourceFilterChange(null);
     handleClearDateFilter();
     setLocationFilter(null);
@@ -3322,6 +3390,23 @@ export function LeadsTab({
     setSelectedLead(lead);
   };
 
+  const unassignedView =
+    inboxView === "leads" &&
+    assignmentFilter === "all" &&
+    assigneeFilterId === UNASSIGNED_FILTER_VALUE &&
+    statusFilter !== "Inbound Calls";
+
+  const toggleUnassigned = () => {
+    dropPendingOpen();
+    if (unassignedView) {
+      handleAssigneeFilter(null);
+      return;
+    }
+    setInboxView("leads");
+    setStatusFilter((current) => (current === "Inbound Calls" ? null : current));
+    handleAssigneeFilter(UNASSIGNED_FILTER_VALUE);
+  };
+
   const inboxTabList = currentUserId ? (
     <div
       role="tablist"
@@ -3336,7 +3421,7 @@ export function LeadsTab({
             : inboxView === "leads" && assignmentFilter === key && !(key === "all" && assigneeFilterId);
         const label = key === "mine" ? "My Leads" : key === "all" ? "All Leads" : key === "mentioned" ? "Mentioned" : key === "tasks" ? "My Tasks" : "Others";
         const newCount = key === "mine" ? assignedNewCount : key === "mentioned" ? mentionCount : key === "tasks" ? followUpCounts.due : 0;
-        const total = key === "all" ? inboxTabTotals.all : key === "others" ? inboxTabTotals.others : key === "mine" ? assignedLeads.open ?? assignedLeads.total : key === "tasks" ? followUpCounts.open : null;
+        const total = key === "all" ? inboxTabTotals.open : key === "others" ? inboxTabTotals.others : key === "mine" ? assignedLeads.open ?? assignedLeads.total : key === "tasks" ? followUpCounts.open : null;
         const newLabel =
           key === "mine"
             ? `${newCount} new lead${newCount === 1 ? "" : "s"} assigned to you`
@@ -3397,7 +3482,7 @@ export function LeadsTab({
                 <span
                   className={cn("flex h-4 max-w-full items-center overflow-hidden whitespace-nowrap text-[11px] font-medium leading-4 tabular-nums", selected ? "text-white/80" : "")}
                   style={selected ? undefined : { color: "var(--text-tertiary)" }}
-                  aria-label={key === "others" ? `${total} in Others` : key === "mine" ? `${total} open leads assigned to you` : key === "tasks" ? `${total} open tasks` : `${total} leads`}
+                  aria-label={key === "others" ? `${total} in Others` : key === "mine" ? `${total} open leads assigned to you` : key === "tasks" ? `${total} open tasks` : `${total} open leads`}
                   data-testid={`inbox-tab-${key}-count`}
                 >
                   {total >= 10000 ? `${Math.floor(total / 1000)}k` : total.toLocaleString("en-US")}
@@ -3464,6 +3549,19 @@ export function LeadsTab({
   const showDetailsPanel =
     Boolean(selectedLead) && showLeadDetails;
 
+  const leadTextSizeItems = (
+    <>
+      <DropdownMenuLabel className="text-xs text-muted-foreground">Text size</DropdownMenuLabel>
+      <DropdownMenuRadioGroup value={leadTextSize} onValueChange={changeLeadTextSize} aria-label="Text size">
+        {LEAD_TEXT_SIZE_OPTIONS.map((option) => (
+          <DropdownMenuRadioItem key={option.value} value={option.value} data-testid={`lead-text-size-${option.value}`}>
+            <span style={{ fontSize: `${Math.round(14 * option.scale)}px` }}>{option.label}</span>
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+    </>
+  );
+
   return (
     <div
       ref={rootRef}
@@ -3472,6 +3570,8 @@ export function LeadsTab({
       data-viewport-mode={viewportMode}
       data-has-active-lead={selectedLead ? "true" : "false"}
       data-details-expanded={showLeadDetails ? "true" : "false"}
+      data-lead-text={leadTextSize}
+      style={{ "--lead-text-scale": leadTextScale } as React.CSSProperties}
     >
       <React.Suspense fallback={null}>
         <LeadLinkWatcher onChange={handleUrlChange} />
@@ -3487,13 +3587,13 @@ export function LeadsTab({
       >
         <div
           className={cn(
-            "flex min-h-12 items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-5",
+            "@container flex min-h-12 items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-5",
             selectedLead ? "sm:min-h-11 sm:py-1.5" : "sm:min-h-13 sm:py-3",
           )}
           data-testid="lead-inbox-topbar"
         >
           <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-            <div className="ss4-logo-mark flex h-8 w-8 shrink-0 items-center justify-center max-[359px]:hidden">
+            <div className="ss4-logo-mark flex h-8 w-8 shrink-0 items-center justify-center max-[359px]:hidden sm:max-lg:@max-[30rem]:hidden lg:@max-[45.75rem]:hidden xl:@max-[49.75rem]:hidden">
               <Mail className="h-3.5 w-3.5" style={{ color: "#fff" }} />
             </div>
 
@@ -3529,7 +3629,7 @@ export function LeadsTab({
                       className={cn("h-1.5 w-1.5 rounded-full", !liveUpdates && "animate-pulse")}
                       style={{ background: liveUpdates ? "var(--accent)" : "#f59e0b" }}
                     />
-                    <span className="max-[420px]:sr-only">{liveUpdates ? "Live updates" : "Reconnecting…"}</span>
+                    <span className="max-[420px]:sr-only lg:max-xl:sr-only">{liveUpdates ? "Live updates" : "Reconnecting…"}</span>
                   </span>
                 )}
               </div>
@@ -3599,6 +3699,20 @@ export function LeadsTab({
               />
             </div>
 
+            <button
+              type="button"
+              onClick={toggleUnassigned}
+              aria-pressed={unassignedView}
+              className="ss4-pill-btn hidden h-8 w-8 items-center justify-center p-0 text-[12px] font-medium transition-all sm:flex lg:@max-[45.75rem]:hidden xl:@max-[49.75rem]:hidden @min-[62.25rem]:w-auto @min-[62.25rem]:gap-1.5 @min-[62.25rem]:px-2.5"
+              style={unassignedView ? { background: "var(--accent-muted)", borderColor: "var(--accent)", color: "var(--accent-text)" } : undefined}
+              title="Show leads not assigned to anyone"
+              aria-label="Unassigned leads"
+              data-testid="unassigned-toggle-topbar"
+            >
+              <UserX className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+              <span className="hidden @min-[62.25rem]:inline">Unassigned</span>
+            </button>
+
             <NewLeadMenu onSelect={handleNewAction} />
 
             {((reviewSummary?.pending || 0) > 0 || reviewSummary?.canResolve) && (
@@ -3632,6 +3746,23 @@ export function LeadsTab({
                 {isWorkerSyncing || localIsSyncing ? "Syncing…" : "Refresh"}
               </span>
             </button>
+
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="ss4-theme-btn hidden h-8 w-8 shrink-0 items-center justify-center sm:flex sm:h-7 sm:w-7"
+                  title="Text size"
+                  aria-label="Text size"
+                  data-testid="lead-text-size-button"
+                >
+                  <ALargeSmall className="h-3.5 w-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48" data-testid="lead-text-size-menu">
+                {leadTextSizeItems}
+              </DropdownMenuContent>
+            </DropdownMenu>
 
             <button
               onClick={toggleTheme}
@@ -3668,6 +3799,8 @@ export function LeadsTab({
                   {theme === "dark" ? <Sun /> : <Moon />}
                   {theme === "dark" ? "Light mode" : "Dark mode"}
                 </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                {leadTextSizeItems}
               </DropdownMenuContent>
             </DropdownMenu>
 
@@ -3766,7 +3899,7 @@ export function LeadsTab({
               ) : (
               <LeadsList
                 activeCalls={activeCalls}
-                timeMode={othersView ? "customer" : sortBy === "latest_activity" ? "all" : sortBy === "last_attempt" ? "attempt" : "customer"}
+                timeMode={othersView ? "customer" : sortBy === "latest_activity" ? "all" : sortBy === "last_attempt" ? "attempt" : sortBy === "oldest" ? "created" : "customer"}
                 currentUserId={currentUserId}
                 showCampaign={!othersView && isCampaignLeadType(leadTypeFilter)}
                 title={othersView ? "Others" : "Inquiries & Leads"}
@@ -3778,15 +3911,22 @@ export function LeadsTab({
                 loadFailed={leadsLoadFailed && leads.length === 0}
                 onRetry={() => void refetch()}
                 total={total}
-                hasMore={hasMoreLeads}
-                isLoadingMore={isLoadingMoreLeads}
-                loadMoreFailed={loadMoreLeadsFailed}
-                onLoadMore={() => void loadMoreLeads()}
+                page={currentPage}
+                shownPage={shownLeadPage}
+                pages={leadPages}
+                pageSize={leadsPerPage}
+                onPageChange={setCurrentPage}
+                onPageSizeChange={changeLeadsPerPage}
+                isPageLoading={isPlaceholderData}
                 selectedLeadId={selectedLead?._id}
                 searchQuery={searchQuery}
                 onSearchChange={(query) => {
                   setSearchQuery(query);
                   setCurrentPage(1);
+                  if (!query.trim() && linkedSearchBucketRef.current) {
+                    linkedSearchBucketRef.current = false;
+                    setMyLeadsBucket("open");
+                  }
                 }}
                 onLeadSelect={selectLeadFromList}
                 focusLeadId={selectedLead ? null : lastViewedLeadId}
@@ -3820,12 +3960,7 @@ export function LeadsTab({
                 ) : (
                   <>
                     <div className="flex min-w-0 shrink-0 flex-col gap-2 pt-2.5 md:pt-3">
-                      <div
-                        className={cn(
-                          "grid min-w-0 gap-1.5 md:gap-2",
-                          currentUserId ? "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-2" : "grid-cols-1 md:grid-cols-2",
-                        )}
-                      >
+                      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-1.5 md:grid-cols-2 md:gap-2">
                         {inboxTabList}
 
                           <LeadsFiltersPopover
@@ -3858,18 +3993,20 @@ export function LeadsTab({
                               setCurrentPage(1);
                               setSelectedLead(null);
                             }}
-                            myLeads={myLeadsView ? {
+                            myLeads={{
                               bucket: myLeadsBucket,
-                              counts: myLeadStatusCounts,
+                              counts: myLeadsView ? myLeadStatusCounts : leadStatusCounts,
+                              allLabel: myLeadsView ? "All my leads" : "All leads",
                               onBucket: (bucket) => {
                                 waitingBucketRef.current = false;
+                                linkedSearchBucketRef.current = false;
                                 setMyLeadsBucket(bucket);
                                 setActiveStatusCategory(null);
                                 setStatusFilter(null);
                                 setCurrentPage(1);
                                 setSelectedLead(null);
                               },
-                            } : undefined}
+                            }}
                             onSource={(source) => {
                               handleSourceFilterChange(source);
                               setSelectedLead(null);
@@ -3930,6 +4067,23 @@ export function LeadsTab({
                               },
                             }}
                           />
+
+                          <button
+                            type="button"
+                            onClick={toggleUnassigned}
+                            aria-pressed={unassignedView}
+                            className="flex h-10 min-w-0 items-center gap-1.5 rounded-lg px-3 text-[12px] font-semibold outline-none transition sm:hidden"
+                            style={{
+                              background: unassignedView ? "var(--accent-muted)" : "var(--input-bg)",
+                              border: `1px solid ${unassignedView ? "var(--accent)" : "var(--input-border)"}`,
+                              color: unassignedView ? "var(--accent-text)" : "var(--text-primary)",
+                            }}
+                            title="Show leads not assigned to anyone"
+                            data-testid="unassigned-toggle"
+                          >
+                            <UserX className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">Unassigned</span>
+                          </button>
 
                           <label className="relative hidden min-w-0 md:block">
                             <ArrowUpDown
@@ -4118,6 +4272,7 @@ export function LeadsTab({
                     <ClosedLeadComposer
                       leadId={selectedLead._id}
                       status={selectedLead.status}
+                      testLead={isTestLeadReason(notALeadReason(selectedLead))}
                       onOpenLead={openLeadById}
                       onReopen={(reason) => handleStatus(selectedLead.status === NOT_A_LEAD_STATUS ? "New" : "Pending", reason)}
                       onNotice={addToast}
@@ -4289,7 +4444,7 @@ export function LeadsTab({
                       </button>
                       <button
                         type="button"
-                        onClick={() => { setInboxView("leads"); setStatusFilter(null); setSearchQuery(''); setCurrentPage(1); }}
+                        onClick={() => { setInboxView("leads"); setStatusFilter(null); waitingBucketRef.current = false; linkedSearchBucketRef.current = false; setMyLeadsBucket("all"); setSearchQuery(''); setCurrentPage(1); }}
                         className="rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md"
                         style={{ background: 'var(--surface-1)', borderColor: 'var(--border-1)' }}
                       >
@@ -4309,7 +4464,7 @@ export function LeadsTab({
                       </button>
                     </div>
 
-                    {leads.length > 0 && (
+                    {leads.length > 0 && currentPage === 1 && (
                       <div className="rounded-2xl border p-4" style={{ background: 'var(--surface-1)', borderColor: 'var(--border-1)' }}>
                         <div className="mb-3 flex items-center justify-between gap-3">
                           <p className="font-semibold" style={{ fontSize: 14, color: 'var(--text-primary)' }}>Recent conversations</p>

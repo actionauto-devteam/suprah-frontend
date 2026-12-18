@@ -1106,31 +1106,54 @@ export const LEAD_DETAILS_PANEL_CSS = `
     flex: 0 0 auto;
   }
 
-  .suprah-reply-expand-button {
+  .suprah-reply-resize-handle {
     position: absolute;
-    top: 8px;
-    right: 9px;
+    top: -6px;
+    left: 0;
+    right: 0;
     z-index: 8;
-    display: flex;
-    width: 34px;
-    height: 34px;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border: 1px solid var(--border-2);
-    border-radius: 8px;
-    background: var(--bg-overlay);
-    color: var(--text-secondary);
-    transition:
-      background 0.18s ease,
-      border-color 0.18s ease,
-      color 0.18s ease;
+    display: none;
+    height: 14px;
+    cursor: row-resize;
+    touch-action: none;
+    outline: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
-  .suprah-reply-expand-button:hover {
-    border-color: var(--border-3);
-    background: var(--bg-active);
-    color: var(--text-primary);
+  .suprah-reply-resize-handle::after {
+    content: "";
+    position: absolute;
+    top: 7px;
+    left: 50%;
+    width: 40px;
+    height: 4px;
+    margin-left: -20px;
+    border-radius: 999px;
+    background: var(--text-disabled);
+    transition:
+      background 0.18s ease,
+      width 0.18s ease,
+      margin-left 0.18s ease;
+  }
+
+  .suprah-reply-resize-handle:hover::after,
+  .suprah-reply-resize-handle:focus-visible::after,
+  .suprah-reply-resize-handle[data-dragging="true"]::after {
+    width: 56px;
+    margin-left: -28px;
+    background: var(--accent);
+  }
+
+  .suprah-reply-resize-handle:focus-visible {
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+
+  @media (min-width: 640px) and (pointer: fine) {
+    .suprah-reply-resize-handle {
+      display: block;
+    }
   }
 
   .suprah-reply-textarea {

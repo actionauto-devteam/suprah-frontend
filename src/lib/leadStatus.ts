@@ -87,7 +87,9 @@ export const LEAD_STATUS_VALUES: string[] = LEAD_STATUS_CATEGORY_ORDER.flatMap(
   (category) => LEAD_STATUS_CATEGORIES[category],
 );
 
-export const NOT_A_LEAD_REASONS: string[] = ["Not a customer", "Test lead", "Spam", "Vendor or partner"];
+export const TEST_LEAD_REASON = "Test lead";
+
+export const NOT_A_LEAD_REASONS: string[] = ["Not a customer", TEST_LEAD_REASON, "Spam", "Vendor or partner"];
 
 export const COUNTED_LEAD_STATUS_VALUES: string[] =LEAD_STATUS_VALUES.filter((status) => status !== NOT_A_LEAD_STATUS);
 
@@ -159,6 +161,14 @@ export function notALeadReason(
     if (history[index]?.to === NOT_A_LEAD_STATUS) return String(history[index]?.reason || "").trim();
   }
   return "";
+}
+
+export function isTestLeadReason(reason: unknown): boolean {
+  return typeof reason === "string" && /^test lead\b/i.test(reason.trim());
+}
+
+export function isOnlyTestLeadReason(reason: unknown): boolean {
+  return typeof reason === "string" && reason.trim().toLowerCase() === TEST_LEAD_REASON.toLowerCase();
 }
 
 export function isContactRestrictedStatus(status: unknown): boolean {

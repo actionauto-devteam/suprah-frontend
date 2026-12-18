@@ -15,6 +15,10 @@
   --breakpoint-xs: 475px;
 }
 
+@utility lead-text-* {
+  font-size: calc(--value(integer) * 1px * var(--lead-text-scale, 1));
+}
+
 @import "mapbox-gl/dist/mapbox-gl.css";
 
 /* ── Fullscreen mode ─────────────────────────────────── */
