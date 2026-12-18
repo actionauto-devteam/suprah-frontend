@@ -60,6 +60,7 @@ import { findSupraSpaceUnreadBoundary } from '@/lib/supraspace-unread-boundary';
 import { getSupraSpaceLatestReadReceiptMessageIds } from '@/lib/supraspace-read-receipts';
 import { isSoundEnabled, setSoundEnabled } from '@/lib/notification-sound';
 import { useCrmWebPush } from '@/hooks/useCrmWebPush';
+import { unregisterStoredNativePush } from '@/lib/native-push-client';
 import { CrmPushPrompt } from '@/components/crm/CrmPushPrompt';
 import { HideInNativeApp } from '@/components/mobile/HideInNativeApp';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -8556,6 +8557,7 @@ function MenuProfilePanel({ me, presence, uid, token }: {
 
   const handleSignOut = async () => {
     setSigningOut(true);
+    try { await unregisterStoredNativePush({ mainSignedIn: true }); } catch { }
     try { await apiClient.post('/api/auth/logout'); } catch { }
     try { localStorage.removeItem('crm_token'); } catch { }
     const isSupraSpaceSubdomain = typeof window !== 'undefined' && window.location.hostname === SUPRASPACE_SUBDOMAIN;

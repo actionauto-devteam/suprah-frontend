@@ -16,6 +16,8 @@ import { toast } from "sonner";
 import { UpdateProfileRequest } from "@/types/user";
 import { sanitizeRedirectUrl } from "@/lib/navigation";
 import { userErrorMessage } from "@/lib/user-error";
+import { setNativePushSyncPaused, unregisterStoredNativePush } from "@/lib/native-push-client";
+import { NATIVE_PUSH_RESYNC_EVENT } from "@/lib/native-push";
 
 // --- TYPES & INTERFACES (Action Auto Security) ---
 export interface AuthUser {
@@ -557,6 +559,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // 3. Sign Out
   const signOut = useCallback(
     async (options?: { redirectUrl?: string }) => {
+      // Drop the APNs token while the main session and crm_token are both
+      // still present. The refresh event below clears crm_token immediately.
+      setNativePushSyncPaused(true);
+      let removedNativePush = false;
+      try {
+        await unregisterStoredNativePush({ mainSignedIn: true });
+        removedNativePush = true;
+      } catch {
+        removedNativePush = false;
+      }
       // Also clears crm_token (localStorage) + its IndexedDB mirror via
       // useCrmToken.ts's listener — otherwise a stale CRM SSO token would
       // sit in IndexedDB (readable by the service worker) after logout.
@@ -578,12 +590,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         await apiClient.post("/api/auth/logout");
       } catch (error) {
+        setNativePushSyncPaused(false);
+        if (removedNativePush && typeof window !== "undefined") {
+          window.dispatchEvent(new Event(NATIVE_PUSH_RESYNC_EVENT));
+        }
         toast.error('Could not finish signing out. Check your connection and try again.');
         throw error;
       }
       setUser(null);
       setAccessToken(null);
       setAuthIndeterminate(false);
+      setNativePushSyncPaused(false);
       router.push(options?.redirectUrl || "/sign-in");
     },
     [router, setAccessToken],

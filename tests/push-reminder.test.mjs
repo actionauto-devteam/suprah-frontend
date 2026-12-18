@@ -208,6 +208,51 @@ test('copy is a one-tap enable, a settings note when blocked, and Home Screen st
   assert.match(api.pushReminderCopy('enable', 'supraspace').body, /SupraSpace is closed/);
 });
 
+test('native iOS prompt and denied states use the reminder, and a granted registration hides it', () => {
+  const nativeBase = {
+    ...ready,
+    isNativeApp: true,
+    isIos: true,
+    isStandalone: false,
+    isSupported: false,
+    permission: 'unsupported',
+  };
+  const signals = (permission, extra = {}) => ({
+    ...nativeBase,
+    nativeIos: {
+      permission,
+      registered: false,
+      checking: false,
+      syncing: false,
+      ...extra,
+    },
+  });
+
+  assert.equal(api.resolvePushReminderMode(signals('prompt')), 'enable');
+  assert.equal(api.resolvePushReminderMode(signals('prompt-with-rationale')), 'enable');
+  assert.equal(api.resolvePushReminderMode(signals('denied')), 'blocked');
+  assert.equal(api.resolvePushReminderMode(signals('granted')), 'enable');
+  assert.equal(api.resolvePushReminderMode(signals('granted', { registered: true })), 'hidden');
+  assert.equal(api.resolvePushReminderMode(signals('granted', { syncing: true })), 'hidden');
+  assert.equal(api.resolvePushReminderMode(signals('prompt', { checking: true })), 'hidden');
+  assert.equal(api.resolvePushReminderMode(signals('unknown')), 'hidden');
+  assert.equal(api.resolvePushReminderMode({ ...signals('prompt'), signedIn: false }), 'hidden');
+  assert.equal(api.resolvePushReminderMode({ ...signals('denied'), dismissed: true }), 'hidden');
+  assert.equal(api.resolvePushReminderMode({ ...nativeBase }), 'hidden');
+
+  for (const surface of ['main', 'crm', 'supraspace']) {
+    const enable = api.pushReminderCopy('enable', surface, { nativeIos: true });
+    assert.equal(enable.actionLabel, 'Turn On Notifications');
+    const blocked = api.pushReminderCopy('blocked', surface, { nativeIos: true });
+    assert.equal(blocked.actionLabel, null);
+    assert.equal(blocked.dismissLabel, 'Dismiss');
+    assert.match(blocked.body, /Settings → Notifications → Suprah → Allow Notifications/);
+    assert.match(blocked.body, /Suprah AI/);
+    assert.doesNotMatch(blocked.body, /lock or site-settings icon/);
+  }
+  assert.match(api.pushReminderCopy('blocked', 'main').body, /lock or site-settings icon/);
+});
+
 test('the reminder is mounted once for signed-in web users and coordinates with the older prompts', () => {
   const layout = read('../src/app/layout.tsx');
   const reminder = read('../src/components/pwa/PushReminder.tsx');
@@ -220,12 +265,14 @@ test('the reminder is mounted once for signed-in web users and coordinates with 
   const nagSlot = read('../src/hooks/usePwaNagSlot.ts');
   const nativeGate = read('../src/components/mobile/HideInNativeApp.tsx');
 
-  assert.match(layout, /<HideOnEmbed>[\s\S]*<HideInNativeApp>\s*<InstallPrompt \/>\s*<PushReminder \/>\s*<PushPrompt \/>\s*<IOSInstallHint \/>\s*<\/HideInNativeApp>/);
+  assert.match(layout, /<NativePushManager>\s*<HideInNativeApp>\s*<InstallPrompt \/>\s*<PushPrompt \/>\s*<IOSInstallHint \/>\s*<\/HideInNativeApp>\s*<PushReminder \/>\s*<\/NativePushManager>/);
   assert.match(nativeGate, /if \(isNative\) return null/);
   assert.match(reminder, /usePersistentPromptDismissal\(\s*PUSH_REMINDER_DISMISSAL_KEY\s*\)/);
   assert.match(reminder, /usePwaNagSlot\(\s*PUSH_REMINDER_NAG_ID,\s*PUSH_REMINDER_NAG_PRIORITY\s*\)/);
-  assert.match(reminder, /useWebPush\(\{\s*disabled:\s*isCrmContext\s*\}\)/);
-  assert.match(reminder, /useCrmWebPush\(\{\s*disabled:\s*!isCrmContext\s*\}\)/);
+  assert.match(reminder, /useWebPush\(\{\s*disabled:\s*isCrmContext\s*\|\|\s*isNativeApp\s*\}\)/);
+  assert.match(reminder, /useCrmWebPush\(\{\s*disabled:\s*!isCrmContext\s*\|\|\s*isNativeApp\s*\}\)/);
+  assert.match(reminder, /if \(isNativeApp\) \{\s*await native\.requestAndRegister\(\);\s*return;\s*\}/);
+  assert.match(reminder, /pushReminderCopy\(mode, surface, \{ nativeIos: isNativeApp \}\)/);
   assert.match(reminder, /target === "crm" \? crm\.subscribe : web\.subscribe/);
   assert.match(reminder, /dismissSupersededPushNags\(window\.localStorage, dismissLegacyPush, dismissLegacyCrm\)/);
   assert.match(reminder, /if \(result === "subscribed"\) \{\s*dismissCampaign\(\);\s*hide\(\);\s*\}/);

@@ -22,6 +22,23 @@ export type PushReminderPermission = "default" | "granted" | "denied" | "unsuppo
 export type PushReminderMode = "hidden" | "enable" | "blocked" | "ios-home-screen";
 export type PushReminderSurface = "main" | "crm" | "supraspace";
 export type PushSubscribeTarget = "web" | "crm";
+export type NativeIosPushPermission =
+  | "prompt"
+  | "prompt-with-rationale"
+  | "granted"
+  | "denied"
+  | "unknown";
+
+export interface NativeIosPushSignals {
+  permission: NativeIosPushPermission;
+  registered: boolean;
+  checking: boolean;
+  syncing: boolean;
+}
+
+/** The iOS Settings path shown when the native app's permission is denied. */
+export const NATIVE_IOS_NOTIFICATION_SETTINGS_PATH =
+  "Settings → Notifications → Suprah → Allow Notifications";
 
 export interface PushReminderSignals {
   signedIn: boolean;
@@ -35,6 +52,8 @@ export interface PushReminderSignals {
   isIos: boolean;
   isStandalone: boolean;
   isNativeApp: boolean;
+  /** Capacitor iOS only. Omit on the website and on other native shells. */
+  nativeIos?: NativeIosPushSignals | null;
 }
 
 export interface PushReminderCopy {
@@ -119,6 +138,7 @@ export function detectStandaloneDisplay(
 }
 
 export function resolvePushReminderMode(signals: PushReminderSignals): PushReminderMode {
+  if (signals.nativeIos) return resolveNativeIosPushReminderMode(signals);
   if (!signals.signedIn || signals.isNativeApp) return "hidden";
   if (signals.dismissed !== false) return "hidden";
   if (signals.isSubscribed || signals.isLoading) return "hidden";
@@ -135,9 +155,30 @@ export function resolvePushReminderMode(signals: PushReminderSignals): PushRemin
   return "hidden";
 }
 
+export function resolveNativeIosPushReminderMode(signals: PushReminderSignals): PushReminderMode {
+  const native = signals.nativeIos;
+  if (!native || !signals.signedIn || signals.dismissed !== false) return "hidden";
+  if (native.checking) return "hidden";
+  if (native.permission === "granted" && (native.registered || native.syncing)) return "hidden";
+  if (native.permission === "denied") return "blocked";
+  if (
+    native.permission === "prompt"
+    || native.permission === "prompt-with-rationale"
+    || (native.permission === "granted" && !native.registered)
+  ) {
+    return "enable";
+  }
+  return "hidden";
+}
+
+export interface PushReminderCopyOptions {
+  nativeIos?: boolean;
+}
+
 export function pushReminderCopy(
   mode: Exclude<PushReminderMode, "hidden">,
   surface: PushReminderSurface,
+  options: PushReminderCopyOptions = {},
 ): PushReminderCopy {
   const appName = pushReminderAppName(surface);
   if (mode === "enable") {
@@ -154,6 +195,14 @@ export function pushReminderCopy(
     };
   }
   if (mode === "blocked") {
+    if (options.nativeIos) {
+      return {
+        title: "Notifications are blocked",
+        body: `Notifications are turned off for the Suprah app. Open ${NATIVE_IOS_NOTIFICATION_SETTINGS_PATH}. The app is listed as Suprah AI. Then come back.`,
+        actionLabel: null,
+        dismissLabel: "Dismiss",
+      };
+    }
     return {
       title: "Notifications are blocked",
       body: "Notifications are currently blocked in your browser or device settings. To turn them on for this site, open the lock or site-settings icon in the address bar (or Settings → Notifications on your device), set notifications to Allow, then refresh.",
