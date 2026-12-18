@@ -2775,7 +2775,7 @@ export function LeadsTab({
         headers: { Authorization: `Bearer ${token}` },
       });
 
-      addToast("success", "Appointment scheduled");
+      addToast("success", new Date(String(appointmentData.startTime)) < new Date() ? "Past visit saved" : "Appointment scheduled");
       await refetch();
     } catch (err: any) {
       const status = err?.response?.status;
