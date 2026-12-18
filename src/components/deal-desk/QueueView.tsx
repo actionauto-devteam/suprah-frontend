@@ -16,7 +16,7 @@ import {
   ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2, Trash2,
 } from 'lucide-react';
 import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui';
-import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, ReadinessRing } from './parts';
+import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing } from './parts';
 import { InsightsView } from './InsightsView';
 import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
@@ -1042,6 +1042,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
             <div className="flex items-center gap-1.5">
               <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
               <SourceBadge source={deal.source} compact />
+              <CreditAppReceivedBadge source={deal.source} />
               {deal.stockNumber && <span className="rounded bg-foreground/[0.06] px-1 font-mono text-[10px] text-muted-foreground">{deal.stockNumber}</span>}
               {deal.purchaseType === 'cash' && <span className="rounded bg-sky-500/15 px-1.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">CASH</span>}
               {deal.outOfState && <span className="rounded bg-amber-500/15 px-1.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300" title="Out-of-state buyer">OOS</span>}
@@ -1059,6 +1060,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               {deal.vehicleLabel || 'Vehicle not set'}
               {compact && prefs.show.amount && deal.amountFinanced != null && <span className="font-semibold text-foreground"> · {money(deal.amountFinanced)}</span>}
             </div>
+            <MissingChecklist deal={deal} className="mt-1.5" />
           </div>
           {!compact && prefs.show.readiness && deal.readiness != null && <ReadinessRing value={deal.readiness} size={38} />}
         </div>
@@ -1173,11 +1175,14 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
         <Link href={`/crm/deal-desk/${d.id}`} className="min-w-0 hover:underline">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-xs text-muted-foreground">#{d.dealNumber}</span>
+            <SourceBadge source={d.source} compact />
+            <CreditAppReceivedBadge source={d.source} />
             <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">Dead</span>
             <span className="text-[11px] text-muted-foreground">was {STAGE_META[d.stage]?.label || d.stage}</span>
           </div>
           <div className="mt-1 truncate font-semibold">{d.customerName || 'Unnamed customer'}</div>
           <div className="truncate text-sm text-muted-foreground">{d.vehicleLabel || 'No vehicle yet'}{d.salesperson?.name ? ` · ${d.salesperson.name}` : ''}</div>
+          <MissingChecklist deal={d} className="mt-1.5" />
         </Link>
         <Button size="sm" variant={confirm ? 'primary' : 'outline'} loading={busy} onClick={restore}>
           {confirm ? 'Restore?' : 'Restore'}
@@ -1245,11 +1250,15 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
     >
       <td className="px-5 py-3">
         <div className="font-mono text-xs font-semibold">#{d.dealNumber}{d.stockNumber && <span className="ml-1.5 font-normal text-muted-foreground">{d.stockNumber}</span>}</div>
-        <SourceBadge source={d.source} />
+        <div className="mt-1 flex flex-wrap items-center gap-1">
+          <SourceBadge source={d.source} />
+          <CreditAppReceivedBadge source={d.source} />
+        </div>
       </td>
       <td className="max-w-[18rem] px-3 py-3">
         <div className="truncate font-medium">{d.customerName}</div>
         <div className="truncate text-xs text-muted-foreground">{d.vehicleLabel || '—'}</div>
+        <MissingChecklist deal={d} className="mt-1" />
       </td>
       <td className="px-3 py-3">
         <StageBadge stage={d.stage} />

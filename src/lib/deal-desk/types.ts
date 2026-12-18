@@ -13,7 +13,7 @@ export type DealStage =
   | 'funded'
   | 'cancelled';
 
-export type DealSource = 'supra' | 'web' | 'crm';
+export type DealSource = 'supra' | 'web' | 'crm' | 'dealerscloud' | (string & {});
 
 export type DealClosedAs = 'declined' | 'sold';
 
@@ -73,6 +73,13 @@ export interface DealSummary {
   blockingFlags: number;
   warningFlags: number;
   docCount: number;
+  /**
+   * Server gap list, when the payload includes one. `missingItems` is preferred
+   * over `missing`. Absent on older summaries — the checklist is then computed
+   * from `creditApp` and `documents` when those are present.
+   */
+  missing?: unknown;
+  missingItems?: unknown;
   submittedAt?: string;
   createdAt: string;
   updatedAt: string;

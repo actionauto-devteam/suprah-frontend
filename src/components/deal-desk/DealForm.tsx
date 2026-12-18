@@ -17,6 +17,7 @@ import {
 import { dealFormDraft } from '@/lib/deal-desk/formDraft';
 import { Button, Card, Input, Select, Checkbox, Switch, PageHeader, Kicker, Skeleton, ErrorBanner, Textarea, YesNo, Chips } from './ui';
 import { DocumentsPanel } from './DocumentsPanel';
+import { MissingChecklist } from './parts';
 import { dealDeskApi, type DealPayload } from '@/lib/deal-desk/api';
 import { useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { estimate, money, toNum, cn } from '@/lib/deal-desk/format';
@@ -144,28 +145,14 @@ const STEPS = [
   { key: 'review', label: 'Review', icon: Send },
 ] as const;
 
-function checklist(f: FormState, docs: { kind: string }[], requireDocs: boolean) {
-  const kinds = new Set(docs.map((d) => d.kind));
-  const cash = f.fourSquare.purchaseType === 'cash';
-  const items = [
-    { ok: !!(f.customer.firstName && f.customer.lastName), label: 'Buyer name', step: 0 },
-    { ok: !!(f.customer.phone || f.customer.email), label: 'Buyer phone or email', step: 0 },
-    { ok: !!(f.vehicle.vin || (f.vehicle.year && f.vehicle.make && f.vehicle.model)), label: 'Vehicle (VIN or year/make/model)', step: 1 },
-    // Cash deals skip the Four Square — their price and payment live on the Vehicles step.
-    { ok: (toNum(f.fourSquare.salePrice) || toNum(f.vehicle.price) || 0) > 0, label: 'Price', step: cash ? 1 : 2 },
+/** The only fields that have to be present before a deal can go to the desk. */
+function submitRequirements(f: FormState, salespersonName?: string | null) {
+  const salesperson = (f.worksheet.salesRepName || salespersonName || '').trim();
+  return [
+    { ok: !!(f.customer.firstName.trim() && f.customer.lastName.trim()), label: 'Customer name', step: 0 },
+    { ok: !!(f.customer.phone.trim() || f.customer.email.trim()), label: 'Phone or email', step: 0 },
+    { ok: !!salesperson, label: 'Salesperson', step: 0 },
   ];
-  if (cash) {
-    // Cash: no credit app or lender documents — only how they're paying.
-    items.push({ ok: !!f.fourSquare.downPaymentMethod, label: 'Payment method', step: 1 });
-  } else {
-    items.push({ ok: (toNum(f.creditApp.grossMonthlyIncome) || 0) > 0, label: 'Monthly income', step: 3 });
-    items.push({ ok: f.creditApp.consentGranted, label: 'Credit authorization', step: 3 });
-  }
-  if (requireDocs) {
-    if (!cash) items.push({ ok: kinds.has('credit_app'), label: 'Credit application document', step: 4 });
-    items.push({ ok: kinds.has('drivers_license'), label: 'Driver’s license', step: 4 });
-  }
-  return items;
 }
 
 /* ───────────────────────── live lender quote ───────────────────────── */
@@ -368,6 +355,12 @@ export function DealForm({ dealId }: { dealId?: string }) {
   };
 
   const submit = async () => {
+    if (!form) return;
+    const unmet = submitRequirements(form, deal?.salesperson?.name).filter((item) => !item.ok);
+    if (unmet.length) {
+      toast({ title: `Add ${unmet.map((item) => item.label.toLowerCase()).join(', ')} first`, tone: 'warn' });
+      return;
+    }
     const saved = await save();
     if (!saved) return;
     setSubmitting(true);
@@ -376,7 +369,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
       toast({ title: `Deal #${res.deal.dealNumber} submitted`, body: 'It’s in the queue for the online sales team.', tone: 'success' });
       router.push(`/crm/deal-desk/${res.deal.id}`);
     } catch (e: any) {
-      toast({ title: 'Not ready to submit', body: e.message, tone: 'warn' }, 9000);
+      toast({ title: e?.message || 'Not ready to submit', tone: 'warn' }, 9000);
     } finally {
       setSubmitting(false);
     }
@@ -437,17 +430,25 @@ export function DealForm({ dealId }: { dealId?: string }) {
     apr,
   });
   const book = toNum(form.vehicle.bookValue);
-  const items = checklist(form, deal?.documents || [], boot?.settings.requireDocsToSubmit ?? true);
-  const ready = items.every((i) => i.ok);
+  const requirements = submitRequirements(form, deal?.salesperson?.name);
+  const ready = requirements.every((i) => i.ok);
+  const laterGaps = {
+    purchaseType: form.fourSquare.purchaseType,
+    creditApp: {
+      grossMonthlyIncome: form.creditApp.grossMonthlyIncome,
+      consent: { granted: form.creditApp.consentGranted },
+    },
+    documents: deal?.documents || [],
+  };
   const editingSubmitted = deal && !['draft', 'needs_info'].includes(deal.stage);
-  const stepMissing = (i: number) => items.some((it) => it.step === i && !it.ok);
+  const stepMissing = (i: number) => requirements.some((it) => it.step === i && !it.ok);
   const stepSub = [
     [form.customer.firstName, form.customer.lastName].filter(Boolean).join(' '),
     [form.vehicle.year, form.vehicle.make, form.vehicle.model].filter(Boolean).join(' '),
     form.fourSquare.purchaseType === 'cash' ? 'Not needed — cash' : price ? `${money(price)}` : '',
     form.fourSquare.purchaseType === 'cash' ? 'Not needed — cash' : form.creditApp.creditScore ? `Score ${form.creditApp.creditScore}` : '',
     deal?.documents.length ? `${deal.documents.length} file${deal.documents.length === 1 ? '' : 's'}` : '',
-    ready ? 'Ready' : `${items.filter((i) => !i.ok).length} to go`,
+    ready ? 'Ready' : `${requirements.filter((i) => !i.ok).length} to go`,
   ];
   const cash = form.fourSquare.purchaseType === 'cash';
   // Cash deals skip the Four Square and the credit application.
@@ -490,7 +491,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
         <div>
           <div className="text-sm font-semibold">Deal type</div>
           <div className="text-xs text-muted-foreground">
-            {cash ? 'Cash: no credit application or lender — just the buyer, vehicle, price and how they’re paying.' : 'Finance: credit application and lender matching are required.'}
+            {cash ? 'Cash: no credit application. Vehicle, stock number, and price can be added later.' : 'Finance: name, a phone or email, and a salesperson are enough to send it. Income, the credit app, and the license can be added on the desk.'}
           </div>
         </div>
         <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted/60 p-1 sm:w-80">
@@ -576,7 +577,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                 <Group title="Deal sheet" icon={<ClipboardCheck className="size-4" />}>
                   <div className="grid gap-4 sm:grid-cols-3">
                     <L label="Date"><Input type="date" value={form.worksheet.dealDate} onChange={(e) => set('worksheet', 'dealDate', e.target.value)} /></L>
-                    <L label="Sales rep"><Input value={form.worksheet.salesRepName} onChange={(e) => set('worksheet', 'salesRepName', e.target.value)} /></L>
+                    <L label="Salesperson" required><Input value={form.worksheet.salesRepName} onChange={(e) => set('worksheet', 'salesRepName', e.target.value)} /></L>
                     <L label="Lead source" hint="Used to track which marketing brings buyers in">
                       <Select value={form.worksheet.leadSource} onChange={(e) => set('worksheet', 'leadSource', e.target.value)}>
                         <option value="">Choose…</option>
@@ -621,7 +622,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
 
             {step === 1 && (
               <>
-                <StepTitle n={2} title="Vehicles" sub="The car they’re buying and the one they’re trading in." />
+                <StepTitle n={2} title="Vehicles" sub="Optional. The car, VIN, and stock number can be filled in after the deal is on the desk." />
                 <Group title="Vehicle being purchased" icon={<Car className="size-4" />}>
                   <div className="grid gap-4 sm:grid-cols-6">
                     <L label="Year" className="sm:col-span-1"><Input inputMode="numeric" value={form.vehicle.year} onChange={(e) => set('vehicle', 'year', e.target.value.replace(/\D/g, '').slice(0, 4))} /></L>
@@ -633,8 +634,8 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     <G label="Condition" className="sm:col-span-2">
                       <Chips value={form.vehicle.condition as 'used'} onChange={(v) => set('vehicle', 'condition', v)} options={[{ value: 'used', label: 'Used' }, { value: 'cpo', label: 'CPO' }, { value: 'new', label: 'New' }]} />
                     </G>
-                    <L label="VIN" hint="Full VIN, or at least the last 6" className="sm:col-span-3"><Input value={form.vehicle.vin} onChange={(e) => set('vehicle', 'vin', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 17))} className="font-mono tracking-wider" /></L>
-                    <L label="Stock #" className="sm:col-span-1"><Input value={form.vehicle.stockNumber} onChange={(e) => set('vehicle', 'stockNumber', e.target.value)} /></L>
+                    <L label="VIN" hint="Optional" className="sm:col-span-3"><Input value={form.vehicle.vin} onChange={(e) => set('vehicle', 'vin', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 17))} className="font-mono tracking-wider" /></L>
+                    <L label="Stock #" hint="Optional" className="sm:col-span-1"><Input value={form.vehicle.stockNumber} onChange={(e) => set('vehicle', 'stockNumber', e.target.value)} /></L>
                     <L label="VTR #" className="sm:col-span-2"><Input value={form.vehicle.vtrNumber} onChange={(e) => set('vehicle', 'vtrNumber', e.target.value)} /></L>
                     <L label="Listed price" className="sm:col-span-2"><Input prefix="$" inputMode="decimal" value={form.vehicle.price} onChange={(e) => set('vehicle', 'price', e.target.value)} /></L>
                     <L label="Book value" hint="Lenders use this for LTV" className="sm:col-span-2"><Input prefix="$" inputMode="decimal" value={form.vehicle.bookValue} onChange={(e) => set('vehicle', 'bookValue', e.target.value)} /></L>
@@ -883,7 +884,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     <L label="Employer"><Input value={form.creditApp.employer} onChange={(e) => set('creditApp', 'employer', e.target.value)} /></L>
                     <L label="Job title"><Input value={form.creditApp.jobTitle} onChange={(e) => set('creditApp', 'jobTitle', e.target.value)} /></L>
                     <G label="Time at job"><YearsMonths value={form.creditApp.employmentMonths} onChange={(v) => set('creditApp', 'employmentMonths', v)} /></G>
-                    <L label="Gross monthly income" required><Input prefix="$" inputMode="decimal" value={form.creditApp.grossMonthlyIncome} onChange={(e) => set('creditApp', 'grossMonthlyIncome', e.target.value)} /></L>
+                    <L label="Gross monthly income" hint="Can be added later"><Input prefix="$" inputMode="decimal" value={form.creditApp.grossMonthlyIncome} onChange={(e) => set('creditApp', 'grossMonthlyIncome', e.target.value)} /></L>
                     <L label="Other monthly income"><Input prefix="$" inputMode="decimal" value={form.creditApp.otherMonthlyIncome} onChange={(e) => set('creditApp', 'otherMonthlyIncome', e.target.value)} /></L>
                     <L label="Monthly debt payments" hint="Cards and loans — not rent/mortgage"><Input prefix="$" inputMode="decimal" value={form.creditApp.monthlyDebt} onChange={(e) => set('creditApp', 'monthlyDebt', e.target.value)} /></L>
                   </div>
@@ -985,7 +986,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                 <div className="rounded-xl border border-border p-4">
                   <Kicker className="mb-2">Before you submit</Kicker>
                   <ul className="grid gap-1.5 sm:grid-cols-2">
-                    {items.map((i) => (
+                    {requirements.map((i) => (
                       <li key={i.label}>
                         <button type="button" onClick={() => !i.ok && go(i.step)} className={cn('flex items-center gap-2 text-left text-sm', i.ok ? 'text-foreground' : 'text-amber-700 hover:underline dark:text-amber-300')}>
                           {i.ok ? <CheckCircle2 className="size-4 shrink-0 text-emerald-500" /> : <CircleAlert className="size-4 shrink-0" />}
@@ -995,6 +996,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                       </li>
                     ))}
                   </ul>
+                  <MissingChecklist deal={laterGaps} className="mt-3" />
                 </div>
               </>
             )}
@@ -1063,13 +1065,13 @@ export function DealForm({ dealId }: { dealId?: string }) {
           <Card className="p-4">
             <div className="flex items-center justify-between">
               <Kicker>Ready to submit</Kicker>
-              <span className="font-mono text-xs tabular-nums text-muted-foreground">{items.filter((i) => i.ok).length}/{items.length}</span>
+              <span className="font-mono text-xs tabular-nums text-muted-foreground">{requirements.filter((i) => i.ok).length}/{requirements.length}</span>
             </div>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${(items.filter((i) => i.ok).length / items.length) * 100}%` }} />
+              <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${(requirements.filter((i) => i.ok).length / requirements.length) * 100}%` }} />
             </div>
             <ul className="mt-3 space-y-1">
-              {items.map((i) => (
+              {requirements.map((i) => (
                 <li key={i.label}>
                   <button type="button" onClick={() => !i.ok && canJump(i.step) && go(i.step)} className={cn('flex w-full items-center gap-2 rounded-md px-1 py-0.5 text-left text-xs', i.ok ? 'text-muted-foreground line-through decoration-muted-foreground/40' : 'text-foreground hover:bg-muted')}>
                     {i.ok ? <CheckCircle2 className="size-3.5 shrink-0 text-emerald-500" /> : <span className="size-3.5 shrink-0 rounded-full border border-border" />}
@@ -1079,6 +1081,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                 </li>
               ))}
             </ul>
+            <MissingChecklist deal={laterGaps} className="mt-3" />
           </Card>
         </aside>
       </div>
@@ -1145,8 +1148,8 @@ function PersonFields({ value, onChange, required, extra }: { value: { firstName
     <div className="grid gap-4 sm:grid-cols-6">
       <L label="First name" required={required} className="sm:col-span-3"><Input value={value.firstName} onChange={(e) => onChange('firstName', e.target.value)} autoComplete="off" /></L>
       <L label="Last name" required={required} className="sm:col-span-3"><Input value={value.lastName} onChange={(e) => onChange('lastName', e.target.value)} autoComplete="off" /></L>
-      <L label="Phone" className="sm:col-span-3"><Input type="tel" inputMode="tel" value={value.phone} onChange={(e) => onChange('phone', e.target.value)} placeholder="(801) 555-0123" /></L>
-      <L label="Email" className="sm:col-span-3"><Input type="email" value={value.email} onChange={(e) => onChange('email', e.target.value)} /></L>
+      <L label="Phone" hint={required ? 'Required if there’s no email' : undefined} className="sm:col-span-3"><Input type="tel" inputMode="tel" value={value.phone} onChange={(e) => onChange('phone', e.target.value)} placeholder="(801) 555-0123" /></L>
+      <L label="Email" hint={required ? 'Required if there’s no phone' : undefined} className="sm:col-span-3"><Input type="email" value={value.email} onChange={(e) => onChange('email', e.target.value)} /></L>
       <L label="Address" className="sm:col-span-6"><Input value={value.street} onChange={(e) => onChange('street', e.target.value)} /></L>
       <L label="City" className="sm:col-span-3"><Input value={value.city} onChange={(e) => onChange('city', e.target.value)} /></L>
       <L label="ST" className="sm:col-span-1"><Input value={value.state} onChange={(e) => onChange('state', e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2))} placeholder="UT" /></L>

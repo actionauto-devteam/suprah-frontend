@@ -20,12 +20,13 @@ import {
 import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, Skeleton, ErrorBanner, Checkbox, LiveDot, Menu, Input, Segmented } from './ui';
 import { DealMeetingLink } from './DealMeetingLink';
 import { Linkify } from './Linkify';
-import { StageBadge, SourceBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill } from './parts';
+import { StageBadge, SourceBadge, CreditAppReceivedBadge, MissingChecklist, SlaTimer, OfferCountdown, ReadinessRing, FitPill } from './parts';
 import { DocumentsPanel } from './DocumentsPanel';
 import { ThreadPanel } from './ThreadPanel';
 import { useDeal, useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { STEPPER, STAGE_META, money, duration, shortTime, cn } from '@/lib/deal-desk/format';
+import { stageGateFailure } from '@/lib/deal-desk/missing';
 import type { DealDetail, DealEvent, DealPermissions, DealStage, LenderMatch, Person } from '@/lib/deal-desk/types';
 
 type Tab = 'overview' | 'numbers' | 'documents' | 'timeline' | 'log' | 'thread';
@@ -158,6 +159,7 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm font-semibold text-muted-foreground">#{deal.dealNumber}</span>
             <SourceBadge source={deal.source} />
+            <CreditAppReceivedBadge source={deal.source} />
             {deal.dead && <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><Archive className="size-3" />Dead</span>}
             <StageBadge stage={deal.stage} />
             {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : !deal.dead && !['signed', 'funded', 'cancelled', 'draft'].includes(deal.stage) && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} showTarget />}
@@ -173,6 +175,7 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
             {deal.vehicle.color && ` · ${deal.vehicle.color}`}
             {deal.vehicle.vin && <span className="ml-2 font-mono text-xs">{deal.vehicle.vin}</span>}
           </p>
+          <MissingChecklist deal={deal} className="mt-2" />
         </div>
         <div className="flex items-center gap-3 sm:gap-4">
           {deal.fourSquare?.purchaseType === 'cash' ? (
@@ -225,7 +228,7 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
 
 /* ───────────────────────── next step (guidance + actions) ───────────────────────── */
 
-type Act = { key: string; label: string; icon: React.ReactNode; variant?: 'primary' | 'success' | 'outline' | 'warn'; run?: () => Promise<{ deal: DealDetail }>; ok?: string; onClick?: () => void; href?: string };
+type Act = { key: string; label: string; icon: React.ReactNode; variant?: 'primary' | 'success' | 'outline' | 'warn'; gate?: boolean; run?: () => Promise<{ deal: DealDetail }>; ok?: string; onClick?: () => void; href?: string };
 
 function NextStep({
   deal, perms, meId, progress, onDeal, openModal, openAssign, goNumbers, manual,
@@ -235,7 +238,9 @@ function NextStep({
 }) {
   const cash = deal.fourSquare?.purchaseType === 'cash';
   const [busy, setBusy] = React.useState<string | null>(null);
+  const [blocked, setBlocked] = React.useState<{ title: string; body?: string } | null>(null);
   const blocking = (deal.analysis?.flags || []).filter((f) => f.level === 'block');
+  React.useEffect(() => { setBlocked(null); }, [deal.id, deal.stage]);
   const run = async (a: Act) => {
     if (a.onClick) return a.onClick();
     if (!a.run) return;
@@ -243,9 +248,16 @@ function NextStep({
     try {
       const res = await a.run();
       onDeal(res.deal);
+      setBlocked(null);
       if (a.ok) toast({ title: a.ok, tone: 'success' }, 3000);
     } catch (e: any) {
-      toast({ title: 'That didn’t work', body: e.message, tone: 'error' }, 8000);
+      const gate = a.gate ? stageGateFailure(a.key, e) : null;
+      if (gate) {
+        setBlocked(gate);
+        toast({ title: gate.title, body: gate.body, tone: 'warn' }, 12000);
+      } else {
+        toast({ title: 'That didn’t work', body: e.message, tone: 'error' }, 8000);
+      }
     } finally {
       setBusy(null);
     }
@@ -293,7 +305,7 @@ function NextStep({
     case 'picked_up':
       title = perms.analyze ? 'Run the Deal Builder' : `${deal.reviewer?.name || 'The desk'} is reviewing the deal`;
       body = perms.analyze ? 'It reads the documents, works out LTV / DTI / PTI and prices every partner lender from its rate sheet. Takes a few seconds.' : 'Next it gets priced with every lender.';
-      if (perms.analyze) main.push({ key: 'analyze', label: deal.analysis ? 'Re-run Deal Builder' : 'Run Deal Builder', icon: <Bot className="size-4" />, run: () => dealDeskApi.analyze(deal.id) });
+      if (perms.analyze) main.push({ key: 'analyze', label: deal.analysis ? 'Re-run Deal Builder' : 'Run Deal Builder', icon: <Bot className="size-4" />, gate: true, run: () => dealDeskApi.analyze(deal.id) });
       break;
     case 'processing': {
       tone = 'violet';
@@ -334,7 +346,7 @@ function NextStep({
       }
       if (perms.approve)
         main.push({
-          key: 'approve', label: 'Approve for F&I', icon: <Rocket className="size-4" />, variant: deal.selectedLender || cash ? 'success' : 'outline',
+          key: 'approve', label: 'Approve for F&I', icon: <Rocket className="size-4" />, variant: deal.selectedLender || cash ? 'success' : 'outline', gate: true,
           onClick: blocking.length ? () => openModal('approve') : undefined,
           run: blocking.length ? undefined : () => dealDeskApi.approve(deal.id), ok: 'Approved — finding a Finance Manager',
         });
@@ -355,7 +367,7 @@ function NextStep({
         ? `${money(dep.amount)} deposit${dep.method ? ` by ${DEPOSIT_METHOD[dep.method] || dep.method}` : ''}${got ? ` · received${dep.receivedBy?.name ? ` by ${dep.receivedBy.name}` : ''}` : ' · not received yet'}.${dep.note ? ` ${dep.note}` : ''}`
         : mineFi ? 'Work the deal with the customer and record the deposit. Start F&I when it’s in.' : 'No deposit recorded yet.';
       if (perms.edit) main.push({ key: 'deposit', label: dep?.amount ? 'Update deposit' : 'Record deposit', icon: <Wallet className="size-4" />, variant: got ? 'outline' : 'primary', onClick: () => openModal('deposit') });
-      if (perms.startFi) main.push({ key: 'startFi', label: 'Start F&I', icon: <ArrowRight className="size-4" />, variant: got ? 'success' : 'outline', run: () => dealDeskApi.startFi(deal.id), ok: 'In F&I' });
+      if (perms.startFi) main.push({ key: 'startFi', label: 'Start F&I', icon: <ArrowRight className="size-4" />, variant: got ? 'success' : 'outline', gate: true, run: () => dealDeskApi.startFi(deal.id), ok: 'In F&I' });
       break;
     }
     case 'ready_for_fi':
@@ -417,7 +429,7 @@ function NextStep({
   /* everything else → More */
   const more: Parameters<typeof Menu>[0]['items'] = [];
   if (perms.edit && !main.some((m) => m.href)) more.push({ label: 'Edit deal', icon: <Pencil />, hint: 'Opens the worksheet steps', onClick: () => (window.location.href = `/crm/deal-desk/new?edit=${deal.id}`) });
-  if (perms.analyze && deal.stage === 'structured') more.push({ label: 'Re-run Deal Builder', icon: <Bot />, onClick: () => run({ key: 'analyze', label: '', icon: null, run: () => dealDeskApi.analyze(deal.id) }) });
+  if (perms.analyze && deal.stage === 'structured') more.push({ label: 'Re-run Deal Builder', icon: <Bot />, onClick: () => run({ key: 'analyze', label: '', icon: null, gate: true, run: () => dealDeskApi.analyze(deal.id) }) });
   if (perms.requestInfo) more.push({ label: 'Request info', icon: <MessageCircleQuestion />, hint: 'Sends it back to the salesperson', onClick: () => openModal('info') });
   if (perms.back && perms.backTo) more.push({ label: `Back a step`, icon: <StepBack />, hint: `Return to “${STAGE_NAME[perms.backTo] || perms.backTo}” to fix something`, onClick: () => openModal('back') });
   if (perms.assignFm || perms.assignReviewer || perms.assignSalesperson) more.push('divider');
@@ -476,6 +488,12 @@ function NextStep({
             <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Next step</div>
             <div className="text-base font-semibold sm:text-lg">{title}</div>
             {body && <div className="mt-0.5 text-sm text-muted-foreground">{body}</div>}
+            {blocked && (
+              <div role="alert" className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-sm text-amber-950 dark:text-amber-50">
+                <div className="font-semibold">{blocked.title}</div>
+                {blocked.body && <div className="mt-0.5 text-xs opacity-80">{blocked.body}</div>}
+              </div>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -525,7 +543,9 @@ function DealModals({
       if (success) toast({ title: success, tone: 'success' }, 3000);
       close();
     } catch (e: any) {
-      toast({ title: 'That didn’t work', body: e.message, tone: 'error' }, 8000);
+      const gate = stageGateFailure(key, e);
+      if (gate) toast({ title: gate.title, body: gate.body, tone: 'warn' }, 12000);
+      else toast({ title: 'That didn’t work', body: e.message, tone: 'error' }, 8000);
     } finally {
       setBusy(null);
     }
