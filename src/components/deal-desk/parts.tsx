@@ -6,7 +6,7 @@ import { Globe, MessageSquareText, LayoutGrid, ClipboardList, Timer, AlertTriang
 import { Pill, Avatar } from './ui';
 import { useNow } from '@/lib/deal-desk/hooks';
 import { STAGE_META, SLA_TONE, slaState, clock, money, cn } from '@/lib/deal-desk/format';
-import { isCreditAppSource, missingDealItems, type DealGapInput } from '@/lib/deal-desk/missing';
+import { creditAppReceivedVisible, missingDealItems, type DealGapInput, type GapItem } from '@/lib/deal-desk/missing';
 import type { DealStage, DealSummary } from '@/lib/deal-desk/types';
 
 export function StageBadge({ stage, className }: { stage: DealStage; className?: string }) {
@@ -42,9 +42,9 @@ export function SourceBadge({ source, compact }: { source?: string | null; compa
   );
 }
 
-/** Shown on deals that arrived from DealersCloud or another credit application. */
-export function CreditAppReceivedBadge({ source }: { source?: string | null }) {
-  if (!isCreditAppSource(source)) return null;
+/** Shown when a credit application already arrived with the deal. */
+export function CreditAppReceivedBadge({ deal }: { deal: DealGapInput }) {
+  if (!creditAppReceivedVisible(deal)) return null;
   return (
     <span data-testid="credit-app-received" className="inline-flex items-center rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
       Credit app received
@@ -52,18 +52,39 @@ export function CreditAppReceivedBadge({ source }: { source?: string | null }) {
   );
 }
 
-/** Compact list of income, authorization, credit app, and license still outstanding. */
+function GapChips({ items }: { items: GapItem[] }) {
+  return (
+    <>
+      {items.map((item) => (
+        <span key={item.label} className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200">
+          {item.label}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** Compact list of gaps that still block submit or F&I. */
 export function MissingChecklist({ deal, className }: { deal: DealGapInput; className?: string }) {
   const items = missingDealItems(deal);
   if (!items?.length) return null;
+  const beforeFi = items.filter((item) => item.blocksFi);
+  const other = items.filter((item) => !item.blocksFi);
+  const label = [...beforeFi, ...other].map((item) => item.label).join(', ');
   return (
-    <div data-testid="missing-checklist" className={cn('flex flex-wrap items-center gap-1', className)} aria-label={`Missing: ${items.join(', ')}`}>
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">Missing</span>
-      {items.map((item) => (
-        <span key={item} className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200">
-          {item}
-        </span>
-      ))}
+    <div data-testid="missing-checklist" className={cn('flex flex-wrap items-center gap-1', className)} aria-label={`Missing: ${label}`}>
+      {beforeFi.length > 0 && (
+        <>
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">Needed before F&I</span>
+          <GapChips items={beforeFi} />
+        </>
+      )}
+      {other.length > 0 && (
+        <>
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">Missing</span>
+          <GapChips items={other} />
+        </>
+      )}
     </div>
   );
 }
@@ -201,7 +222,7 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
           <div className="flex items-center gap-1.5">
             <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
             <SourceBadge source={deal.source} compact />
-            <CreditAppReceivedBadge source={deal.source} />
+            <CreditAppReceivedBadge deal={deal} />
             {deal.escalated && <ShieldAlert className="size-3.5 text-rose-500" aria-label="Escalated" />}
           </div>
           <div className="mt-0.5 truncate text-sm font-semibold group-hover:text-primary">{deal.customerName}</div>

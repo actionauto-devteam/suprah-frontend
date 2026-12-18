@@ -1042,7 +1042,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
             <div className="flex items-center gap-1.5">
               <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
               <SourceBadge source={deal.source} compact />
-              <CreditAppReceivedBadge source={deal.source} />
+              <CreditAppReceivedBadge deal={deal} />
               {deal.stockNumber && <span className="rounded bg-foreground/[0.06] px-1 font-mono text-[10px] text-muted-foreground">{deal.stockNumber}</span>}
               {deal.purchaseType === 'cash' && <span className="rounded bg-sky-500/15 px-1.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">CASH</span>}
               {deal.outOfState && <span className="rounded bg-amber-500/15 px-1.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300" title="Out-of-state buyer">OOS</span>}
@@ -1176,7 +1176,7 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-xs text-muted-foreground">#{d.dealNumber}</span>
             <SourceBadge source={d.source} compact />
-            <CreditAppReceivedBadge source={d.source} />
+            <CreditAppReceivedBadge deal={d} />
             <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">Dead</span>
             <span className="text-[11px] text-muted-foreground">was {STAGE_META[d.stage]?.label || d.stage}</span>
           </div>
@@ -1252,7 +1252,7 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
         <div className="font-mono text-xs font-semibold">#{d.dealNumber}{d.stockNumber && <span className="ml-1.5 font-normal text-muted-foreground">{d.stockNumber}</span>}</div>
         <div className="mt-1 flex flex-wrap items-center gap-1">
           <SourceBadge source={d.source} />
-          <CreditAppReceivedBadge source={d.source} />
+          <CreditAppReceivedBadge deal={d} />
         </div>
       </td>
       <td className="max-w-[18rem] px-3 py-3">

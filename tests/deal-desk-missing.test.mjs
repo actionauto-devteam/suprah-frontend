@@ -14,7 +14,9 @@ function loadLib(name) {
   return cjs.exports;
 }
 
-const { missingDealItems, isCreditAppSource, formatApiFailure, stageGateFailure } = loadLib('deal-desk/missing');
+const { missingDealItems, isCreditAppSource, creditAppReceivedVisible, formatApiFailure, stageGateFailure } = loadLib('deal-desk/missing');
+
+const later = (label) => ({ label, blocksSubmit: false, blocksFi: true });
 
 const finance = {
   purchaseType: 'finance',
@@ -23,7 +25,12 @@ const finance = {
 };
 
 test('a finance deal lists income, authorization, the credit app, and the license', () => {
-  assert.deepEqual(missingDealItems(finance), ['Monthly income', 'Credit authorization', 'Credit app', "Driver's license"]);
+  assert.deepEqual(missingDealItems(finance), [
+    later('Monthly income'),
+    later('Credit authorization'),
+    later('Credit app'),
+    later("Driver's license"),
+  ]);
 });
 
 test('each filled field drops off the checklist', () => {
@@ -37,7 +44,7 @@ test('each filled field drops off the checklist', () => {
     ...finance,
     creditApp: { grossMonthlyIncome: 3100, consent: { granted: true } },
     documents: [{ kind: 'credit-app' }],
-  }), ["Driver's license"]);
+  }), [later("Driver's license")]);
 });
 
 test('a cash deal only tracks the license', () => {
@@ -45,11 +52,13 @@ test('a cash deal only tracks the license', () => {
     fourSquare: { purchaseType: 'cash' },
     creditApp: {},
     documents: [],
-  }), ["Driver's license"]);
+  }), [later("Driver's license")]);
 });
 
 test('a server missingItems list wins, including an empty list', () => {
-  assert.deepEqual(missingDealItems({ ...finance, missingItems: ['grossMonthlyIncome'] }), ['Monthly income']);
+  assert.deepEqual(missingDealItems({ ...finance, missingItems: ['grossMonthlyIncome'] }), [
+    { label: 'Monthly income', blocksSubmit: false, blocksFi: false },
+  ]);
   assert.deepEqual(missingDealItems({ ...finance, missingItems: [], missing: ['Credit authorization'] }), []);
   assert.deepEqual(missingDealItems({
     ...finance,
@@ -58,12 +67,39 @@ test('a server missingItems list wins, including an empty list', () => {
       { key: 'drivers_license' },
       { label: 'Credit app', ok: true },
     ],
-  }), ['Monthly income', "Driver's license"]);
+  }), [
+    { label: 'Monthly income', blocksSubmit: false, blocksFi: false },
+    { label: "Driver's license", blocksSubmit: false, blocksFi: false },
+  ]);
+});
+
+test('structured missing items drop anything that blocks neither submit nor F&I', () => {
+  assert.deepEqual(missingDealItems({
+    missingItems: [
+      { code: 'customer_name', label: 'Customer name', blocksSubmit: true, blocksFi: true },
+      { code: 'stock_number', label: 'Stock number', blocksSubmit: false, blocksFi: false },
+      { code: 'gross_monthly_income', label: 'Gross monthly income', blocksSubmit: false, blocksFi: true },
+      { code: 'drivers_license', label: "Driver's license", blocksSubmit: false, blocksFi: true },
+    ],
+  }), [
+    { label: 'Customer name', blocksSubmit: true, blocksFi: true },
+    { label: 'Gross monthly income', blocksSubmit: false, blocksFi: true },
+    { label: "Driver's license", blocksSubmit: false, blocksFi: true },
+  ]);
 });
 
 test('a queue summary without credit fields or a server list does not invent gaps', () => {
   assert.equal(missingDealItems({ purchaseType: 'finance', customerName: 'Ada' }), null);
   assert.equal(missingDealItems(null), null);
+});
+
+test('the credit-app badge follows creditAppReceived, then the source', () => {
+  assert.equal(creditAppReceivedVisible({ creditAppReceived: true, source: 'crm' }), true);
+  assert.equal(creditAppReceivedVisible({ creditAppReceived: false, source: 'dealerscloud' }), false);
+  assert.equal(creditAppReceivedVisible({ source: 'dealerscloud' }), true);
+  assert.equal(creditAppReceivedVisible({ source: 'crm' }), false);
+  assert.equal(creditAppReceivedVisible({}), false);
+  assert.equal(creditAppReceivedVisible(null), false);
 });
 
 test('DealersCloud is a credit app, and a missing source is not', () => {

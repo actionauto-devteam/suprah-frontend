@@ -159,7 +159,7 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm font-semibold text-muted-foreground">#{deal.dealNumber}</span>
             <SourceBadge source={deal.source} />
-            <CreditAppReceivedBadge source={deal.source} />
+            <CreditAppReceivedBadge deal={deal} />
             {deal.dead && <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><Archive className="size-3" />Dead</span>}
             <StageBadge stage={deal.stage} />
             {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : !deal.dead && !['signed', 'funded', 'cancelled', 'draft'].includes(deal.stage) && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} showTarget />}

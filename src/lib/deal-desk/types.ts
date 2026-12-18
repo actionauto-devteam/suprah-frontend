@@ -73,13 +73,15 @@ export interface DealSummary {
   blockingFlags: number;
   warningFlags: number;
   docCount: number;
+  /** Set by the server. Absent on older payloads — the badge then uses `source`. */
+  creditAppReceived?: boolean;
   /**
-   * Server gap list, when the payload includes one. `missingItems` is preferred
-   * over `missing`. Absent on older summaries — the checklist is then computed
-   * from `creditApp` and `documents` when those are present.
+   * Server gap list. Each entry clears once that item is saved.
+   * `blocksFi` items are still required before Structured / Ready for F&I / In F&I.
    */
+  missingItems?: { code: string; label: string; blocksSubmit: boolean; blocksFi: boolean }[];
+  /** Older name for the same list, if a payload still sends it. */
   missing?: unknown;
-  missingItems?: unknown;
   submittedAt?: string;
   createdAt: string;
   updatedAt: string;
