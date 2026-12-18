@@ -12,7 +12,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, ArrowRight, Check, User, Users, Car, Repeat, ClipboardList, FileStack, Send, Eye, EyeOff, Lock, CircleAlert, CheckCircle2,
-  LayoutGrid, Tag, Wallet, CalendarClock, Landmark, Info, Sparkles, Pencil, ClipboardCheck, BadgePercent, History,
+  LayoutGrid, Tag, Wallet, CalendarClock, Landmark, Info, Sparkles, Pencil, ClipboardCheck, BadgePercent, History, ScrollText, Trash2,
 } from 'lucide-react';
 import { dealFormDraft } from '@/lib/deal-desk/formDraft';
 import { Button, Card, Input, Select, Checkbox, Switch, PageHeader, Kicker, Skeleton, ErrorBanner, Textarea, YesNo, Chips } from './ui';
@@ -21,6 +21,10 @@ import { MissingChecklist } from './parts';
 import { dealDeskApi, type DealPayload } from '@/lib/deal-desk/api';
 import { useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { estimate, money, toNum, cn } from '@/lib/deal-desk/format';
+import {
+  MAX_TRADES, draftsFromDeal, emptyTrade, readFeatures, tradeCredit, tradeTotals, withDeskFeatures,
+  type DeskFeatures, type TradeDraft,
+} from '@/lib/deal-desk/trades';
 import type { DealDetail, QuoteResult, RateGuide } from '@/lib/deal-desk/types';
 
 /* ───────────────────────── form state ───────────────────────── */
@@ -35,9 +39,13 @@ type FormState = {
   } & Addr;
   vehicle: { vin: string; stockNumber: string; vtrNumber: string; color: string; year: string; make: string; model: string; trim: string; mileage: string; condition: string; price: string; bookValue: string; bookSource: string };
   tradeIn: { present: boolean; vin: string; color: string; year: string; make: string; model: string; trim: string; mileage: string; allowance: string; desiredValue: string; payoff: string; payoffPerDiem: string; payoffGoodThrough: string; lienholder: string };
+  /** Used when `features.multiTrade` is on. Ignored on the payload otherwise. */
+  trades: TradeDraft[];
   fourSquare: {
     salePrice: string; docFee: string; otherFees: string; taxRate: string; downPayment: string; backendProducts: string; desiredPayment: string; desiredTerm: string;
     purchaseType: string; downPaymentWhen: string; downPaymentMethod: string; priceComments: string; firstTimeBuyer?: boolean;
+    /** Purchase contract only. Left off the payload unless that flag is on. */
+    rate: string; term: string; monthlyPayment: string;
     preApproval: { has?: boolean; where: string; amount: string; rate: string; term: string; ltv: string };
   };
   creditApp: { employer: string; jobTitle: string; employmentMonths: string; grossMonthlyIncome: string; otherMonthlyIncome: string; housingStatus: string; housingPayment: string; residenceMonths: string; monthlyDebt: string; creditScore: string; creditScoreSource: string; ssn: string; consentGranted: boolean };
@@ -84,11 +92,13 @@ function fromDeal(d?: DealDetail | null, defaults?: { taxRate?: number; docFee?:
       trim: s(d?.tradeIn.trim), mileage: s(d?.tradeIn.mileage), allowance: s(d?.tradeIn.allowance), desiredValue: s(d?.tradeIn.desiredValue), payoff: s(d?.tradeIn.payoff),
       payoffPerDiem: s(d?.tradeIn.payoffPerDiem), payoffGoodThrough: day(d?.tradeIn.payoffGoodThrough), lienholder: s(d?.tradeIn.lienholder),
     },
+    trades: draftsFromDeal(d),
     fourSquare: {
       salePrice: s(fs.salePrice), docFee: s(fs.docFee ?? defaults?.docFee), otherFees: s(fs.otherFees), taxRate: s(fs.taxRate ?? defaults?.taxRate),
       downPayment: s(fs.downPayment), backendProducts: s(fs.backendProducts), desiredPayment: s(fs.desiredPayment), desiredTerm: s(fs.desiredTerm || 72),
       purchaseType: s(fs.purchaseType || 'finance'), downPaymentWhen: s(fs.downPaymentWhen), downPaymentMethod: s(fs.downPaymentMethod), priceComments: s(fs.priceComments),
       firstTimeBuyer: fs.firstTimeBuyer,
+      rate: s(fs.rate), term: s(fs.term), monthlyPayment: s(fs.monthlyPayment),
       preApproval: { has: pa.has, where: s(pa.where), amount: s(pa.amount), rate: s(pa.rate), term: s(pa.term), ltv: s(pa.ltv) },
     },
     creditApp: {
@@ -103,17 +113,18 @@ function fromDeal(d?: DealDetail | null, defaults?: { taxRate?: number; docFee?:
 
 const addr = (a: Addr) => ({ street: a.street, city: a.city, state: a.state, zip: a.zip });
 
-function toPayload(f: FormState, original?: DealDetail | null): DealPayload {
+function toPayload(f: FormState, original: DealDetail | null | undefined, features: DeskFeatures): DealPayload {
   const { street, city, state, zip, ...cust } = f.customer;
   const { street: cs, city: cc, state: cst, zip: cz, ...co } = f.coBuyer;
-  return {
+  const { rate, term, monthlyPayment, ...square } = f.fourSquare;
+  return withDeskFeatures({
     worksheet: f.worksheet,
     customer: { ...cust, dob: cust.dob || undefined, leadId: cust.leadId || undefined, address: { street, city, state, zip } },
     coBuyer: { ...co, address: addr({ street: cs, city: cc, state: cst, zip: cz }) },
     vehicle: { ...f.vehicle, condition: f.vehicle.condition || undefined },
     tradeIn: f.tradeIn,
     fourSquare: {
-      ...f.fourSquare,
+      ...square,
       purchaseType: f.fourSquare.purchaseType || undefined,
       downPaymentMethod: f.fourSquare.downPaymentMethod || undefined,
       preApproval: f.fourSquare.preApproval,
@@ -125,7 +136,14 @@ function toPayload(f: FormState, original?: DealDetail | null): DealPayload {
       creditScoreSource: f.creditApp.creditScore ? f.creditApp.creditScoreSource : undefined,
       housingStatus: f.creditApp.housingStatus || undefined,
     },
-  };
+  }, {
+    features,
+    trades: f.trades,
+    purchaseType: f.fourSquare.purchaseType,
+    rate,
+    term,
+    monthlyPayment,
+  });
 }
 
 /* ───────────────────────── steps & checklist ───────────────────────── */
@@ -233,7 +251,14 @@ export function DealForm({ dealId }: { dealId?: string }) {
         if (d && d.savedAt > serverAt) {
           // they left mid-step with unsaved changes — bring them back (SSN is never kept)
           const base = fromDeal(b.deal);
-          setForm({ ...d.form, creditApp: { ...d.form.creditApp, ssn: base.creditApp.ssn } });
+          const draftForm = d.form;
+          setForm({
+            ...base,
+            ...draftForm,
+            trades: Array.isArray(draftForm.trades) ? draftForm.trades : draftForm.tradeIn?.present ? draftsFromDeal({ tradeIn: draftForm.tradeIn }) : base.trades,
+            fourSquare: { ...base.fourSquare, ...draftForm.fourSquare },
+            creditApp: { ...draftForm.creditApp, ssn: base.creditApp.ssn },
+          });
           setStep(d.step || 0);
           dirty.current = true;
           setRestored(true);
@@ -323,7 +348,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
     if (deal && !dirty.current) return deal;
     setSaving(true);
     try {
-      const payload = toPayload(form, deal);
+      const payload = toPayload(form, deal, readFeatures(boot));
       const res = deal ? await dealDeskApi.updateDeal(deal.id, payload) : await dealDeskApi.createDeal(payload);
       setDeal(res.deal);
       dirty.current = false;
@@ -379,6 +404,10 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const f = form;
   const price = f ? toNum(f.fourSquare.salePrice) ?? toNum(f.vehicle.price) : undefined;
   const term = f ? toNum(f.fourSquare.desiredTerm) || 72 : 72;
+  const deskFeatures = readFeatures(boot);
+  const multiTrade = deskFeatures.multiTrade;
+  const contractModeLive = !!(f && deskFeatures.purchaseContract && f.fourSquare.purchaseType === 'purchase_contract');
+  const liveTrades = f && multiTrade ? tradeTotals(f.trades || []) : null;
   const base = f
     ? estimate({
         price,
@@ -387,15 +416,15 @@ export function DealForm({ dealId }: { dealId?: string }) {
         taxRate: toNum(f.fourSquare.taxRate),
         down: toNum(f.fourSquare.downPayment),
         backend: toNum(f.fourSquare.backendProducts),
-        tradeAllowance: f.tradeIn.present ? toNum(f.tradeIn.allowance) : 0,
-        tradePayoff: f.tradeIn.present ? toNum(f.tradeIn.payoff) : 0,
+        tradeAllowance: liveTrades ? liveTrades.tradeValue : f.tradeIn.present ? toNum(f.tradeIn.allowance) : 0,
+        tradePayoff: liveTrades ? liveTrades.tradePayoff : f.tradeIn.present ? toNum(f.tradeIn.payoff) : 0,
         term,
         apr: 0,
       })
     : null;
   const income = f ? (toNum(f.creditApp.grossMonthlyIncome) || 0) + (toNum(f.creditApp.otherMonthlyIncome) || 0) + (f.coBuyer.present ? toNum(f.coBuyer.grossMonthlyIncome) || 0 : 0) : 0;
   const quoteInput =
-    f && base && base.amount > 0 && f.fourSquare.purchaseType !== 'cash'
+    f && base && base.amount > 0 && f.fourSquare.purchaseType !== 'cash' && !contractModeLive
       ? {
           score: toNum(f.creditApp.creditScore),
           vehicleYear: toNum(f.vehicle.year),
@@ -410,13 +439,15 @@ export function DealForm({ dealId }: { dealId?: string }) {
         }
       : null;
   const { quote, loading: quoting } = useQuote(quoteInput && quoteInput.score ? quoteInput : null);
-  const guide = useRateGuide(step === 2 && f?.fourSquare.purchaseType !== 'cash');
+  const guide = useRateGuide(step === 2 && f?.fourSquare.purchaseType !== 'cash' && !contractModeLive);
 
   if (loadError) return <div className="mx-auto max-w-3xl p-6"><ErrorBanner message={loadError} /></div>;
   if (!form || !base) return <div className="mx-auto max-w-5xl space-y-4 p-6"><Skeleton className="h-16" /><Skeleton className="h-96" /></div>;
 
   const best = quote?.matches?.[0];
   const apr = best?.rate ?? 7.99;
+  const tradeAllowance = liveTrades ? liveTrades.tradeValue : form.tradeIn.present ? toNum(form.tradeIn.allowance) : 0;
+  const tradePayoff = liveTrades ? liveTrades.tradePayoff : form.tradeIn.present ? toNum(form.tradeIn.payoff) : 0;
   const est = estimate({
     price,
     docFee: toNum(form.fourSquare.docFee),
@@ -424,21 +455,26 @@ export function DealForm({ dealId }: { dealId?: string }) {
     taxRate: toNum(form.fourSquare.taxRate),
     down: toNum(form.fourSquare.downPayment),
     backend: toNum(form.fourSquare.backendProducts),
-    tradeAllowance: form.tradeIn.present ? toNum(form.tradeIn.allowance) : 0,
-    tradePayoff: form.tradeIn.present ? toNum(form.tradeIn.payoff) : 0,
+    tradeAllowance,
+    tradePayoff,
     term: best?.term ?? term,
     apr,
   });
   const book = toNum(form.vehicle.bookValue);
   const requirements = submitRequirements(form, deal?.salesperson?.name);
   const ready = requirements.every((i) => i.ok);
+  const contractMode = deskFeatures.purchaseContract && form.fourSquare.purchaseType === 'purchase_contract';
   const laterGaps = {
-    purchaseType: form.fourSquare.purchaseType,
+    purchaseType: contractMode ? 'purchase_contract' : form.fourSquare.purchaseType,
+    fourSquare: contractMode
+      ? { purchaseType: form.fourSquare.purchaseType, rate: form.fourSquare.rate, term: form.fourSquare.term, monthlyPayment: form.fourSquare.monthlyPayment }
+      : { purchaseType: form.fourSquare.purchaseType },
     creditApp: {
       grossMonthlyIncome: form.creditApp.grossMonthlyIncome,
       consent: { granted: form.creditApp.consentGranted },
     },
     documents: deal?.documents || [],
+    ...(contractMode && Array.isArray(deal?.missingItems) ? { missingItems: deal.missingItems } : {}),
   };
   const editingSubmitted = deal && !['draft', 'needs_info'].includes(deal.stage);
   const stepMissing = (i: number) => requirements.some((it) => it.step === i && !it.ok);
@@ -446,12 +482,16 @@ export function DealForm({ dealId }: { dealId?: string }) {
     [form.customer.firstName, form.customer.lastName].filter(Boolean).join(' '),
     [form.vehicle.year, form.vehicle.make, form.vehicle.model].filter(Boolean).join(' '),
     form.fourSquare.purchaseType === 'cash' ? 'Not needed — cash' : price ? `${money(price)}` : '',
-    form.fourSquare.purchaseType === 'cash' ? 'Not needed — cash' : form.creditApp.creditScore ? `Score ${form.creditApp.creditScore}` : '',
+    form.fourSquare.purchaseType === 'cash'
+      ? 'Not needed — cash'
+      : contractMode
+        ? (form.creditApp.grossMonthlyIncome ? `${money(toNum(form.creditApp.grossMonthlyIncome))}/mo` : 'Income')
+        : form.creditApp.creditScore ? `Score ${form.creditApp.creditScore}` : '',
     deal?.documents.length ? `${deal.documents.length} file${deal.documents.length === 1 ? '' : 's'}` : '',
     ready ? 'Ready' : `${requirements.filter((i) => !i.ok).length} to go`,
   ];
   const cash = form.fourSquare.purchaseType === 'cash';
-  // Cash deals skip the Four Square and the credit application.
+  // Cash deals skip the Four Square and the credit application. A purchase contract does not.
   const skipped = (i: number) => cash && (i === 2 || i === 3);
   const canJump = (i: number) => !skipped(i) && (i <= step || !!deal);
   let prevIdx = step - 1;
@@ -461,10 +501,19 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const prev = prevIdx >= 0 ? STEPS[prevIdx] : null;
   const next = nextIdx < STEPS.length ? STEPS[nextIdx] : null;
   const liveEstimate = boot?.settings.showLiveEstimate !== false;
-  const setDealType = (t: 'cash' | 'finance') => {
+  const setDealType = (t: 'cash' | 'finance' | 'purchase_contract') => {
     set('fourSquare', 'purchaseType', t);
     if (t === 'cash' && (step === 2 || step === 3)) setStep(1);
   };
+  const setTrades = (trades: TradeDraft[]) => {
+    dirty.current = true;
+    setForm((current) => (current ? { ...current, trades: trades.slice(0, MAX_TRADES) } : current));
+  };
+  const typeOptions = [
+    { v: 'finance' as const, label: 'Finance', icon: Landmark },
+    { v: 'cash' as const, label: 'Cash', icon: Wallet },
+    ...(deskFeatures.purchaseContract ? [{ v: 'purchase_contract' as const, label: 'Purchase contract', icon: ScrollText }] : []),
+  ];
 
   return (
     <div className="mx-auto w-full max-w-6xl px-3 pb-32 sm:px-6">
@@ -491,21 +540,23 @@ export function DealForm({ dealId }: { dealId?: string }) {
         <div>
           <div className="text-sm font-semibold">Deal type</div>
           <div className="text-xs text-muted-foreground">
-            {cash ? 'Cash: no credit application. Vehicle, stock number, and price can be added later.' : 'Finance: name, a phone or email, and a salesperson are enough to send it. Income, the credit app, and the license can be added on the desk.'}
+            {contractMode
+              ? 'Purchase contract: in-house financing. Enter the rate, term, monthly payment, and down payment. No credit application. Income and a driver’s license can be added on the desk.'
+              : cash
+                ? 'Cash: no credit application. Vehicle, stock number, and price can be added later.'
+                : 'Finance: name, a phone or email, and a salesperson are enough to send it. Income, the credit app, and the license can be added on the desk.'}
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted/60 p-1 sm:w-80">
-          {([
-            { v: 'finance', label: 'Finance', icon: Landmark },
-            { v: 'cash', label: 'Cash', icon: Wallet },
-          ] as const).map(({ v, label, icon: Icon }) => (
+        <div className={cn('grid gap-1 rounded-xl bg-muted/60 p-1', typeOptions.length > 2 ? 'grid-cols-3 sm:w-[34rem]' : 'grid-cols-2 sm:w-80')}>
+          {typeOptions.map(({ v, label, icon: Icon }) => (
             <button
               key={v}
               type="button"
               onClick={() => setDealType(v)}
               aria-pressed={(form.fourSquare.purchaseType || 'finance') === v}
               className={cn(
-                'inline-flex h-10 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition',
+                'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-center text-sm font-semibold leading-tight transition',
+                typeOptions.length > 2 && 'py-1.5 text-[13px]',
                 (form.fourSquare.purchaseType || 'finance') === v ? 'bg-background text-foreground shadow-sm ring-1 ring-border' : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -648,6 +699,15 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   </div>
                 </Group>
 
+                {multiTrade ? (
+                  <Group
+                    title={form.trades.length > 1 ? `Trade-ins · ${form.trades.length}` : 'Trade-ins'}
+                    icon={<Repeat className="size-4" />}
+                    aside={<span className="text-xs text-muted-foreground">{form.trades.length} of {MAX_TRADES}</span>}
+                  >
+                    <TradeCards trades={form.trades} onChange={setTrades} />
+                  </Group>
+                ) : (
                 <Group
                   title="Trade-in"
                   icon={<Repeat className="size-4" />}
@@ -669,6 +729,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     <p className="text-sm text-muted-foreground">Turn on if the customer is trading in a vehicle. {cash ? 'Its values go in the cash numbers below.' : 'Values go on the Four Square next.'}</p>
                   )}
                 </Group>
+                )}
 
                 {cash && (
                   <Group title="Cash deal numbers" icon={<Wallet className="size-4" />} aside={<span className="text-xs text-muted-foreground">No Four Square needed</span>}>
@@ -681,7 +742,17 @@ export function DealForm({ dealId }: { dealId?: string }) {
                           <L label="Other fees" hint="Title, registration" className="col-span-2 sm:col-span-2"><Input prefix="$" inputMode="decimal" value={form.fourSquare.otherFees} onChange={(e) => set('fourSquare', 'otherFees', e.target.value)} /></L>
                           <L label="Products" hint="Optional — warranty, etc." className="col-span-2 sm:col-span-2"><Input prefix="$" inputMode="decimal" value={form.fourSquare.backendProducts} onChange={(e) => set('fourSquare', 'backendProducts', e.target.value)} /></L>
                         </div>
-                        {form.tradeIn.present && (
+                        {multiTrade && form.trades.length > 0 && (
+                          <div className="rounded-xl border border-dashed border-border p-3 text-sm">
+                            <div className="mb-1 text-xs font-medium text-muted-foreground">Trade totals · edit each vehicle above</div>
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
+                              <span>Value {money(liveTrades?.tradeValue)}</span>
+                              <span>Payoff {money(liveTrades?.tradePayoff)}</span>
+                              <span>Net equity {money(liveTrades?.netTradeEquity)}</span>
+                            </div>
+                          </div>
+                        )}
+                        {!multiTrade && form.tradeIn.present && (
                           <div className="grid grid-cols-2 gap-3 rounded-xl border border-dashed border-border p-3 sm:grid-cols-3">
                             <L label="Desired trade value"><Input prefix="$" inputMode="decimal" value={form.tradeIn.desiredValue} onChange={(e) => set('tradeIn', 'desiredValue', e.target.value)} /></L>
                             <L label="Trade allowance"><Input prefix="$" inputMode="decimal" value={form.tradeIn.allowance} onChange={(e) => set('tradeIn', 'allowance', e.target.value)} /></L>
@@ -717,7 +788,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                           <Row k="Price + fees" v={money((price || 0) + (toNum(form.fourSquare.docFee) || 0) + (toNum(form.fourSquare.otherFees) || 0))} />
                           <Row k="+ Sales tax" v={money(est.tax)} />
                           {(toNum(form.fourSquare.backendProducts) || 0) > 0 && <Row k="+ Products" v={money(toNum(form.fourSquare.backendProducts))} />}
-                          {form.tradeIn.present && <Row k={est.netTrade < 0 ? '+ Payoff over value' : '− Trade equity'} v={money(Math.abs(est.netTrade))} />}
+                          {(multiTrade ? form.trades.length > 0 : form.tradeIn.present) && <Row k={est.netTrade < 0 ? '+ Payoff over value' : '− Trade equity'} v={money(Math.abs(est.netTrade))} />}
                           {(toNum(form.fourSquare.downPayment) || 0) > 0 && <Row k="− Paid today" v={money(toNum(form.fourSquare.downPayment))} />}
                         </dl>
                       </div>
@@ -764,7 +835,11 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     </div>
                   </Quadrant>
 
-                  <Quadrant n={2} title="Trade-in" icon={<Repeat className="size-4" />} big={form.tradeIn.present ? money(toNum(form.tradeIn.allowance)) : 'No trade'}>
+                  <Quadrant n={2} title={multiTrade && form.trades.length > 1 ? `Trade-ins · ${form.trades.length}` : 'Trade-in'} icon={<Repeat className="size-4" />} big={multiTrade ? (form.trades.length ? money(liveTrades?.tradeValue) : 'No trade') : form.tradeIn.present ? money(toNum(form.tradeIn.allowance)) : 'No trade'}>
+                    {multiTrade ? (
+                      <TradeCards trades={form.trades} onChange={setTrades} compact />
+                    ) : (
+                    <>
                     {form.tradeIn.present ? (
                       <div className="grid grid-cols-2 gap-3">
                         <div className="col-span-2 truncate text-xs text-muted-foreground">{[form.tradeIn.year, form.tradeIn.make, form.tradeIn.model].filter(Boolean).join(' ') || 'Trade vehicle'} · {form.tradeIn.mileage ? `${Number(form.tradeIn.mileage).toLocaleString()} mi` : 'miles —'}</div>
@@ -788,6 +863,8 @@ export function DealForm({ dealId }: { dealId?: string }) {
                         No trade-in on this deal.
                         <Button variant="outline" size="sm" onClick={() => { set('tradeIn', 'present', true); go(1); }}>Add a trade-in</Button>
                       </div>
+                    )}
+                    </>
                     )}
                   </Quadrant>
 
@@ -821,10 +898,34 @@ export function DealForm({ dealId }: { dealId?: string }) {
                         <Row k="Price + fees + tax" v={money((price || 0) + (toNum(form.fourSquare.docFee) || 0) + (toNum(form.fourSquare.otherFees) || 0) + est.tax)} />
                         {(toNum(form.fourSquare.backendProducts) || 0) > 0 && <Row k="+ Products" v={money(toNum(form.fourSquare.backendProducts))} />}
                         {(toNum(form.fourSquare.downPayment) || 0) > 0 && <Row k="− Paid today (down)" v={money(toNum(form.fourSquare.downPayment))} />}
-                        {form.tradeIn.present && <Row k={est.netTrade < 0 ? '+ Trade payoff over value' : '− Trade equity'} v={money(Math.abs(est.netTrade))} />}
+                        {(multiTrade ? form.trades.length > 0 : form.tradeIn.present) && <Row k={est.netTrade < 0 ? '+ Trade payoff over value' : '− Trade equity'} v={money(Math.abs(est.netTrade))} />}
                         <Row k="= Balance due" v={money(est.amount)} strong />
                       </dl>
                       <p className="mt-3 text-xs text-muted-foreground">No financing — no credit application or lender needed. Set how they’re paying in box 3.</p>
+                    </Quadrant>
+                  ) : contractMode ? (
+                    <Quadrant n={4} title="Contract payment" icon={<CalendarClock className="size-4" />} big={toNum(form.fourSquare.monthlyPayment) ? `${money(toNum(form.fourSquare.monthlyPayment))}/mo` : '—'}>
+                      <div className="grid grid-cols-2 gap-3">
+                        <L label="Rate" hint="APR. 0% is allowed"><Input inputMode="decimal" value={form.fourSquare.rate} onChange={(e) => set('fourSquare', 'rate', e.target.value)} suffix="%" /></L>
+                        <L label="Term" hint="At least 1 month"><Input inputMode="numeric" value={form.fourSquare.term} onChange={(e) => set('fourSquare', 'term', e.target.value.replace(/\D/g, ''))} suffix="mo" /></L>
+                        <L label="Monthly payment" hint="Greater than $0" className="col-span-2"><Input prefix="$" inputMode="decimal" value={form.fourSquare.monthlyPayment} onChange={(e) => set('fourSquare', 'monthlyPayment', e.target.value)} suffix="/mo" /></L>
+                        {deal?.contract && (
+                          <div className="col-span-2 rounded-xl bg-muted/60 p-3 text-sm">
+                            <div className="text-xs text-muted-foreground">On the deal</div>
+                            <div className="mt-1 tabular-nums">
+                              {deal.contract.rate != null ? `${deal.contract.rate}%` : 'Rate —'}
+                              {' · '}
+                              {deal.contract.term != null ? `${deal.contract.term} mo` : 'Term —'}
+                              {' · '}
+                              {money(deal.contract.monthlyPayment)}/mo
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              Down {money(deal.contract.downPayment)}
+                              {deal.contract.amountFinanced != null ? ` · ${money(deal.contract.amountFinanced)} financed` : ''}
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </Quadrant>
                   ) : (
                   <Quadrant n={4} title="Monthly payment" icon={<CalendarClock className="size-4" />} big={price ? `${money(est.payment)}/mo` : '—'}>
@@ -864,7 +965,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   )}
                 </div>
 
-                {!cash && <PaymentGuide guide={guide} term={term} />}
+                {!cash && !contractMode && <PaymentGuide guide={guide} term={term} />}
 
                 <div className={cn('rounded-xl border p-4', form.worksheet.deliveryToday ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-border bg-muted/30')}>
                   <Checkbox
@@ -878,13 +979,13 @@ export function DealForm({ dealId }: { dealId?: string }) {
 
             {step === 3 && (
               <>
-                <StepTitle n={4} title="Credit application" sub="Income, housing and credit. Sensitive fields are encrypted." right={<span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"><Lock className="size-3" /> Encrypted</span>} />
+                <StepTitle n={4} title={contractMode ? 'Income' : 'Credit application'} sub={contractMode ? 'Gross monthly income is still needed. A credit application and a credit authorization are not part of a purchase contract.' : 'Income, housing and credit. Sensitive fields are encrypted.'} right={<span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"><Lock className="size-3" /> Encrypted</span>} />
                 <Group title="Job & income" icon={<Landmark className="size-4" />}>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <L label="Employer"><Input value={form.creditApp.employer} onChange={(e) => set('creditApp', 'employer', e.target.value)} /></L>
                     <L label="Job title"><Input value={form.creditApp.jobTitle} onChange={(e) => set('creditApp', 'jobTitle', e.target.value)} /></L>
                     <G label="Time at job"><YearsMonths value={form.creditApp.employmentMonths} onChange={(v) => set('creditApp', 'employmentMonths', v)} /></G>
-                    <L label="Gross monthly income" hint="Can be added later"><Input prefix="$" inputMode="decimal" value={form.creditApp.grossMonthlyIncome} onChange={(e) => set('creditApp', 'grossMonthlyIncome', e.target.value)} /></L>
+                    <L label="Gross monthly income" hint={contractMode ? 'Needed before F&I' : 'Can be added later'}><Input prefix="$" inputMode="decimal" value={form.creditApp.grossMonthlyIncome} onChange={(e) => set('creditApp', 'grossMonthlyIncome', e.target.value)} /></L>
                     <L label="Other monthly income"><Input prefix="$" inputMode="decimal" value={form.creditApp.otherMonthlyIncome} onChange={(e) => set('creditApp', 'otherMonthlyIncome', e.target.value)} /></L>
                     <L label="Monthly debt payments" hint="Cards and loans — not rent/mortgage"><Input prefix="$" inputMode="decimal" value={form.creditApp.monthlyDebt} onChange={(e) => set('creditApp', 'monthlyDebt', e.target.value)} /></L>
                   </div>
@@ -909,7 +1010,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     </div>
                   </Group>
                 )}
-                <Group title="Credit" icon={<BadgePercent className="size-4" />}>
+                {!contractMode && <Group title="Credit" icon={<BadgePercent className="size-4" />}>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <L label="Credit score" hint="Prices every lender instantly"><Input inputMode="numeric" value={form.creditApp.creditScore} onChange={(e) => set('creditApp', 'creditScore', e.target.value.replace(/\D/g, '').slice(0, 3))} /></L>
                     <G label="Where it came from">
@@ -936,14 +1037,14 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     <Checkbox checked={form.creditApp.consentGranted} onChange={(v) => set('creditApp', 'consentGranted', v)} label={<><b>The customer authorized a credit check.</b> <span className="text-muted-foreground">{boot?.consentText}</span></>} />
                   </div>
                   <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground"><Info className="size-3.5" /> With Experian the customer can rate-shop without it affecting their credit.</p>
-                </Group>
+                </Group>}
               </>
             )}
 
             {step === 4 && (
               <>
-                <StepTitle n={5} title="Documents" sub="Photos or PDFs of the signed worksheet, credit app, license and proof of income." />
-                {deal ? <DocumentsPanel dealId={deal.id} documents={deal.documents} canUpload canDelete onChange={setDeal} cash={cash} /> : <div className="text-sm text-muted-foreground">Save the buyer first.</div>}
+                <StepTitle n={5} title="Documents" sub={contractMode ? 'A photo of the driver’s license. A credit application is not part of this deal.' : 'Photos or PDFs of the signed worksheet, credit app, license and proof of income.'} />
+                {deal ? <DocumentsPanel dealId={deal.id} documents={deal.documents} canUpload canDelete onChange={setDeal} cash={cash} requiredKinds={contractMode ? deskFeatures.purchaseContractDocuments : undefined} /> : <div className="text-sm text-muted-foreground">Save the buyer first.</div>}
               </>
             )}
 
@@ -960,21 +1061,35 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   <Summary title="Vehicles" onEdit={() => go(1)} lines={[
                     [form.vehicle.year, form.vehicle.make, form.vehicle.model, form.vehicle.trim, form.vehicle.color && `· ${form.vehicle.color}`].filter(Boolean).join(' '),
                     [form.vehicle.vin, form.vehicle.mileage && `${Number(form.vehicle.mileage).toLocaleString()} mi`].filter(Boolean).join(' · '),
-                    form.tradeIn.present ? `Trade: ${[form.tradeIn.year, form.tradeIn.make, form.tradeIn.model].filter(Boolean).join(' ')}` : 'No trade-in',
+                    multiTrade
+                      ? (form.trades.length ? form.trades.map((t, i) => [t.year, t.make, t.model].filter(Boolean).join(' ') || `Trade ${i + 1}`).join(' · ') : 'No trade-in')
+                      : form.tradeIn.present ? `Trade: ${[form.tradeIn.year, form.tradeIn.make, form.tradeIn.model].filter(Boolean).join(' ')}` : 'No trade-in',
                   ]} />
-                  {!cash && <Summary title="Four Square" onEdit={() => go(2)} lines={[
+                  {!cash && <Summary title={contractMode ? 'Purchase contract' : 'Four Square'} onEdit={() => go(2)} lines={[
                     `Price ${money(price)} · Down ${money(toNum(form.fourSquare.downPayment) || 0)}`,
-                    form.tradeIn.present ? `Trade ${money(toNum(form.tradeIn.allowance))} − payoff ${money(toNum(form.tradeIn.payoff))}` : '',
-                    `Wants ${form.fourSquare.desiredPayment ? `${money(toNum(form.fourSquare.desiredPayment))}/mo` : '—'} · ${form.fourSquare.desiredTerm} mo`,
+                    multiTrade
+                      ? (form.trades.length ? `Value ${money(liveTrades?.tradeValue)} − payoff ${money(liveTrades?.tradePayoff)} · equity ${money(liveTrades?.netTradeEquity)}` : '')
+                      : form.tradeIn.present ? `Trade ${money(toNum(form.tradeIn.allowance))} − payoff ${money(toNum(form.tradeIn.payoff))}` : '',
+                    contractMode
+                      ? `${form.fourSquare.rate === '' ? 'Rate —' : `${form.fourSquare.rate}%`} · ${form.fourSquare.term || '—'} mo · ${form.fourSquare.monthlyPayment ? `${money(toNum(form.fourSquare.monthlyPayment))}/mo` : 'Payment —'}`
+                      : `Wants ${form.fourSquare.desiredPayment ? `${money(toNum(form.fourSquare.desiredPayment))}/mo` : '—'} · ${form.fourSquare.desiredTerm} mo`,
                     form.worksheet.deliveryToday ? 'Taking delivery today' : '',
                   ]} />}
                   {cash ? (
                     <Summary title="Cash deal" onEdit={() => go(1)} lines={[
                       `Price ${money(price)} · tax ${money(est.tax)} · balance due ${money(est.amount)}`,
-                      form.tradeIn.present ? `Trade ${money(toNum(form.tradeIn.allowance))} − payoff ${money(toNum(form.tradeIn.payoff))}` : '',
+                      multiTrade
+                        ? (form.trades.length ? `Value ${money(liveTrades?.tradeValue)} − payoff ${money(liveTrades?.tradePayoff)}` : '')
+                        : form.tradeIn.present ? `Trade ${money(toNum(form.tradeIn.allowance))} − payoff ${money(toNum(form.tradeIn.payoff))}` : '',
                       form.fourSquare.downPaymentMethod ? `Paying by ${form.fourSquare.downPaymentMethod.replace(/_/g, ' ')}` : 'Payment method not set',
                       form.fourSquare.downPaymentWhen ? `Available ${form.fourSquare.downPaymentWhen}` : '',
                     ]} />
+                  ) : contractMode ? (
+                  <Summary title="Income" onEdit={() => go(3)} lines={[
+                    `Income ${money(toNum(form.creditApp.grossMonthlyIncome) || 0)}/mo`,
+                    form.creditApp.employer,
+                    'No credit application',
+                  ]} />
                   ) : (
                   <Summary title="Credit" onEdit={() => go(3)} lines={[
                     `Income ${money(income)}/mo${form.creditApp.creditScore ? ` · score ${form.creditApp.creditScore}` : ''}`,
@@ -1036,13 +1151,15 @@ export function DealForm({ dealId }: { dealId?: string }) {
           <Card className="overflow-hidden">
             <div className="relative p-4">
               <div aria-hidden className="absolute -right-10 -top-10 size-32 rounded-full bg-primary/15 blur-2xl" />
-              <Kicker>{cash ? 'Balance due' : 'Estimated payment'}</Kicker>
+              <Kicker>{cash ? 'Balance due' : contractMode ? 'Contract payment' : 'Estimated payment'}</Kicker>
               <div className="mt-1 text-3xl font-bold tabular-nums">
-                {price ? money(cash ? est.amount : est.payment) : '—'}
+                {contractMode ? (toNum(form.fourSquare.monthlyPayment) ? money(toNum(form.fourSquare.monthlyPayment)) : '—') : price ? money(cash ? est.amount : est.payment) : '—'}
                 {!cash && <span className="text-sm font-medium text-muted-foreground">/mo</span>}
               </div>
               <div className="text-xs text-muted-foreground">
-                {!price ? 'Add the price to see the numbers' : cash ? 'Cash deal — no financing' : best ? `${best.rate}% for ${best.term} mo · ${best.name}` : `at 7.99% for ${term} mo (placeholder until a score is entered)`}
+                {contractMode
+                  ? `${form.fourSquare.rate === '' ? 'Rate not set' : `${form.fourSquare.rate}% APR`} · ${form.fourSquare.term || '—'} mo · ${price ? `${money(est.amount)} financed` : 'add the price'}`
+                  : !price ? 'Add the price to see the numbers' : cash ? 'Cash deal — no financing' : best ? `${best.rate}% for ${best.term} mo · ${best.name}` : `at 7.99% for ${term} mo (placeholder until a score is entered)`}
               </div>
               {price ? (
                 <dl className="mt-3 space-y-1 border-t border-dashed border-border pt-3 text-sm">
@@ -1050,7 +1167,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   <Row k="+ Sales tax" v={money(est.tax)} />
                   {(toNum(form.fourSquare.backendProducts) || 0) > 0 && <Row k="+ Products" v={money(toNum(form.fourSquare.backendProducts))} />}
                   {(toNum(form.fourSquare.downPayment) || 0) > 0 && <Row k="− Down" v={money(toNum(form.fourSquare.downPayment))} />}
-                  {form.tradeIn.present && <Row k={est.netTrade < 0 ? '+ Negative equity' : '− Trade equity'} v={money(Math.abs(est.netTrade))} />}
+                  {(multiTrade ? form.trades.length > 0 : form.tradeIn.present) && <Row k={est.netTrade < 0 ? '+ Negative equity' : '− Trade equity'} v={money(Math.abs(est.netTrade))} />}
                   <Row k={cash ? '= Balance due' : '= Amount financed'} v={money(est.amount)} strong />
                   {!cash && <Row k="LTV" v={book ? `${Math.round((est.amount / book) * 1000) / 10}%` : 'add book value'} />}
                 </dl>
@@ -1060,7 +1177,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
 
           )}
 
-          {liveEstimate && !cash && <LenderPreview quote={quote} loading={quoting} hasScore={!!toNum(form.creditApp.creditScore)} hasPrice={!!price} onAddScore={() => go(3)} />}
+          {liveEstimate && !cash && !contractMode && <LenderPreview quote={quote} loading={quoting} hasScore={!!toNum(form.creditApp.creditScore)} hasPrice={!!price} onAddScore={() => go(3)} />}
 
           <Card className="p-4">
             <div className="flex items-center justify-between">
@@ -1090,6 +1207,64 @@ export function DealForm({ dealId }: { dealId?: string }) {
 }
 
 /* ───────────────────────── pieces ───────────────────────── */
+
+function TradeCards({ trades, onChange }: { trades: TradeDraft[]; onChange: (next: TradeDraft[]) => void; compact?: boolean }) {
+  const totals = tradeTotals(trades);
+  const patch = (key: string, field: keyof TradeDraft, value: string) => {
+    onChange(trades.map((trade) => (trade.key === key ? { ...trade, [field]: value } : trade)));
+  };
+  return (
+    <div className="space-y-3">
+      {trades.length === 0 && <p className="text-sm text-muted-foreground">No trade-in yet. Add up to {MAX_TRADES}.</p>}
+      {trades.map((trade, index) => {
+        const name = [trade.year, trade.make, trade.model].filter(Boolean).join(' ');
+        const credit = tradeCredit(trade);
+        return (
+          <div key={trade.key} className="rounded-xl border border-border p-3">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-sm font-semibold">Trade {index + 1}{name ? ` · ${name}` : ''}</span>
+              <Button type="button" variant="ghost" size="sm" onClick={() => onChange(trades.filter((item) => item.key !== trade.key))} icon={<Trash2 className="size-3.5" />}>Remove</Button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-6">
+              <L label="Year"><Input inputMode="numeric" value={trade.year} onChange={(e) => patch(trade.key, 'year', e.target.value.replace(/\D/g, '').slice(0, 4))} /></L>
+              <L label="Make" className="sm:col-span-2"><Input value={trade.make} onChange={(e) => patch(trade.key, 'make', e.target.value)} /></L>
+              <L label="Model" className="sm:col-span-2"><Input value={trade.model} onChange={(e) => patch(trade.key, 'model', e.target.value)} /></L>
+              <L label="Trim"><Input value={trade.trim} onChange={(e) => patch(trade.key, 'trim', e.target.value)} /></L>
+              <L label="Color" className="sm:col-span-2"><Input value={trade.color} onChange={(e) => patch(trade.key, 'color', e.target.value)} /></L>
+              <L label="Miles" className="sm:col-span-2"><Input inputMode="numeric" value={trade.mileage} onChange={(e) => patch(trade.key, 'mileage', e.target.value.replace(/[^\d]/g, ''))} suffix="mi" /></L>
+              <L label="Lien holder" className="sm:col-span-2"><Input value={trade.lienholder} onChange={(e) => patch(trade.key, 'lienholder', e.target.value)} placeholder="None if paid off" /></L>
+              <L label="VIN" className="sm:col-span-6"><Input value={trade.vin} onChange={(e) => patch(trade.key, 'vin', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 17))} className="font-mono tracking-wider" /></L>
+              <L label="ACV" hint="Appraisal"><Input prefix="$" inputMode="decimal" value={trade.acv} onChange={(e) => patch(trade.key, 'acv', e.target.value)} /></L>
+              <L label="Allowance" hint="Credit if set, including 0"><Input prefix="$" inputMode="decimal" value={trade.allowance} onChange={(e) => patch(trade.key, 'allowance', e.target.value)} /></L>
+              <L label="Desired value"><Input prefix="$" inputMode="decimal" value={trade.desiredValue} onChange={(e) => patch(trade.key, 'desiredValue', e.target.value)} /></L>
+              <L label="Payoff"><Input prefix="$" inputMode="decimal" value={trade.payoff} onChange={(e) => patch(trade.key, 'payoff', e.target.value)} /></L>
+              <L label="Per diem"><Input prefix="$" inputMode="decimal" value={trade.payoffPerDiem} onChange={(e) => patch(trade.key, 'payoffPerDiem', e.target.value)} suffix="/day" /></L>
+              <L label="Payoff good through"><Input type="date" value={trade.payoffGoodThrough} onChange={(e) => patch(trade.key, 'payoffGoodThrough', e.target.value)} /></L>
+            </div>
+            <div className="mt-3 text-xs text-muted-foreground">
+              Value {money(credit)}
+              {trade.acv !== '' ? ` · ACV ${money(toNum(trade.acv))}` : ''}
+              {` · payoff ${money(toNum(trade.payoff) || 0)}`}
+            </div>
+          </div>
+        );
+      })}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={() => onChange([...trades, emptyTrade()])} disabled={trades.length >= MAX_TRADES}>
+          Add a trade
+        </Button>
+        <span className="text-xs text-muted-foreground">{trades.length} of {MAX_TRADES}</span>
+      </div>
+      {trades.length > 0 && (
+        <div className={cn('space-y-1 rounded-lg px-3 py-2 text-sm', totals.netTradeEquity < 0 ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300')}>
+          <div className="flex items-center justify-between gap-2"><span>Total trade value</span><b className="tabular-nums">{money(totals.tradeValue)}</b></div>
+          <div className="flex items-center justify-between gap-2"><span>Total payoff</span><b className="tabular-nums">{money(totals.tradePayoff)}</b></div>
+          <div className="flex items-center justify-between gap-2"><span>Net equity</span><b className="tabular-nums">{money(totals.netTradeEquity)}</b></div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function StepTitle({ n, title, sub, right }: { n: number; title: string; sub: string; right?: React.ReactNode }) {
   return (

@@ -16,7 +16,15 @@ export interface GapItem {
 
 export interface DealGapInput {
   purchaseType?: string | null;
-  fourSquare?: { purchaseType?: string | null } | null;
+  fourSquare?: {
+    purchaseType?: string | null;
+    /** Purchase-contract APR. 0 is set. */
+    rate?: number | string | null;
+    /** Purchase-contract months. Set when at least 1. */
+    term?: number | string | null;
+    /** Purchase-contract payment. Set when greater than 0. */
+    monthlyPayment?: number | string | null;
+  } | null;
   creditApp?: {
     grossMonthlyIncome?: number | string | null;
     consent?: { granted?: boolean } | null;
@@ -45,6 +53,9 @@ const KEY_LABELS: Record<string, string> = {
   driverlicense: "Driver's license",
   driverslicence: "Driver's license",
   documentdriverslicense: "Driver's license",
+  rate: 'Rate',
+  term: 'Term',
+  monthlypayment: 'Monthly payment',
 };
 
 const CREDIT_APP_KINDS = new Set(['credit_app', 'credit_application', 'creditapp']);
@@ -53,8 +64,32 @@ const LICENSE_KINDS = new Set(['drivers_license', 'driver_license', 'drivers_lic
 /** Moves into Structured, Ready for F&I, and In F&I. */
 export const STAGE_GATE_ACTIONS = new Set(['analyze', 'approve', 'startFi']);
 
+function purchaseTypeOf(deal: DealGapInput): string {
+  return deal.purchaseType || deal.fourSquare?.purchaseType || '';
+}
+
 function isCash(deal: DealGapInput): boolean {
-  return (deal.purchaseType || deal.fourSquare?.purchaseType) === 'cash';
+  return purchaseTypeOf(deal) === 'cash';
+}
+
+function isPurchaseContract(deal: DealGapInput): boolean {
+  return purchaseTypeOf(deal) === 'purchase_contract';
+}
+
+/** 0% is a real contract rate. Blank is not. */
+function rateSet(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0;
+  if (typeof value !== 'string' || !value.trim()) return false;
+  const n = Number(value.replace(/[$,%\s]/g, ''));
+  return Number.isFinite(n) && n >= 0;
+}
+
+/** A term counts once it is at least one month. */
+function termSet(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 1;
+  if (typeof value !== 'string' || !value.trim()) return false;
+  const n = Number(value.replace(/[$,\s]/g, ''));
+  return Number.isFinite(n) && n >= 1;
 }
 
 function positiveAmount(value: unknown): boolean {
@@ -119,7 +154,12 @@ function later(label: string): GapItem {
 function computedList(deal: DealGapInput): GapItem[] {
   const documents = Array.isArray(deal.documents) ? deal.documents : [];
   const missing: GapItem[] = [];
-  if (!isCash(deal)) {
+  if (isPurchaseContract(deal)) {
+    if (!positiveAmount(deal.creditApp?.grossMonthlyIncome)) missing.push(later('Gross monthly income'));
+    if (!rateSet(deal.fourSquare?.rate)) missing.push(later('Rate'));
+    if (!termSet(deal.fourSquare?.term)) missing.push(later('Term'));
+    if (!positiveAmount(deal.fourSquare?.monthlyPayment)) missing.push(later('Monthly payment'));
+  } else if (!isCash(deal)) {
     if (!positiveAmount(deal.creditApp?.grossMonthlyIncome)) missing.push(later('Monthly income'));
     const consent = deal.creditApp?.consent?.granted === true || deal.creditApp?.consentGranted === true;
     if (!consent) missing.push(later('Credit authorization'));
@@ -146,9 +186,18 @@ export function missingDealItems(deal: DealGapInput | null | undefined): GapItem
  * Badge when the server says a credit app arrived. If that flag is missing,
  * fall back to the deal source (older payloads).
  */
-export function creditAppReceivedVisible(deal: { creditAppReceived?: boolean | null; source?: unknown } | null | undefined): boolean {
+export function creditAppReceivedVisible(deal: {
+  creditAppReceived?: boolean | null;
+  source?: unknown;
+  purchaseType?: string | null;
+  fourSquare?: { purchaseType?: string | null } | null;
+} | null | undefined): boolean {
   if (!deal) return false;
+  // The server sends false for a purchase contract while that flag is on.
+  // An explicit boolean still wins, so a flag-off payload that says true
+  // keeps the badge it has today.
   if (typeof deal.creditAppReceived === 'boolean') return deal.creditAppReceived;
+  if ((deal.purchaseType || deal.fourSquare?.purchaseType) === 'purchase_contract') return false;
   return isCreditAppSource(deal.source);
 }
 

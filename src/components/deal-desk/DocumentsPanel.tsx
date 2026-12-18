@@ -18,8 +18,8 @@ function sizeLabel(b: number) {
   return `${(b / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function DocumentsPanel({ dealId, documents, canUpload, canDelete, onChange, compact, cash }: { dealId: string; documents: DealDocument[]; canUpload: boolean; canDelete: boolean; onChange: (d: DealDetail) => void; compact?: boolean; cash?: boolean }) {
-  const REQUIRED = cash ? REQUIRED_CASH : REQUIRED_FINANCE;
+export function DocumentsPanel({ dealId, documents, canUpload, canDelete, onChange, compact, cash, requiredKinds }: { dealId: string; documents: DealDocument[]; canUpload: boolean; canDelete: boolean; onChange: (d: DealDetail) => void; compact?: boolean; cash?: boolean; requiredKinds?: string[] }) {
+  const REQUIRED = requiredKinds?.length ? requiredKinds : cash ? REQUIRED_CASH : REQUIRED_FINANCE;
   const have = new Set(documents.map((d) => d.kind));
   const [viewing, setViewing] = React.useState<DealDocument | null>(null);
   const firstMissing = REQUIRED.find((k) => !have.has(k)) || 'proof_income';

@@ -23,6 +23,8 @@ export interface DealPayload {
   coBuyer?: Record<string, unknown>;
   vehicle?: Record<string, unknown>;
   tradeIn?: Record<string, unknown>;
+  /** Sent only while bootstrap `features.multiTrade` is on. Replaces the list. */
+  trades?: Record<string, unknown>[];
   fourSquare?: Record<string, unknown>;
   creditApp?: Record<string, unknown>;
   /** Working / Deposit: amount, method, note; received:true records who/when */
