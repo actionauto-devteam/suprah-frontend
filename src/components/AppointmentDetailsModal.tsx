@@ -13,7 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import {
   Calendar, Car, Clock, MapPin, Users, Video, Phone, Mail,
   Edit2, Save, X, Trash2, Ban, CheckCircle, AlertCircle, Eye,
-  Link as LinkIcon, RefreshCw, History, UserRound,
+  Link as LinkIcon, RefreshCw, History, UserRound, MessageSquare,
 } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -48,6 +48,7 @@ import { useAlert } from "@/components/AlertDialog"
 import { AppointmentActivitySection } from "@/components/appointments/AppointmentActivitySection"
 import { AppointmentCarsSection } from "@/components/appointments/AppointmentCarsSection"
 import { AppointmentPlaceField } from "@/components/appointments/AppointmentPlaceField"
+import { CustomerMessagesField } from "@/components/appointments/CustomerMessagesField"
 import { carChanges, type AppointmentCarDetail } from "@/lib/appointment-cars"
 import {
   MEET_ROOM, NO_LOCATION, OTHER_LOCATION,
@@ -55,6 +56,7 @@ import {
   type AppointmentPlace,
 } from "@/lib/appointment-place"
 import { appointmentLeadLink } from "@/lib/appointment-lead-link"
+import { editMessageFields } from "@/lib/appointment-messages"
 import {
   getAppointmentStatusStyle,
   getEntryTypeStyle,
@@ -208,6 +210,9 @@ export function AppointmentDetailsModal({
   // Where it happens and its cars, once someone changes them; null means as saved (2026-12-15).
   const [placeDraft,   setPlaceDraft]   = React.useState<AppointmentPlace | null>(null)
   const [carDraft,     setCarDraft]     = React.useState<AppointmentCarDetail[] | null>(null)
+  // Automatic messages about this appointment, and whether this one edit is told (2026-12-19).
+  const [messagesOn,   setMessagesOn]   = React.useState(true)
+  const [tellCustomer, setTellCustomer] = React.useState(true)
   const [cancelAsk,    setCancelAsk]    = React.useState(false)
   const [textOnCancel, setTextOnCancel] = React.useState(true)
 
@@ -270,12 +275,13 @@ export function AppointmentDetailsModal({
   const isCustomerAppointment = Boolean(appointment?.customerBooking?.isCustomerBooking)
   const { data: teamMembers = [] } = useTeamMembers()
   const lastEdit = appointment?.changeHistory?.length ? appointment.changeHistory[appointment.changeHistory.length - 1] : null
-  // The server says who may change it: the booker, the assigned person or a manager (2026-12-15).
-  // If that answer can't load, the earlier rule shows the buttons and the server still decides.
+  // The server says who may do what: everyone can change and cancel a customer's appointment, and the
+  // booker, the assigned person or a manager can delete it (2026-12-19).
+  // If that answer can't load, this shows the likely buttons and the server still decides.
   const queryClient = useQueryClient()
   const { data: access, isError: accessFailed } = useAppointmentAccess(appointment?._id, open)
   const mayChange = access ? access.canChange : accessFailed && (isCreator || isRegisteredParticipant || isCustomerAppointment)
-  const mayCancel = access ? access.canRemove : accessFailed && (isCreator || isCustomerAppointment)
+  const mayCancel = access ? access.canCancel : accessFailed && (isCreator || isCustomerAppointment)
   const mayDelete = access ? access.canRemove : accessFailed && isCreator
   const canEdit   = !!onUpdate && mayChange
   const canCancel = !!onCancel && mayCancel && appointment?.status !== "cancelled"
@@ -288,6 +294,8 @@ export function AppointmentDetailsModal({
   const startEditsFrom = React.useCallback((appointment: Appointment) => {
     setPlaceDraft(null)
     setCarDraft(null)
+    setMessagesOn(appointment.customerMessagesOff !== true)
+    setTellCustomer(true)
     setEditData({
       title:           appointment.title,
       description:     appointment.description || "",
@@ -391,10 +399,12 @@ export function AppointmentDetailsModal({
   }
   const hasNewAddress = placeChanged(placeBefore, place)
     && (Boolean(storeCodeOf(place.choice)) || (place.choice === OTHER_LOCATION && Boolean(place.typed.trim())))
-  const customerNote = isEditing && isCustomerAppointment && hasNewAddress
+  const messagesOff = isCustomerAppointment && appointment.customerMessagesOff === true
+  // The customer hears about an edit only while the messages are on and the visit is still to come.
+  const mayBeTold = isEditing && isCustomerAppointment && messagesOn && editedStart().getTime() > Date.now()
+  const customerNote = mayBeTold && tellCustomer && hasNewAddress
     && !["video", "phone"].includes(editData.type)
     && ["scheduled", "confirmed"].includes(editData.status)
-    && editedStart().getTime() > Date.now()
     ? newAddressNote(appointment.customerBooking)
     : null
 
@@ -474,6 +484,7 @@ export function AppointmentDetailsModal({
         ...(participantsChanged ? { participants: editData.participants } : {}),
         ...(guestsChanged ? { guestEmails: formattedGuestEmails } : {}),
         ...(salespersonChanged ? { salespersonUserId: editData.salespersonId || null } : {}),
+        ...(isCustomerAppointment ? editMessageFields({ wasOff: messagesOff, messagesOn, mayBeTold, tellCustomer }) : {}),
         ...(allowDoubleBooking ? { allowDoubleBooking: true } : {}),
       })
       const store = stores.find((item) => item.code === placeFields.storeCode)
@@ -489,6 +500,7 @@ export function AppointmentDetailsModal({
         notes:        editData.notes || undefined,
         status:       editData.status as Appointment["status"],
         outcomeNotes: editData.outcomeNotes || undefined,
+        ...(isCustomerAppointment ? { customerMessagesOff: !messagesOn || undefined } : {}),
         ...(saved ? {
           salesperson: saved.salesperson ?? current.salesperson,
           changeHistory: saved.changeHistory ?? current.changeHistory,
@@ -526,7 +538,8 @@ export function AppointmentDetailsModal({
 
   const handleCancel = () => {
     if (!onCancel) return
-    setTextOnCancel(canTextOnCancel)
+    // Their messages are off, so the text waits for someone to tick it.
+    setTextOnCancel(canTextOnCancel && !messagesOff)
     setCancelAsk(true)
   }
 
@@ -663,7 +676,7 @@ export function AppointmentDetailsModal({
             <p role="note" data-testid="appointment-view-only" className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">
               <Eye className="mt-0.5 size-4 shrink-0" />
               <span className="min-w-0">
-                <span className="font-semibold text-foreground">View only.</span>{" "}The person who booked it, the person it&apos;s assigned to, or a manager can change it.
+                <span className="font-semibold text-foreground">View only.</span>{" "}Only the people on it can change it.
               </span>
             </p>
           )}
@@ -733,7 +746,7 @@ export function AppointmentDetailsModal({
                 <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Start</Label>
                 {isEditing ? (
                   <div className={cn("grid grid-cols-1 gap-2", startOnly && "sm:grid-cols-2 sm:gap-4")}>
-                    <DatePicker value={editData.startDate} onChange={(d) => d && changeWhen({ startDate: d })} />
+                    <DatePicker value={editData.startDate} onChange={(d) => d && changeWhen({ startDate: d })} disablePastDates={false} />
                     <TimePicker value={editData.startTime} onChange={(t) => changeWhen({ startTime: t })} />
                   </div>
                 ) : (
@@ -748,7 +761,7 @@ export function AppointmentDetailsModal({
                   <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">End</Label>
                   {isEditing ? (
                     <div className="space-y-2">
-                      <DatePicker value={editData.endDate} onChange={(d) => d && setEditData({ ...editData, endDate: d })} />
+                      <DatePicker value={editData.endDate} onChange={(d) => d && setEditData({ ...editData, endDate: d })} disablePastDates={false} />
                       <TimePicker value={editData.endTime} onChange={(t) => setEditData({ ...editData, endTime: t })} />
                     </div>
                   ) : (
@@ -761,6 +774,19 @@ export function AppointmentDetailsModal({
               )}
             </div>
           </Section>
+
+          {/* ── Messages to the customer (2026-12-19) ── */}
+          {isCustomerAppointment && (
+            <Section title="Messages" icon={<MessageSquare className="size-3.5" />}>
+              {isEditing ? (
+                <CustomerMessagesField on={messagesOn} onChange={setMessagesOn} />
+              ) : (
+                <p className="rounded-lg border bg-muted/30 px-3 py-2.5 text-sm" data-testid="appointment-messages-state">
+                  Automatic messages to the customer: <span className="font-semibold">{messagesOff ? "Off" : "On"}</span>
+                </p>
+              )}
+            </Section>
+          )}
 
           {/* ── Details ── */}
           <Section title="Details" icon={<Calendar className="size-3.5" />}>
@@ -1096,7 +1122,7 @@ export function AppointmentDetailsModal({
             <p>
               {appointment.reminderSent
                 ? `Reminder sent: ${fmtLongDateTimeMDT(appointment.reminderSentAt || appointment.updatedAt)}`
-                : "Reminder not yet sent"}
+                : messagesOff ? "No reminder to the customer: their messages are off" : "Reminder not yet sent"}
             </p>
             {reminderSms && (reminderProblem || SMS_TEXT_PROGRESS[reminderSms.status]) && (
               <p className={reminderProblem ? "text-amber-700 dark:text-amber-300" : undefined}>
@@ -1115,7 +1141,7 @@ export function AppointmentDetailsModal({
             ) : appointment.rescheduleAwaitingReplyAt ? (
               <p>Waiting on the customer&apos;s preferred reschedule time…</p>
             ) : null}
-            {appointment.status === "no-show" && appointment.customerBooking?.phone && (
+            {appointment.status === "no-show" && appointment.customerBooking?.phone && (!messagesOff || appointment.noShowFollowUpSentAt) && (
               <p>
                 {appointment.noShowFollowUpStatus === "processing"
                   ? "Rebooking text is being sent"
@@ -1128,7 +1154,7 @@ export function AppointmentDetailsModal({
                         : "Rebooking text pending"}
               </p>
             )}
-            {appointment.status === "completed" && appointment.customerBooking?.phone && (
+            {appointment.status === "completed" && appointment.customerBooking?.phone && (!messagesOff || appointment.reviewRequestSentAt) && (
               <p>
                 {appointment.reviewRequestStatus === "processing"
                   ? "Review request is being sent"
@@ -1141,7 +1167,7 @@ export function AppointmentDetailsModal({
                         : "Review request pending"}
               </p>
             )}
-            {appointment.status === "completed" && appointment.customerBooking?.email && (
+            {appointment.status === "completed" && appointment.customerBooking?.email && (!messagesOff || appointment.reviewRequestEmailSentAt) && (
               <p>
                 {appointment.reviewRequestEmailStatus === "processing"
                   ? "Review request email is being sent"
@@ -1159,6 +1185,14 @@ export function AppointmentDetailsModal({
 
         {/* ── Footer ── Labels always show; on narrow screens the buttons wrap onto another row and are easier to tap (2026-12-14). */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-4 sm:px-6 py-3 sm:py-4 bg-muted/10">
+          {mayBeTold && (
+            <div className="flex w-full items-center gap-2.5" data-testid="appointment-tell-customer">
+              <Checkbox id="appointment-tell-customer" checked={tellCustomer} onCheckedChange={(checked) => setTellCustomer(checked === true)} />
+              <Label htmlFor="appointment-tell-customer" className="min-w-0 cursor-pointer py-1.5 text-sm font-normal leading-snug">
+                Tell the customer about this change
+              </Label>
+            </div>
+          )}
           <div className="flex gap-2 flex-wrap">
             {canDelete && !isEditing && (
               <Button variant="ghost" size="sm" onClick={handleDelete} disabled={isSubmitting}
@@ -1220,6 +1254,11 @@ export function AppointmentDetailsModal({
               Text the customer that it&apos;s cancelled, with a link to pick a new time
             </Label>
           </div>
+        )}
+        {messagesOff && (
+          <p className="text-xs text-muted-foreground" data-testid="cancel-messages-off">
+            Messages to this customer are off, so they won&apos;t hear about it{canTextOnCancel ? " unless you tick the box" : ""}.
+          </p>
         )}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="outline" onClick={() => setCancelAsk(false)} disabled={isSubmitting}>

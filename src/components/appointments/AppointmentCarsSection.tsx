@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { RemoveVehicleDialog, type RemovedVehicle, type VehicleRemoval } from "@/components/appointments/RemoveVehicleDialog"
 import { VehiclePickerModal } from "@/components/VehiclePickerModal"
 import { pickedCars, type AppointmentCarDetail } from "@/lib/appointment-cars"
 import { resolveImageUrl } from "@/lib/utils"
@@ -26,10 +27,13 @@ const toPicked = (car: AppointmentCarDetail): Vehicle => ({
   location: car.inventoryLocation,
 })
 
+const asRemoved = (car: AppointmentCarDetail): RemovedVehicle => ({ id: car.key, name: car.name, stockNumber: car.stockNumber })
+
 /**
  * The cars in an appointment's window (2026-12-15). When editing, staff can
  * add or change them with the Schedule form's picker, and write where a car is
- * for this visit. Inventory itself never changes here.
+ * for this visit. Inventory itself never changes here. Taking a car off asks
+ * first, with the X or by changing it in the picker (2026-12-19).
  */
 export function AppointmentCarsSection({
   cars,
@@ -51,9 +55,30 @@ export function AppointmentCarsSection({
 }) {
   const id = React.useId()
   const [pickerOpen, setPickerOpen] = React.useState(false)
+  const [removal, setRemoval] = React.useState<VehicleRemoval | null>(null)
   // Kept the same while the picker is open, so its choices don't start over.
   const chosen = React.useMemo(() => cars.filter((car) => car.vehicleId).map(toPicked), [cars])
   const hasOwnCar = cars.some((car) => car.source === "appointment")
+
+  const askToRemove = (car: AppointmentCarDetail) => setRemoval({
+    removed: [asRemoved(car)],
+    added: [],
+    onKeep: () => undefined,
+    onRemove: () => onChange(cars.filter((item) => item.key !== car.key)),
+  })
+
+  const choose = (vehicles: Vehicle[]) => {
+    const next = pickedCars(cars, vehicles)
+    const dropped = cars.filter((car) => !next.some((item) => item.key === car.key))
+    if (dropped.length === 0) { onChange(next); return }
+    const added = next.filter((car) => !cars.some((item) => item.key === car.key))
+    setRemoval({
+      removed: dropped.map(asRemoved),
+      added: added.map(asRemoved),
+      onKeep: () => { if (added.length) onChange([...cars, ...added]) },
+      onRemove: () => onChange(next),
+    })
+  }
 
   if (loading) {
     return (
@@ -106,7 +131,7 @@ export function AppointmentCarsSection({
                   <button
                     type="button"
                     aria-label={`Remove ${car.name}`}
-                    onClick={() => onChange(cars.filter((item) => item.key !== car.key))}
+                    onClick={() => askToRemove(car)}
                     className="flex size-11 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring sm:size-8"
                   >
                     <X className="size-4" />
@@ -158,8 +183,9 @@ export function AppointmentCarsSection({
             open={pickerOpen}
             onOpenChange={setPickerOpen}
             initialSelectedVehicles={chosen}
-            onConfirmSelection={(vehicles) => onChange(pickedCars(cars, vehicles))}
+            onConfirmSelection={choose}
           />
+          <RemoveVehicleDialog request={removal} onClose={() => setRemoval(null)} />
         </>
       )}
     </div>

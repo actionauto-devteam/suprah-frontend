@@ -119,8 +119,8 @@ export interface Appointment {
   customerBooking?: CustomerBooking;
 
   salesperson?: { userId: string; crmUserId?: string | null; name: string } | null;
-  /** On the Appointments page's lists: whether the signed-in staff member may edit or mark it. */
-  canChange?: boolean;
+  /** Staff turned off every automatic message to the customer about this appointment (2026-12-19). */
+  customerMessagesOff?: boolean;
   changeHistory?: AppointmentHistoryEntry[];
 
   createdAt: string;

@@ -20,6 +20,8 @@ import { useAuth } from "@/providers/AuthProvider"
 
 type Outcome = "completed" | "no-show"
 
+const MESSAGES_OFF_HINT = "Messages to this customer are off for this appointment, so nothing goes out."
+
 const OUTCOMES: Record<Outcome, { label: string; done: string; hint: string }> = {
   completed: {
     label: "Completed",
@@ -35,8 +37,8 @@ const OUTCOMES: Record<Outcome, { label: string; done: string; hint: string }> =
 
 type FollowUpItem = {
   _id?: unknown
-  /** False when it's someone else's and only they or a manager can mark it (2026-12-15). */
-  canChange?: unknown
+  /** Automatic messages to the customer are off for this one (2026-12-19). */
+  customerMessagesOff?: unknown
 }
 
 function requestMessage(error: unknown): string | null {
@@ -44,7 +46,7 @@ function requestMessage(error: unknown): string | null {
   return typeof message === "string" && message.trim() ? message.trim() : null
 }
 
-function OutcomeActions({ appointmentId, onMarked }: { appointmentId: string; onMarked: () => Promise<unknown> | void }) {
+function OutcomeActions({ appointmentId, messagesOff, onMarked }: { appointmentId: string; messagesOff: boolean; onMarked: () => Promise<unknown> | void }) {
   const { getToken } = useAuth()
   const [outcome, setOutcome] = React.useState<Outcome | null>(null)
   const [notes, setNotes] = React.useState("")
@@ -138,7 +140,7 @@ function OutcomeActions({ appointmentId, onMarked }: { appointmentId: string; on
               if (error) setError(null)
             }}
           />
-          <p id={ids.hint} className="text-xs text-muted-foreground">{OUTCOMES[outcome].hint}</p>
+          <p id={ids.hint} className="text-xs text-muted-foreground">{messagesOff ? MESSAGES_OFF_HINT : OUTCOMES[outcome].hint}</p>
           {error && (
             <p role="alert" className="flex items-start gap-1.5 text-xs text-destructive break-words">
               <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
@@ -270,13 +272,7 @@ export function FollowUpPanel<T extends FollowUpItem>({
           return (
             <div key={id} className="space-y-2">
               {renderCard(appointment)}
-              {id && (appointment.canChange === false ? (
-                <p className="rounded-xl border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground">
-                  View only. The person who booked it, the person it&apos;s assigned to, or a manager can mark how it went.
-                </p>
-              ) : (
-                <OutcomeActions appointmentId={id} onMarked={onMarked} />
-              ))}
+              {id && <OutcomeActions appointmentId={id} messagesOff={appointment.customerMessagesOff === true} onMarked={onMarked} />}
             </div>
           )
         })
