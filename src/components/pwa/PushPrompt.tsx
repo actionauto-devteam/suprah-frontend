@@ -8,6 +8,11 @@ import { Bell, X, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { motion, AnimatePresence } from "framer-motion";
 import { usePathname } from "next/navigation";
+import {
+    isCrmOrSupraSpacePushContext,
+    legacyPushPromptSuppressed,
+    PUSH_REMINDER_DISMISSAL_KEY,
+} from "@/lib/push-reminder";
 
 // SupraSpace already registers its own SW and handles its own push
 // subscription via CrmPushPrompt/useCrmWebPush() — this prompt's UI never
@@ -17,24 +22,31 @@ import { usePathname } from "next/navigation";
 // first-ever visit, no cached SW) that race can genuinely exceed the 12s
 // timeout, producing a noisy "[WebPush] Initialization error or timeout"
 // console warning for a prompt that was never going to render.
-const SUPRASPACE_SUBDOMAIN = "space.suprah-app.com";
 const PUSH_PROMPT_DISABLED_KEY = "push_prompt_disabled";
 
 export function PushPrompt() {
     const pathname = usePathname();
-    const isSupraSpaceContext =
-        !!pathname?.startsWith("/crm") ||
-        !!pathname?.startsWith("/supraspace") ||
-        (typeof window !== "undefined" && window.location.hostname === SUPRASPACE_SUBDOMAIN);
+    const isSupraSpaceContext = isCrmOrSupraSpacePushContext(
+        pathname,
+        typeof window !== "undefined" ? window.location.hostname : null,
+    );
     const { isSupported, isSubscribed, subscribe, isLoading } = useWebPush({ disabled: isSupraSpaceContext });
     const [showPrompt, setShowPrompt] = useState(false);
     const { isDismissed: isPermanentlyDismissed, dismiss: dismissPermanently } = usePersistentPromptDismissal(PUSH_PROMPT_DISABLED_KEY);
+    const { isDismissed: campaignDismissed } = usePersistentPromptDismissal(PUSH_REMINDER_DISMISSAL_KEY);
     // Lower priority than InstallPrompt/IOSInstallHint (2) — the ability to
     // add-to-home-screen is more actionable/rarer than a re-askable push
     // opt-in, so this one yields the shared slot to those first.
+    // The Dec 2026 reminder sits at 1.5 and also suppresses this prompt until
+    // that reminder itself is dismissed, so the two never show together.
     const slot = usePwaNagSlot("push", 1);
 
     useEffect(() => {
+        if (legacyPushPromptSuppressed(campaignDismissed)) {
+            setShowPrompt(false);
+            slot.release();
+            return;
+        }
         // If not supported, already subscribed, or loading, do nothing
         if (
             !isSupported ||
@@ -60,7 +72,7 @@ export function PushPrompt() {
             slot.request();
         }, 4000);
         return () => clearTimeout(timer);
-    }, [isSupported, isSubscribed, isLoading, isPermanentlyDismissed, pathname, isSupraSpaceContext, slot.request]);
+    }, [isSupported, isSubscribed, isLoading, isPermanentlyDismissed, campaignDismissed, pathname, isSupraSpaceContext, slot.request, slot.release]);
 
     useEffect(() => {
         if (isSubscribed) slot.release();

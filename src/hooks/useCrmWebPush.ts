@@ -49,6 +49,11 @@ function getDeviceHint() {
 
 const SUPRASPACE_SUBDOMAIN = "space.suprah-app.com";
 
+type UseCrmWebPushOptions = {
+  /** Skip service-worker registration. Main-app routes already register via useWebPush. */
+  disabled?: boolean;
+};
+
 // Which app registered this subscription — lets the dedicated SupraSpace
 // app's notifications stay independent of the main Suprah AI app's
 // "Messages" mute toggle (see pushToConversationMembers, backend).
@@ -57,11 +62,16 @@ function getAppSource(): "main" | "supraspace" {
   return window.location.hostname === SUPRASPACE_SUBDOMAIN ? "supraspace" : "main";
 }
 
-export function useCrmWebPush() {
+export function useCrmWebPush(options: UseCrmWebPushOptions = {}) {
+  const { disabled = false } = options;
   const crmToken = useCrmToken();
   const [isSupported, setIsSupported] = useState(false);
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  // False while disabled and until the first check settles. Callers that
+  // mount both push hooks use this so they don't treat "not checked yet"
+  // as "not subscribed".
+  const [hasChecked, setHasChecked] = useState(false);
   const checking = useRef(false);
 
   const urlBase64ToUint8Array = (base64String: string) => {
@@ -96,6 +106,19 @@ export function useCrmWebPush() {
   }, []);
 
   const checkSubscription = useCallback(async () => {
+    if (disabled) {
+      setIsSupported(false);
+      setIsSubscribed(false);
+      setIsLoading(false);
+      setHasChecked(false);
+      return null;
+    }
+
+    const markChecked = () => {
+      setHasChecked(true);
+      setIsLoading(false);
+    };
+
     if (
       typeof window === "undefined" ||
       !("serviceWorker" in navigator) ||
@@ -103,7 +126,7 @@ export function useCrmWebPush() {
       !("Notification" in window)
     ) {
       setIsSupported(false);
-      setIsLoading(false);
+      markChecked();
       return null;
     }
 
@@ -132,12 +155,19 @@ export function useCrmWebPush() {
     } catch {
       // Ignore — push may not be available in this context
     } finally {
-      setIsLoading(false);
+      markChecked();
     }
     return null;
-  }, [crmToken, getServiceWorkerRegistration]);
+  }, [crmToken, disabled, getServiceWorkerRegistration]);
 
   useEffect(() => {
+    if (disabled) {
+      setIsSupported(false);
+      setIsSubscribed(false);
+      setIsLoading(false);
+      setHasChecked(false);
+      return;
+    }
     let lastCheck = 0;
     const refresh = () => {
       if (checking.current || document.visibilityState === 'hidden') return;
@@ -157,9 +187,10 @@ export function useCrmWebPush() {
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [checkSubscription]);
+  }, [disabled, checkSubscription]);
 
   const subscribe = async (): Promise<"subscribed" | "permission-rejected" | "failed"> => {
+    if (disabled) return "failed";
     if (!VAPID_PUBLIC_KEY) {
       toast.error("Push key is missing. Please contact support.");
       return "failed";
@@ -244,6 +275,7 @@ export function useCrmWebPush() {
     isSupported,
     isSubscribed,
     isLoading,
+    hasChecked,
     subscribe,
     unsubscribe,
     refreshSubscription: checkSubscription,

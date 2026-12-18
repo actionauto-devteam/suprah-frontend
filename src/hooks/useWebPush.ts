@@ -22,6 +22,10 @@ export function useWebPush(options: UseWebPushOptions = {}) {
     const [isSupported, setIsSupported] = useState(false);
     const [isSubscribed, setIsSubscribed] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
+    // Stays false while this hook is disabled or until the first subscription
+    // check settles, so a second hook on the other origin can ignore a stale
+    // "not subscribed" result from the hook that is not allowed to register.
+    const [hasChecked, setHasChecked] = useState(false);
     const swDisabledInDev = !SW_ENABLED;
     const checking = useRef(false);
 
@@ -68,8 +72,14 @@ export function useWebPush(options: UseWebPushOptions = {}) {
             setIsSupported(false);
             setIsSubscribed(false);
             setIsLoading(false);
+            setHasChecked(false);
             return null;
         }
+
+        const markChecked = () => {
+            setHasChecked(true);
+            setIsLoading(false);
+        };
 
         if (
             typeof window === "undefined" ||
@@ -78,7 +88,7 @@ export function useWebPush(options: UseWebPushOptions = {}) {
             !("Notification" in window)
         ) {
             setIsSupported(false);
-            setIsLoading(false);
+            markChecked();
             return null;
         }
 
@@ -108,12 +118,19 @@ export function useWebPush(options: UseWebPushOptions = {}) {
             // (see SW_ENABLED above) — not a real error, so don't alarm the console.
             if (SW_ENABLED) console.warn("[WebPush] Initialization error or timeout:", error);
         } finally {
-            setIsLoading(false);
+            markChecked();
         }
         return null;
     }, [disabled, getServiceWorkerRegistration]);
 
     useEffect(() => {
+        if (disabled) {
+            setIsSupported(false);
+            setIsSubscribed(false);
+            setIsLoading(false);
+            setHasChecked(false);
+            return;
+        }
         let lastCheck = 0;
         const refresh = () => {
             if (checking.current || document.visibilityState === 'hidden') return;
@@ -133,7 +150,7 @@ export function useWebPush(options: UseWebPushOptions = {}) {
             window.removeEventListener('focus', refresh);
             document.removeEventListener('visibilitychange', refresh);
         };
-    }, [getSubscription]);
+    }, [disabled, getSubscription]);
 
     const subscribe = async (): Promise<"subscribed" | "permission-rejected" | "failed"> => {
         if (disabled) {
@@ -223,6 +240,7 @@ export function useWebPush(options: UseWebPushOptions = {}) {
         isSupported,
         isSubscribed,
         isLoading,
+        hasChecked,
         swDisabledInDev,
         subscribe,
         unsubscribe,

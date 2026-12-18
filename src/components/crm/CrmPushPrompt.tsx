@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useCrmWebPush } from "@/hooks/useCrmWebPush";
 import { usePwaNagSlot } from "@/hooks/usePwaNagSlot";
 import { usePersistentPromptDismissal } from "@/hooks/usePersistentPromptDismissal";
+import { legacyPushPromptSuppressed, PUSH_REMINDER_DISMISSAL_KEY } from "@/lib/push-reminder";
 import { Bell, X, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { motion, AnimatePresence } from "framer-motion";
@@ -18,12 +19,20 @@ export function CrmPushPrompt({ role }: CrmPushPromptProps) {
   const { isSupported, isSubscribed, subscribe, isLoading } = useCrmWebPush();
   const [showPrompt, setShowPrompt] = useState(false);
   const { isDismissed: isPermanentlyDismissed, dismiss: dismissPermanently } = usePersistentPromptDismissal(CRM_PUSH_PROMPT_DISABLED_KEY);
+  const { isDismissed: campaignDismissed } = usePersistentPromptDismissal(PUSH_REMINDER_DISMISSAL_KEY);
   // Same shared mutex as DashboardNotifications/AutrixWelcomeGate/InstallPrompt/
   // PushPrompt/IOSInstallHint — this was previously the one nag that could
   // still double up with those on /crm/* routes since it never coordinated.
+  // Priority 1 loses to the Dec 2026 reminder (1.5), and this prompt also
+  // stays quiet until that reminder is dismissed.
   const slot = usePwaNagSlot("crm-push", 1);
 
   useEffect(() => {
+    if (legacyPushPromptSuppressed(campaignDismissed)) {
+      setShowPrompt(false);
+      slot.release();
+      return;
+    }
     if (
       !role ||
       !isSupported ||
@@ -38,7 +47,7 @@ export function CrmPushPrompt({ role }: CrmPushPromptProps) {
       slot.request();
     }, 5000);
     return () => clearTimeout(timer);
-  }, [role, isSupported, isSubscribed, isLoading, isPermanentlyDismissed, slot.request]);
+  }, [role, isSupported, isSubscribed, isLoading, isPermanentlyDismissed, campaignDismissed, slot.request, slot.release]);
 
   useEffect(() => {
     if (isSubscribed) slot.release();

@@ -46,6 +46,7 @@ export const viewport: Viewport = {
 
 import { AuthProvider } from "@/providers/AuthProvider";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
+import { PushReminder } from "@/components/pwa/PushReminder";
 import { PushPrompt } from "@/components/pwa/PushPrompt";
 import { IOSInstallHint } from "@/components/pwa/IOSInstallHint";
 import { ServiceWorkerRegistration } from "@/components/pwa/ServiceWorkerRegistration";
@@ -125,6 +126,7 @@ export default function RootLayout({
                   iOS app — hide them there, keep them on the website */}
               <HideInNativeApp>
                 <InstallPrompt />
+                <PushReminder />
                 <PushPrompt />
                 <IOSInstallHint />
               </HideInNativeApp>
