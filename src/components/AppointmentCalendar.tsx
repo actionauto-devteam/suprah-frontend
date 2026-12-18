@@ -16,6 +16,7 @@ import {
 import { fmtTimeMDT, fmtMonthYearMDT, mdtDateKey, mdtMonthKey, mdtCalendarDate, todayStrMDT, MDT_TZ } from "@/lib/timezone"
 import { ENTRY_TYPE_CONFIG as ENTRY_STYLES, getEntryTypeStyle as getEntryStyle } from "@/lib/appointmentStatus"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { appointmentCustomer } from "@/lib/appointment-customer"
 import { appointmentPerson } from "@/lib/appointment-staff-filter"
 import { lanesThatFit, placeSideBySide, type MoreBlock, type PlacedBlock } from "@/lib/calendar-lanes"
 
@@ -101,6 +102,8 @@ function minutesSinceMidnightMDT(v: Date): number {
 function EventChip({ apt, onClick }: { apt: Appointment; onClick: () => void }) {
   const start = safeDate(apt.startTime)
   const style = getEntryStyle(apt.entryType)
+  const customer = appointmentCustomer(apt)
+  const full = [start && fmtTimeMDT(start), customer, apt.title].filter(Boolean).join(", ")
 
   return (
     <button
@@ -109,10 +112,13 @@ function EventChip({ apt, onClick }: { apt: Appointment; onClick: () => void }) 
         style.chip
       )}
       onClick={(e) => { e.stopPropagation(); onClick() }}
-      title={apt.title}
+      title={full}
+      aria-label={full}
     >
       {start && <span className="font-bold mr-0.5 sm:mr-1 opacity-80 hidden sm:inline">{fmtTimeMDT(start)}</span>}
-      <span className="truncate block font-medium">{apt.title}</span>
+      {/* A phone's day box only has room for the name, without dots taking its place. */}
+      {customer && <span className="block overflow-hidden whitespace-nowrap font-bold sm:text-ellipsis" data-testid="calendar-customer">{customer}</span>}
+      <span className={cn("truncate font-medium", customer ? "hidden opacity-80 sm:block" : "block")}>{apt.title}</span>
     </button>
   )
 }
@@ -124,6 +130,7 @@ function EventListCard({ apt, onClick, showPerson }: { apt: Appointment; onClick
   const end = safeDate(apt.endTime)
   const style = getEntryStyle(apt.entryType)
   const person = showPerson ? appointmentPerson(apt) : ""
+  const customer = appointmentCustomer(apt)
   return (
     <button
       className={cn(
@@ -145,13 +152,20 @@ function EventListCard({ apt, onClick, showPerson }: { apt: Appointment; onClick
           {apt.entryType}
         </span>
       </div>
+      {customer && (
+        <div className="flex items-start gap-1 text-[11px] font-medium mt-1" data-testid="calendar-customer">
+          <UserRound className="mt-px size-3 shrink-0" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">Customer: {customer}</span>
+        </div>
+      )}
       {person && (
         <div className="flex items-start gap-1 text-[11px] font-medium opacity-80 mt-1">
           <UserRound className="mt-px size-3 shrink-0" />
-          <span className="min-w-0 [overflow-wrap:anywhere]">{person}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">Staff: {person}</span>
         </div>
       )}
-      {apt.location && (
+      {/* The customer's name matters more here; the address is in the appointment itself (2026-12-19). */}
+      {!customer && apt.location && (
         <div className="flex items-start gap-1 text-[10px] opacity-60 mt-1">
           <MapPin className="mt-px size-3 shrink-0" />
           <span className="min-w-0 [overflow-wrap:anywhere]">{apt.location}</span>
@@ -327,7 +341,8 @@ function TimeGridEvent({ block, onClick, showPerson }: { block: PlacedBlock<Appo
   const style = getEntryStyle(apt.entryType)
   const time = fmtTimeMDT(apt.startTime)
   const person = showPerson ? appointmentPerson(apt) : ""
-  const full = [time, apt.title, person].filter(Boolean).join(", ")
+  const customer = appointmentCustomer(apt)
+  const full = [time, customer, apt.title, person].filter(Boolean).join(", ")
   // Next to others there is little width: the hours on the left already say AM or PM, and the title wraps.
   const narrow = block.lanes > 1
 
@@ -343,6 +358,7 @@ function TimeGridEvent({ block, onClick, showPerson }: { block: PlacedBlock<Appo
       aria-label={full}
     >
       <span className="font-bold block truncate">{narrow ? time.replace(/ [AP]M$/, "") : time}</span>
+      {customer && <span className={cn("font-semibold", narrow ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate block")} data-testid="calendar-customer">{customer}</span>}
       <span className={narrow ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate block"}>{apt.title}</span>
       {person && <span className="truncate block opacity-80">{person}</span>}
     </button>
@@ -607,6 +623,7 @@ function AgendaList({
                   const start = safeDate(apt.startTime)
                   const style = getEntryStyle(apt.entryType)
                   const person = showPerson ? appointmentPerson(apt) : ""
+                  const customer = appointmentCustomer(apt)
                   return (
                     <button
                       key={apt._id}
@@ -619,7 +636,8 @@ function AgendaList({
                       </span>
                       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                         <span className="block text-sm font-medium">{apt.title}</span>
-                        {person && <span className="block text-xs text-muted-foreground">{person}</span>}
+                        {customer && <span className="block text-xs" data-testid="calendar-customer">Customer: {customer}</span>}
+                        {person && <span className="block text-xs text-muted-foreground">Staff: {person}</span>}
                       </span>
                     </button>
                   )
@@ -912,34 +930,32 @@ export function AppointmentCalendar({
 
       {viewMode === "month" && (
         <div className="p-2 sm:p-4">
-          <div className="overflow-x-auto">
-            <div className="grid min-w-[320px] sm:min-w-0 grid-cols-7 gap-0.5 sm:gap-1.5">
+          <div className="grid grid-cols-7 gap-0.5 *:min-w-0 sm:gap-1.5">
 
-              {/* Weekday headers */}
-              {[["Sun", "S"], ["Mon", "M"], ["Tue", "T"], ["Wed", "W"], ["Thu", "T"], ["Fri", "F"], ["Sat", "S"]].map(([full, short]) => (
-                <div
-                  key={full}
-                  className="py-1.5 text-center text-[11px] font-bold uppercase tracking-widest text-muted-foreground"
-                >
-                  <span className="hidden sm:inline">{full}</span>
-                  <span className="sm:hidden">{short}</span>
-                </div>
-              ))}
+            {/* Weekday headers */}
+            {[["Sun", "S"], ["Mon", "M"], ["Tue", "T"], ["Wed", "W"], ["Thu", "T"], ["Fri", "F"], ["Sat", "S"]].map(([full, short]) => (
+              <div
+                key={full}
+                className="py-1.5 text-center text-[11px] font-bold uppercase tracking-widest text-muted-foreground"
+              >
+                <span className="hidden sm:inline">{full}</span>
+                <span className="sm:hidden">{short}</span>
+              </div>
+            ))}
 
-              {/* Day cells */}
-              {monthDays.map((day) => (
-                <DayCell
-                  key={day.toISOString()}
-                  day={day}
-                  inCurrentMonth={isSameMonth(day, currentMonth)}
-                  dayAppointments={getAppointmentsForDay(day)}
-                  onAddAppointment={onCreateAppointment}
-                  onSelectAppointment={onSelectAppointment}
-                  todayKeyMDT={todayKeyMDT}
-                  showPerson={showPerson}
-                />
-              ))}
-            </div>
+            {/* Day cells */}
+            {monthDays.map((day) => (
+              <DayCell
+                key={day.toISOString()}
+                day={day}
+                inCurrentMonth={isSameMonth(day, currentMonth)}
+                dayAppointments={getAppointmentsForDay(day)}
+                onAddAppointment={onCreateAppointment}
+                onSelectAppointment={onSelectAppointment}
+                todayKeyMDT={todayKeyMDT}
+                showPerson={showPerson}
+              />
+            ))}
           </div>
 
           {/* No events in this month but has events elsewhere */}

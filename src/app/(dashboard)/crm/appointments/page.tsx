@@ -67,6 +67,7 @@ import {
   type CarSearchTab,
 } from "@/lib/appointment-cars";
 import { FOLLOW_UP_DAYS, calendarGridDays, followUpAppointments, mergeAppointments, readAppointmentList } from "@/lib/appointment-follow-up";
+import { customerHeadline } from "@/lib/appointment-customer";
 import type { Appointment } from "@/types/appointment";
 import {
   ALL_STAFF,
@@ -179,6 +180,10 @@ function UpcomingAppointmentCard({
   const style = getStatusStyle(appointment.status);
   const person = showPerson ? appointmentPerson(appointment) : "";
   const cars = cardCars(appointment.cars, carSearch);
+  // Customer, vehicle and stock number first, then the appointment's own title (2026-12-19).
+  const headline = customerHeadline(appointment, cars.shown[0]);
+  const headlineVin = headline ? cars.shown[0]?.vin : "";
+  const listedCars = headline ? cars.shown.slice(1) : cars.shown;
 
   return (
     <div
@@ -191,8 +196,8 @@ function UpcomingAppointmentCard({
       <div className={cn("absolute left-0 top-0 bottom-0 w-1 rounded-l-xl", style.bar)} />
 
       { }
-      <div className="flex w-16 shrink-0 flex-col items-center justify-center rounded-lg bg-muted/60 px-2 py-2 text-center">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+      <div className="flex w-16 shrink-0 flex-col items-center justify-center rounded-lg bg-muted/60 px-0.5 py-2 text-center">
+        <span className="text-[10px] font-bold uppercase text-muted-foreground">
           {formatDateLabel(start)}
         </span>
         <span className="mt-0.5 text-base font-bold tabular-nums leading-none">
@@ -203,9 +208,10 @@ function UpcomingAppointmentCard({
 
       { }
       <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex items-start justify-between gap-2">
-          <h4 className="min-w-0 font-semibold leading-tight pr-1 [overflow-wrap:anywhere]">
-            {appointment.title}
+        {/* On phones the status goes on its own line, so the long first line keeps the full width. */}
+        <div className="flex flex-col-reverse items-start gap-1.5 sm:flex-row sm:justify-between sm:gap-2">
+          <h4 className="min-w-0 font-semibold leading-tight pr-1 [overflow-wrap:anywhere]" data-testid="appointment-headline">
+            {headline || appointment.title}
           </h4>
           <Badge
             variant="outline"
@@ -218,15 +224,20 @@ function UpcomingAppointmentCard({
           </Badge>
         </div>
 
+        {headline && (
+          <p className="text-sm text-foreground/80 [overflow-wrap:anywhere]" data-testid="appointment-title">{appointment.title}</p>
+        )}
+
         {appointment.description && (
           <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
             {appointment.description}
           </p>
         )}
 
-        {cars.shown.length > 0 && (
+        {(headlineVin || listedCars.length > 0) && (
           <div className="space-y-0.5 text-xs text-foreground/80" data-testid="appointment-cars">
-            {cars.shown.map((car) => (
+            {headlineVin && <p>VIN ending {headlineVin.slice(-6)}</p>}
+            {listedCars.map((car) => (
               <p key={car.key} className="flex min-w-0 items-start gap-1">
                 <Car className="mt-0.5 h-3 w-3 shrink-0 text-muted-foreground" />
                 <span className="sr-only">Vehicle: </span>
