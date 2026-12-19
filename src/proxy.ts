@@ -7,7 +7,10 @@ const publicRoutes = [
     '/auth/callback',
     '/upgrade',
     '/api/uploadthing',
-    '/.well-known'
+    '/.well-known',
+    // Customer deal-status texts. Must stay a real page on every host,
+    // including the SupraSpace subdomain rewrite below.
+    '/status',
 ];
 
 // SupraSpace's dedicated PWA lives on its own subdomain so it can be

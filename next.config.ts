@@ -49,6 +49,13 @@ const nextConfig: NextConfig = {
       { source: "/crm", headers: crmFrameHeaders },
       { source: "/crm/:path*", headers: crmFrameHeaders },
       {
+        source: "/status/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+      {
         source: "/sw.js",
         headers: [
           {

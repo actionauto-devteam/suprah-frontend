@@ -563,6 +563,19 @@ export interface DealDetail extends DealSummary {
   signingText?: SigningText | null;
   /** Other structures that could fund the deal. Hidden when `options` is missing. */
   alternatives?: DealAlternatives | null;
+  /**
+   * Customer status link, when that flag is on and one has been created.
+   * Absent until the server sends it. A 404 from the customer-status calls
+   * hides the panel; a missing field does not.
+   */
+  customerStatus?: {
+    url?: string | null;
+    expiresAt?: string | null;
+    lastSentAt?: string | null;
+    sentAt?: string | null;
+    preview?: string | null;
+    text?: string | null;
+  } | null;
 }
 
 export interface DealMessage {
