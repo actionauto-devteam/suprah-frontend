@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { ArrowLeft, Inbox } from 'lucide-react';
 import { Card, EmptyState, ErrorBanner, PageHeader, Segmented, Skeleton } from './ui';
 import { DcStatusChip } from './parts';
-import { DcPasteBackForm, EntrySheetBlock } from './DcHandoffPanel';
+import { DcEntryNextSteps, DcPasteBackForm, EntrySheetBlock } from './DcHandoffPanel';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { DealDeskError } from '@/lib/deal-desk/http';
 import { shortTime } from '@/lib/deal-desk/format';
@@ -86,7 +86,7 @@ export function DcEntryView() {
           <EmptyState
             icon={<Inbox className="size-5" />}
             title="DealersCloud entry isn’t turned on"
-            body="This desk doesn’t have Send to DealersCloud yet."
+            body="This desk doesn’t have DC entry sheets yet."
           />
         </Card>
       ) : (
@@ -108,7 +108,7 @@ export function DcEntryView() {
               <EmptyState
                 icon={<Inbox className="size-5" />}
                 title={status === 'requested' ? 'Nothing waiting to be entered' : status === 'entered' ? 'No entered deals yet' : 'No failed entries'}
-                body={status === 'requested' ? 'When someone sends a deal to DealersCloud, it shows up here.' : 'Switch tabs to see the other handoffs.'}
+                body={status === 'requested' ? 'When someone builds a DC entry sheet, it shows up here.' : 'Switch tabs to see the other handoffs.'}
               />
             </Card>
           ) : (
@@ -130,6 +130,7 @@ function HandoffRow({ row, onChanged, onUnavailable }: { row: DcHandoffListItem;
   const sheet = entrySheetText(row);
   const buyer = row.buyerName?.trim() || 'Buyer not set';
   const stock = row.stock?.trim();
+  const entered = String(row.status || '').toLowerCase() === 'entered';
   return (
     <li>
       <Card className="p-4 sm:p-5">
@@ -157,6 +158,7 @@ function HandoffRow({ row, onChanged, onUnavailable }: { row: DcHandoffListItem;
             </Link>
           )}
         </div>
+        {!entered && (sheet || String(row.status || '').toLowerCase() === 'requested') && <DcEntryNextSteps className="mt-3" />}
         <EntrySheetBlock sheet={sheet} className="mt-3" />
         {row.dealId && (
           <div className="mt-4 border-t border-border/70 pt-4">

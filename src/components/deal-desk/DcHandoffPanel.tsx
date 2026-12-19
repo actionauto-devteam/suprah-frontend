@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Send a deal to DealersCloud (Phase A).
+ * Build a DealersCloud entry sheet (Phase A).
  * The button builds an entry sheet. A person or a browser bot types it into
  * DealersCloud — this screen never calls DealersCloud itself.
  * A 404 means the flag is off, and the whole panel goes away.
@@ -97,6 +97,16 @@ async function copyText(value: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** Compact next steps after a DC entry sheet is requested or shown. */
+export function DcEntryNextSteps({ className }: { className?: string }) {
+  return (
+    <p className={cn('break-words text-xs leading-relaxed text-muted-foreground', className)}>
+      <span className="font-medium text-foreground">Next: </span>
+      1) Copy entry sheet, 2) Enter it in DealersCloud and save, 3) Paste the DC deal # and URL below, then Mark entered
+    </p>
+  );
 }
 
 export function EntrySheetBlock({ sheet, className }: { sheet: string; className?: string }) {
@@ -240,9 +250,11 @@ export function DcHandoffPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (ne
   if (hidden || (!eligible && !handoff)) return null;
 
   const sheet = entrySheetText(handoff);
-  const href = handoff && String(handoff.status).toLowerCase() === 'entered' ? dealersCloudHref(handoff, deal.externalRefs?.dealersCloud) : null;
-  const dcNumber = handoff && String(handoff.status).toLowerCase() === 'entered' ? dealersCloudDealNumber(handoff, deal.externalRefs?.dealersCloud) : '';
+  const entered = !!handoff && String(handoff.status).toLowerCase() === 'entered';
+  const href = entered ? dealersCloudHref(handoff, deal.externalRefs?.dealersCloud) : null;
+  const dcNumber = entered ? dealersCloudDealNumber(handoff, deal.externalRefs?.dealersCloud) : '';
   const requestedBy = handoff?.requestedBy?.name?.trim() || 'Someone';
+  const showNextSteps = !entered && (!!handoff || !!sheet);
 
   const send = async () => {
     setBusy(true);
@@ -254,8 +266,8 @@ export function DcHandoffPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (ne
       onDeal(next);
       toast(
         {
-          title: handoff ? 'DealersCloud entry resent' : 'Sent to DealersCloud',
-          body: 'Someone can type the entry sheet into DealersCloud.',
+          title: handoff ? 'DC entry sheet rebuilt' : 'DC entry sheet built',
+          body: 'Copy the sheet, type it into DealersCloud, then paste the DC deal back here.',
           tone: 'success',
         },
         4000,
@@ -267,7 +279,7 @@ export function DcHandoffPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (ne
         return;
       }
       setFailure(view);
-      if (view.kind === 'message') toast({ title: 'Couldn’t send to DealersCloud', body: view.message, tone: 'error' }, 8000);
+      if (view.kind === 'message') toast({ title: 'Couldn’t build the DC entry sheet', body: view.message, tone: 'error' }, 8000);
     } finally {
       setBusy(false);
     }
@@ -278,9 +290,9 @@ export function DcHandoffPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (ne
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 flex-1">
           <Kicker>DealersCloud</Kicker>
-          <h2 className="text-base font-semibold">Send to DealersCloud</h2>
+          <h2 className="text-base font-semibold">DealersCloud entry sheet</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Builds an entry sheet for a person to type into DealersCloud. Suprah does not send the deal there.
+            Suprah doesn’t send deals to DealersCloud yet — type this sheet in, then paste the DC deal back here.
           </p>
           {handoff && (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
@@ -306,11 +318,12 @@ export function DcHandoffPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (ne
               <FailureNotice failure={failure} />
             </div>
           )}
+          {showNextSteps && <DcEntryNextSteps className="mt-3" />}
           {sheet && <EntrySheetBlock sheet={sheet} className="mt-3" />}
         </div>
         {eligible && (
           <Button className="shrink-0" onClick={() => void send()} loading={busy} icon={<Send className="size-4" />}>
-            {handoff ? 'Resend' : 'Send to DealersCloud'}
+            {handoff ? 'Rebuild sheet' : 'Build DC entry sheet'}
           </Button>
         )}
       </div>

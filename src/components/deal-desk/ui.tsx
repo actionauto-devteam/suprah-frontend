@@ -84,14 +84,15 @@ export function Card({ className, children, ...props }: React.HTMLAttributes<HTM
   );
 }
 
-export function CardHeader({ title, kicker, actions, icon, className }: { title: React.ReactNode; kicker?: string; actions?: React.ReactNode; icon?: React.ReactNode; className?: string }) {
+export function CardHeader({ title, kicker, subtitle, actions, icon, className }: { title: React.ReactNode; kicker?: string; subtitle?: React.ReactNode; actions?: React.ReactNode; icon?: React.ReactNode; className?: string }) {
   return (
     <div className={cn('flex items-start justify-between gap-3 border-b border-border/70 px-4 py-3 sm:px-5', className)}>
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className={cn('flex min-w-0 gap-2.5', subtitle ? 'items-start' : 'items-center')}>
         {icon && <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">{icon}</div>}
         <div className="min-w-0">
           {kicker && <Kicker>{kicker}</Kicker>}
           <h3 className="truncate text-sm font-semibold">{title}</h3>
+          {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
         </div>
       </div>
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}

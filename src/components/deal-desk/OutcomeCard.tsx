@@ -35,6 +35,8 @@ import {
 } from '@/lib/deal-desk/approvalAccuracy';
 import type { DealDetail } from '@/lib/deal-desk/types';
 
+const RESULT_SUBTITLE = 'Log what the lender actually did vs. the desk’s prediction — used to track accuracy and tighten each lender’s rules.';
+
 const CHIP: Record<OutcomeClassification, string> = {
   hit: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200',
   partial: 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-200',
@@ -89,7 +91,7 @@ export function OutcomeCard({ deal, onDeal }: { deal: DealDetail; onDeal: (d?: D
   if (loading && !view) {
     return (
       <Card className="mt-4 overflow-hidden">
-        <CardHeader icon={<ClipboardCheck className="size-4" />} kicker="DealersCloud" title="DealersCloud result" />
+        <CardHeader icon={<ClipboardCheck className="size-4" />} kicker="DealersCloud" title="DealersCloud result" subtitle={RESULT_SUBTITLE} />
         <div className="p-4"><Skeleton className="h-24" /></div>
       </Card>
     );
@@ -168,6 +170,7 @@ export function OutcomeCard({ deal, onDeal }: { deal: DealDetail; onDeal: (d?: D
         icon={<ClipboardCheck className="size-4" />}
         kicker="DealersCloud"
         title="DealersCloud result"
+        subtitle={RESULT_SUBTITLE}
         actions={
           outcome && canRecord && !editing ? (
             <Button size="sm" variant="outline" icon={<Pencil className="size-3.5" />} onClick={() => { setEditing(true); setDraft(draftFromSources(current, outcome)); setError(null); }}>

@@ -233,6 +233,8 @@ test('the desk wires the approval routes, queue, and review action', () => {
   assert.match(api, /needsReview/);
   assert.match(api, /\/lender-rules\/\$\{ruleId\}\/review-clear/);
   assert.match(workspace, /DealersCloud result|OutcomeCard/);
+  const outcomeCard = read('../src/components/deal-desk/OutcomeCard.tsx');
+  assert.match(outcomeCard, /Log what the lender actually did vs\. the desk’s prediction — used to track accuracy and tighten each lender’s rules\./);
   assert.match(workspace, /TrackRecordNote/);
   assert.match(queue, /Needs DC result/);
   assert.match(queue, /isOutcomePending/);
