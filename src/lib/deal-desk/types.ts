@@ -302,6 +302,67 @@ export interface DealSummary {
   createdAt: string;
   updatedAt: string;
   lastActivityAt?: string;
+  /**
+   * Set when this deal’s stock/VIN sold on another deal or left inventory.
+   * Null when the flag is off or the unit is still available.
+   */
+  vehicleSold?: VehicleSoldFlag | null;
+  /** Present while turn cars are on and the desk has computed options. */
+  turnCar?: TurnCarState | null;
+  /** Customer tapped “I like this one”. Does not change `vehicle`. */
+  customerPick?: CustomerPick | null;
+  /** Staff view of the customer cars link. Token is never returned after create. */
+  turnCarsLink?: TurnCarsLink | null;
+}
+
+export interface VehicleSoldFlag {
+  stockNumber: string | null;
+  vin: string | null;
+  soldOnDealId: string | null;
+  soldOnDealNumber: number | null;
+  source: 'deal' | 'inventory' | 'dealerscloud' | string;
+  at: string;
+  resolvedAt: string | null;
+}
+
+export interface TurnCarOriginalVehicle {
+  stockNumber?: string | null;
+  vin?: string | null;
+  year?: number | null;
+  make?: string | null;
+  model?: string | null;
+  trim?: string | null;
+  price?: number | null;
+}
+
+export interface TurnCarState {
+  originalVehicle?: TurnCarOriginalVehicle | null;
+  chosenVehicleId?: string | null;
+  optionsCount?: number;
+  chosenAt?: string | null;
+  chosenBy?: PersonRef | null;
+  source?: 'staff' | 'customer_pick' | string | null;
+  sold?: boolean | null;
+}
+
+export interface CustomerPick {
+  vehicleId: string;
+  at: string | null;
+}
+
+export interface TurnCarsLink {
+  active: boolean;
+  expiresAt?: string | null;
+  revokedAt?: string | null;
+  showRates: boolean;
+  showCreditDetails: boolean;
+  views: number;
+  firstViewedAt?: string | null;
+  lastViewedAt?: string | null;
+  shareMethod?: 'text' | 'copy' | 'in_person' | null;
+  sharedAt?: string | null;
+  version?: number;
+  updatedAt?: string | null;
 }
 
 export interface DealTrade {

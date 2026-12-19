@@ -6,6 +6,7 @@ import { Handshake, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { dealDeskApi } from "@/lib/deal-desk/api";
 import { DealDeskError } from "@/lib/deal-desk/http";
+import { parseVehicleUnavailable } from "@/lib/deal-desk/vehicleSold";
 
 /**
  * One click creates the deal from this lead and sends it to the desk.
@@ -47,12 +48,16 @@ export function StartDealButton({ leadId }: { leadId: string }) {
       router.push(`/crm/deal-desk/${deal.id}`);
     } catch (error) {
       const missingRoute = error instanceof DealDeskError && error.status === 404 && /^request failed \(404\)$/i.test(error.message);
+      const sold = parseVehicleUnavailable(error);
+      const alt = sold?.alternatives[0];
       toast.error(
         missingRoute
           ? "Start Deal isn't on the server yet, so this lead couldn't be sent to the desk."
-          : error instanceof Error && error.message
-            ? error.message
-            : "Couldn't start the deal. Try again.",
+          : sold
+            ? `${sold.message}${alt ? ` Try ${[alt.year, alt.make, alt.model].filter(Boolean).join(" ")}${alt.stockNumber ? ` (${alt.stockNumber})` : ""}.` : ""}`
+            : error instanceof Error && error.message
+              ? error.message
+              : "Couldn't start the deal. Try again.",
       );
       setBusy(false);
     }

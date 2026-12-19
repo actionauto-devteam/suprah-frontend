@@ -49,7 +49,9 @@ export const SplashScreen = () => {
     pathname?.startsWith("/feedback/") ||
     pathname?.startsWith("/book/") ||
     pathname === "/status" ||
-    pathname?.startsWith("/status/")
+    pathname?.startsWith("/status/") ||
+    pathname === "/cars" ||
+    pathname?.startsWith("/cars/")
   );
 
   // Rewrites can expose different pathnames on the server and in the browser.

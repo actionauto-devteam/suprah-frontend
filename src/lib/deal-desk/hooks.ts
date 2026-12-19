@@ -119,12 +119,15 @@ export interface DealFilters {
   stock?: string;
   /** only deals this team member is on (sold, started, desk or F&I) */
   member?: string;
+  /** Queue filter: Vehicle sold — reassign */
+  vehicleSold?: boolean;
 }
 
 function matchesScope(d: DealSummary, f: DealFilters, boot: Bootstrap | null): boolean {
   if (f.source && d.source !== f.source) return false;
   if (f.stock && !(d.stockNumber || '').toUpperCase().startsWith(f.stock.toUpperCase())) return false;
   if (f.member && ![d.salesperson?.id, d.createdBy?.id, d.reviewer?.id, d.financeManager?.id].includes(f.member)) return false;
+  if (f.vehicleSold && !(d.vehicleSold && d.vehicleSold.at && !d.vehicleSold.resolvedAt)) return false;
   // Dead deals only ever show on the Dead tab
   if (f.scope === 'dead') return !!d.dead;
   if (d.dead) return false;
@@ -171,13 +174,13 @@ export function useDeals(filters: DealFilters) {
   const [flash, setFlash] = useState<Record<string, number>>({});
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
-  const key = `${filters.scope}|${filters.q || ''}|${filters.source || ''}|${filters.stock || ''}|${filters.member || ''}`;
+  const key = `${filters.scope}|${filters.q || ''}|${filters.source || ''}|${filters.stock || ''}|${filters.member || ''}|${filters.vehicleSold ? '1' : ''}`;
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
         setError(null);
-        const res = await dealDeskApi.listDeals({ scope: filters.scope, q: filters.q, source: filters.source, stock: filters.stock, member: filters.member, limit: 500 }, signal);
+        const res = await dealDeskApi.listDeals({ scope: filters.scope, q: filters.q, source: filters.source, stock: filters.stock, member: filters.member, vehicleSold: filters.vehicleSold ? 'true' : undefined, limit: 500 }, signal);
         setDeals(res.deals);
         setTotal(res.total);
       } catch (e: any) {

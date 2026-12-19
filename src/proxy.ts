@@ -11,6 +11,8 @@ const publicRoutes = [
     // Customer deal-status texts. Must stay a real page on every host,
     // including the SupraSpace subdomain rewrite below.
     '/status',
+    // Customer pre-qualified cars texts. Same public-page rule as /status.
+    '/cars',
 ];
 
 // SupraSpace's dedicated PWA lives on its own subdomain so it can be

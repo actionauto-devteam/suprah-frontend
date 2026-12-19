@@ -25,9 +25,14 @@ import { CustomerStatusPanel } from './CustomerStatusPanel';
 import { Linkify } from './Linkify';
 import { StageBadge, SourceBadge, CreditAppReceivedBadge, MissingChecklist, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
 import { DuplicateStockWarning } from './DuplicateStockWarning';
+import { VehicleSoldBanner } from './VehicleSoldBanner';
+import { TurnCarsPanel } from './TurnCarsPanel';
+import { parseVehicleUnavailable, isFiBlockedBySoldVehicle } from '@/lib/deal-desk/vehicleSold';
+import { parseTurnCarsList, shouldOpenTurnCarsTab, turnCarsTabCount } from '@/lib/deal-desk/turnCars';
 import { AutoAdvanceHeaderControls, AutoAdvanceScope, DealAutoSections } from './AutoAdvance';
 import { DocumentsPanel } from './DocumentsPanel';
 import { ThreadPanel } from './ThreadPanel';
+import { useSearchParams } from 'next/navigation';
 import { useDeal, useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { STEPPER, STAGE_META, money, duration, shortTime, cn } from '@/lib/deal-desk/format';
@@ -49,7 +54,7 @@ import {
 } from '@/lib/deal-desk/advanceHolds';
 import type { DealDetail, DealEvent, DealPermissions, DealStage, LenderMatch, Person } from '@/lib/deal-desk/types';
 
-type Tab = 'overview' | 'numbers' | 'documents' | 'timeline' | 'log' | 'thread';
+type Tab = 'overview' | 'numbers' | 'turn-cars' | 'documents' | 'timeline' | 'log' | 'thread';
 type ModalKind = null | 'info' | 'cancel' | 'delete' | 'undoFunded' | 'dead' | 'deposit' | 'release' | 'approve' | 'ssn' | 'assign' | 'back' | 'moveBack' | 'signed';
 type AssignRole = 'fm' | 'reviewer' | 'salesperson';
 
@@ -59,17 +64,36 @@ const STAGE_NAME: Record<string, string> = {
 
 export function DealWorkspace({ id }: { id: string }) {
   const { boot } = useBootstrap();
+  const searchParams = useSearchParams();
   const { bundle, error, loading, reload, setDeal, addMessage, progress, typing } = useDeal(id);
   const [tab, setTab] = React.useState<Tab>('overview');
   const [modal, setModal] = React.useState<ModalKind>(null);
   const [assignRole, setAssignRole] = React.useState<AssignRole>('fm');
   const tabInit = React.useRef(false);
+  const [turnCarsTotal, setTurnCarsTotal] = React.useState<number | null>(null);
 
   React.useEffect(() => {
     if (!bundle || tabInit.current) return;
     tabInit.current = true;
+    if (shouldOpenTurnCarsTab(bundle.deal, searchParams.get('tab'))) {
+      setTab('turn-cars');
+      return;
+    }
     if (bundle.deal.analysis && ['structured', 'ready_for_fi', 'offered', 'in_fi', 'signed'].includes(bundle.deal.stage)) setTab('numbers');
-  }, [bundle]);
+  }, [bundle, searchParams]);
+
+  React.useEffect(() => {
+    if (!bundle?.deal.id) return;
+    let cancel = false;
+    dealDeskApi.turnCars(bundle.deal.id, { limit: 1 }).then((data) => {
+      if (!cancel) setTurnCarsTotal(parseTurnCarsList(data).total);
+    }).catch(() => {
+      if (!cancel) setTurnCarsTotal(null);
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [bundle?.deal.id, bundle?.deal.updatedAt, bundle?.deal.turnCar?.optionsCount]);
 
   if (error && !bundle) return <div className="mx-auto max-w-4xl p-6"><ErrorBanner message={error} onRetry={reload} /></div>;
   if (loading || !bundle)
@@ -108,11 +132,13 @@ export function DealWorkspace({ id }: { id: string }) {
         openModal={setModal}
         openAssign={openAssign}
         goNumbers={() => setTab('numbers')}
+        isManager={!!boot?.roles.isManager}
         manual={(boot?.settings.assignmentMode || 'manual') === 'manual'}
       />
       <DcHandoffPanel deal={deal} onDeal={refresh} />
       <OutcomeCard deal={deal} onDeal={refresh} />
       <CustomerStatusPanel deal={deal} />
+      <VehicleSoldBanner deal={deal} onDeal={refresh} canMarkDead={!!permissions.markDead} onMarkDead={() => setModal('dead')} />
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
@@ -123,6 +149,7 @@ export function DealWorkspace({ id }: { id: string }) {
             tabs={[
               { value: 'overview', label: 'Deal', icon: <User className="size-4" /> },
               { value: 'numbers', label: deal.fourSquare?.purchaseType === 'cash' || contractMode ? 'Numbers' : 'Numbers & lenders', icon: <BarChart3 className="size-4" />, badge: contractMode || deal.fourSquare?.purchaseType === 'cash' ? undefined : deal.lenderMatches.filter((m) => m.fit !== 'fail').length || undefined },
+              { value: 'turn-cars', label: `Cars they qualify for (${turnCarsTotal ?? turnCarsTabCount(deal)})`, icon: <Car className="size-4" /> },
               { value: 'documents', label: 'Documents', icon: <FileStack className="size-4" />, badge: deal.documents.length },
               { value: 'timeline', label: 'Timeline', icon: <History className="size-4" /> },
               { value: 'log', label: 'Log', icon: <ScrollText className="size-4" />, badge: events.filter((e) => e.action === 'edited').length || undefined },
@@ -132,6 +159,7 @@ export function DealWorkspace({ id }: { id: string }) {
           />
           {tab === 'overview' && <Overview deal={deal} perms={permissions} openAssign={openAssign} />}
           {tab === 'numbers' && <Numbers deal={deal} perms={permissions} onDeal={refresh} />}
+          {tab === 'turn-cars' && <TurnCarsPanel deal={deal} onDeal={refresh} onCount={setTurnCarsTotal} />}
           {tab === 'documents' && (
             <Card className="p-4 sm:p-5">
               <DocumentsPanel dealId={deal.id} documents={deal.documents} canUpload={permissions.uploadDocs} canDelete={permissions.edit} onChange={setDeal} cash={deal.fourSquare?.purchaseType === 'cash'} requiredKinds={contractMode ? features.purchaseContractDocuments : undefined} />
@@ -271,18 +299,20 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
 type Act = { key: string; label: string; icon: React.ReactNode; variant?: 'primary' | 'success' | 'outline' | 'warn'; gate?: boolean; run?: () => Promise<{ deal: DealDetail }>; ok?: string; onClick?: () => void; href?: string };
 
 function NextStep({
-  deal, perms, meId, progress, onDeal, openModal, openAssign, goNumbers, manual,
+  deal, perms, meId, progress, onDeal, openModal, openAssign, goNumbers, isManager, manual,
 }: {
   deal: DealDetail; perms: DealPermissions; meId?: string; progress: string | null;
-  onDeal: (d?: DealDetail) => void; openModal: (m: ModalKind) => void; openAssign: (r: AssignRole) => void; goNumbers: () => void; manual: boolean;
+  onDeal: (d?: DealDetail) => void; openModal: (m: ModalKind) => void; openAssign: (r: AssignRole) => void; goNumbers: () => void; isManager?: boolean; manual: boolean;
 }) {
   const { boot } = useBootstrap();
   const cash = deal.fourSquare?.purchaseType === 'cash';
   const contractMode = readFeatures(boot).purchaseContract && (deal.fourSquare?.purchaseType || deal.purchaseType) === 'purchase_contract';
   const [busy, setBusy] = React.useState<string | null>(null);
   const [blocked, setBlocked] = React.useState<{ title: string; body?: string } | null>(null);
+  const [soldBlock, setSoldBlock] = React.useState<ReturnType<typeof parseVehicleUnavailable>>(null);
+  const [soldOverride, setSoldOverride] = React.useState(false);
   const blocking = (deal.analysis?.flags || []).filter((f) => f.level === 'block');
-  React.useEffect(() => { setBlocked(null); }, [deal.id, deal.stage]);
+  React.useEffect(() => { setBlocked(null); setSoldBlock(null); setSoldOverride(false); }, [deal.id, deal.stage]);
   const run = async (a: Act) => {
     if (a.onClick) return a.onClick();
     if (!a.run) return;
@@ -291,14 +321,21 @@ function NextStep({
       const res = await a.run();
       onDeal(res.deal);
       setBlocked(null);
+      setSoldBlock(null);
       if (a.ok) toast({ title: a.ok, tone: 'success' }, 3000);
     } catch (e: any) {
-      const gate = a.gate ? stageGateFailure(a.key, e) : null;
-      if (gate) {
-        setBlocked(gate);
-        toast({ title: gate.title, body: gate.body, tone: 'warn' }, 12000);
+      const sold = parseVehicleUnavailable(e, { isManager });
+      if (sold && (isFiBlockedBySoldVehicle(e) || sold.code === 'VEHICLE_UNAVAILABLE' || e?.status === 409)) {
+        setSoldBlock(sold);
+        toast({ title: sold.message, tone: 'warn' }, 12000);
       } else {
-        toast({ title: 'That didn’t work', body: e.message, tone: 'error' }, 8000);
+        const gate = a.gate ? stageGateFailure(a.key, e) : null;
+        if (gate) {
+          setBlocked(gate);
+          toast({ title: gate.title, body: gate.body, tone: 'warn' }, 12000);
+        } else {
+          toast({ title: 'That didn’t work', body: e.message, tone: 'error' }, 8000);
+        }
       }
     } finally {
       setBusy(null);
@@ -394,7 +431,7 @@ function NextStep({
         main.push({
           key: 'approve', label: 'Approve for F&I', icon: <Rocket className="size-4" />, variant: deal.selectedLender || cash || contractMode ? 'success' : 'outline', gate: true,
           onClick: blocking.length ? () => openModal('approve') : undefined,
-          run: blocking.length ? undefined : () => dealDeskApi.approve(deal.id), ok: 'Approved — finding a Finance Manager',
+          run: blocking.length ? undefined : () => dealDeskApi.approve(deal.id, soldOverride), ok: 'Approved — finding a Finance Manager',
         });
       break;
     }
@@ -413,7 +450,7 @@ function NextStep({
         ? `${money(dep.amount)} deposit${dep.method ? ` by ${DEPOSIT_METHOD[dep.method] || dep.method}` : ''}${got ? ` · received${dep.receivedBy?.name ? ` by ${dep.receivedBy.name}` : ''}` : ' · not received yet'}.${dep.note ? ` ${dep.note}` : ''}`
         : mineFi ? 'Work the deal with the customer and record the deposit. Start F&I when it’s in.' : 'No deposit recorded yet.';
       if (perms.edit) main.push({ key: 'deposit', label: dep?.amount ? 'Update deposit' : 'Record deposit', icon: <Wallet className="size-4" />, variant: got ? 'outline' : 'primary', onClick: () => openModal('deposit') });
-      if (perms.startFi) main.push({ key: 'startFi', label: 'Start F&I', icon: <ArrowRight className="size-4" />, variant: got ? 'success' : 'outline', gate: true, run: () => dealDeskApi.startFi(deal.id), ok: 'In F&I' });
+      if (perms.startFi) main.push({ key: 'startFi', label: 'Start F&I', icon: <ArrowRight className="size-4" />, variant: got ? 'success' : 'outline', gate: true, run: () => dealDeskApi.startFi(deal.id, soldOverride), ok: 'In F&I' });
       break;
     }
     case 'ready_for_fi':
@@ -546,6 +583,28 @@ function NextStep({
               <div role="alert" className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-sm text-amber-950 dark:text-amber-50">
                 <div className="font-semibold">{blocked.title}</div>
                 {blocked.body && <div className="mt-0.5 text-xs opacity-80">{blocked.body}</div>}
+              </div>
+            )}
+            {soldBlock && (
+              <div role="alert" className="mt-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-950 dark:text-rose-50">
+                <div className="font-semibold">{soldBlock.message}</div>
+                {soldBlock.alternatives.length > 0 && (
+                  <ul className="mt-2 space-y-1 text-xs">
+                    {soldBlock.alternatives.map((row) => (
+                      <li key={row.vehicleId || row.stockNumber}>
+                        {[row.year, row.make, row.model].filter(Boolean).join(' ')}
+                        {row.stockNumber ? ` · ${row.stockNumber}` : ''}
+                        {row.payment != null ? ` · ${row.payment}/mo` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {soldBlock.canOverride && (
+                  <label className="mt-2 flex cursor-pointer items-start gap-2 text-xs">
+                    <input type="checkbox" checked={soldOverride} onChange={(e) => setSoldOverride(e.target.checked)} className="mt-0.5 size-4 accent-[var(--primary)]" />
+                    <span>I’m a manager and I want to continue with this sold unit anyway. This is logged.</span>
+                  </label>
+                )}
               </div>
             )}
           </div>

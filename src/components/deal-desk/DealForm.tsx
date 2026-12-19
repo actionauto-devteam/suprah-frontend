@@ -15,9 +15,11 @@ import {
   LayoutGrid, Tag, Wallet, CalendarClock, Landmark, Info, Sparkles, Pencil, ClipboardCheck, BadgePercent, History, ScrollText, Trash2,
 } from 'lucide-react';
 import { dealFormDraft } from '@/lib/deal-desk/formDraft';
-import { Button, Card, Input, Select, Checkbox, Switch, PageHeader, Kicker, Skeleton, ErrorBanner, Textarea, YesNo, Chips } from './ui';
+import { Button, Card, Input, Select, Checkbox, Switch, PageHeader, Kicker, Skeleton, ErrorBanner, Textarea, YesNo, Chips, Modal } from './ui';
 import { DocumentsPanel } from './DocumentsPanel';
 import { DuplicateStockWarning, useDuplicateStockCheck } from './DuplicateStockWarning';
+import { VehicleUnavailableNotice } from './VehicleSoldBanner';
+import { parseVehicleUnavailable, type VehicleUnavailableConflict } from '@/lib/deal-desk/vehicleSold';
 import { MissingChecklist, TrackRecordNote } from './parts';
 import { dealDeskApi, type DealPayload } from '@/lib/deal-desk/api';
 import { useBootstrap, toast } from '@/lib/deal-desk/hooks';
@@ -239,6 +241,8 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const [saving, setSaving] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [soldConflict, setSoldConflict] = React.useState<VehicleUnavailableConflict | null>(null);
+  const [soldOverride, setSoldOverride] = React.useState(false);
   const [showSsn, setShowSsn] = React.useState(false);
   const dirty = React.useRef(false);
   const seeded = React.useRef(false);
@@ -365,9 +369,12 @@ export function DealForm({ dealId }: { dealId?: string }) {
     setSaving(true);
     try {
       const payload = toPayload(form, deal, readFeatures(boot));
-      const res = deal ? await dealDeskApi.updateDeal(deal.id, payload) : await dealDeskApi.createDeal(payload);
+      const body = soldOverride ? { ...payload, override: true } : payload;
+      const res = deal ? await dealDeskApi.updateDeal(deal.id, body) : await dealDeskApi.createDeal(body);
       setDeal(res.deal);
       dirty.current = false;
+      setSoldConflict(null);
+      setSoldOverride(false);
       dealFormDraft.clear(null);
       dealFormDraft.clear(res.deal.id);
       setRestored(false);
@@ -375,7 +382,13 @@ export function DealForm({ dealId }: { dealId?: string }) {
       if (!deal) router.replace(`/crm/deal-desk/new?edit=${res.deal.id}`, { scroll: false });
       return res.deal;
     } catch (e: any) {
-      toast({ title: 'Couldn’t save', body: e.message, tone: 'error' });
+      const sold = parseVehicleUnavailable(e, { isManager: !!boot?.roles.isManager });
+      if (sold) {
+        setSoldConflict(sold);
+        toast({ title: sold.message, tone: 'warn' }, 9000);
+      } else {
+        toast({ title: 'Couldn’t save', body: e.message, tone: 'error' });
+      }
       return null;
     } finally {
       setSaving(false);
@@ -560,6 +573,38 @@ export function DealForm({ dealId }: { dealId?: string }) {
           )
         }
       />
+
+      <Modal
+        open={!!soldConflict}
+        onClose={() => setSoldConflict(null)}
+        title="This vehicle is sold"
+        description={soldConflict?.message}
+        footer={(
+          <>
+            <Button type="button" variant="outline" onClick={() => setSoldConflict(null)}>Pick a different unit</Button>
+            {soldConflict?.canOverride && (
+              <Button type="button" variant="danger" disabled={!soldOverride} loading={saving} onClick={() => { setSoldConflict(null); void save(); }}>
+                Save anyway
+              </Button>
+            )}
+          </>
+        )}
+      >
+        {soldConflict && (
+          <VehicleUnavailableNotice
+            message={soldConflict.message}
+            alternatives={soldConflict.alternatives}
+            canOverride={soldConflict.canOverride}
+            override={soldOverride}
+            onOverride={setSoldOverride}
+            onPick={(row) => {
+              dirty.current = true;
+              setForm((f) => (f ? { ...f, vehicle: { ...f.vehicle, stockNumber: row.stockNumber, vin: row.vin, year: row.year != null ? String(row.year) : f.vehicle.year, make: row.make || f.vehicle.make, model: row.model || f.vehicle.model, trim: row.trim || f.vehicle.trim, price: row.price != null ? String(row.price) : f.vehicle.price } } : f));
+              setSoldConflict(null);
+            }}
+          />
+        )}
+      </Modal>
 
       {/* deal type — decides which fields are required */}
       <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">

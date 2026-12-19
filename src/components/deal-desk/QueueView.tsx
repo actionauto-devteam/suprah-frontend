@@ -19,6 +19,8 @@ import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui
 import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing, DcStatusChip, NeedsDcResultBadge } from './parts';
 import { AccuracyWeekLink } from './AccuracyView';
 import { DupStockBadge } from './DuplicateStockWarning';
+import { VehicleSoldBadge } from './VehicleSoldBanner';
+import { isVehicleSold } from '@/lib/deal-desk/vehicleSold';
 import { AutoAdvanceChip } from './AutoAdvance';
 import { InsightsView } from './InsightsView';
 import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap, useBootstrap } from '@/lib/deal-desk/hooks';
@@ -50,6 +52,7 @@ export function QueueView() {
   const [stock, setStock] = React.useState('');
   const [dcRequested, setDcRequested] = React.useState(false);
   const [needsDcResult, setNeedsDcResult] = React.useState(false);
+  const [vehicleSold, setVehicleSold] = React.useState(false);
   // "All members" or one teammate — everyone can look at anyone's deals
   const [member, setMemberState] = React.useState(params.get('member') || '');
   const [people, setPeople] = React.useState<{ id: string; name: string }[]>([]);
@@ -95,10 +98,11 @@ export function QueueView() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const { deals, total, loading, error, reload, flash, boot } = useDeals({ scope, q, source, stock, member });
+  const { deals, total, loading, error, reload, flash, boot } = useDeals({ scope, q, source, stock, member, vehicleSold });
   const dcRequestedCount = deals.filter(isDcEntryRequested).length;
   const needsDcResultCount = deals.filter(isOutcomePending).length;
-  const shownDeals = deals.filter((deal) => (dcRequested ? isDcEntryRequested(deal) : true) && (needsDcResult ? isOutcomePending(deal) : true));
+  const vehicleSoldCount = deals.filter(isVehicleSold).length;
+  const shownDeals = deals.filter((deal) => (dcRequested ? isDcEntryRequested(deal) : true) && (needsDcResult ? isOutcomePending(deal) : true) && (vehicleSold ? isVehicleSold(deal) : true));
   const [prefs, updatePrefs] = useBoardPrefs();
   const roles = boot?.roles;
   const sla = boot?.settings.sla;
@@ -318,6 +322,19 @@ export function QueueView() {
                 >
                   Needs DC result{needsDcResultCount > 0 ? ` · ${needsDcResultCount}` : ''}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setVehicleSold((on) => !on)}
+                  aria-pressed={vehicleSold}
+                  className={cn(
+                    'h-9 shrink-0 rounded-xl px-3 text-xs font-semibold transition',
+                    vehicleSold
+                      ? 'bg-rose-500/15 text-rose-800 ring-2 ring-rose-500/30 dark:text-rose-200'
+                      : 'border border-black/[0.07] bg-background/50 text-muted-foreground hover:text-foreground dark:border-white/[0.08]',
+                  )}
+                >
+                  Vehicle sold — reassign{vehicleSoldCount > 0 ? ` · ${vehicleSoldCount}` : ''}
+                </button>
                 <CustomizeMenu prefs={prefs} update={updatePrefs} />
                 <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-black/[0.07] bg-background/40 p-0.5 dark:border-white/[0.08]">
                   {([
@@ -359,11 +376,11 @@ export function QueueView() {
               <div className={glass}>
                 <EmptyState
                   icon={<Inbox className="size-5" />}
-                  title={needsDcResult ? 'No deals need a DealersCloud result' : dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
-                  body={needsDcResult ? 'This filter only lists deals the desk has predicted and the FM has not recorded yet.' : dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
+                  title={vehicleSold ? 'No deals need a vehicle reassigned' : needsDcResult ? 'No deals need a DealersCloud result' : dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
+                  body={vehicleSold ? 'This filter only lists deals whose stock sold on another deal or left inventory.' : needsDcResult ? 'This filter only lists deals the desk has predicted and the FM has not recorded yet.' : dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
                   action={
-                    needsDcResult || dcRequested ? (
-                      <Button variant="outline" onClick={() => { setNeedsDcResult(false); setDcRequested(false); }}>Show all in this tab</Button>
+                    vehicleSold || needsDcResult || dcRequested ? (
+                      <Button variant="outline" onClick={() => { setVehicleSold(false); setNeedsDcResult(false); setDcRequested(false); }}>Show all in this tab</Button>
                     ) : (
                       <Link href="/crm/deal-desk/new">
                         <Button icon={<Plus className="size-4" />}>New deal</Button>
@@ -1095,6 +1112,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               <SourceBadge source={deal.source} compact />
               <CreditAppReceivedBadge deal={deal} />
               <DupStockBadge show={deal.hasDuplicateStock} />
+              <VehicleSoldBadge deal={deal} />
               <DcStatusChip status={deal.dcHandoff?.status} />
               <NeedsDcResultBadge pending={deal.outcomePending} />
               {deal.stockNumber && <span className="rounded bg-foreground/[0.06] px-1 font-mono text-[10px] text-muted-foreground">{deal.stockNumber}</span>}
@@ -1235,6 +1253,7 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
             <SourceBadge source={d.source} compact />
             <CreditAppReceivedBadge deal={d} />
             <DupStockBadge show={d.hasDuplicateStock} />
+            <VehicleSoldBadge deal={d} />
             <DcStatusChip status={d.dcHandoff?.status} />
             <NeedsDcResultBadge pending={d.outcomePending} />
             <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">Dead</span>
@@ -1314,6 +1333,7 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
           <SourceBadge source={d.source} />
           <CreditAppReceivedBadge deal={d} />
           <DupStockBadge show={d.hasDuplicateStock} />
+          <VehicleSoldBadge deal={d} />
           <DcStatusChip status={d.dcHandoff?.status} />
           <NeedsDcResultBadge pending={d.outcomePending} />
         </div>
