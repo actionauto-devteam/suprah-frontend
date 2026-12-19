@@ -21,7 +21,7 @@ import type { Vehicle } from "@/types/inventory";
 
 function PreviewInner() {
   const params = useSearchParams();
-  const scene = params.get("scene") || "list";
+  const scene = params.get("scene") || "grid";
   const theme = params.get("theme") === "light" ? "light" : "dark";
   const [vehicle, setVehicle] = React.useState<Vehicle | null>(PREVIEW_VEHICLES[0]);
   const [transferOpen, setTransferOpen] = React.useState(scene === "transfer");
@@ -39,7 +39,7 @@ function PreviewInner() {
     hasLeads?: boolean;
   }>(scene === "chips" ? { hasLeads: true, aging: "31-60" } : {});
   const [search, setSearch] = React.useState("");
-  const [viewMode, setViewMode] = React.useState<"grid" | "list">("list");
+  const [viewMode, setViewMode] = React.useState<"grid" | "list">(scene === "list" ? "list" : "grid");
   const [sortValue, setSortValue] = React.useState("make-asc");
 
   React.useEffect(() => {
@@ -59,6 +59,7 @@ function PreviewInner() {
     setLeadsOpen(scene === "leads");
     setMenuHint(scene === "menu");
     setFilters(scene === "chips" ? { hasLeads: true, aging: "31-60" } : {});
+    setViewMode(scene === "list" ? "list" : "grid");
     if (scene === "transfer" || scene === "leads" || scene === "menu") {
       setVehicle(PREVIEW_VEHICLES[0]);
     }
@@ -112,6 +113,7 @@ function PreviewInner() {
           vehicles={PREVIEW_VEHICLES}
           metricsReady
           showCost
+          layout={viewMode === "list" ? "list" : "cards"}
           actions={{
             onDetails: setVehicle,
             onLeads: (next) => {

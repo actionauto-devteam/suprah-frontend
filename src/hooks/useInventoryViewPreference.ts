@@ -29,7 +29,7 @@ export function useInventoryViewPreference(
   const storageKey = React.useMemo(
     () =>
       scope === "staff"
-        ? `${STORAGE_PREFIX}:staff:${user?.id || "guest"}`
+        ? `${STORAGE_PREFIX}:staff-photos:${user?.id || "guest"}`
         : `${STORAGE_PREFIX}:${user?.id || "guest"}`,
     [scope, user?.id],
   );
