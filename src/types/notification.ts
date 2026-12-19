@@ -328,6 +328,9 @@ export interface NotificationCategoryPreferences {
 // these in bulk per logical sub-area rather than one type at a time.
 export interface NotificationPreferences extends NotificationCategoryPreferences {
   mutedTypes: string[];
+  // Deal Desk push: a car on one of this person's deals sold on another deal.
+  // Missing from the API means on.
+  vehicleSoldPush?: boolean;
 }
 
 export const defaultNotificationPreferences: NotificationPreferences = {
@@ -349,6 +352,7 @@ export const defaultNotificationPreferences: NotificationPreferences = {
   adminStaffActivity: true,
   adminSecurityAudit: true,
   mutedTypes: [],
+  vehicleSoldPush: true,
 };
 
 export const ADMIN_ONLY_PREFERENCE_KEYS: (keyof NotificationCategoryPreferences)[] = [

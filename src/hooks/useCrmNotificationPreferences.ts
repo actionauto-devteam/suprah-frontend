@@ -8,6 +8,10 @@ import {
   NotificationCategoryPreferences,
   defaultNotificationPreferences,
 } from '@/types/notification';
+import {
+  isVehicleSoldPushUnsupported,
+  readVehicleSoldPush,
+} from '@/lib/crm-vehicle-sold-push';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
 
@@ -18,6 +22,7 @@ export function useCrmNotificationPreferences() {
   const [role, setRole] = useState<string | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(true);
   const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [vehicleSoldPushAvailable, setVehicleSoldPushAvailable] = useState(true);
 
   const fetchPreferences = useCallback(async () => {
     if (!crmToken) return;
@@ -25,10 +30,19 @@ export function useCrmNotificationPreferences() {
       const res = await fetch(`${API_URL}/api/crm/notifications/preferences`, {
         headers: { Authorization: `Bearer ${crmToken}` },
       });
+      if (isVehicleSoldPushUnsupported(res.status)) {
+        setVehicleSoldPushAvailable(false);
+      }
       if (!res.ok) throw new Error();
       const data = await res.json();
-      setPreferences({ ...defaultNotificationPreferences, ...data?.data?.preferences });
+      const incoming = data?.data?.preferences;
+      setPreferences({
+        ...defaultNotificationPreferences,
+        ...incoming,
+        vehicleSoldPush: readVehicleSoldPush(incoming),
+      });
       setRole(data?.data?.role);
+      setVehicleSoldPushAvailable(true);
     } catch {
       // Non-fatal — the preferences section just stays empty/disabled.
     } finally {
@@ -108,6 +122,37 @@ export function useCrmNotificationPreferences() {
     [preferences],
   );
 
+  const setVehicleSoldPush = useCallback(
+    async (value: boolean) => {
+      if (!preferences || !crmToken || !vehicleSoldPushAvailable) return;
+
+      const previous = { ...preferences };
+      setPreferences({ ...preferences, vehicleSoldPush: value });
+      setSavingKey('vehicleSoldPush');
+
+      try {
+        const res = await fetch(`${API_URL}/api/crm/notifications/preferences`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${crmToken}` },
+          body: JSON.stringify({ vehicleSoldPush: value }),
+        });
+        if (isVehicleSoldPushUnsupported(res.status)) {
+          setPreferences(previous);
+          setVehicleSoldPushAvailable(false);
+          toast.error('Vehicle sold alerts are not available yet');
+          return;
+        }
+        if (!res.ok) throw new Error();
+      } catch {
+        setPreferences(previous);
+        toast.error('Failed to update preference');
+      } finally {
+        setSavingKey(null);
+      }
+    },
+    [preferences, crmToken, vehicleSoldPushAvailable],
+  );
+
   const toggleMutedTypes = useCallback(
     async (types: string[], muted: boolean) => {
       if (!preferences || !crmToken) return;
@@ -146,5 +191,7 @@ export function useCrmNotificationPreferences() {
     setAll,
     getStats,
     toggleMutedTypes,
+    vehicleSoldPushAvailable,
+    setVehicleSoldPush,
   };
 }
