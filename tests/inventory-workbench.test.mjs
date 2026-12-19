@@ -168,6 +168,15 @@ test("hot leads and the summary strip count aged, interested, and in-transit car
   assert.deepEqual(summary, { total: 3, aged90: 1, withLeads: 2, inTransit: 1 });
 });
 
+test("photo lead badges use the summary count and treat a missing car as zero", () => {
+  const summaries = summariesWithMissingAsZero(
+    ["veh-1", "veh-2"],
+    [{ vehicleId: "veh-1", leadCount: 7, newestLeadAt: "2026-12-19T10:00:00.000Z" }],
+  );
+  assert.equal(summaries[0].leadCount, 7);
+  assert.equal(summaries[1].leadCount, 0);
+});
+
 test("lead summary ids are chunked and omitted vehicles count as zero", () => {
   const ids = Array.from({ length: 51 }, (_, index) => `veh-${index + 1}`);
   const chunks = chunkIds(ids);
