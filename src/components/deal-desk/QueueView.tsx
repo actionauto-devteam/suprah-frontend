@@ -232,7 +232,7 @@ export function QueueView() {
                 ))}
               </div>
 
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-nowrap">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 <div className="relative min-w-0 basis-full sm:flex-1 sm:basis-auto">
                   <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                   <input
