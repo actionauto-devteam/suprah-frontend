@@ -209,3 +209,22 @@ test('the desk posts, lists, patches, and looks a deal up by number', () => {
   assert.match(shortLink, /router\.replace\(`\/crm\/deal-desk\/\$\{id\}`\)/);
   assert.match(shortLink, /Deal not found/);
 });
+
+test('the DealersCloud panel builds an entry sheet and spells out the next steps', () => {
+  const panel = fs.readFileSync(fileURLToPath(new URL('../src/components/deal-desk/DcHandoffPanel.tsx', import.meta.url)), 'utf8');
+  const entry = fs.readFileSync(fileURLToPath(new URL('../src/components/deal-desk/DcEntryView.tsx', import.meta.url)), 'utf8');
+  assert.match(panel, /DealersCloud entry sheet/);
+  assert.match(panel, /Build DC entry sheet/);
+  assert.match(panel, /Suprah doesn’t send deals to DealersCloud yet — type this sheet in, then paste the DC deal back here\./);
+  assert.match(panel, /1\) Copy entry sheet, 2\) Enter it in DealersCloud and save, 3\) Paste the DC deal # and URL below, then Mark entered/);
+  assert.match(panel, /DC entry sheet built/);
+  assert.match(panel, /Couldn’t build the DC entry sheet/);
+  assert.doesNotMatch(panel, /Send to DealersCloud/);
+  assert.doesNotMatch(panel, /Sent to DealersCloud/);
+  assert.doesNotMatch(panel, /Couldn’t send to DealersCloud/);
+  assert.match(entry, /This desk doesn’t have DC entry sheets yet\./);
+  assert.match(entry, /When someone builds a DC entry sheet, it shows up here\./);
+  assert.doesNotMatch(entry, /Send to DealersCloud/);
+  assert.match(panel, /requestDcHandoff/);
+  assert.match(panel, /canSendToDealersCloud/);
+});
