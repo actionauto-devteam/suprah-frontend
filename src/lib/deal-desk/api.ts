@@ -10,7 +10,10 @@ import type {
   DealDeskSettings,
   DeclineReason,
   FmPresence,
+  FmNote,
   Lender,
+  LenderRule,
+  LenderRuleHistoryEntry,
   Person,
   QueueMetrics,
   QuoteResult,
@@ -87,7 +90,7 @@ export const dealDeskApi = {
   backStep: (id: string, reason: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/back`, { body: { reason } }),
   /** Fetches the PDF with the Bearer token and saves/opens it. */
   downloadSummary: (id: string, dealNumber: number, open = false) => downloadSummaryPdf(id, dealNumber, open),
-  quote: (body: Record<string, number | string | undefined>, signal?: AbortSignal) => request<QuoteResult>('/quote', { body, signal }),
+  quote: (body: Record<string, number | string | boolean | undefined>, signal?: AbortSignal) => request<QuoteResult>('/quote', { body, signal }),
   rateGuide: () => request<RateGuide>('/rate-guide'),
 
   uploadDocument: (id: string, file: File, kind: string, onProgress?: (pct: number) => void) =>
@@ -110,6 +113,22 @@ export const dealDeskApi = {
   updateLender: (id: string, body: Partial<Lender>) => request<{ lender: Lender }>(`/lenders/${id}`, { method: 'PUT', body }),
   deleteLender: (id: string) => request<null>(`/lenders/${id}`, { method: 'DELETE' }),
   importPartnerLenders: () => request<{ added: number; updated: number; total: number; lenders: Lender[] }>('/lenders/import-partners', { body: {} }),
+
+  listLenderRules: () => request<{ rules: LenderRule[]; canApprove?: boolean }>('/lender-rules'),
+  getLenderRule: (ruleId: string) => request<{ rule: LenderRule }>(`/lender-rules/${ruleId}`),
+  proposeLenderRule: (body: Record<string, unknown>) => request<{ rule: LenderRule }>('/lender-rules/proposals', { body }),
+  updateLenderRule: (ruleId: string, body: Record<string, unknown>) => request<{ rule: LenderRule }>(`/lender-rules/${ruleId}`, { method: 'PATCH', body }),
+  approveLenderRule: (ruleId: string, reason?: string) => request<{ rule: LenderRule }>(`/lender-rules/${ruleId}/approve`, { body: reason ? { reason } : {} }),
+  rejectLenderRule: (ruleId: string, reason: string) => request<{ rule: LenderRule }>(`/lender-rules/${ruleId}/reject`, { body: { reason } }),
+  expireLenderRule: (ruleId: string, reason: string) => request<{ rule: LenderRule }>(`/lender-rules/${ruleId}/expire`, { body: { reason } }),
+  verifyLenderRule: (ruleId: string, reason?: string) => request<{ rule: LenderRule }>(`/lender-rules/${ruleId}/verify`, { body: reason ? { reason } : {} }),
+  lenderRuleHistory: (ruleId: string) => request<{ history: LenderRuleHistoryEntry[] }>(`/lender-rules/${ruleId}/history`),
+  deleteLenderRule: (ruleId: string) => request<{ rule?: LenderRule } | null>(`/lender-rules/${ruleId}`, { method: 'DELETE' }),
+
+  listLenderNotes: (lenderId?: string) => request<{ notes: FmNote[] }>(`/lender-notes${qs({ lenderId })}`),
+  createLenderNote: (body: { lenderId: string; text: string; tags?: string[] }) => request<{ note: FmNote }>('/lender-notes', { body }),
+  updateLenderNote: (noteId: string, body: { text?: string; tags?: string[] }) => request<{ note: FmNote }>(`/lender-notes/${noteId}`, { method: 'PATCH', body }),
+  deleteLenderNote: (noteId: string) => request<null>(`/lender-notes/${noteId}`, { method: 'DELETE' }),
 };
 
 /**

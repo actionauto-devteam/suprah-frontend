@@ -159,6 +159,42 @@ export interface LenderMatch {
   processingFee?: number;
   estimateOnly?: boolean;
   notes?: string[];
+  /**
+   * Present when lender rules ran. Missing on an older payload — the ranking
+   * then stays the rate-sheet list it already was.
+   */
+  eligibility?: LenderEligibility;
+  appliedRules?: AppliedLenderRule[];
+  fmNotes?: FmNote[];
+}
+
+export type EligibilityStatus = 'eligible' | 'ineligible' | 'unknown';
+
+export interface LenderEligibility {
+  status?: EligibilityStatus | string;
+  reasons?: string[];
+  info?: string[];
+  rankingAdjustment?: number;
+}
+
+export interface AppliedLenderRule {
+  id?: string;
+  version?: number;
+  status?: string;
+  source?: { kind?: string; reference?: string; attachmentUrl?: string };
+  lastVerifiedAt?: string | null;
+  stale?: boolean;
+  effectiveFrom?: string;
+  effectiveTo?: string | null;
+}
+
+export interface FmNote {
+  id?: string;
+  author?: { id?: string; name?: string } | string;
+  authorName?: string;
+  text?: string;
+  createdAt?: string;
+  tags?: string[];
 }
 
 export interface SelectedLender extends LenderMatch {
@@ -274,6 +310,11 @@ export interface DealDetail extends DealSummary {
     downPaymentMethod?: 'cash' | 'personal_check' | 'cashiers_check' | 'card';
     priceComments?: string;
     firstTimeBuyer?: boolean;
+    isFirstTimeBuyer?: boolean;
+    /** Dealer submits the loan. Absent until someone answers it. */
+    isIndirect?: boolean;
+    /** Buyer signs the contract at the dealership. */
+    signingInPerson?: boolean;
     preApproval?: { has?: boolean; where?: string; amount?: number; rate?: number; term?: number; ltv?: number };
   };
   creditApp: {
@@ -288,6 +329,10 @@ export interface DealDetail extends DealSummary {
     monthlyDebt?: number;
     creditScore?: number;
     creditScoreSource?: 'self_reported' | 'bureau' | 'lender';
+    isFirstTimeBuyer?: boolean;
+    /** Age of the credit file, in months. */
+    creditHistoryMonths?: number;
+    creditUnionMember?: boolean;
     ssnLast4?: string;
     ssnMasked?: string;
     hasFullSsn?: boolean;
@@ -314,6 +359,11 @@ export interface DealDetail extends DealSummary {
     hasExtraction?: boolean;
   };
   lenderMatches: LenderMatch[];
+  /**
+   * Lenders a program rule removed from the ranking. Omitted when lender
+   * rules are off — treat a missing list as empty.
+   */
+  doesntQualify?: LenderMatch[];
   selectedLender: SelectedLender | null;
   stageHistory: { stage: DealStage; label: string; enteredAt: string; exitedAt?: string; durationMs?: number; actorName?: string }[];
   offerAttempts: { fmId: string; fmName?: string; offeredAt?: string; outcome: string; at: string; round: number }[];
@@ -485,7 +535,65 @@ export interface DealDeskSettings {
   requireDocsToSubmit: boolean;
   assignmentMode: 'manual' | 'auto';
   showLiveEstimate: boolean;
+  /** Present once the server stores lender-rule governance. Absent on an older settings payload. */
+  lenderRuleApproverRoles?: Array<'employee' | 'manager' | 'admin'>;
+  lenderRuleApproverIds?: string[];
+  lenderRuleStaleDays?: number;
   widget: { enabled: boolean; allowedOrigins: string[]; depositAmount: number; headline?: string; accentColor?: string };
+}
+
+export type LenderRuleStatus = 'active' | 'proposed' | 'expired' | 'rejected';
+export type LenderRuleSourceKind = 'fm_note' | 'rate_sheet' | 'lender_rep';
+
+export interface LenderRule {
+  id?: string;
+  lenderId?: string;
+  lenderName?: string;
+  active?: boolean;
+  version?: number;
+  status?: LenderRuleStatus | string;
+  owner?: string | null;
+  effectiveFrom?: string;
+  effectiveTo?: string | null;
+  source?: { kind?: LenderRuleSourceKind | string; reference?: string; attachmentUrl?: string };
+  lastVerifiedAt?: string | null;
+  lastVerifiedBy?: string | null;
+  shortName?: string;
+  membershipRequired?: boolean;
+  membershipHow?: string;
+  membershipRequirement?: string;
+  outOfState?: 'allowed' | 'not_allowed' | 'in_person_only' | string;
+  establishedCreditRequired?: boolean;
+  rankingAdjustments?: { ftbWithEstablishedCredit?: number | null };
+  geographicEligibility?: string;
+  states?: string[];
+  employerEligibility?: string;
+  employers?: string[];
+  requirement?: string;
+  firstTimeBuyer?: {
+    allowed?: boolean | null;
+    direct?: boolean | null;
+    indirect?: boolean | null;
+    establishedCreditRequired?: boolean | null;
+    minEmploymentMonths?: number | null;
+  };
+  minEmploymentMonths?: number;
+  minResidenceMonths?: number;
+  minCreditHistoryMonths?: number;
+  minScore?: number;
+  maxTerm?: number;
+  maxLtv?: number;
+  maxMileage?: number;
+  minModelYear?: number;
+  updatedAt?: string;
+}
+
+export interface LenderRuleHistoryEntry {
+  at?: string;
+  actorId?: string | null;
+  actorName?: string | null;
+  action?: string;
+  reason?: string;
 }
 
 export interface Person {
@@ -566,6 +674,8 @@ export interface QuoteResult {
   fitCount: number;
   total: number;
   topReasons?: string[];
+  /** Lenders a program rule removed. Missing when rules are off. */
+  doesntQualify?: LenderMatch[];
 }
 
 export interface RateGuide {

@@ -2,12 +2,14 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Users, Timer, Target, Calculator, Globe, Landmark, Plus, Pencil, Trash2, Copy, Search, X, Save, Check, Download, ChevronDown, Phone, Mail } from 'lucide-react';
-import { Button, Card, CardHeader, Field, Input, Select, Switch, PageHeader, Modal, Avatar, Pill, Skeleton, ErrorBanner, Textarea } from './ui';
+import { ArrowLeft, Users, Timer, Target, Calculator, Globe, Landmark, Plus, Pencil, Trash2, Copy, Search, X, Save, Check, Download, ChevronDown, Phone, Mail, ShieldCheck } from 'lucide-react';
+import { Button, Card, CardHeader, Field, Input, Select, Switch, PageHeader, Modal, Avatar, Pill, Skeleton, ErrorBanner, Textarea, Checkbox } from './ui';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { apiBase } from '@/lib/deal-desk/http';
 import { STAGE_META, cn, toNum } from '@/lib/deal-desk/format';
+import { settingsHasLenderRuleConfig } from '@/lib/deal-desk/lenderRules';
+import { LenderRulesPanel } from './LenderRulesPanel';
 import type { DealDeskSettings, Lender, Person, DealStage } from '@/lib/deal-desk/types';
 
 const SLA_STAGES: DealStage[] = ['submitted', 'picked_up', 'processing', 'needs_info', 'structured', 'ready_for_fi', 'in_fi'];
@@ -54,6 +56,13 @@ export function SettingsView() {
         requireDocsToSubmit: s.requireDocsToSubmit,
         assignmentMode: s.assignmentMode || 'manual',
         showLiveEstimate: s.showLiveEstimate !== false,
+        ...(settingsHasLenderRuleConfig(s)
+          ? {
+              ...(typeof s.lenderRuleStaleDays === 'number' ? { lenderRuleStaleDays: s.lenderRuleStaleDays } : {}),
+              ...(Array.isArray(s.lenderRuleApproverRoles) ? { lenderRuleApproverRoles: s.lenderRuleApproverRoles } : {}),
+              ...(Array.isArray(s.lenderRuleApproverIds) ? { lenderRuleApproverIds: s.lenderRuleApproverIds } : {}),
+            }
+          : {}),
         widget: { enabled: s.widget.enabled, allowedOrigins: s.widget.allowedOrigins, depositAmount: s.widget.depositAmount, headline: s.widget.headline || '', accentColor: s.widget.accentColor || '#16a34a' },
       });
       setDirty(false);
@@ -164,9 +173,43 @@ export function SettingsView() {
         </Card>
 
         <WidgetCard s={s} patch={patch} />
+
+        <Card>
+          <CardHeader icon={<ShieldCheck className="size-4" />} kicker="Lender rules" title="Who can approve a lender rule" />
+          <div className="space-y-4 p-4 sm:p-5">
+            {settingsHasLenderRuleConfig(s) ? (
+              <>
+                <Field label="Stale after" hint="A rule last checked longer ago than this shows a stale badge. 90 days when this is empty.">
+                  <Input type="number" min={1} max={3650} value={s.lenderRuleStaleDays ?? 90} onChange={(e) => patch({ lenderRuleStaleDays: Math.min(3650, Math.max(1, Number(e.target.value) || 90)) })} suffix="days" />
+                </Field>
+                <div>
+                  <div className="text-sm font-medium">Approver roles</div>
+                  <p className="mb-2 text-xs text-muted-foreground">Leave roles and extra people empty to keep approval with CRM admins.</p>
+                  <div className="flex flex-wrap gap-4">
+                    {(['admin', 'manager', 'employee'] as const).map((role) => (
+                      <Checkbox
+                        key={role}
+                        checked={(s.lenderRuleApproverRoles || []).includes(role)}
+                        onChange={(on) => {
+                          const cur = s.lenderRuleApproverRoles || [];
+                          patch({ lenderRuleApproverRoles: on ? [...cur, role] : cur.filter((r) => r !== role) });
+                        }}
+                        label={role[0].toUpperCase() + role.slice(1)}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <PeoplePicker label="Extra approvers" hint="These people can approve even when their role isn’t listed." people={people} value={s.lenderRuleApproverIds || []} onChange={(v) => patch({ lenderRuleApproverIds: v })} />
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">Approvers are CRM admins, and a rule is stale after 90 days. Those settings show up here once the server stores them.</p>
+            )}
+          </div>
+        </Card>
       </fieldset>
 
       <LenderMatrix editable={isAdmin} />
+      <LenderRulesPanel actor={boot?.actor} roles={boot?.roles} settings={s} />
 
       {isAdmin && dirty && (
         <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+1rem)] z-40 flex justify-center px-3">
