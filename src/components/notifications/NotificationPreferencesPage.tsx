@@ -11,6 +11,7 @@ import { useCrmToken } from '@/hooks/useCrmToken';
 import { useWebPush } from '@/hooks/useWebPush';
 import { NotificationSetupGuide } from './NotificationSetupGuide';
 import { NotificationCategoryGrid, NotificationAdminOverlay } from './NotificationCategoryGrid';
+import { VehicleSoldPushToggle } from './VehicleSoldPushToggle';
 import {
   notificationPreferenceCategories,
   adminNotificationPreferenceCategories,
@@ -166,16 +167,24 @@ export function NotificationPreferencesPage() {
                 Loading…
               </div>
             ) : (
-              <NotificationCategoryGrid
-                categories={crmNotificationPreferenceCategories}
-                preferences={crm.preferences}
-                role={crm.role}
-                savingKey={crm.savingKey}
-                handlePreferenceChange={crm.handlePreferenceChange}
-                setAll={crm.setAll}
-                onToggleTypeGroup={crm.toggleMutedTypes}
-                hideAdminOverlay={mergeAdmin}
-              />
+              <div className="space-y-2.5">
+                <VehicleSoldPushToggle
+                  enabled={crm.preferences.vehicleSoldPush !== false}
+                  saving={crm.savingKey === 'vehicleSoldPush'}
+                  available={crm.vehicleSoldPushAvailable}
+                  onChange={crm.setVehicleSoldPush}
+                />
+                <NotificationCategoryGrid
+                  categories={crmNotificationPreferenceCategories}
+                  preferences={crm.preferences}
+                  role={crm.role}
+                  savingKey={crm.savingKey}
+                  handlePreferenceChange={crm.handlePreferenceChange}
+                  setAll={crm.setAll}
+                  onToggleTypeGroup={crm.toggleMutedTypes}
+                  hideAdminOverlay={mergeAdmin}
+                />
+              </div>
             )}
           </section>
         )}
