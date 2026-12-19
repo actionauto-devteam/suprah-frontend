@@ -13,16 +13,17 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Plus, Search, LayoutGrid, List, Settings2, BarChart3, Inbox, WifiOff, Power, Timer, Hourglass, Rocket, Handshake,
   Flame, Layers, X, AlertTriangle, FileText, ShieldAlert, ChevronRight, Star, SlidersHorizontal, RotateCcw, Rows3, Rows4,
-  ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2, Trash2,
+  ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2, Trash2, ClipboardList,
 } from 'lucide-react';
 import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui';
-import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing } from './parts';
+import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing, DcStatusChip } from './parts';
 import { DupStockBadge } from './DuplicateStockWarning';
 import { InsightsView } from './InsightsView';
 import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap, useBootstrap } from '@/lib/deal-desk/hooks';
 import { queueTradeLabel, readFeatures } from '@/lib/deal-desk/trades';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { OPEN_STAGES, STAGE_META, duration, money, cn, slaState } from '@/lib/deal-desk/format';
+import { isDcEntryRequested } from '@/lib/deal-desk/dcHandoff';
 import type { DealScope, DealSummary, DealStage } from '@/lib/deal-desk/types';
 
 type View = 'board' | 'list';
@@ -44,6 +45,7 @@ export function QueueView() {
   const [q, setQ] = React.useState('');
   const [source, setSource] = React.useState('');
   const [stock, setStock] = React.useState('');
+  const [dcRequested, setDcRequested] = React.useState(false);
   // "All members" or one teammate — everyone can look at anyone's deals
   const [member, setMemberState] = React.useState(params.get('member') || '');
   const [people, setPeople] = React.useState<{ id: string; name: string }[]>([]);
@@ -90,6 +92,8 @@ export function QueueView() {
   }, []);
 
   const { deals, total, loading, error, reload, flash, boot } = useDeals({ scope, q, source, stock, member });
+  const dcRequestedCount = deals.filter(isDcEntryRequested).length;
+  const shownDeals = dcRequested ? deals.filter(isDcEntryRequested) : deals;
   const [prefs, updatePrefs] = useBoardPrefs();
   const roles = boot?.roles;
   const sla = boot?.settings.sla;
@@ -164,6 +168,11 @@ export function QueueView() {
           <div className="flex flex-wrap items-center gap-2">
             <TabSwitch tab={tab} setTab={setTab} />
             {roles?.isFm && <AvailabilityToggle />}
+            <Link href="/crm/deal-desk/dc-entry">
+              <Button variant="outline" className="h-10 border-white/10 bg-background/40 backdrop-blur" icon={<ClipboardList className="size-4" />}>
+                <span className="hidden sm:inline">DC entry</span>
+              </Button>
+            </Link>
             {roles?.isStaff && (
               <Link href="/crm/deal-desk/settings" aria-label="Settings">
                 <Button variant="outline" className="h-10 border-white/10 bg-background/40 backdrop-blur" icon={<Settings2 className="size-4" />}>
@@ -276,6 +285,19 @@ export function QueueView() {
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setDcRequested((on) => !on)}
+                  aria-pressed={dcRequested}
+                  className={cn(
+                    'h-9 shrink-0 rounded-xl px-3 text-xs font-semibold transition',
+                    dcRequested
+                      ? 'bg-amber-500/15 text-amber-800 ring-2 ring-amber-500/30 dark:text-amber-200'
+                      : 'border border-black/[0.07] bg-background/50 text-muted-foreground hover:text-foreground dark:border-white/[0.08]',
+                  )}
+                >
+                  DC entry requested{dcRequestedCount > 0 ? ` · ${dcRequestedCount}` : ''}
+                </button>
                 <CustomizeMenu prefs={prefs} update={updatePrefs} />
                 <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-black/[0.07] bg-background/40 p-0.5 dark:border-white/[0.08]">
                   {([
@@ -313,25 +335,29 @@ export function QueueView() {
                   <Skeleton key={i} className="h-40 rounded-2xl" />
                 ))}
               </div>
-            ) : !deals.length ? (
+            ) : !shownDeals.length ? (
               <div className={glass}>
                 <EmptyState
                   icon={<Inbox className="size-5" />}
-                  title={q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
-                  body={q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
+                  title={dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
+                  body={dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
                   action={
-                    <Link href="/crm/deal-desk/new">
-                      <Button icon={<Plus className="size-4" />}>New deal</Button>
-                    </Link>
+                    dcRequested ? (
+                      <Button variant="outline" onClick={() => setDcRequested(false)}>Show all in this tab</Button>
+                    ) : (
+                      <Link href="/crm/deal-desk/new">
+                        <Button icon={<Plus className="size-4" />}>New deal</Button>
+                      </Link>
+                    )
                   }
                 />
               </div>
             ) : scope === 'dead' ? (
-              <DeadList deals={deals} onRestored={() => reload()} />
+              <DeadList deals={shownDeals} onRestored={() => reload()} />
             ) : showBoard ? (
-              <ManagerCtx.Provider value={!!roles?.isManager}><Board deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} update={updatePrefs} /></ManagerCtx.Provider>
+              <ManagerCtx.Provider value={!!roles?.isManager}><Board deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} update={updatePrefs} /></ManagerCtx.Provider>
             ) : (
-              <ManagerCtx.Provider value={!!roles?.isManager}><DealList deals={deals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} /></ManagerCtx.Provider>
+              <ManagerCtx.Provider value={!!roles?.isManager}><DealList deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} /></ManagerCtx.Provider>
             )}
           </div>
         </>
@@ -1049,6 +1075,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               <SourceBadge source={deal.source} compact />
               <CreditAppReceivedBadge deal={deal} />
               <DupStockBadge show={deal.hasDuplicateStock} />
+              <DcStatusChip status={deal.dcHandoff?.status} />
               {deal.stockNumber && <span className="rounded bg-foreground/[0.06] px-1 font-mono text-[10px] text-muted-foreground">{deal.stockNumber}</span>}
               {deal.purchaseType === 'cash' && <span className="rounded bg-sky-500/15 px-1.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">CASH</span>}
               {purchaseContract && deal.purchaseType === 'purchase_contract' && <span className="rounded bg-violet-500/15 px-1.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">CONTRACT</span>}
@@ -1186,6 +1213,7 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
             <SourceBadge source={d.source} compact />
             <CreditAppReceivedBadge deal={d} />
             <DupStockBadge show={d.hasDuplicateStock} />
+            <DcStatusChip status={d.dcHandoff?.status} />
             <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">Dead</span>
             <span className="text-[11px] text-muted-foreground">was {STAGE_META[d.stage]?.label || d.stage}</span>
           </div>
@@ -1263,6 +1291,7 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
           <SourceBadge source={d.source} />
           <CreditAppReceivedBadge deal={d} />
           <DupStockBadge show={d.hasDuplicateStock} />
+          <DcStatusChip status={d.dcHandoff?.status} />
         </div>
       </td>
       <td className="max-w-[18rem] px-3 py-3">

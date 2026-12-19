@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, Skeleton, ErrorBanner, Checkbox, LiveDot, Menu, Input, Segmented } from './ui';
 import { DealMeetingLink } from './DealMeetingLink';
+import { DcHandoffPanel } from './DcHandoffPanel';
 import { Linkify } from './Linkify';
 import { StageBadge, SourceBadge, CreditAppReceivedBadge, MissingChecklist, SlaTimer, OfferCountdown, ReadinessRing, FitPill } from './parts';
 import { DuplicateStockWarning } from './DuplicateStockWarning';
@@ -92,6 +93,7 @@ export function DealWorkspace({ id }: { id: string }) {
         goNumbers={() => setTab('numbers')}
         manual={(boot?.settings.assignmentMode || 'manual') === 'manual'}
       />
+      <DcHandoffPanel deal={deal} onDeal={refresh} />
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
