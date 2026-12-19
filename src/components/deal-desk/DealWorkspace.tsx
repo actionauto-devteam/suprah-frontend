@@ -23,6 +23,7 @@ import { DcHandoffPanel } from './DcHandoffPanel';
 import { Linkify } from './Linkify';
 import { StageBadge, SourceBadge, CreditAppReceivedBadge, MissingChecklist, SlaTimer, OfferCountdown, ReadinessRing, FitPill } from './parts';
 import { DuplicateStockWarning } from './DuplicateStockWarning';
+import { AutoAdvanceHeaderControls, AutoAdvanceScope, DealAutoSections } from './AutoAdvance';
 import { DocumentsPanel } from './DocumentsPanel';
 import { ThreadPanel } from './ThreadPanel';
 import { useDeal, useBootstrap, toast } from '@/lib/deal-desk/hooks';
@@ -80,6 +81,7 @@ export function DealWorkspace({ id }: { id: string }) {
   const contractMode = features.purchaseContract && (deal.fourSquare?.purchaseType || deal.purchaseType) === 'purchase_contract';
 
   return (
+    <AutoAdvanceScope deal={deal} onDeal={refresh}>
     <div className="mx-auto w-full max-w-[1500px] px-3 pb-24 sm:px-6">
       <Header deal={deal} sla={sla} perms={permissions} />
       <NextStep
@@ -97,6 +99,7 @@ export function DealWorkspace({ id }: { id: string }) {
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
+          <DealAutoSections deal={deal} />
           <Tabs
             value={tab}
             onChange={setTab}
@@ -133,6 +136,7 @@ export function DealWorkspace({ id }: { id: string }) {
 
       <DealModals deal={deal} perms={permissions} modal={modal} setModal={setModal} assignRole={assignRole} setAssignRole={setAssignRole} onDeal={refresh} />
     </div>
+    </AutoAdvanceScope>
   );
 }
 
@@ -179,6 +183,7 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
             {contractMode && <Pill className="border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300"><ScrollText className="size-3" />Purchase contract</Pill>}
             {deal.worksheet?.outOfState && <Pill className="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300">Out of state{deal.customer.address?.state ? ` · ${deal.customer.address.state}` : ''}</Pill>}
             {deal.worksheet?.deliveryToday && <Pill className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"><Check className="size-3" />Delivery today</Pill>}
+            <AutoAdvanceHeaderControls />
           </div>
           <h1 className="mt-1.5 truncate text-2xl font-bold tracking-tight sm:text-3xl">{deal.customerName}</h1>
           <p className="truncate text-sm text-muted-foreground">

@@ -23,6 +23,7 @@ import type {
   DcHandoffListItem,
   DcHandoffStatus,
   DealersCloudRef,
+  AutoAdvance,
 } from './types';
 
 export interface DealPayload {
@@ -71,6 +72,10 @@ export const dealDeskApi = {
     request<{ handoffs: DcHandoffListItem[] }>(`/dc-handoffs${qs({ status })}`, { signal }),
   updateDcHandoff: (id: string, body: { status: 'entered'; dcDealId: string; dcUrl: string; note?: string } | { status: 'failed'; note: string }) =>
     request<{ dcHandoff: DcHandoff; entrySheet?: string; dealersCloud?: DealersCloudRef }>(`/deals/${id}/dc-handoff`, { method: 'PATCH', body }),
+  /** Same shape as `autoAdvance` plus minReadiness. A 404 means the desk should hide it. */
+  getAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; deal?: DealDetail }>(`/deals/${id}/auto-advance`),
+  pauseAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; deal?: DealDetail }>(`/deals/${id}/auto-advance/pause`, { body: {} }),
+  resumeAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; deal?: DealDetail }>(`/deals/${id}/auto-advance/resume`, { body: {} }),
   createDeal: (body: DealPayload) => request<{ deal: DealDetail }>('/deals', { body }),
   startFromLead: (leadId: string) => request<{ deal: DealDetail; reused: boolean; permissions: DealPermissions }>(`/deals/from-lead/${encodeURIComponent(leadId)}`, { body: {} }),
   updateDeal: (id: string, body: DealPayload) => request<{ deal: DealDetail }>(`/deals/${id}`, { method: 'PATCH', body }),
