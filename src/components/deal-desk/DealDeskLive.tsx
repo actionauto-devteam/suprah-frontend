@@ -14,6 +14,7 @@ import { OfferCountdown, ReadinessRing } from './parts';
 import { useDealDeskEvents, toast, loadBootstrap } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { money } from '@/lib/deal-desk/format';
+import { outcomePendingNotice } from '@/lib/deal-desk/approvalAccuracy';
 import type { DealSummary } from '@/lib/deal-desk/types';
 
 function chime() {
@@ -125,6 +126,12 @@ export function DealDeskLive() {
       'transfer:cancelled': (p: { transfer: { number: number }; message: string }) =>
         toast({ title: `Transfer #${p.transfer.number} cancelled`, body: p.message, tone: 'warn', href: '/crm/transfers' }, 10000),
       'deal:resubmitted': (d: DealSummary) => toast({ title: `Deal #${d.dealNumber} is back`, body: 'The salesperson added the missing info.', href: `/crm/deal-desk/${d.id}` }),
+      'deal:outcome_pending': (payload: unknown) => {
+        const notice = outcomePendingNotice(payload);
+        if (!notice) return;
+        toast({ title: notice.title, body: notice.body, tone: 'warn', href: notice.href }, 12000);
+        notify(notice.title, notice.body, `outcome-${notice.dealId}`);
+      },
     },
     enabled,
   );

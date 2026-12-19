@@ -10,6 +10,8 @@ import { useNow } from '@/lib/deal-desk/hooks';
 import { STAGE_META, SLA_TONE, slaState, clock, money, cn } from '@/lib/deal-desk/format';
 import { creditAppReceivedVisible, missingDealItems, type DealGapInput, type GapItem } from '@/lib/deal-desk/missing';
 import { dcStatusLabel } from '@/lib/deal-desk/dcHandoff';
+import { trackRecordLine } from '@/lib/deal-desk/approvalAccuracy';
+import type { LenderTrackRecord } from '@/lib/deal-desk/types';
 import type { DealStage, DealSummary } from '@/lib/deal-desk/types';
 
 const DC_TONE: Record<string, string> = {
@@ -57,6 +59,24 @@ export function SourceBadge({ source, compact }: { source?: string | null; compa
       {!compact && map.label}
     </span>
   );
+}
+
+/** Queue badge while the FM still owes a DealersCloud result. */
+export function NeedsDcResultBadge({ pending }: { pending?: boolean | null }) {
+  if (pending !== true) return null;
+  return (
+    <span className="inline-flex items-center rounded-full bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-orange-800 dark:text-orange-200">
+      Needs DC result
+    </span>
+  );
+}
+
+/** Ranked-lender line. Hidden when the row has no track record (flag off). */
+export function TrackRecordNote({ record }: { record?: LenderTrackRecord | null }) {
+  const line = trackRecordLine(record);
+  if (!line) return null;
+  const thin = line === 'Not enough history yet';
+  return <p className={cn('mt-1 text-[11px]', thin ? 'text-muted-foreground' : 'text-foreground/80')}>{line}</p>;
 }
 
 /** Shown when a credit application already arrived with the deal. */

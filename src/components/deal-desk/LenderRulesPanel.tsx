@@ -7,6 +7,7 @@
  * shows a plain message instead of breaking the page.
  */
 import * as React from 'react';
+import Link from 'next/link';
 import { Check, ChevronDown, History, Plus, ShieldCheck, X } from 'lucide-react';
 import { Button, Card, CardHeader, Field, Input, Modal, Pill, Select, Skeleton, Textarea } from './ui';
 import { dealDeskApi } from '@/lib/deal-desk/api';
@@ -23,6 +24,8 @@ import {
   historyEntries,
   lenderRuleErrorMessage,
   proposalBody,
+  reviewDealHref,
+  ruleNeedsReview,
   ruleSummary,
   ruleVerification,
   rulesFromPayload,
@@ -49,7 +52,7 @@ const STATUS_LABEL: Record<string, string> = {
   rejected: 'Rejected',
 };
 
-type Filter = 'all' | 'active' | 'proposed' | 'expired' | 'rejected';
+type Filter = 'all' | 'active' | 'proposed' | 'expired' | 'rejected' | 'needs_review';
 type ReasonKind = 'reject' | 'expire';
 
 export function LenderRulesPanel({
@@ -86,10 +89,10 @@ export function LenderRulesPanel({
   actorRef.current = actor;
   settingsRef.current = settings;
 
-  const load = React.useCallback(() => {
+  const load = React.useCallback((opts?: { needsReview?: boolean }) => {
     setError(null);
     return dealDeskApi
-      .listLenderRules()
+      .listLenderRules(opts?.needsReview ? { needsReview: true } : undefined)
       .then((res) => {
         payloadRef.current = res;
         setRules(rulesFromPayload(res));
@@ -158,6 +161,21 @@ export function LenderRulesPanel({
     }
   };
 
+  const markReviewed = async (rule: LenderRule) => {
+    if (!rule.id) return;
+    setBusyId(rule.id);
+    try {
+      await dealDeskApi.clearLenderRuleReview(rule.id);
+      toast({ title: 'Marked reviewed', tone: 'success' }, 2500);
+      await load(filter === 'needs_review' ? { needsReview: true } : undefined);
+    } catch (e) {
+      const status = e instanceof DealDeskError ? e.status : undefined;
+      toast({ title: 'Couldn’t clear the review', body: lenderRuleErrorMessage(status, e instanceof Error ? e.message : ''), tone: 'error' });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const act = async (rule: LenderRule, kind: 'approve' | 'verify' | 'reject' | 'expire' | 'withdraw', note?: string) => {
     if (!rule.id) return;
     setBusyId(rule.id);
@@ -171,7 +189,7 @@ export function LenderRulesPanel({
       toast({ title, tone: 'success' }, 2500);
       setReasonFor(null);
       setReason('');
-      await load();
+      await load(filter === 'needs_review' ? { needsReview: true } : undefined);
     } catch (e) {
       const status = e instanceof DealDeskError ? e.status : undefined;
       if (status === 403 && (kind === 'approve' || kind === 'verify' || kind === 'reject' || kind === 'expire')) setApprover(false);
@@ -199,7 +217,7 @@ export function LenderRulesPanel({
       });
   };
 
-  const filtered = (rules || []).filter((rule) => filter === 'all' || rule.status === filter);
+  const filtered = (rules || []).filter((rule) => (filter === 'needs_review' ? ruleNeedsReview(rule) : filter === 'all' || rule.status === filter));
   const groups = groupRulesByLender(filtered);
 
   return (
@@ -219,14 +237,18 @@ export function LenderRulesPanel({
           A finance manager proposes a rule, with where it came from. An approver makes it active. The Deal Builder only uses an active rule.
         </p>
         <div className="mt-3 flex flex-wrap gap-1.5">
-          {(['all', 'active', 'proposed', 'expired', 'rejected'] as const).map((key) => (
+          {(['all', 'active', 'proposed', 'expired', 'rejected', 'needs_review'] as const).map((key) => (
             <button
               key={key}
               type="button"
-              onClick={() => setFilter(key)}
-              className={cn('rounded-full border px-2.5 py-1 text-xs font-medium capitalize', filter === key ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:text-foreground')}
+              onClick={() => {
+                setFilter(key);
+                if (key === 'needs_review') load({ needsReview: true });
+                else if (filter === 'needs_review') load();
+              }}
+              className={cn('rounded-full border px-2.5 py-1 text-xs font-medium', filter === key ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:text-foreground')}
             >
-              {key === 'all' ? 'All' : STATUS_LABEL[key]}
+              {key === 'all' ? 'All' : key === 'needs_review' ? 'Needs review' : STATUS_LABEL[key]}
             </button>
           ))}
         </div>
@@ -239,7 +261,7 @@ export function LenderRulesPanel({
       ) : error && !rules.length ? (
         <p className="px-5 py-8 text-center text-sm text-muted-foreground">{error}</p>
       ) : !groups.length ? (
-        <p className="px-5 py-8 text-center text-sm text-muted-foreground">{filter === 'all' ? 'No lender rules yet. Propose one when a program has a limit the rate sheet doesn’t show.' : 'No rules in this status.'}</p>
+        <p className="px-5 py-8 text-center text-sm text-muted-foreground">{filter === 'needs_review' ? 'No rules need review.' : filter === 'all' ? 'No lender rules yet. Propose one when a program has a limit the rate sheet doesn’t show.' : 'No rules in this status.'}</p>
       ) : (
         <div className="divide-y divide-border/60">
           {groups.map((group) => (
@@ -258,10 +280,22 @@ export function LenderRulesPanel({
                         {rule.version != null && <span className="text-[11px] text-muted-foreground">v{rule.version}</span>}
                         {verified && <span className="text-[11px] text-muted-foreground">{verified.label}</span>}
                         {verified?.stale && <Pill className="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200">Stale</Pill>}
+                        {ruleNeedsReview(rule) && <Pill className="border-orange-500/40 bg-orange-500/10 text-orange-800 dark:text-orange-200">Needs review</Pill>}
                       </div>
                       {summary && <p className="mt-1 text-xs text-muted-foreground">{summary}</p>}
+                      {ruleNeedsReview(rule) && (rule.reviewReason || reviewDealHref(rule)) && (
+                        <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">
+                          {rule.reviewReason}
+                          {reviewDealHref(rule) && (
+                            <Link href={reviewDealHref(rule) || '#'} className="ml-1 font-medium underline">Open deal</Link>
+                          )}
+                        </p>
+                      )}
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         <Button size="sm" variant="ghost" icon={<History className="size-3.5" />} onClick={() => openHistory(rule)}>History</Button>
+                        {ruleNeedsReview(rule) && rule.id && (
+                          <Button size="sm" variant="outline" loading={busyId === rule.id} onClick={() => markReviewed(rule)}>Mark reviewed</Button>
+                        )}
                         {propose && status === 'active' && <Button size="sm" variant="outline" onClick={() => openChange(rule)}>Propose a change</Button>}
                         {propose && status === 'proposed' && (mine || approver === true || roles?.isAdmin) && (
                           <Button size="sm" variant="outline" onClick={() => openChange(rule)}>Edit proposal</Button>

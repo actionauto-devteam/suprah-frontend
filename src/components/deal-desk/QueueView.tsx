@@ -16,7 +16,8 @@ import {
   ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2, Trash2, ClipboardList,
 } from 'lucide-react';
 import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui';
-import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing, DcStatusChip } from './parts';
+import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing, DcStatusChip, NeedsDcResultBadge } from './parts';
+import { AccuracyWeekLink } from './AccuracyView';
 import { DupStockBadge } from './DuplicateStockWarning';
 import { AutoAdvanceChip } from './AutoAdvance';
 import { InsightsView } from './InsightsView';
@@ -25,6 +26,7 @@ import { queueTradeLabel, readFeatures } from '@/lib/deal-desk/trades';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { OPEN_STAGES, STAGE_META, duration, money, cn, slaState } from '@/lib/deal-desk/format';
 import { isDcEntryRequested } from '@/lib/deal-desk/dcHandoff';
+import { isOutcomePending } from '@/lib/deal-desk/approvalAccuracy';
 import type { DealScope, DealSummary, DealStage } from '@/lib/deal-desk/types';
 
 type View = 'board' | 'list';
@@ -47,6 +49,7 @@ export function QueueView() {
   const [source, setSource] = React.useState('');
   const [stock, setStock] = React.useState('');
   const [dcRequested, setDcRequested] = React.useState(false);
+  const [needsDcResult, setNeedsDcResult] = React.useState(false);
   // "All members" or one teammate — everyone can look at anyone's deals
   const [member, setMemberState] = React.useState(params.get('member') || '');
   const [people, setPeople] = React.useState<{ id: string; name: string }[]>([]);
@@ -94,7 +97,8 @@ export function QueueView() {
 
   const { deals, total, loading, error, reload, flash, boot } = useDeals({ scope, q, source, stock, member });
   const dcRequestedCount = deals.filter(isDcEntryRequested).length;
-  const shownDeals = dcRequested ? deals.filter(isDcEntryRequested) : deals;
+  const needsDcResultCount = deals.filter(isOutcomePending).length;
+  const shownDeals = deals.filter((deal) => (dcRequested ? isDcEntryRequested(deal) : true) && (needsDcResult ? isOutcomePending(deal) : true));
   const [prefs, updatePrefs] = useBoardPrefs();
   const roles = boot?.roles;
   const sla = boot?.settings.sla;
@@ -187,6 +191,8 @@ export function QueueView() {
           </div>
         </div>
       </header>
+
+      {tab === 'queue' && <AccuracyWeekLink />}
 
       {tab === 'insights' ? (
         <div className="mt-5">
@@ -299,6 +305,19 @@ export function QueueView() {
                 >
                   DC entry requested{dcRequestedCount > 0 ? ` · ${dcRequestedCount}` : ''}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setNeedsDcResult((on) => !on)}
+                  aria-pressed={needsDcResult}
+                  className={cn(
+                    'h-9 shrink-0 rounded-xl px-3 text-xs font-semibold transition',
+                    needsDcResult
+                      ? 'bg-orange-500/15 text-orange-800 ring-2 ring-orange-500/30 dark:text-orange-200'
+                      : 'border border-black/[0.07] bg-background/50 text-muted-foreground hover:text-foreground dark:border-white/[0.08]',
+                  )}
+                >
+                  Needs DC result{needsDcResultCount > 0 ? ` · ${needsDcResultCount}` : ''}
+                </button>
                 <CustomizeMenu prefs={prefs} update={updatePrefs} />
                 <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-black/[0.07] bg-background/40 p-0.5 dark:border-white/[0.08]">
                   {([
@@ -340,11 +359,11 @@ export function QueueView() {
               <div className={glass}>
                 <EmptyState
                   icon={<Inbox className="size-5" />}
-                  title={dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
-                  body={dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
+                  title={needsDcResult ? 'No deals need a DealersCloud result' : dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
+                  body={needsDcResult ? 'This filter only lists deals the desk has predicted and the FM has not recorded yet.' : dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
                   action={
-                    dcRequested ? (
-                      <Button variant="outline" onClick={() => setDcRequested(false)}>Show all in this tab</Button>
+                    needsDcResult || dcRequested ? (
+                      <Button variant="outline" onClick={() => { setNeedsDcResult(false); setDcRequested(false); }}>Show all in this tab</Button>
                     ) : (
                       <Link href="/crm/deal-desk/new">
                         <Button icon={<Plus className="size-4" />}>New deal</Button>
@@ -1077,6 +1096,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               <CreditAppReceivedBadge deal={deal} />
               <DupStockBadge show={deal.hasDuplicateStock} />
               <DcStatusChip status={deal.dcHandoff?.status} />
+              <NeedsDcResultBadge pending={deal.outcomePending} />
               {deal.stockNumber && <span className="rounded bg-foreground/[0.06] px-1 font-mono text-[10px] text-muted-foreground">{deal.stockNumber}</span>}
               {deal.purchaseType === 'cash' && <span className="rounded bg-sky-500/15 px-1.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">CASH</span>}
               {purchaseContract && deal.purchaseType === 'purchase_contract' && <span className="rounded bg-violet-500/15 px-1.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">CONTRACT</span>}
@@ -1216,6 +1236,7 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
             <CreditAppReceivedBadge deal={d} />
             <DupStockBadge show={d.hasDuplicateStock} />
             <DcStatusChip status={d.dcHandoff?.status} />
+            <NeedsDcResultBadge pending={d.outcomePending} />
             <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">Dead</span>
             <span className="text-[11px] text-muted-foreground">was {STAGE_META[d.stage]?.label || d.stage}</span>
           </div>
@@ -1294,6 +1315,7 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
           <CreditAppReceivedBadge deal={d} />
           <DupStockBadge show={d.hasDuplicateStock} />
           <DcStatusChip status={d.dcHandoff?.status} />
+          <NeedsDcResultBadge pending={d.outcomePending} />
         </div>
       </td>
       <td className="max-w-[18rem] px-3 py-3">
