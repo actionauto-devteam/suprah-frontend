@@ -40,6 +40,10 @@ import { MessageSearchModal } from './MessageSearchModal';
 import { mergeMessages } from './messages/message-state';
 import { toast } from 'sonner';
 import type { AxiosRequestConfig } from 'axios';
+import { GrokChannelBadge } from '@/components/supraspace/GrokChannelBadge';
+import { BotAuthorTag } from '@/components/supraspace/BotAuthorTag';
+import { GrokChannelControl } from '@/components/supraspace/GrokChannelControl';
+import { grokReadOnlyNotice, grokToggleErrorMessage, isBotMessageAuthor, isGrokEnabled, shouldShowGrokToggle } from '@/lib/supraspace-grok';
 
 type RequestConfigWithSkipRefresh = AxiosRequestConfig & { _skipAuthRefresh?: boolean };
 
@@ -4307,6 +4311,7 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
 
   // Chat settings dropdown
   const [chatSettingsOpen, setChatSettingsOpen] = React.useState(false);
+  const [grokBusy, setGrokBusy] = React.useState(false);
   const [muteMenuOpen, setMuteMenuOpen] = React.useState(false);
   const settingsRef = React.useRef<HTMLDivElement>(null);
 
@@ -5874,7 +5879,7 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
     const freshName: Record<string, string | undefined> = {};
     messages.forEach(m => {
       if (m.sender?._id && !freshAvatar[m.sender._id]) {
-        freshAvatar[m.sender._id] = m.sender.avatar;
+        freshAvatar[m.sender._id] = m.sender.avatar || undefined;
         freshName[m.sender._id] = m.sender.fullName;
       }
     });
@@ -7041,6 +7046,25 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
     }
   };
 
+  const setChannelGrok = React.useCallback(async (enabled: boolean) => {
+    if (!crmToken || grokBusy || conv.canToggleGrok !== true) return;
+    const previous = conv.grokEnabled;
+    setGrokBusy(true);
+    patchConversation({ _id: conv._id, grokEnabled: enabled });
+    try {
+      await apiClient.patch(
+        `/api/supraspace/conversations/${conv._id}/grok`,
+        { enabled },
+        { headers: { Authorization: `Bearer ${crmToken}` }, _skipAuthRefresh: true } as RequestConfigWithSkipRefresh,
+      );
+    } catch (error) {
+      patchConversation({ _id: conv._id, grokEnabled: previous });
+      toast.error(grokToggleErrorMessage(error));
+    } finally {
+      setGrokBusy(false);
+    }
+  }, [conv._id, conv.canToggleGrok, conv.grokEnabled, crmToken, grokBusy, patchConversation]);
+
   const setMutePref = React.useCallback(async (muted: boolean, muteUntil: string | null) => {
     if (!crmToken) return;
     const prev = notificationPref;
@@ -7101,6 +7125,7 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
               <AvatarFallback className="text-[10px] font-semibold text-white" style={{ background: accentColor }}>{initials(displayName)}</AvatarFallback>
             </Avatar>
             <span className="text-[14px] font-semibold text-foreground truncate min-w-0">{displayName}</span>
+            {isGrokEnabled(conv) && <GrokChannelBadge />}
             <ChevronDown
               className="h-3.5 w-3.5 shrink-0 transition-transform text-muted-foreground"
               style={{ transform: chatSettingsOpen ? 'rotate(180deg)' : 'rotate(0deg)' }}
@@ -7259,8 +7284,9 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
                         style={{ alignItems: isOwn ? 'flex-end' : 'flex-start' }}
                       >
                         {showName && !isOwn && !operationalKind && (
-                          <span className="px-1 mb-0.5 text-[12px] font-semibold" style={{ color: senderColor }}>
-                            {senderDisplayName}
+                          <span className="px-1 mb-0.5 flex items-center gap-1 text-[12px] font-semibold" style={{ color: senderColor }}>
+                            <span>{senderDisplayName}</span>
+                            {isBotMessageAuthor(msg.sender) && <BotAuthorTag />}
                           </span>
                         )}
                         {/* Bubble */}
@@ -9046,6 +9072,17 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
                   <Palette className={ic} style={{ color: 'var(--muted-foreground)' }} />
                   {label('Channel settings')}
                 </button>}
+
+                {(shouldShowGrokToggle(conv) || grokReadOnlyNotice(conv)) && (
+                  <div className="px-4 py-2">
+                    <GrokChannelControl
+                      grokEnabled={conv.grokEnabled}
+                      canToggleGrok={conv.canToggleGrok}
+                      disabled={grokBusy}
+                      onToggle={(enabled) => { void setChannelGrok(enabled); }}
+                    />
+                  </div>
+                )}
 
                 {sep}
 

@@ -13,6 +13,7 @@ import { resolveImageUrl } from '@/lib/utils';
 import { stripSupraSpaceFormattingForPreview } from '@/lib/supra-space-message-formatting';
 import { createNotificationAvatarFallback, playMessageSound, requestNotifPermission, showNotificationViaSW, unlockAudio } from '@/lib/notification-sound';
 import { DEFAULT_SUPRASPACE_MESSAGE_TEXT_SIZE, isSupraSpaceMessageTextSize, type SupraSpaceMessageTextSize } from '@/lib/supraspace-message-text-size';
+import { mergeConversationUpdate } from '@/lib/supraspace-grok';
 
 // ─── Minimal types (full types live in useSupraSpaceSocket.ts) ─────────────────
 
@@ -28,7 +29,7 @@ export interface SSMember {
 export interface SSLastMessage {
   _id: string;
   conversationId: string;
-  sender: { _id: string; fullName: string; username: string; avatar?: string };
+  sender: { _id: string; fullName: string; username: string; avatar?: string | null; isBot?: boolean };
   content: string;
   type: string;
   readBy: string[];
@@ -71,6 +72,8 @@ export interface SSConv {
   viewerQuickReactions?: string[];
   createdBy: string;
   spaceId?: string | null;
+  grokEnabled?: boolean;
+  canToggleGrok?: boolean;
 }
 
 export interface SSSpace {
@@ -703,9 +706,7 @@ export function SupraSpaceMessengerProvider({ children }: { children: React.Reac
 
     listen('conversation:updated', (update: Partial<SSConv> & { _id: string }) => {
       markConversationActivity(update._id);
-      setConversations(prev => sortByLastMessage(prev.map(conv =>
-        conv._id === update._id ? { ...conv, ...update } : conv
-      ), crmUserId));
+      setConversations(prev => sortByLastMessage(mergeConversationUpdate(prev, update), crmUserId));
     });
 
     listen('conversation:deleted', ({ conversationId }: { conversationId: string }) => {
