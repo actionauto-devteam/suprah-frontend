@@ -17,6 +17,7 @@ import {
 import { dealFormDraft } from '@/lib/deal-desk/formDraft';
 import { Button, Card, Input, Select, Checkbox, Switch, PageHeader, Kicker, Skeleton, ErrorBanner, Textarea, YesNo, Chips } from './ui';
 import { DocumentsPanel } from './DocumentsPanel';
+import { DuplicateStockWarning, useDuplicateStockCheck } from './DuplicateStockWarning';
 import { MissingChecklist } from './parts';
 import { dealDeskApi, type DealPayload } from '@/lib/deal-desk/api';
 import { useBootstrap, toast } from '@/lib/deal-desk/hooks';
@@ -440,6 +441,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
       : null;
   const { quote, loading: quoting } = useQuote(quoteInput && quoteInput.score ? quoteInput : null);
   const guide = useRateGuide(step === 2 && f?.fourSquare.purchaseType !== 'cash' && !contractModeLive);
+  const stockDup = useDuplicateStockCheck(form?.vehicle.stockNumber ?? '', deal?.id || dealId, deal?.vehicle.stockNumber, deal?.duplicateStock);
 
   if (loadError) return <div className="mx-auto max-w-3xl p-6"><ErrorBanner message={loadError} /></div>;
   if (!form || !base) return <div className="mx-auto max-w-5xl space-y-4 p-6"><Skeleton className="h-16" /><Skeleton className="h-96" /></div>;
@@ -610,6 +612,9 @@ export function DealForm({ dealId }: { dealId?: string }) {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <Card className="overflow-hidden">
           <div className="space-y-6 p-4 sm:p-6">
+            {step !== 1 && (
+              <DuplicateStockWarning stockNumber={stockDup.stockNumber} hits={stockDup.hits} enabled={stockDup.enabled} excludeDealId={deal?.id || dealId} />
+            )}
             {restored && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm" role="status">
                 <span className="inline-flex items-center gap-1.5 font-medium text-primary">
@@ -686,7 +691,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                       <Chips value={form.vehicle.condition as 'used'} onChange={(v) => set('vehicle', 'condition', v)} options={[{ value: 'used', label: 'Used' }, { value: 'cpo', label: 'CPO' }, { value: 'new', label: 'New' }]} />
                     </G>
                     <L label="VIN" hint="Optional" className="sm:col-span-3"><Input value={form.vehicle.vin} onChange={(e) => set('vehicle', 'vin', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 17))} className="font-mono tracking-wider" /></L>
-                    <L label="Stock #" hint="Optional" className="sm:col-span-1"><Input value={form.vehicle.stockNumber} onChange={(e) => set('vehicle', 'stockNumber', e.target.value)} /></L>
+                    <L label="Stock #" hint="Optional" className="sm:col-span-1"><Input value={form.vehicle.stockNumber} onChange={(e) => set('vehicle', 'stockNumber', e.target.value)} onBlur={stockDup.onBlur} /></L>
                     <L label="VTR #" className="sm:col-span-2"><Input value={form.vehicle.vtrNumber} onChange={(e) => set('vehicle', 'vtrNumber', e.target.value)} /></L>
                     <L label="Listed price" className="sm:col-span-2"><Input prefix="$" inputMode="decimal" value={form.vehicle.price} onChange={(e) => set('vehicle', 'price', e.target.value)} /></L>
                     <L label="Book value" hint="Lenders use this for LTV" className="sm:col-span-2"><Input prefix="$" inputMode="decimal" value={form.vehicle.bookValue} onChange={(e) => set('vehicle', 'bookValue', e.target.value)} /></L>
@@ -697,6 +702,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                       </Select>
                     </L>
                   </div>
+                  <DuplicateStockWarning className="mt-3" stockNumber={stockDup.stockNumber} hits={stockDup.hits} enabled={stockDup.enabled} excludeDealId={deal?.id || dealId} />
                 </Group>
 
                 {multiTrade ? (

@@ -40,6 +40,22 @@ export interface PersonRef {
   name: string;
 }
 
+/** Another open deal already using this stock number. */
+export interface DuplicateStockDeal {
+  dealId: string;
+  dealNumber: number;
+  customerName?: string | null;
+  salespersonName?: string | null;
+  stage?: string | null;
+}
+
+/** GET /deals/stock-check. `enabled: false` means the desk should stay quiet. */
+export interface StockCheckResult {
+  enabled?: boolean;
+  stockNumber?: string;
+  duplicateStock?: DuplicateStockDeal[];
+}
+
 export interface DealSummary {
   id: string;
   dealNumber: number;
@@ -53,6 +69,13 @@ export interface DealSummary {
   customerName: string;
   vehicleLabel: string;
   stockNumber?: string | null;
+  /**
+   * Queue summaries and `deal:upsert` set this when the stock number is
+   * already on another deal. Absent on older payloads — no badge then.
+   */
+  hasDuplicateStock?: boolean;
+  /** Deal detail (and create / submit / start) include the other deals. Updates include it only when the stock number changed. */
+  duplicateStock?: DuplicateStockDeal[];
   purchaseType?: 'cash' | 'finance' | 'purchase_contract';
   outOfState?: boolean;
   createdBy?: PersonRef | null;

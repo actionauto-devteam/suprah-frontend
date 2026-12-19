@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui';
 import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing } from './parts';
+import { DupStockBadge } from './DuplicateStockWarning';
 import { InsightsView } from './InsightsView';
 import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap, useBootstrap } from '@/lib/deal-desk/hooks';
 import { queueTradeLabel, readFeatures } from '@/lib/deal-desk/trades';
@@ -1047,6 +1048,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
               <SourceBadge source={deal.source} compact />
               <CreditAppReceivedBadge deal={deal} />
+              <DupStockBadge show={deal.hasDuplicateStock} />
               {deal.stockNumber && <span className="rounded bg-foreground/[0.06] px-1 font-mono text-[10px] text-muted-foreground">{deal.stockNumber}</span>}
               {deal.purchaseType === 'cash' && <span className="rounded bg-sky-500/15 px-1.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">CASH</span>}
               {purchaseContract && deal.purchaseType === 'purchase_contract' && <span className="rounded bg-violet-500/15 px-1.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">CONTRACT</span>}
@@ -1183,6 +1185,7 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
             <span className="font-mono text-xs text-muted-foreground">#{d.dealNumber}</span>
             <SourceBadge source={d.source} compact />
             <CreditAppReceivedBadge deal={d} />
+            <DupStockBadge show={d.hasDuplicateStock} />
             <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">Dead</span>
             <span className="text-[11px] text-muted-foreground">was {STAGE_META[d.stage]?.label || d.stage}</span>
           </div>
@@ -1259,6 +1262,7 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
         <div className="mt-1 flex flex-wrap items-center gap-1">
           <SourceBadge source={d.source} />
           <CreditAppReceivedBadge deal={d} />
+          <DupStockBadge show={d.hasDuplicateStock} />
         </div>
       </td>
       <td className="max-w-[18rem] px-3 py-3">

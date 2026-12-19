@@ -4,6 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { Globe, MessageSquareText, LayoutGrid, ClipboardList, Timer, AlertTriangle, ShieldAlert, FileText, RotateCw, Flame } from 'lucide-react';
 import { Pill, Avatar } from './ui';
+import { DupStockBadge } from './DuplicateStockWarning';
 import { useNow } from '@/lib/deal-desk/hooks';
 import { STAGE_META, SLA_TONE, slaState, clock, money, cn } from '@/lib/deal-desk/format';
 import { creditAppReceivedVisible, missingDealItems, type DealGapInput, type GapItem } from '@/lib/deal-desk/missing';
@@ -223,6 +224,7 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
             <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
             <SourceBadge source={deal.source} compact />
             <CreditAppReceivedBadge deal={deal} />
+            <DupStockBadge show={deal.hasDuplicateStock} />
             {deal.escalated && <ShieldAlert className="size-3.5 text-rose-500" aria-label="Escalated" />}
           </div>
           <div className="mt-0.5 truncate text-sm font-semibold group-hover:text-primary">{deal.customerName}</div>
