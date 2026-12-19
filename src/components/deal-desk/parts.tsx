@@ -71,6 +71,16 @@ export function NeedsDcResultBadge({ pending }: { pending?: boolean | null }) {
   );
 }
 
+/** Amber chip on a past-pickup deal that no person has claimed. */
+export function UnclaimedBadge({ show, className }: { show?: boolean | null; className?: string }) {
+  if (show !== true) return null;
+  return (
+    <span className={cn('rounded bg-amber-500/15 px-1.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200', className)} title="Unclaimed — no desk owner or Finance Manager">
+      Unclaimed
+    </span>
+  );
+}
+
 /** Ranked-lender line. Hidden when the row has no track record (flag off). */
 export function TrackRecordNote({ record }: { record?: LenderTrackRecord | null }) {
   const line = trackRecordLine(record);
