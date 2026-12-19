@@ -21,6 +21,8 @@ import { MissingChecklist } from './parts';
 import { dealDeskApi, type DealPayload } from '@/lib/deal-desk/api';
 import { useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { estimate, money, toNum, cn } from '@/lib/deal-desk/format';
+import { doesntQualifyList, eligibilityWrite, lenderReasonLine } from '@/lib/deal-desk/lenderRules';
+import { LenderEligibilityBlock } from './LenderEligibility';
 import {
   MAX_TRADES, draftsFromDeal, emptyTrade, readFeatures, tradeCredit, tradeTotals, withDeskFeatures,
   type DeskFeatures, type TradeDraft,
@@ -43,12 +45,12 @@ type FormState = {
   trades: TradeDraft[];
   fourSquare: {
     salePrice: string; docFee: string; otherFees: string; taxRate: string; downPayment: string; backendProducts: string; desiredPayment: string; desiredTerm: string;
-    purchaseType: string; downPaymentWhen: string; downPaymentMethod: string; priceComments: string; firstTimeBuyer?: boolean;
+    purchaseType: string; downPaymentWhen: string; downPaymentMethod: string; priceComments: string; firstTimeBuyer?: boolean; isIndirect?: boolean; signingInPerson?: boolean;
     /** Purchase contract only. Left off the payload unless that flag is on. */
     rate: string; term: string; monthlyPayment: string;
     preApproval: { has?: boolean; where: string; amount: string; rate: string; term: string; ltv: string };
   };
-  creditApp: { employer: string; jobTitle: string; employmentMonths: string; grossMonthlyIncome: string; otherMonthlyIncome: string; housingStatus: string; housingPayment: string; residenceMonths: string; monthlyDebt: string; creditScore: string; creditScoreSource: string; ssn: string; consentGranted: boolean };
+  creditApp: { employer: string; jobTitle: string; employmentMonths: string; grossMonthlyIncome: string; otherMonthlyIncome: string; housingStatus: string; housingPayment: string; residenceMonths: string; monthlyDebt: string; creditScore: string; creditScoreSource: string; ssn: string; consentGranted: boolean; creditHistoryMonths: string; creditUnionMember?: boolean };
 };
 type Section = keyof FormState;
 
@@ -97,7 +99,9 @@ function fromDeal(d?: DealDetail | null, defaults?: { taxRate?: number; docFee?:
       salePrice: s(fs.salePrice), docFee: s(fs.docFee ?? defaults?.docFee), otherFees: s(fs.otherFees), taxRate: s(fs.taxRate ?? defaults?.taxRate),
       downPayment: s(fs.downPayment), backendProducts: s(fs.backendProducts), desiredPayment: s(fs.desiredPayment), desiredTerm: s(fs.desiredTerm || 72),
       purchaseType: s(fs.purchaseType || 'finance'), downPaymentWhen: s(fs.downPaymentWhen), downPaymentMethod: s(fs.downPaymentMethod), priceComments: s(fs.priceComments),
-      firstTimeBuyer: fs.firstTimeBuyer,
+      firstTimeBuyer: fs.isFirstTimeBuyer ?? fs.firstTimeBuyer ?? d?.creditApp?.isFirstTimeBuyer,
+      isIndirect: fs.isIndirect === true ? true : fs.isIndirect === false ? false : undefined,
+      signingInPerson: fs.signingInPerson === true ? true : fs.signingInPerson === false ? false : undefined,
       rate: s(fs.rate), term: s(fs.term), monthlyPayment: s(fs.monthlyPayment),
       preApproval: { has: pa.has, where: s(pa.where), amount: s(pa.amount), rate: s(pa.rate), term: s(pa.term), ltv: s(pa.ltv) },
     },
@@ -106,6 +110,8 @@ function fromDeal(d?: DealDetail | null, defaults?: { taxRate?: number; docFee?:
       grossMonthlyIncome: s(d?.creditApp.grossMonthlyIncome), otherMonthlyIncome: s(d?.creditApp.otherMonthlyIncome),
       housingStatus: s(d?.creditApp.housingStatus || 'rent'), housingPayment: s(d?.creditApp.housingPayment), residenceMonths: s(d?.creditApp.residenceMonths),
       monthlyDebt: s(d?.creditApp.monthlyDebt), creditScore: s(d?.creditApp.creditScore), creditScoreSource: s(d?.creditApp.creditScoreSource || 'self_reported'),
+      creditHistoryMonths: s(d?.creditApp?.creditHistoryMonths),
+      creditUnionMember: d?.creditApp?.creditUnionMember === true ? true : d?.creditApp?.creditUnionMember === false ? false : undefined,
       ssn: '', consentGranted: !!d?.creditApp.consent?.granted,
     },
   };
@@ -117,6 +123,13 @@ function toPayload(f: FormState, original: DealDetail | null | undefined, featur
   const { street, city, state, zip, ...cust } = f.customer;
   const { street: cs, city: cc, state: cst, zip: cz, ...co } = f.coBuyer;
   const { rate, term, monthlyPayment, ...square } = f.fourSquare;
+  const eligibility = eligibilityWrite({
+    firstTimeBuyer: f.fourSquare.firstTimeBuyer,
+    isIndirect: f.fourSquare.isIndirect,
+    signingInPerson: f.fourSquare.signingInPerson,
+    creditHistoryMonths: f.creditApp.creditHistoryMonths,
+    creditUnionMember: f.creditApp.creditUnionMember,
+  });
   return withDeskFeatures({
     worksheet: f.worksheet,
     customer: { ...cust, dob: cust.dob || undefined, leadId: cust.leadId || undefined, address: { street, city, state, zip } },
@@ -125,12 +138,14 @@ function toPayload(f: FormState, original: DealDetail | null | undefined, featur
     tradeIn: f.tradeIn,
     fourSquare: {
       ...square,
+      ...eligibility.fourSquare,
       purchaseType: f.fourSquare.purchaseType || undefined,
       downPaymentMethod: f.fourSquare.downPaymentMethod || undefined,
       preApproval: f.fourSquare.preApproval,
     },
     creditApp: {
       ...f.creditApp,
+      ...eligibility.creditApp,
       ssn: f.creditApp.ssn || undefined,
       consentGranted: f.creditApp.consentGranted === !!original?.creditApp.consent?.granted ? undefined : f.creditApp.consentGranted,
       creditScoreSource: f.creditApp.creditScore ? f.creditApp.creditScoreSource : undefined,
@@ -175,7 +190,7 @@ function submitRequirements(f: FormState, salespersonName?: string | null) {
 
 /* ───────────────────────── live lender quote ───────────────────────── */
 
-function useQuote(input: Record<string, number | string | undefined> | null) {
+function useQuote(input: Record<string, number | string | boolean | undefined> | null) {
   const [quote, setQuote] = React.useState<QuoteResult | null>(null);
   const [loading, setLoading] = React.useState(false);
   const key = input ? JSON.stringify(input) : '';
@@ -256,8 +271,8 @@ export function DealForm({ dealId }: { dealId?: string }) {
             ...base,
             ...draftForm,
             trades: Array.isArray(draftForm.trades) ? draftForm.trades : draftForm.tradeIn?.present ? draftsFromDeal({ tradeIn: draftForm.tradeIn }) : base.trades,
-            fourSquare: { ...base.fourSquare, ...draftForm.fourSquare },
-            creditApp: { ...draftForm.creditApp, ssn: base.creditApp.ssn },
+            fourSquare: { ...base.fourSquare, ...draftForm.fourSquare, preApproval: { ...base.fourSquare.preApproval, ...(draftForm.fourSquare?.preApproval || {}) } },
+            creditApp: { ...base.creditApp, ...draftForm.creditApp, ssn: base.creditApp.ssn },
           });
           setStep(d.step || 0);
           dirty.current = true;
@@ -282,7 +297,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
     draftReady.current = true;
     const d = fromLead ? null : dealFormDraft.load<FormState>(null);
     if (d) {
-      setForm(d.form);
+      setForm(mergeForm(fromDeal(null), d.form));
       // a deal that was never saved can only be on the first step
       setStep(0);
       dirty.current = true;
@@ -436,6 +451,15 @@ export function DealForm({ dealId }: { dealId?: string }) {
           income: income || undefined,
           monthlyDebt: toNum(f.creditApp.monthlyDebt),
           housingPayment: toNum(f.creditApp.housingPayment),
+          ...(f.fourSquare.firstTimeBuyer === true || f.fourSquare.firstTimeBuyer === false ? { isFirstTimeBuyer: f.fourSquare.firstTimeBuyer } : {}),
+          ...(f.fourSquare.isIndirect === true || f.fourSquare.isIndirect === false ? { isIndirect: f.fourSquare.isIndirect } : {}),
+          ...(f.fourSquare.signingInPerson === true || f.fourSquare.signingInPerson === false ? { signingInPerson: f.fourSquare.signingInPerson } : {}),
+          ...(f.customer.state ? { state: f.customer.state } : {}),
+          ...(f.creditApp.employer ? { employer: f.creditApp.employer } : {}),
+          ...(toNum(f.creditApp.employmentMonths) != null ? { employmentMonths: toNum(f.creditApp.employmentMonths) } : {}),
+          ...(toNum(f.creditApp.residenceMonths) != null ? { residenceMonths: toNum(f.creditApp.residenceMonths) } : {}),
+          ...(toNum(f.creditApp.creditHistoryMonths) != null ? { creditHistoryMonths: toNum(f.creditApp.creditHistoryMonths) } : {}),
+          ...(f.creditApp.creditUnionMember === true || f.creditApp.creditUnionMember === false ? { creditUnionMember: f.creditApp.creditUnionMember } : {}),
         }
       : null;
   const { quote, loading: quoting } = useQuote(quoteInput && quoteInput.score ? quoteInput : null);
@@ -814,11 +838,17 @@ export function DealForm({ dealId }: { dealId?: string }) {
                       <L label="Sales tax"><Input inputMode="decimal" value={form.fourSquare.taxRate} onChange={(e) => set('fourSquare', 'taxRate', e.target.value)} suffix="%" /></L>
                       <L label="Products" hint="Warranty, GAP"><Input prefix="$" inputMode="decimal" value={form.fourSquare.backendProducts} onChange={(e) => set('fourSquare', 'backendProducts', e.target.value)} /></L>
                       <L label="Comments" className="col-span-2"><Textarea rows={2} value={form.fourSquare.priceComments} onChange={(e) => set('fourSquare', 'priceComments', e.target.value)} placeholder="Anything about the price the desk should know" /></L>
-                      <G label="1st time buyer?" className="col-span-2">
+                      <G label="First-time buyer?" className="col-span-2">
                         <div className="flex flex-wrap items-center gap-3">
                           <YesNo value={form.fourSquare.firstTimeBuyer} onChange={(v) => set('fourSquare', 'firstTimeBuyer', v)} />
                           {form.fourSquare.firstTimeBuyer && <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-700 dark:text-amber-300"><Info className="size-3.5" /> Get paystubs</span>}
                         </div>
+                      </G>
+                      <G label="Indirect?" className="col-span-2">
+                        <YesNo value={form.fourSquare.isIndirect} onChange={(v) => set('fourSquare', 'isIndirect', v)} />
+                      </G>
+                      <G label="Signing in person?" className="col-span-2">
+                        <YesNo value={form.fourSquare.signingInPerson} onChange={(v) => set('fourSquare', 'signingInPerson', v)} />
                       </G>
                       <G label="Pre-approval?" className="col-span-2">
                         <YesNo value={form.fourSquare.preApproval.has} onChange={(v) => setPre('has', v)} />
@@ -1013,6 +1043,10 @@ export function DealForm({ dealId }: { dealId?: string }) {
                 {!contractMode && <Group title="Credit" icon={<BadgePercent className="size-4" />}>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <L label="Credit score" hint="Prices every lender instantly"><Input inputMode="numeric" value={form.creditApp.creditScore} onChange={(e) => set('creditApp', 'creditScore', e.target.value.replace(/\D/g, '').slice(0, 3))} /></L>
+                    <L label="Credit history" hint="Months on the credit file"><Input inputMode="numeric" value={form.creditApp.creditHistoryMonths ?? ''} onChange={(e) => set('creditApp', 'creditHistoryMonths', e.target.value.replace(/\D/g, '').slice(0, 4))} suffix="mo" /></L>
+                    <G label="Credit union member?" className="sm:col-span-2">
+                      <YesNo value={form.creditApp.creditUnionMember} onChange={(v) => set('creditApp', 'creditUnionMember', v)} />
+                    </G>
                     <G label="Where it came from">
                       <Chips value={form.creditApp.creditScoreSource as 'bureau'} onChange={(v) => set('creditApp', 'creditScoreSource', v)} options={[{ value: 'self_reported', label: 'Customer said' }, { value: 'bureau', label: 'Bureau pull' }, { value: 'lender', label: 'Lender' }]} />
                     </G>
@@ -1073,6 +1107,9 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     contractMode
                       ? `${form.fourSquare.rate === '' ? 'Rate —' : `${form.fourSquare.rate}%`} · ${form.fourSquare.term || '—'} mo · ${form.fourSquare.monthlyPayment ? `${money(toNum(form.fourSquare.monthlyPayment))}/mo` : 'Payment —'}`
                       : `Wants ${form.fourSquare.desiredPayment ? `${money(toNum(form.fourSquare.desiredPayment))}/mo` : '—'} · ${form.fourSquare.desiredTerm} mo`,
+                    form.fourSquare.firstTimeBuyer === true ? 'First-time buyer' : form.fourSquare.firstTimeBuyer === false ? 'Not a first-time buyer' : '',
+                    form.fourSquare.isIndirect === true ? 'Indirect' : form.fourSquare.isIndirect === false ? 'Direct' : '',
+                    form.fourSquare.signingInPerson === true ? 'Signing in person' : form.fourSquare.signingInPerson === false ? 'Not signing in person' : '',
                     form.worksheet.deliveryToday ? 'Taking delivery today' : '',
                   ]} />}
                   {cash ? (
@@ -1093,6 +1130,8 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   ) : (
                   <Summary title="Credit" onEdit={() => go(3)} lines={[
                     `Income ${money(income)}/mo${form.creditApp.creditScore ? ` · score ${form.creditApp.creditScore}` : ''}`,
+                    form.creditApp.creditHistoryMonths ? `${form.creditApp.creditHistoryMonths} mo credit history` : '',
+                    form.creditApp.creditUnionMember === true ? 'Credit union member' : form.creditApp.creditUnionMember === false ? 'Not a credit union member' : '',
                     form.creditApp.employer,
                     form.creditApp.consentGranted ? 'Credit authorized' : 'Credit NOT authorized',
                   ]} />
@@ -1415,6 +1454,8 @@ function PaymentGuide({ guide, term }: { guide: RateGuide | null; term: number }
 }
 
 function LenderPreview({ quote, loading, hasScore, hasPrice, onAddScore }: { quote: QuoteResult | null; loading: boolean; hasScore: boolean; hasPrice: boolean; onAddScore: () => void }) {
+  const [showBlocked, setShowBlocked] = React.useState(false);
+  const blocked = doesntQualifyList(quote);
   return (
     <Card className="p-4">
       <div className="flex items-center justify-between">
@@ -1442,6 +1483,7 @@ function LenderPreview({ quote, loading, hasScore, hasPrice, onAddScore }: { quo
                 <span className="truncate">{m.tierLabel}{m.estimateOnly ? ' · as low as' : ''}</span>
                 <span className="shrink-0 tabular-nums">{money(m.payment)}/mo · {m.term} mo</span>
               </div>
+              <LenderEligibilityBlock match={m} notesLimit={1} />
             </li>
           ))}
         </ul>
@@ -1451,8 +1493,46 @@ function LenderPreview({ quote, loading, hasScore, hasPrice, onAddScore }: { quo
           {quote?.topReasons?.map((r) => <p key={r}>• {r}</p>)}
         </div>
       )}
+      {blocked.length > 0 && (
+        <div className="mt-3">
+          <button type="button" onClick={() => setShowBlocked((v) => !v)} className="text-xs font-medium text-muted-foreground hover:text-foreground">
+            Doesn’t qualify · {blocked.length}
+          </button>
+          {showBlocked && (
+            <ul className="mt-2 space-y-1.5">
+              {blocked.map((m) => (
+                <li key={m.lenderId || m.name} className="text-xs text-muted-foreground">
+                  <span className="font-medium text-foreground">{m.name}</span>
+                  {' · '}
+                  {lenderReasonLine(m) || (Array.isArray(m.reasons) ? m.reasons.filter(Boolean).join(' · ') : '') || 'Doesn’t meet this lender’s program rules'}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </Card>
   );
+}
+
+function mergeForm(base: FormState, draft?: Partial<FormState> | null): FormState {
+  if (!draft) return base;
+  return {
+    ...base,
+    ...draft,
+    worksheet: { ...base.worksheet, ...(draft.worksheet || {}) },
+    customer: { ...base.customer, ...(draft.customer || {}) },
+    coBuyer: { ...base.coBuyer, ...(draft.coBuyer || {}) },
+    vehicle: { ...base.vehicle, ...(draft.vehicle || {}) },
+    tradeIn: { ...base.tradeIn, ...(draft.tradeIn || {}) },
+    trades: Array.isArray(draft.trades) ? draft.trades : base.trades,
+    fourSquare: {
+      ...base.fourSquare,
+      ...(draft.fourSquare || {}),
+      preApproval: { ...base.fourSquare.preApproval, ...(draft.fourSquare?.preApproval || {}) },
+    },
+    creditApp: { ...base.creditApp, ...(draft.creditApp || {}), ssn: '' },
+  };
 }
 
 function Row({ k, v, strong }: { k: string; v: string; strong?: boolean }) {

@@ -27,6 +27,8 @@ import { useDeal, useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { STEPPER, STAGE_META, money, duration, shortTime, cn } from '@/lib/deal-desk/format';
 import { stageGateFailure } from '@/lib/deal-desk/missing';
+import { doesntQualifyList, eligibilityStatus, lenderReasonLine } from '@/lib/deal-desk/lenderRules';
+import { LenderEligibilityBlock, UnknownChip } from './LenderEligibility';
 import { readFeatures, summaryTradeLines, type TradeLine, type TradeTotals } from '@/lib/deal-desk/trades';
 import type { DealDetail, DealEvent, DealPermissions, DealStage, LenderMatch, Person } from '@/lib/deal-desk/types';
 
@@ -934,6 +936,7 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
   const contractMode = readFeatures(boot).purchaseContract && (deal.fourSquare?.purchaseType || deal.purchaseType) === 'purchase_contract';
   const tradeList = summaryTradeLines(deal);
   const [showFails, setShowFails] = React.useState(false);
+  const [showBlocked, setShowBlocked] = React.useState(false);
   if (!a)
     return (
       <Card className="p-8 text-center">
@@ -943,8 +946,10 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
       </Card>
     );
   const cash = deal.fourSquare?.purchaseType === 'cash';
-  const fits = contractMode ? [] : deal.lenderMatches.filter((m) => m.fit !== 'fail');
-  const fails = deal.lenderMatches.filter((m) => m.fit === 'fail');
+  const matches = Array.isArray(deal.lenderMatches) ? deal.lenderMatches : [];
+  const fits = contractMode ? [] : matches.filter((m) => m.fit !== 'fail');
+  const fails = matches.filter((m) => m.fit === 'fail');
+  const blocked = contractMode ? [] : doesntQualifyList(deal);
   const sel = deal.selectedLender;
   const shown = sel || fits[0];
   const fs = deal.fourSquare;
@@ -1063,7 +1068,7 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
         <div className="mb-2 flex items-end justify-between gap-2">
           <div>
             <h3 className="text-base font-semibold">Lenders that fit</h3>
-            <p className="text-xs text-muted-foreground">{fits.length} of {deal.lenderMatches.length} · lowest rate first · priced from each lender’s rate sheet</p>
+            <p className="text-xs text-muted-foreground">{fits.length} ranked{blocked.length ? ` · ${blocked.length} don’t qualify` : ''} · lowest rate first · priced from each lender’s rate sheet</p>
           </div>
         </div>
         {fits.length ? (
@@ -1075,6 +1080,24 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
         ) : (
           <Card className="p-5 text-sm text-muted-foreground">No lender takes this deal as structured. The reasons are below — a bigger down payment, a shorter term or fewer products usually fixes it.</Card>
         )}
+        {blocked.length > 0 && (
+          <div className="mt-3">
+            <button type="button" onClick={() => setShowBlocked((v) => !v)} className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
+              <ChevronDown className={cn('size-4 transition-transform', showBlocked && 'rotate-180')} /> Doesn’t qualify · {blocked.length}
+            </button>
+            {showBlocked && (
+              <Card className="mt-2 divide-y divide-border/60">
+                {blocked.map((m) => (
+                  <div key={m.lenderId || m.name} className="px-4 py-3">
+                    <div className="text-sm font-medium">{m.name}</div>
+                    {!lenderReasonLine(m) && <p className="text-xs text-muted-foreground">{(m.reasons || []).filter(Boolean).join(' · ') || 'Doesn’t meet this lender’s program rules'}</p>}
+                    <LenderEligibilityBlock match={m} />
+                  </div>
+                ))}
+              </Card>
+            )}
+          </div>
+        )}
         {fails.length > 0 && (
           <div className="mt-3">
             <button type="button" onClick={() => setShowFails((v) => !v)} className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
@@ -1082,12 +1105,15 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
             </button>
             {showFails && (
               <Card className="mt-2 divide-y divide-border/60">
-                {fails.map((m) => (
-                  <div key={m.lenderId || m.name} className="flex flex-col gap-0.5 px-4 py-2.5 sm:flex-row sm:items-center sm:gap-3">
-                    <span className="w-56 shrink-0 truncate text-sm font-medium">{m.name}</span>
-                    <span className="text-xs text-muted-foreground">{m.reasons.join(' · ')}</span>
-                  </div>
-                ))}
+                {fails.map((m) => {
+                  const line = lenderReasonLine(m);
+                  return (
+                    <div key={m.lenderId || m.name} className="flex flex-col gap-0.5 px-4 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+                      <span className="w-56 shrink-0 truncate text-sm font-medium">{m.name}</span>
+                      <span className="text-xs text-muted-foreground">{[...(m.reasons || []), line].filter(Boolean).join(' · ')}</span>
+                    </div>
+                  );
+                })}
               </Card>
             )}
           </div>
@@ -1160,6 +1186,7 @@ function LenderCard({ m, deal, perms, onDeal, best, chosen, isSelected }: { m: L
               {!chosen && best && <Pill className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">Lowest rate</Pill>}
               {!chosen && isSelected && <Pill className="border-primary/30 bg-primary/10 text-primary">Selected</Pill>}
               <FitPill fit={m.fit} />
+              {eligibilityStatus(m) === 'unknown' && <UnknownChip />}
               {m.estimateOnly && <Pill className="border-border text-muted-foreground">“As low as”</Pill>}
             </div>
             <div className="mt-1.5 truncate text-base font-semibold">{m.name}</div>
@@ -1176,6 +1203,8 @@ function LenderCard({ m, deal, perms, onDeal, best, chosen, isSelected }: { m: L
           <Mini k="Dealer flat" v={m.flat != null ? (m.flat ? money(m.flat) : 'None') : '—'} />
           <Mini k="Fee" v={m.processingFee ? money(m.processingFee) : '—'} />
         </div>
+
+        <LenderEligibilityBlock match={m} showChip={false} />
 
         {chosen && m.selectedBy && (
           <div className="mt-2 text-[11px] text-muted-foreground">
@@ -1211,7 +1240,7 @@ function LenderCard({ m, deal, perms, onDeal, best, chosen, isSelected }: { m: L
             <span className="tabular-nums">{m.rate}%</span>
           </div>
           {m.rateMax != null && <div className="text-xs text-muted-foreground">Dealer may quote up to {m.rateMax}%</div>}
-          {m.reasons.length > 0 && <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">{m.reasons.map((r) => <li key={r}>• {r}</li>)}</ul>}
+          {(m.reasons || []).length > 0 && <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">{m.reasons.map((r) => <li key={r}>• {r}</li>)}</ul>}
           {m.notes && m.notes.length > 0 && (
             <div className="mt-2 rounded-lg bg-background/70 p-2 text-xs text-muted-foreground">
               <div className="mb-0.5 font-medium text-foreground">Lender rules</div>
