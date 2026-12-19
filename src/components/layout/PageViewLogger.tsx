@@ -28,6 +28,7 @@ export function PageViewLogger() {
     if (!isLoaded || !pathname || pathname.startsWith("/embed")) return;
     // The token in /status/<token> is the customer's secret. Don't log it.
     if (pathname === "/status" || pathname.startsWith("/status/")) return;
+    if (pathname === "/cars" || pathname.startsWith("/cars/")) return;
     const page = `${pathname}${search ? `?${search}` : ""}`;
     if (lastSent.current === page) return;
     const token = currentToken();

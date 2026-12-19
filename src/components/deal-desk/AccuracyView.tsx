@@ -10,6 +10,7 @@ import { ArrowLeft, Target } from 'lucide-react';
 import { Button, Card, CardHeader, ErrorBanner, Input, PageHeader, Pill, Select, Skeleton, StatTile } from './ui';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { formatShare, formatPaymentGap, accuracyFromPayload, dateInputValue, reasonLabel, weekAccuracyLine, type AccuracyReport, type ScoreCounts } from '@/lib/deal-desk/approvalAccuracy';
+import { formatTurnCarHitRate, shareMethodLabel } from '@/lib/deal-desk/turnCars';
 import { shortTime } from '@/lib/deal-desk/format';
 
 type ReportState = AccuracyReport | 'off' | null;
@@ -233,6 +234,69 @@ function ReportBody({ report }: { report: AccuracyReport }) {
         ) : (
           <p className="px-5 py-8 text-center text-sm text-muted-foreground">No recent misses.</p>
         )}
+      </Card>
+
+      {report.turnCars && <TurnCarsAccuracy report={report.turnCars} />}
+    </div>
+  );
+}
+
+function TurnCarsAccuracy({ report }: { report: NonNullable<AccuracyReport['turnCars']> }) {
+  return (
+    <div className="space-y-4" data-testid="turn-cars-accuracy">
+      <div className="flex gap-3 overflow-x-auto pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-4">
+        <StatTile label="Turn cars offered" value={report.offered} sub="deals with options" />
+        <StatTile label="Chosen" value={report.chosen} sub="switched to a turn car" />
+        <StatTile label="Sold" value={report.sold} sub="signed or funded" tone="good" />
+        <StatTile label="Hit rate" value={formatTurnCarHitRate(report.rate)} sub={`${report.sold} of ${report.offered}`} tone="good" />
+      </div>
+      <Card>
+        <CardHeader kicker="Turn cars" title="By lender" />
+        {report.byLender.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] text-left text-sm">
+              <thead className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-2 font-medium sm:px-5">Lender</th>
+                  <th className="px-2 py-2 text-right font-medium">Offered</th>
+                  <th className="px-2 py-2 text-right font-medium">Chosen</th>
+                  <th className="px-2 py-2 text-right font-medium">Sold</th>
+                  <th className="px-4 py-2 text-right font-medium sm:px-5">Hit rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.byLender.map((row) => (
+                  <tr key={row.lenderId || row.lenderName} className="border-t border-border/70">
+                    <td className="px-4 py-2.5 sm:px-5">{row.lenderName}</td>
+                    <td className="px-2 py-2.5 text-right tabular-nums">{row.offered}</td>
+                    <td className="px-2 py-2.5 text-right tabular-nums">{row.chosen}</td>
+                    <td className="px-2 py-2.5 text-right tabular-nums">{row.sold}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums sm:px-5">{formatTurnCarHitRate(row.rate)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="px-5 py-8 text-center text-sm text-muted-foreground">No turn-car lender results in this range.</p>
+        )}
+      </Card>
+      <Card>
+        <CardHeader kicker="Customer link" title="Share method" />
+        <div className="grid grid-cols-2 gap-2 px-4 py-4 sm:grid-cols-4 sm:px-5">
+          <Mini k="Links" v={String(report.customerLink.created)} />
+          <Mini k="Views" v={String(report.customerLink.views)} />
+          <Mini k="Picks" v={String(report.customerLink.picks)} />
+          <Mini k="Sold after pick" v={String(report.customerLink.soldAfterPick)} />
+        </div>
+        <ul className="divide-y divide-border/70">
+          {(['text', 'copy', 'in_person', 'unshared'] as const).map((method) => (
+            <li key={method} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm sm:px-5">
+              <span>{shareMethodLabel(method)}</span>
+              <span className="font-semibold tabular-nums">{report.customerLink.byMethod[method]}</span>
+            </li>
+          ))}
+        </ul>
       </Card>
     </div>
   );

@@ -9,7 +9,13 @@ import { formatApiFailure } from './missing';
  */
 
 export class DealDeskError extends Error {
-  constructor(message: string, public status: number, public details: string[] = []) {
+  constructor(
+    message: string,
+    public status: number,
+    public details: string[] = [],
+    /** Raw JSON body, so a 409 can still show alternatives. */
+    public payload: unknown = null,
+  ) {
     super(message);
   }
 }
@@ -92,7 +98,7 @@ export async function request<T>(
   }
   if (!res.ok) {
     const { message, details } = formatApiFailure(res.status, json);
-    throw new DealDeskError(message, res.status, details);
+    throw new DealDeskError(message, res.status, details, json);
   }
   return (json && 'data' in json ? json.data : json) as T;
 }

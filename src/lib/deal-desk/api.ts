@@ -60,7 +60,7 @@ const qs = (o: Record<string, unknown>) => {
 export const dealDeskApi = {
   bootstrap: () => request<Bootstrap>('/me'),
 
-  listDeals: (params: { scope?: DealScope; stage?: string; source?: string; stock?: string; member?: string; q?: string; limit?: number; page?: number }, signal?: AbortSignal) =>
+  listDeals: (params: { scope?: DealScope; stage?: string; source?: string; stock?: string; member?: string; q?: string; limit?: number; page?: number; vehicleSold?: boolean | string }, signal?: AbortSignal) =>
     request<{ deals: DealSummary[]; total: number; page: number; limit: number }>(`/deals${qs(params)}`, { signal }),
   /** Other deals on this stock number. `excludeDealId` while editing so a deal doesn't match itself. */
   stockCheck: (params: { stockNumber: string; excludeDealId?: string }, signal?: AbortSignal) =>
@@ -78,9 +78,9 @@ export const dealDeskApi = {
   getAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; autoAdvanceHold?: AutoAdvanceHold | null; hold?: AutoAdvanceHold | null; deal?: DealDetail }>(`/deals/${id}/auto-advance`),
   pauseAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; autoAdvanceHold?: AutoAdvanceHold | null; hold?: AutoAdvanceHold | null; deal?: DealDetail }>(`/deals/${id}/auto-advance/pause`, { body: {} }),
   resumeAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; autoAdvanceHold?: AutoAdvanceHold | null; hold?: AutoAdvanceHold | null; deal?: DealDetail }>(`/deals/${id}/auto-advance/resume`, { body: {} }),
-  createDeal: (body: DealPayload) => request<{ deal: DealDetail }>('/deals', { body }),
+  createDeal: (body: DealPayload & { override?: boolean }) => request<{ deal: DealDetail }>('/deals', { body }),
   startFromLead: (leadId: string) => request<{ deal: DealDetail; reused: boolean; permissions: DealPermissions }>(`/deals/from-lead/${encodeURIComponent(leadId)}`, { body: {} }),
-  updateDeal: (id: string, body: DealPayload) => request<{ deal: DealDetail }>(`/deals/${id}`, { method: 'PATCH', body }),
+  updateDeal: (id: string, body: DealPayload & { override?: boolean }) => request<{ deal: DealDetail }>(`/deals/${id}`, { method: 'PATCH', body }),
 
   /** Drafts only. Removes the deal, its documents and its thread. */
   deleteDraft: (id: string) => request<{ dealId: string; dealNumber: number }>(`/deals/${id}`, { method: 'DELETE' }),
@@ -102,7 +102,24 @@ export const dealDeskApi = {
   decline: (id: string, reason: DeclineReason, note?: string) => request<{ deal: DealDetail }>(`/deals/${id}/decline`, { body: { reason, note } }),
   markSold: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/sold`, { body: {} }),
   /** Working / Deposit → In F&I. */
-  startFi: (id: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/start-fi`, { body: {} }),
+  startFi: (id: string, override = false) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/start-fi`, { body: override ? { override: true } : {} }),
+  reassignOptions: (id: string, params?: { page?: number; limit?: number }, signal?: AbortSignal) =>
+    request<Record<string, unknown>>(`/deals/${id}/reassign-options${qs(params || {})}`, { signal }),
+  reassignVehicle: (id: string, body: { stockNumber?: string; vehicleId?: string }) =>
+    request<{ deal: DealDetail }>(`/deals/${id}/reassign-vehicle`, { body }),
+  turnCars: (id: string, params?: Record<string, unknown>, signal?: AbortSignal) =>
+    request<Record<string, unknown>>(`/deals/${id}/turn-cars${qs(params || {})}`, { signal }),
+  selectTurnCar: (id: string, body: { vehicleId: string; source?: 'staff' | 'customer_pick' }) =>
+    request<{ deal: DealDetail }>(`/deals/${id}/turn-cars/select`, { body }),
+  recalculateTurnCars: (id: string, body: Record<string, unknown>, preview = false) =>
+    request<Record<string, unknown>>(`/deals/${id}/turn-cars/recalculate${preview ? '?preview=true' : ''}`, { body }),
+  createTurnCarsLink: (id: string, body?: { showRates?: boolean; showCreditDetails?: boolean }) =>
+    request<Record<string, unknown>>(`/deals/${id}/turn-cars-link`, { body: body || {} }),
+  revokeTurnCarsLink: (id: string) => request<Record<string, unknown>>(`/deals/${id}/turn-cars-link`, { method: 'DELETE' }),
+  recordTurnCarsShare: (id: string, method: 'text' | 'copy' | 'in_person') =>
+    request<Record<string, unknown>>(`/deals/${id}/turn-cars-link/shared`, { body: { method } }),
+  textTurnCars: (id: string, body?: { template?: 'default' | 'updated' }) =>
+    request<Record<string, unknown>>(`/deals/${id}/turn-cars-text`, { body: body || {} }),
   /** Archive the deal as Dead — a reason is required. */
   markDead: (id: string, reason: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/dead`, { body: { reason } }),
   /** Bring a Dead deal back to the stage it was in. */

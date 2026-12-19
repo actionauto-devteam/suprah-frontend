@@ -109,6 +109,20 @@ export interface AccuracyReport {
     recordedAt: string;
     href: string;
   }[];
+  turnCars?: {
+    offered: number;
+    chosen: number;
+    sold: number;
+    rate: number;
+    byLender: { lenderId: string; lenderName: string; offered: number; chosen: number; sold: number; rate: number }[];
+    customerLink: {
+      created: number;
+      views: number;
+      picks: number;
+      soldAfterPick: number;
+      byMethod: { text: number; copy: number; in_person: number; unshared: number };
+    };
+  } | null;
 }
 
 function asRecord(value: unknown): Record<string, any> | null {
@@ -504,6 +518,45 @@ export function accuracyFromPayload(value: unknown): AccuracyReport | null {
         href: `/crm/deal-desk/${dealId}`,
       };
     }),
+    turnCars: parseTurnCarsAccuracy(row.turnCars),
+  };
+}
+
+function parseTurnCarsAccuracy(value: unknown): AccuracyReport['turnCars'] {
+  const row = asRecord(value);
+  if (!row) return null;
+  const link = asRecord(row.customerLink) || {};
+  const byMethod = asRecord(link.byMethod) || {};
+  return {
+    offered: int(row.offered),
+    chosen: int(row.chosen),
+    sold: int(row.sold),
+    rate: finite(row.rate) ?? 0,
+    byLender: Array.isArray(row.byLender)
+      ? row.byLender.map((item) => {
+          const rec = asRecord(item) || {};
+          return {
+            lenderId: text(rec.lenderId),
+            lenderName: text(rec.lenderName) || 'Lender',
+            offered: int(rec.offered),
+            chosen: int(rec.chosen),
+            sold: int(rec.sold),
+            rate: finite(rec.rate) ?? 0,
+          };
+        })
+      : [],
+    customerLink: {
+      created: int(link.created),
+      views: int(link.views),
+      picks: int(link.picks),
+      soldAfterPick: int(link.soldAfterPick),
+      byMethod: {
+        text: int(byMethod.text),
+        copy: int(byMethod.copy),
+        in_person: int(byMethod.in_person),
+        unshared: int(byMethod.unshared),
+      },
+    },
   };
 }
 
