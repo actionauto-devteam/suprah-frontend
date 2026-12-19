@@ -229,7 +229,7 @@ function ReadyView({
         )}
       </section>
 
-      {pickError && <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm">{pickError}</p>}
+      {pickError && <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-950 dark:text-amber-50">{pickError}</p>}
 
       <ul className="space-y-3">
         {view.cars.map((car) => (
