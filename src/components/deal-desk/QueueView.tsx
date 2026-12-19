@@ -18,6 +18,7 @@ import {
 import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui';
 import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing, DcStatusChip } from './parts';
 import { DupStockBadge } from './DuplicateStockWarning';
+import { AutoAdvanceChip } from './AutoAdvance';
 import { InsightsView } from './InsightsView';
 import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap, useBootstrap } from '@/lib/deal-desk/hooks';
 import { queueTradeLabel, readFeatures } from '@/lib/deal-desk/trades';
@@ -1095,6 +1096,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               {deal.vehicleLabel || 'Vehicle not set'}
               {compact && prefs.show.amount && deal.amountFinanced != null && <span className="font-semibold text-foreground"> · {money(deal.amountFinanced)}</span>}
             </div>
+            <AutoAdvanceChip auto={deal.autoAdvance} className="mt-1.5" />
             <MissingChecklist deal={deal} className="mt-1.5" />
           </div>
           {!compact && prefs.show.readiness && deal.readiness != null && <ReadinessRing value={deal.readiness} size={38} />}
@@ -1300,7 +1302,10 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
         <MissingChecklist deal={d} className="mt-1" />
       </td>
       <td className="px-3 py-3">
-        <StageBadge stage={d.stage} />
+        <div className="flex flex-col items-start gap-1">
+          <StageBadge stage={d.stage} />
+          <AutoAdvanceChip auto={d.autoAdvance} className="max-w-[16rem]" />
+        </div>
       </td>
       <td className="px-3 py-3">
         {d.stage === 'offered' ? <OfferCountdown expiresAt={d.offer?.expiresAt} offeredAt={d.offer?.offeredAt} /> : ['signed', 'funded', 'cancelled'].includes(d.stage) ? <span className="text-xs text-muted-foreground">—</span> : <SlaTimer stage={d.stage} enteredAt={d.stageEnteredAt} sla={sla} />}

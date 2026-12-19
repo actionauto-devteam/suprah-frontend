@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Globe, MessageSquareText, LayoutGrid, ClipboardList, Timer, AlertTriangle, ShieldAlert, FileText, RotateCw, Flame } from 'lucide-react';
 import { Pill, Avatar } from './ui';
 import { DupStockBadge } from './DuplicateStockWarning';
+import { AutoAdvanceChip } from './AutoAdvance';
 import { useNow } from '@/lib/deal-desk/hooks';
 import { STAGE_META, SLA_TONE, slaState, clock, money, cn } from '@/lib/deal-desk/format';
 import { creditAppReceivedVisible, missingDealItems, type DealGapInput, type GapItem } from '@/lib/deal-desk/missing';
@@ -245,6 +246,7 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
           </div>
           <div className="mt-0.5 truncate text-sm font-semibold group-hover:text-primary">{deal.customerName}</div>
           <div className="truncate text-xs text-muted-foreground">{deal.vehicleLabel || 'Vehicle not set'}</div>
+          <AutoAdvanceChip auto={deal.autoAdvance} className="mt-1.5" />
           <MissingChecklist deal={deal} className="mt-1" />
         </div>
         {deal.readiness != null && <ReadinessRing value={deal.readiness} size={36} />}

@@ -109,6 +109,78 @@ export interface StockCheckResult {
   duplicateStock?: DuplicateStockDeal[];
 }
 
+export type AutoAdvanceStatus = 'off' | 'paused' | 'waiting' | 'advancing' | 'ready' | 'stopped';
+
+/** Live auto-advance state on a deal, and the body of GET/POST …/auto-advance. */
+export interface AutoAdvance {
+  enabled?: boolean;
+  paused?: boolean;
+  status?: AutoAdvanceStatus | string;
+  /** Chip text, e.g. "Auto: waiting on Driver's license". */
+  label?: string;
+  waitingOn?: string[];
+  /** Present on GET/POST …/auto-advance. Absent on older deal payloads. */
+  minReadiness?: number;
+}
+
+export interface AutoAdvanceBlocker {
+  code?: string;
+  label?: string;
+}
+
+/** One automatic stage move. */
+export interface AutoAdvanceMove {
+  from?: string;
+  to?: string;
+  at?: string;
+  by?: 'auto' | string;
+  reasons?: string[];
+  readiness?: number;
+  lenderId?: string;
+}
+
+export interface SigningText {
+  status?: 'pending' | 'sent' | string;
+  body?: string;
+  draftedAt?: string;
+  sentAt?: string;
+}
+
+export interface AlternativeVehicle {
+  stockNumber?: string;
+  year?: number;
+  make?: string;
+  model?: string;
+  price?: number;
+  bodyStyle?: string;
+}
+
+export interface AlternativeOption {
+  rank?: number;
+  kind?: 'lender' | 'term' | 'down_payment' | 'co_signer' | 'inventory' | string;
+  lender?: string;
+  term?: number;
+  rate?: number;
+  payment?: number;
+  down?: number;
+  ltv?: number;
+  amountFinanced?: number;
+  approvalOdds?: number | string;
+  gross?: number;
+  /** Plain sentence describing what changed. */
+  changed?: string;
+  needsCoSigner?: boolean;
+  vehicle?: AlternativeVehicle | null;
+}
+
+export interface DealAlternatives {
+  generatedAt?: string;
+  /** Machine codes such as no_lender, ltv_high, payment_target. */
+  reasons?: string[];
+  inputs?: Record<string, unknown>;
+  options?: AlternativeOption[];
+}
+
 export interface DealSummary {
   id: string;
   dealNumber: number;
@@ -176,6 +248,11 @@ export interface DealSummary {
    * Null means the deal has not been sent yet.
    */
   dcHandoff?: DcHandoff | null;
+  /**
+   * Auto-advance chip. Missing, `enabled: false`, or status `off` hides it.
+   * Older payloads omit the object.
+   */
+  autoAdvance?: AutoAdvance | null;
   /**
    * Server gap list. Each entry clears once that item is saved.
    * `blocksFi` items are still required before Structured / Ready for F&I / In F&I.
@@ -459,6 +536,14 @@ export interface DealDetail extends DealSummary {
   externalRefs?: {
     dealersCloud?: DealersCloudRef | null;
   } | null;
+  /** What auto-advance is held on. Omitted when there is nothing to wait for. */
+  blockers?: AutoAdvanceBlocker[];
+  /** Automatic stage moves. Manual history stays on stageHistory. */
+  history?: AutoAdvanceMove[];
+  /** Draft or already-sent signing copy. The desk shows it read-only. */
+  signingText?: SigningText | null;
+  /** Other structures that could fund the deal. Hidden when `options` is missing. */
+  alternatives?: DealAlternatives | null;
 }
 
 export interface DealMessage {
