@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useInventoryViewPreference } from "@/hooks/useInventoryViewPreference";
 import { InventoryQuickFilters } from "@/components/inventory/InventoryQuickFilters";
-import { matchesInventorySheetFilters, photoCountOf, readInventoryFilters } from "@/lib/inventory-filters";
+import { facetKey, matchesInventorySheetFilters, photoCountOf, readInventoryFilters } from "@/lib/inventory-filters";
 import { InventoryStaffBoard } from "@/components/inventory/InventoryStaffBoard";
 import { InventorySummaryStrip } from "@/components/inventory/InventorySummaryStrip";
 import { InventoryStartDealDialog } from "@/components/inventory/InventoryStartDealDialog";
@@ -59,17 +59,11 @@ function filterInventoryVehicles(allVehicles: Vehicle[], filters: any, debounced
     return allVehicles.filter((vehicle) => {
       if (!matchesInventorySearch(vehicle, debouncedSearch)) return false;
 
-      if (
-        filters.make &&
-        vehicle.make?.toLowerCase() !== String(filters.make).toLowerCase()
-      ) {
+      if (filters.make && facetKey(vehicle.make) !== facetKey(filters.make)) {
         return false;
       }
 
-      if (
-        filters.model &&
-        vehicle.model?.toLowerCase() !== String(filters.model).toLowerCase()
-      ) {
+      if (filters.model && facetKey(vehicle.model) !== facetKey(filters.model)) {
         return false;
       }
 
@@ -83,11 +77,7 @@ function filterInventoryVehicles(allVehicles: Vehicle[], filters: any, debounced
 
       if (filters.year && vehicle.year !== Number(filters.year)) return false;
 
-      if (
-        filters.bodyStyle &&
-        vehicle.bodyStyle?.toLowerCase() !==
-          String(filters.bodyStyle).toLowerCase()
-      ) {
+      if (filters.bodyStyle && facetKey(vehicle.bodyStyle) !== facetKey(filters.bodyStyle)) {
         return false;
       }
 
@@ -557,7 +547,10 @@ function InventoryContent() {
   const [debouncedSearch, setDebouncedSearch] = React.useState(filters.search);
   const [metricsReady, setMetricsReady] = React.useState(false);
   const [leadSummariesReady, setLeadSummariesReady] = React.useState(false);
+  const [leadSummaryEpoch, setLeadSummaryEpoch] = React.useState(0);
   const leadSummariesAvailableRef = React.useRef(false);
+  const leadSummariesStatusRef = React.useRef<"pending" | "available" | "missing">("pending");
+  const metricsCountsRef = React.useRef<Map<string, number> | null>(null);
   const metricsRequestRef = React.useRef<
     Promise<Map<string, number> | null> | null
   >(null);
@@ -671,6 +664,13 @@ function InventoryContent() {
         shownVersionRef.current[inventoryView] =
           downloadedVersionsRef.current.get(vehiclesFromResponse) ?? null;
         setAllVehicles(vehiclesFromResponse);
+        if (isStaff) {
+          setLeadSummariesReady(false);
+          leadSummariesAvailableRef.current = false;
+          leadSummariesStatusRef.current = "pending";
+          metricsCountsRef.current = null;
+          setLeadSummaryEpoch((value) => value + 1);
+        }
         hasLoadedOnceRef.current = true;
       } catch (err) {
         const axiosError = err as AxiosError;
@@ -694,7 +694,7 @@ function InventoryContent() {
         }
       }
     },
-    [fetchVehicleDataset, inventoryView],
+    [fetchVehicleDataset, inventoryView, isStaff],
   );
 
   // Demand metrics are the only expensive part of the backend inventory query.
@@ -728,20 +728,24 @@ function InventoryContent() {
         const counts = new Map(
           metricVehicles.map((vehicle) => [vehicle.id, vehicle.leadCount ?? 0]),
         );
+        metricsCountsRef.current = counts;
 
-        setAllVehicles((current) =>
-          current.map((vehicle) => {
-            // Lead-summaries is the per-vehicle count. The VIN-only metrics
-            // count is only a fallback after that endpoint 404s.
-            if (leadSummariesAvailableRef.current) return vehicle;
-            const leadCount = counts.get(vehicle.id);
-            if (leadCount === undefined || vehicle.leadCount === leadCount) {
-              return vehicle;
-            }
-            return { ...vehicle, leadCount };
-          }),
-        );
+        // Staff counts stay hidden until lead-summaries settles. The VIN-only
+        // metrics count is applied only after that endpoint 404s.
+        if (!isStaff || leadSummariesStatusRef.current === "missing") {
+          setAllVehicles((current) =>
+            current.map((vehicle) => {
+              if (leadSummariesAvailableRef.current) return vehicle;
+              const leadCount = counts.get(vehicle.id);
+              if (leadCount === undefined || vehicle.leadCount === leadCount) {
+                return vehicle;
+              }
+              return { ...vehicle, leadCount };
+            }),
+          );
+        }
         setMetricsReady(true);
+        if (isStaff && leadSummariesStatusRef.current === "missing") setLeadSummariesReady(true);
         return counts;
       } catch (err) {
         console.warn("[Inventory] Demand metrics prefetch failed:", err);
@@ -753,7 +757,7 @@ function InventoryContent() {
 
     metricsRequestRef.current = task;
     return task;
-  }, [getToken, metricsReady]);
+  }, [getToken, isStaff, metricsReady]);
 
   React.useEffect(() => {
     // A view switch that already fetched or restored its target dataset should
@@ -890,7 +894,7 @@ function InventoryContent() {
   }, [allVehicles.length, fetchDemandMetrics, metricsReady, inventoryView, isStaff]);
 
   const filteredVehicles = React.useMemo(() => {
-    return filterInventoryVehicles(allVehicles, filters, debouncedSearch, metricsReady);
+    return filterInventoryVehicles(allVehicles, filters, debouncedSearch, isStaff ? leadSummariesReady : metricsReady);
   }, [
     allVehicles,
     debouncedSearch,
@@ -912,6 +916,8 @@ function InventoryContent() {
     filters.priceChip,
     filters.workStatus,
     metricsReady,
+    leadSummariesReady,
+    isStaff,
   ]);
 
   const sortedVehicles = React.useMemo(
@@ -1034,10 +1040,22 @@ function InventoryContent() {
         if (!summaries.proposedAvailable) {
           // 404 only: keep the VIN-only metrics count as the fallback.
           leadSummariesAvailableRef.current = false;
-          setLeadSummariesReady(true);
+          leadSummariesStatusRef.current = "missing";
+          const counts = metricsCountsRef.current;
+          if (counts) {
+            setAllVehicles((current) =>
+              current.map((vehicle) => {
+                const leadCount = counts.get(vehicle.id);
+                if (leadCount === undefined || vehicle.leadCount === leadCount) return vehicle;
+                return { ...vehicle, leadCount };
+              }),
+            );
+            setLeadSummariesReady(true);
+          }
           return;
         }
         leadSummariesAvailableRef.current = true;
+        leadSummariesStatusRef.current = "available";
         const byId = new Map(summaries.summaries.map((row) => [row.vehicleId, row]));
         setAllVehicles((current) =>
           current.map((vehicle) => {
@@ -1055,7 +1073,7 @@ function InventoryContent() {
     return () => {
       cancelled = true;
     };
-  }, [getToken, inventoryView, isStaff, leadSummaryIds]);
+  }, [getToken, inventoryView, isStaff, leadSummaryIds, leadSummaryEpoch]);
 
   const waitingIds = React.useMemo(
     () =>
@@ -1189,12 +1207,21 @@ function InventoryContent() {
           shownVersionRef.current[view] =
             downloadedVersionsRef.current.get(vehicles) ?? shownVersionRef.current[view];
           setAllVehicles(vehicles);
+          if (isStaff) {
+            setLeadSummariesReady(false);
+            leadSummariesAvailableRef.current = false;
+            leadSummariesStatusRef.current = "pending";
+            metricsCountsRef.current = null;
+            setLeadSummaryEpoch((value) => value + 1);
+          }
           hasLoadedOnceRef.current = true;
           // Commit page, heading and data together, never reset the old list first.
           setPage(1);
           setMetricsReady(false);
           setLeadSummariesReady(false);
           leadSummariesAvailableRef.current = false;
+          leadSummariesStatusRef.current = "pending";
+          metricsCountsRef.current = null;
           setIsInitialLoading(false);
           setInventoryView(view);
         })
@@ -1206,7 +1233,7 @@ function InventoryContent() {
           if (sequence === viewSwitchSequenceRef.current) setPendingInventoryView(null);
         });
     },
-    [inventoryView, pendingInventoryView, requestVehicleDataset, filters, debouncedSearch, limit],
+    [inventoryView, pendingInventoryView, requestVehicleDataset, filters, debouncedSearch, limit, isStaff],
   );
 
   const handleSortChange = React.useCallback(
@@ -1524,7 +1551,7 @@ function InventoryContent() {
             {inventoryView === "active" ? (
               <InventorySummaryStrip
                 vehicles={allVehicles}
-                metricsReady={leadSummariesReady || metricsReady}
+                metricsReady={leadSummariesReady}
                 active={filters}
                 onSelect={(next) => {
                   handleFilterChange("aging", next.aging);
@@ -1536,7 +1563,7 @@ function InventoryContent() {
             <InventoryQuickFilters
               vehicles={allVehicles}
               filters={filters}
-              metricsReady={leadSummariesReady || metricsReady}
+              metricsReady={leadSummariesReady}
               onChange={(key, value) => handleFilterChange(key, value)}
               search={filters.search}
               onSearchChange={(value) => handleFilterChange("search", value)}
@@ -1548,22 +1575,6 @@ function InventoryContent() {
               resultCount={total}
               onClear={handleClearFilters}
               showCost={showCost}
-            />
-            <ShopInventoryFilters
-              filters={filters}
-              onFilterChange={handleFilterChange}
-              onClearFilters={handleClearFilters}
-              apiPath="/api/vehicles/filters"
-              viewMode={viewMode}
-              onViewModeChange={setViewMode}
-              currentSortValue={displayedSortValue}
-              onSortChange={handleSortChange}
-              sortOptions={INVENTORY_SORT_OPTIONS}
-              resultCount={total}
-              isSorting={pendingSortValue !== null}
-              hideSearch
-              hideViewToggle
-              hideSort
             />
           </div>
         ) : (
@@ -1645,7 +1656,7 @@ function InventoryContent() {
               <InventoryStaffBoard
                 vehicles={preparedPhotos.vehicles}
                 actions={staffActions}
-                metricsReady={leadSummariesReady || metricsReady}
+                metricsReady={leadSummariesReady}
                 showCost={showCost}
                 layout={viewMode === "list" ? "list" : "cards"}
                 shippingOnTheWay={

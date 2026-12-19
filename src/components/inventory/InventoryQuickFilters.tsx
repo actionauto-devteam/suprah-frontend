@@ -34,6 +34,8 @@ import {
   DC_AGING_BUCKETS,
   clearInventoryFilter,
   countedValues,
+  driveFacetKey,
+  facetKey,
   inventoryFilterChips,
   type InventorySheetFilters,
 } from "@/lib/inventory-filters";
@@ -113,9 +115,7 @@ function useFilterOptions(vehicles: Vehicle[], metricsReady: boolean) {
       return AGING_BUCKETS.find((bucket) => days >= bucket.min && days <= bucket.max)?.id;
     });
     const aging = AGING_BUCKETS.map((bucket) => ({ ...bucket, count: agingCounts[bucket.id] || 0 }));
-    const bodies = Object.entries(countBy(vehicles, (vehicle) => vehicle.bodyStyle?.trim() || null)).sort(
-      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
-    );
+    const bodies = countedValues(vehicles, (vehicle) => vehicle.bodyStyle).map((item) => [item.value, item.count] as [string, number]);
     const leadsCount = metricsReady ? vehicles.filter((vehicle) => leadCountOf(vehicle) > 0).length : undefined;
     return { locations, statuses, aging, bodies, leadsCount, total: vehicles.length };
   }, [metricsReady, vehicles]);
@@ -177,7 +177,7 @@ function GroupChoices({
       <>
         <Chip active={!filters.bodyStyle} label="Any body" onClick={() => onChange("bodyStyle", undefined)} />
         {options.bodies.map(([label, count]) => (
-          <Chip key={label} active={filters.bodyStyle === label} label={label} count={count} onClick={() => onChange("bodyStyle", filters.bodyStyle === label ? undefined : label)} />
+          <Chip key={label} active={facetKey(filters.bodyStyle) === facetKey(label)} label={label} count={count} onClick={() => onChange("bodyStyle", facetKey(filters.bodyStyle) === facetKey(label) ? undefined : label)} />
         ))}
       </>
     );
@@ -248,7 +248,7 @@ function SearchPicker({
 }) {
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
-  const selected = options.find((option) => option.value === value);
+  const selected = options.find((option) => facetKey(option.value) === facetKey(value));
   const visible = options.filter((option) => option.value.toLowerCase().includes(query.trim().toLowerCase()));
 
   return (
@@ -296,7 +296,7 @@ function SearchPicker({
                 }}
                 className={cn(
                   "flex h-11 w-full items-center justify-between rounded-lg px-2 text-left text-sm hover:bg-muted",
-                  value === option.value ? "bg-primary/10 font-semibold text-foreground" : "text-foreground",
+                  facetKey(value) === facetKey(option.value) ? "bg-primary/10 font-semibold text-foreground" : "text-foreground",
                 )}
               >
                 <span>{option.value}</span>
@@ -389,11 +389,12 @@ function FilterPanel({
 }) {
   const makes = countedValues(vehicles, (vehicle) => vehicle.make);
   const models = countedValues(
-    vehicles.filter((vehicle) => !filters.make || vehicle.make === filters.make),
+    vehicles.filter((vehicle) => !filters.make || facetKey(vehicle.make) === facetKey(filters.make)),
     (vehicle) => vehicle.model,
   );
-  const drives = countedValues(vehicles, (vehicle) => vehicle.driveTrain);
-  const statuses = countedValues(vehicles, (vehicle) => vehicle.status);
+  const drives = countedValues(vehicles, (vehicle) => vehicle.driveTrain, driveFacetKey);
+  const bodies = countedValues(vehicles, (vehicle) => vehicle.bodyStyle);
+  const statuses = countedValues(vehicles, (vehicle) => vehicle.status, (value) => value.trim());
   const stockActive = Number(Boolean(filters.stock)) + Number(Boolean(filters.vin));
   const vehicleActive = ["make", "model", "driveTrain", "bodyStyle", "minYear", "maxYear", "minMileage", "maxMileage"].filter((key) => filters[key as keyof InventorySheetFilters] !== undefined).length;
   const marketingActive = ["location", "workStatus", "status", "hasLeads"].filter((key) => {
@@ -436,12 +437,14 @@ function FilterPanel({
         <ChipGroup label="Drive Type">
           <Chip active={!filters.driveTrain} label="Any drive" onClick={() => onChange("driveTrain", undefined)} />
           {drives.map((drive) => (
-            <Chip key={drive.value} active={filters.driveTrain === drive.value} label={drive.value} count={drive.count} onClick={() => onChange("driveTrain", filters.driveTrain === drive.value ? undefined : drive.value)} />
+            <Chip key={drive.key} active={driveFacetKey(filters.driveTrain) === drive.key} label={drive.value} count={drive.count} onClick={() => onChange("driveTrain", driveFacetKey(filters.driveTrain) === drive.key ? undefined : drive.value)} />
           ))}
         </ChipGroup>
-        <ChipGroup label="Body Style">
-          <GroupChoices group="bodyStyle" filters={filters} options={options} onChange={onChange} />
-        </ChipGroup>
+        {bodies.length >= 2 ? (
+          <ChipGroup label="Body Style">
+            <GroupChoices group="bodyStyle" filters={filters} options={options} onChange={onChange} />
+          </ChipGroup>
+        ) : null}
         <div className="grid grid-cols-2 gap-3">
           <NumberField label="Mileage from" placeholder="0" value={filters.minMileage} onCommit={(value) => onChange("minMileage", value)} />
           <NumberField label="Mileage to" placeholder="100,000" value={filters.maxMileage} onCommit={(value) => onChange("maxMileage", value)} />
@@ -622,7 +625,7 @@ export function InventoryQuickFilters({
       <div className="flex items-center gap-2">
         <div className="relative min-w-0 flex-1">
           <div className="-mx-0.5 flex min-w-0 items-center gap-1.5 overflow-x-auto px-0.5 pr-10 [scrollbar-width:none]">
-            {GROUPS.map((group) => {
+            {GROUPS.filter((group) => group.id !== "bodyStyle" || options.bodies.length >= 2).map((group) => {
               const active = group.id === "hasLeads" ? Boolean(filters.hasLeads) : Boolean(filters[group.id] && filters[group.id] !== "all");
               return (
                 <button
@@ -644,7 +647,7 @@ export function InventoryQuickFilters({
               );
             })}
           </div>
-          <div className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-linear-to-l from-background to-transparent dark:from-zinc-950" />
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-linear-to-l from-background to-transparent md:hidden dark:from-zinc-950" />
         </div>
         {sortValue && onSortChange && sortOptions ? (
           <div className="hidden shrink-0 md:block">
