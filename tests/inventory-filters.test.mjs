@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { matchesAgingBucket } from '../src/lib/inventory-workbench.ts';
+import {
+  countedValues,
+  driveFacetKey,
+  displayFacetLabel,
+  facetKey,
+  matchesInventorySheetFilters,
+} from '../src/lib/inventory-filters.ts';
 
 const read = (rel) => fs.readFileSync(fileURLToPath(new URL('../src/' + rel, import.meta.url)), 'utf8');
 
@@ -58,4 +65,58 @@ test('the filter sheet keeps Suprah chips and adds the supported DealersCloud se
   assert.doesNotMatch(filters, /titleStatus/);
   assert.match(read('app/(dashboard)/inventory/page.tsx'), /matchesInventorySheetFilters/);
   assert.match(read('app/(dashboard)/inventory/page.tsx'), /readInventoryFilters/);
+  assert.doesNotMatch(read('app/(dashboard)/inventory/page.tsx'), /hideSearch/);
+});
+
+test('make, model, and body facets merge case variants and keep acronyms', () => {
+  const vehicles = [
+    car({ make: 'TOYOTA', model: 'CAMRY', bodyStyle: 'SEDAN' }),
+    car({ make: 'TOYOTA', model: 'Camry', bodyStyle: 'Sedan' }),
+    car({ make: 'Toyota', model: 'camry', bodyStyle: 'sedan' }),
+    car({ make: 'BMW', model: 'X5', bodyStyle: 'SUV' }),
+    car({ make: 'bmw', model: 'x5', bodyStyle: 'suv' }),
+    car({ make: 'GMC', model: 'Sierra', bodyStyle: 'Truck' }),
+  ];
+  const makes = countedValues(vehicles, (vehicle) => vehicle.make);
+  assert.deepEqual(makes.map((item) => [item.value, item.count]), [['Toyota', 3], ['BMW', 2], ['GMC', 1]]);
+  assert.equal(displayFacetLabel('RAM'), 'RAM');
+  assert.equal(facetKey(' Toyota '), 'TOYOTA');
+  const models = countedValues(vehicles.filter((vehicle) => facetKey(vehicle.make) === 'TOYOTA'), (vehicle) => vehicle.model);
+  assert.deepEqual(models.map((item) => [item.value, item.count]), [['Camry', 3]]);
+  const bodies = countedValues(vehicles, (vehicle) => vehicle.bodyStyle);
+  assert.equal(bodies.find((item) => item.key === 'SEDAN')?.count, 3);
+  assert.equal(bodies.find((item) => item.key === 'SUV')?.value, 'SUV');
+  assert.equal(matchesInventorySheetFilters(car({ make: 'TOYOTA' }), { make: 'Toyota' }), true);
+  assert.equal(matchesInventorySheetFilters(car({ bodyStyle: 'SEDAN' }), { bodyStyle: 'Sedan' }), true);
+});
+
+test('drive type synonyms collapse to short codes and still match raw feed values', () => {
+  const vehicles = [
+    car({ driveTrain: 'ALL WHEEL DRIVE' }),
+    car({ driveTrain: 'AWD' }),
+    car({ driveTrain: 'FRONT WHEEL DRIVE' }),
+    car({ driveTrain: '4 WHEEL DRIVE' }),
+    car({ driveTrain: 'FOUR WHEEL DRIVE' }),
+    car({ driveTrain: '4X4' }),
+    car({ driveTrain: 'REAR WHEEL DRIVE' }),
+  ];
+  const drives = countedValues(vehicles, (vehicle) => vehicle.driveTrain, driveFacetKey);
+  assert.deepEqual(
+    drives.map((item) => [item.value, item.count]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    [['4WD', 3], ['AWD', 2], ['FWD', 1], ['RWD', 1]],
+  );
+  assert.equal(matchesInventorySheetFilters(car({ driveTrain: 'ALL WHEEL DRIVE' }), { driveTrain: 'AWD' }), true);
+  assert.equal(matchesInventorySheetFilters(car({ driveTrain: '4X4' }), { driveTrain: '4WD' }), true);
+  assert.equal(matchesInventorySheetFilters(car({ driveTrain: 'FWD' }), { driveTrain: 'AWD' }), false);
+});
+
+test('body style filter stays hidden until two counted options exist', () => {
+  const sparse = countedValues(
+    [car({ bodyStyle: 'SUV' }), car({ bodyStyle: 'SUV' }), car({ bodyStyle: '' }), car({})],
+    (vehicle) => vehicle.bodyStyle,
+  );
+  assert.equal(sparse.length < 2, true);
+  const sheet = read('components/inventory/InventoryQuickFilters.tsx');
+  assert.match(sheet, /bodies\.length >= 2/);
+  assert.match(sheet, /options\.bodies\.length >= 2/);
 });

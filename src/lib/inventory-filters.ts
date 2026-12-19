@@ -82,18 +82,66 @@ export function distinctValues(vehicles: Vehicle[], read: (vehicle: Vehicle) => 
   );
 }
 
+const FACET_ACRONYMS = new Set(["BMW", "GMC", "RAM", "MINI", "KIA", "VW", "GMC"]);
+
+const DRIVE_ALIASES: Record<string, string> = {
+  AWD: "AWD",
+  "ALL WHEEL DRIVE": "AWD",
+  "ALL-WHEEL DRIVE": "AWD",
+  FWD: "FWD",
+  "FRONT WHEEL DRIVE": "FWD",
+  "FRONT-WHEEL DRIVE": "FWD",
+  "4WD": "4WD",
+  "4X4": "4WD",
+  "4 WHEEL DRIVE": "4WD",
+  "FOUR WHEEL DRIVE": "4WD",
+  RWD: "RWD",
+  "REAR WHEEL DRIVE": "RWD",
+  "REAR-WHEEL DRIVE": "RWD",
+};
+
+export function facetKey(value?: string | null): string {
+  return String(value || "").trim().replace(/\s+/g, " ").toUpperCase();
+}
+
+export function displayFacetLabel(value: string): string {
+  const key = facetKey(value);
+  if (!key) return "";
+  if (FACET_ACRONYMS.has(key) || key.length <= 3) return key;
+  return key
+    .toLowerCase()
+    .replace(/\b([a-z])/g, (letter) => letter.toUpperCase())
+    .replace(/\bBmw\b/g, "BMW")
+    .replace(/\bGmc\b/g, "GMC");
+}
+
+export function driveFacetKey(value?: string | null): string {
+  const key = facetKey(value);
+  return DRIVE_ALIASES[key] || key;
+}
+
 export function countedValues(
   vehicles: Vehicle[],
   read: (vehicle: Vehicle) => string | undefined | null,
-): Array<{ value: string; count: number }> {
-  const counts = new Map<string, number>();
+  normalize: (value: string) => string = facetKey,
+): Array<{ value: string; count: number; key: string }> {
+  const groups = new Map<string, { count: number; labels: Map<string, number> }>();
   for (const vehicle of vehicles) {
-    const value = String(read(vehicle) || "").trim();
-    if (!value) continue;
-    counts.set(value, (counts.get(value) || 0) + 1);
+    const raw = String(read(vehicle) || "").trim();
+    if (!raw) continue;
+    const key = normalize(raw);
+    if (!key) continue;
+    const group = groups.get(key) || { count: 0, labels: new Map<string, number>() };
+    group.count += 1;
+    group.labels.set(raw, (group.labels.get(raw) || 0) + 1);
+    groups.set(key, group);
   }
-  return [...counts.entries()]
-    .map(([value, count]) => ({ value, count }))
+  return [...groups.entries()]
+    .map(([key, group]) => {
+      const majority = [...group.labels.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] || key;
+      const value = normalize === driveFacetKey ? key : normalize === facetKey ? displayFacetLabel(majority) : majority;
+      return { value, count: group.count, key };
+    })
     .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value, undefined, { sensitivity: "base" }));
 }
 
@@ -134,10 +182,10 @@ export function matchesInventorySheetFilters(
 ): boolean {
   if (!includesText(vehicle.stockNumber, filters.stock)) return false;
   if (!includesText(vehicle.vin, filters.vin)) return false;
-  if (filters.make && vehicle.make?.toLowerCase() !== filters.make.toLowerCase()) return false;
-  if (filters.model && vehicle.model?.toLowerCase() !== filters.model.toLowerCase()) return false;
-  if (filters.driveTrain && vehicle.driveTrain?.toLowerCase() !== filters.driveTrain.toLowerCase()) return false;
-  if (filters.bodyStyle && vehicle.bodyStyle?.toLowerCase() !== filters.bodyStyle.toLowerCase()) return false;
+  if (filters.make && facetKey(vehicle.make) !== facetKey(filters.make)) return false;
+  if (filters.model && facetKey(vehicle.model) !== facetKey(filters.model)) return false;
+  if (filters.driveTrain && driveFacetKey(vehicle.driveTrain) !== driveFacetKey(filters.driveTrain)) return false;
+  if (filters.bodyStyle && facetKey(vehicle.bodyStyle) !== facetKey(filters.bodyStyle)) return false;
   if (filters.location && locationLabel(vehicle.location) !== filters.location && !String(vehicle.location || "").toLowerCase().includes(filters.location.toLowerCase())) {
     return false;
   }

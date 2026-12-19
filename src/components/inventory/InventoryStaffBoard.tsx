@@ -86,7 +86,7 @@ function LeadPill({
     setAge(formatLeadAge(vehicle.newestLeadAt));
     setHot(count > 0 && isHotLead(vehicle.newestLeadAt));
   }, [count, vehicle.newestLeadAt]);
-  if (!metricsReady && vehicle.leadCount == null) {
+  if (!metricsReady) {
     return <span className="text-[11px] text-muted-foreground">Leads…</span>;
   }
   return (
