@@ -45,7 +45,12 @@ const letterVariants: Variants = {
 
 export const SplashScreen = () => {
   const pathname = usePathname();
-  const skipForSupraSpace = isSupraSpacePathname(pathname) || Boolean(pathname?.startsWith("/feedback/") || pathname?.startsWith("/book/"));
+  const skipForSupraSpace = isSupraSpacePathname(pathname) || Boolean(
+    pathname?.startsWith("/feedback/") ||
+    pathname?.startsWith("/book/") ||
+    pathname === "/status" ||
+    pathname?.startsWith("/status/")
+  );
 
   // Rewrites can expose different pathnames on the server and in the browser.
   // Start hidden on both, then decide whether to show the splash before paint.

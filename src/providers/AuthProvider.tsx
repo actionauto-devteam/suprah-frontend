@@ -91,6 +91,9 @@ const PUBLIC_ROUTES = [
 ];
 
 const isPublicRoute = (path: string) => {
+  // Customer deal-status links (/status/<token>) are opened from a text.
+  // They must not be sent to /sign-in. The page itself shows no account data.
+  if (path === "/status" || path.startsWith("/status/")) return true;
   return PUBLIC_ROUTES.some((r) => path.startsWith(r));
 };
 

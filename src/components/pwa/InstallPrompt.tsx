@@ -29,6 +29,8 @@ export const InstallPrompt = () => {
         pathname?.startsWith("/book/") ||
         // A customer paying an invoice from a link, often with no account.
         pathname?.startsWith("/pay/") ||
+        pathname === "/status" ||
+        pathname?.startsWith("/status/") ||
         (typeof window !== "undefined" && window.location.hostname === SUPRASPACE_SUBDOMAIN);
 
     useEffect(() => {
