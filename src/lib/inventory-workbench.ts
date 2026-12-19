@@ -66,7 +66,18 @@ export function agingTone(days: number): "fresh" | "watch" | "stale" | "aged" {
 
 export function matchesAgingBucket(vehicle: Vehicle, bucketId?: string | null): boolean {
   if (!bucketId || bucketId === "all") return true;
-  return agingBucket(daysOnLotOf(vehicle)) === bucketId;
+  const days = daysOnLotOf(vehicle);
+  const dc = [
+    { id: "0-15", min: 0, max: 15 },
+    { id: "16-30", min: 16, max: 30 },
+    { id: "31-45", min: 31, max: 45 },
+    { id: "46-60", min: 46, max: 60 },
+    { id: "61-90", min: 61, max: 90 },
+    { id: "91-120", min: 91, max: 120 },
+    { id: "120+", min: 121, max: Number.POSITIVE_INFINITY },
+  ].find((bucket) => bucket.id === bucketId);
+  if (dc) return days >= dc.min && days <= dc.max;
+  return agingBucket(days) === bucketId;
 }
 
 export function matchesPriceChip(vehicle: Vehicle, chipId?: string | null): boolean {

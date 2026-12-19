@@ -18,6 +18,7 @@ import {
   PREVIEW_VEHICLES,
 } from "@/lib/inventory-preview-data";
 import type { Vehicle } from "@/types/inventory";
+import { matchesInventorySheetFilters, type InventorySheetFilters } from "@/lib/inventory-filters";
 
 function PreviewInner() {
   const params = useSearchParams();
@@ -30,14 +31,9 @@ function PreviewInner() {
   const [shareOpen, setShareOpen] = React.useState(false);
   const [dealOpen, setDealOpen] = React.useState(false);
   const [menuHint, setMenuHint] = React.useState(scene === "menu");
-  const [filters, setFilters] = React.useState<{
-    location?: string;
-    workStatus?: string;
-    aging?: string;
-    priceChip?: string;
-    bodyStyle?: string;
-    hasLeads?: boolean;
-  }>(scene === "chips" ? { hasLeads: true, aging: "31-60" } : {});
+  const [filters, setFilters] = React.useState<InventorySheetFilters>(
+    scene === "chips" ? { hasLeads: true, make: "Toyota" } : {},
+  );
   const [search, setSearch] = React.useState("");
   const [viewMode, setViewMode] = React.useState<"grid" | "list">(scene === "list" ? "list" : "grid");
   const [sortValue, setSortValue] = React.useState("make-asc");
@@ -58,7 +54,7 @@ function PreviewInner() {
     setTransferOpen(scene === "transfer");
     setLeadsOpen(scene === "leads");
     setMenuHint(scene === "menu");
-    setFilters(scene === "chips" ? { hasLeads: true, aging: "31-60" } : {});
+    setFilters(scene === "chips" ? { hasLeads: true, make: "Toyota" } : {});
     setViewMode(scene === "list" ? "list" : "grid");
     if (scene === "transfer" || scene === "leads" || scene === "menu") {
       setVehicle(PREVIEW_VEHICLES[0]);
@@ -97,11 +93,18 @@ function PreviewInner() {
           sortValue={sortValue}
           onSortChange={setSortValue}
           sortOptions={[
+            { value: "stockNumber-asc", label: "Stock #" },
             { value: "make-asc", label: "Make (A-Z)" },
-            { value: "demand-desc", label: "Most leads" },
+            { value: "price-asc", label: "Price: Low to High" },
             { value: "age-desc", label: "Oldest on Lot" },
+            { value: "photos-desc", label: "Most photos" },
+            { value: "demand-desc", label: "Most leads" },
+            { value: "cost-desc", label: "Cost: High to Low" },
           ]}
           defaultFiltersOpen={scene === "filters"}
+          resultCount={PREVIEW_VEHICLES.filter((vehicle) => matchesInventorySheetFilters(vehicle, filters, true)).length}
+          onClear={() => setFilters({})}
+          showCost
           onChange={(key, value) => setFilters((current) => ({ ...current, [key]: value }))}
         />
 
@@ -110,7 +113,7 @@ function PreviewInner() {
         ) : null}
 
         <InventoryStaffBoard
-          vehicles={PREVIEW_VEHICLES}
+          vehicles={PREVIEW_VEHICLES.filter((vehicle) => matchesInventorySheetFilters(vehicle, filters, true))}
           metricsReady
           showCost
           layout={viewMode === "list" ? "list" : "cards"}

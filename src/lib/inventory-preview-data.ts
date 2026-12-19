@@ -24,6 +24,9 @@ export const PREVIEW_VEHICLES: Vehicle[] = [
     leadCount: 3,
     newestLeadAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
     bodyStyle: "Truck",
+    driveTrain: "4WD",
+    dateAdded: new Date(Date.now() - 12 * 24 * 60 * 60 * 1000).toISOString(),
+    priceUpdatedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
   },
   {
     id: "veh-preview-2",
@@ -43,6 +46,7 @@ export const PREVIEW_VEHICLES: Vehicle[] = [
     leadCount: 1,
     newestLeadAt: new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString(),
     bodyStyle: "SUV",
+    driveTrain: "AWD",
     currentStep: "Detail",
   },
   {

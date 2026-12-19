@@ -21,8 +21,6 @@ import { PillSelect } from "@/components/shop-inventory-filters";
 import {
   AGING_BUCKETS,
   PRICE_CHIPS,
-  activeQuickFilterChips,
-  activeQuickFilterCount,
   countBy,
   daysOnLotOf,
   leadCountOf,
@@ -32,6 +30,13 @@ import {
   type InventoryQuickFilterState,
   type QuickFilterGroup,
 } from "@/lib/inventory-workbench";
+import {
+  DC_AGING_BUCKETS,
+  clearInventoryFilter,
+  distinctValues,
+  inventoryFilterChips,
+  type InventorySheetFilters,
+} from "@/lib/inventory-filters";
 import { inventoryGlass } from "@/components/inventory/inventory-surface";
 import type { Vehicle } from "@/types/inventory";
 
@@ -39,9 +44,12 @@ export type { InventoryQuickFilterState };
 
 interface InventoryQuickFiltersProps {
   vehicles: Vehicle[];
-  filters: InventoryQuickFilterState & { search?: string };
+  filters: InventorySheetFilters & { search?: string };
   metricsReady: boolean;
-  onChange: (key: string, value: string | boolean | undefined) => void;
+  onChange: (key: string, value: string | number | boolean | undefined) => void;
+  onClear?: () => void;
+  resultCount?: number;
+  showCost?: boolean;
   search?: string;
   onSearchChange?: (value: string) => void;
   viewMode?: "grid" | "list";
@@ -179,25 +187,194 @@ function GroupChoices({
   );
 }
 
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <details open className="rounded-xl border border-border/50 bg-background/40 px-3 py-2">
+      <summary className="flex cursor-pointer list-none items-center justify-between font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+        {title}
+        <span aria-hidden="true">▾</span>
+      </summary>
+      <div className="mt-2 space-y-2">{children}</div>
+    </details>
+  );
+}
+
+function NumberField({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value?: number;
+  onCommit: (value: number | undefined) => void;
+}) {
+  const [draft, setDraft] = React.useState(value?.toString() ?? "");
+  const commitRef = React.useRef(onCommit);
+  commitRef.current = onCommit;
+  React.useEffect(() => setDraft(value?.toString() ?? ""), [value]);
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const next = draft.trim() === "" ? undefined : Number(draft);
+      if (next !== undefined && !Number.isFinite(next)) return;
+      if (next !== value) commitRef.current(next);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [draft, value]);
+  return (
+    <label className="block min-w-0 flex-1 text-[11px] font-medium text-muted-foreground">
+      {label}
+      <Input value={draft} inputMode="numeric" onChange={(event) => setDraft(event.target.value)} className="mt-1 h-10 rounded-xl" />
+    </label>
+  );
+}
+
+function TextField({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value?: string;
+  onCommit: (value: string | undefined) => void;
+}) {
+  const [draft, setDraft] = React.useState(value ?? "");
+  const commitRef = React.useRef(onCommit);
+  commitRef.current = onCommit;
+  React.useEffect(() => setDraft(value ?? ""), [value]);
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const next = draft.trim() || undefined;
+      if (next !== value) commitRef.current(next);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [draft, value]);
+  return (
+    <label className="block text-[11px] font-medium text-muted-foreground">
+      {label}
+      <Input value={draft} onChange={(event) => setDraft(event.target.value)} className="mt-1 h-10 rounded-xl" />
+    </label>
+  );
+}
+
 function FilterPanel({
+  vehicles,
   filters,
   options,
   onChange,
+  sortValue,
+  onSortChange,
+  sortOptions,
 }: {
-  filters: InventoryQuickFilterState;
+  vehicles: Vehicle[];
+  filters: InventorySheetFilters;
   options: ReturnType<typeof useFilterOptions>;
   onChange: InventoryQuickFiltersProps["onChange"];
+  sortValue?: string;
+  onSortChange?: (value: string) => void;
+  sortOptions?: Array<{ value: string; label: string }>;
 }) {
+  const makes = distinctValues(vehicles, (vehicle) => vehicle.make);
+  const models = distinctValues(
+    vehicles.filter((vehicle) => !filters.make || vehicle.make === filters.make),
+    (vehicle) => vehicle.model,
+  );
+  const drives = distinctValues(vehicles, (vehicle) => vehicle.driveTrain);
+  const statuses = distinctValues(vehicles, (vehicle) => vehicle.status);
+
   return (
-    <div className="space-y-3">
-      {GROUPS.map((group) => (
-        <div key={group.id} className="space-y-1.5">
-          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{group.title}</p>
-          <div className="flex flex-wrap gap-1.5">
-            <GroupChoices group={group.id} filters={filters} options={options} onChange={onChange} />
-          </div>
+    <div className="space-y-2">
+      <Section title="Stock / VIN">
+        <TextField label="Stock #" value={filters.stock} onCommit={(value) => onChange("stock", value)} />
+        <TextField label="VIN" value={filters.vin} onCommit={(value) => onChange("vin", value)} />
+      </Section>
+      <Section title="Vehicle">
+        <div className="flex gap-2">
+          <NumberField label="Year from" value={filters.minYear} onCommit={(value) => onChange("minYear", value)} />
+          <NumberField label="Year to" value={filters.maxYear} onCommit={(value) => onChange("maxYear", value)} />
         </div>
-      ))}
+        <div className="flex flex-wrap gap-1.5">
+          <Chip active={!filters.make} label="Any make" onClick={() => onChange("make", undefined)} />
+          {makes.map((make) => (
+            <Chip key={make} active={filters.make === make} label={make} onClick={() => onChange("make", filters.make === make ? undefined : make)} />
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <Chip active={!filters.model} label="Any model" onClick={() => onChange("model", undefined)} />
+          {models.map((model) => (
+            <Chip key={model} active={filters.model === model} label={model} onClick={() => onChange("model", filters.model === model ? undefined : model)} />
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <Chip active={!filters.driveTrain} label="Any drive" onClick={() => onChange("driveTrain", undefined)} />
+          {drives.map((drive) => (
+            <Chip key={drive} active={filters.driveTrain === drive} label={drive} onClick={() => onChange("driveTrain", filters.driveTrain === drive ? undefined : drive)} />
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <GroupChoices group="bodyStyle" filters={filters} options={options} onChange={onChange} />
+        </div>
+        <div className="flex gap-2">
+          <NumberField label="Miles from" value={filters.minMileage} onCommit={(value) => onChange("minMileage", value)} />
+          <NumberField label="Miles to" value={filters.maxMileage} onCommit={(value) => onChange("maxMileage", value)} />
+        </div>
+      </Section>
+      <Section title="Marketing">
+        <div className="flex flex-wrap gap-1.5">
+          <GroupChoices group="location" filters={filters} options={options} onChange={onChange} />
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <GroupChoices group="workStatus" filters={filters} options={options} onChange={onChange} />
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <Chip active={!filters.status || filters.status === "all"} label="Any feed status" onClick={() => onChange("status", undefined)} />
+          {statuses.map((status) => (
+            <Chip key={status} active={filters.status === status} label={status} onClick={() => onChange("status", filters.status === status ? undefined : status)} />
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <GroupChoices group="hasLeads" filters={filters} options={options} onChange={onChange} />
+        </div>
+      </Section>
+      <Section title="Purchase">
+        <div className="flex flex-wrap gap-1.5">
+          <Chip active={!filters.aging} label="Any age" onClick={() => onChange("aging", undefined)} />
+          {DC_AGING_BUCKETS.map((bucket) => (
+            <Chip key={bucket.id} active={filters.aging === bucket.id} label={bucket.label} onClick={() => onChange("aging", filters.aging === bucket.id ? undefined : bucket.id)} />
+          ))}
+        </div>
+        <NumberField label="Age above" value={filters.agingMin} onCommit={(value) => onChange("agingMin", value)} />
+        <div className="flex gap-2">
+          <label className="block min-w-0 flex-1 text-[11px] font-medium text-muted-foreground">
+            Added from
+            <Input type="date" value={filters.addedFrom || ""} onChange={(event) => onChange("addedFrom", event.target.value || undefined)} className="mt-1 h-10 rounded-xl" />
+          </label>
+          <label className="block min-w-0 flex-1 text-[11px] font-medium text-muted-foreground">
+            Added to
+            <Input type="date" value={filters.addedTo || ""} onChange={(event) => onChange("addedTo", event.target.value || undefined)} className="mt-1 h-10 rounded-xl" />
+          </label>
+        </div>
+        <div className="flex gap-2">
+          <NumberField label="Price from" value={filters.minPrice} onCommit={(value) => onChange("minPrice", value)} />
+          <NumberField label="Price to" value={filters.maxPrice} onCommit={(value) => onChange("maxPrice", value)} />
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <GroupChoices group="priceChip" filters={filters} options={options} onChange={onChange} />
+        </div>
+      </Section>
+      <Section title="Other">
+        <NumberField label="Price not updated in days" value={filters.priceStaleDays} onCommit={(value) => onChange("priceStaleDays", value)} />
+        <NumberField label="Photos at least" value={filters.minPhotos} onCommit={(value) => onChange("minPhotos", value)} />
+        <Chip active={Boolean(filters.noPhotos)} label="No photos only" onClick={() => onChange("noPhotos", filters.noPhotos ? undefined : true)} />
+      </Section>
+      {sortValue && onSortChange && sortOptions ? (
+        <Section title="Sort">
+          <div className="flex flex-wrap gap-1.5">
+            {sortOptions.map((option) => (
+              <Chip key={option.value} active={sortValue === option.value} label={option.label} onClick={() => onSortChange(option.value)} />
+            ))}
+          </div>
+        </Section>
+      ) : null}
     </div>
   );
 }
@@ -215,10 +392,12 @@ export function InventoryQuickFilters({
   onSortChange,
   sortOptions,
   defaultFiltersOpen = false,
+  onClear,
+  resultCount,
 }: InventoryQuickFiltersProps) {
   const options = useFilterOptions(vehicles, metricsReady);
-  const activeCount = activeQuickFilterCount(filters);
-  const activeChips = activeQuickFilterChips(filters);
+  const activeChips = inventoryFilterChips(filters);
+  const activeCount = activeChips.length;
   const [sheetOpen, setSheetOpen] = React.useState(defaultFiltersOpen);
   const [popoverOpen, setPopoverOpen] = React.useState(false);
 
@@ -297,8 +476,11 @@ export function InventoryQuickFilters({
         <div className="hidden md:block">
           <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
             <PopoverTrigger asChild>{filtersButton}</PopoverTrigger>
-            <PopoverContent align="end" className="w-[min(28rem,calc(100vw-2rem))] rounded-2xl border-border bg-card p-4">
-              <FilterPanel filters={filters} options={options} onChange={onChange} />
+            <PopoverContent align="end" side="bottom" collisionPadding={16} className="flex max-h-[min(32rem,calc(100dvh-7rem))] w-[min(32rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border-border bg-card p-0">
+              <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                <FilterPanel vehicles={vehicles} filters={filters} options={options} onChange={onChange} sortValue={sortValue} onSortChange={onSortChange} sortOptions={sortOptions} />
+              </div>
+              <FilterFooter resultCount={resultCount} onClear={onClear} onShow={() => setPopoverOpen(false)} />
             </PopoverContent>
           </Popover>
         </div>
@@ -341,7 +523,16 @@ export function InventoryQuickFilters({
             <button
               key={chip.key}
               type="button"
-              onClick={() => onChange(chip.key, undefined)}
+              onClick={() => {
+                const next = clearInventoryFilter(filters, chip.key);
+                onChange(chip.key, undefined);
+                if (chip.key === "minYear") onChange("maxYear", undefined);
+                if (chip.key === "minPrice") onChange("maxPrice", undefined);
+                if (chip.key === "minMileage") onChange("maxMileage", undefined);
+                if (chip.key === "addedFrom") onChange("addedTo", undefined);
+                if (chip.key === "make") onChange("model", undefined);
+                void next;
+              }}
               className="inline-flex h-8 items-center gap-1 rounded-lg bg-foreground/10 px-2.5 text-xs font-medium text-foreground"
             >
               {chip.label}
@@ -358,16 +549,38 @@ export function InventoryQuickFilters({
       ) : null}
 
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetContent side="bottom" className="max-h-[80dvh] rounded-t-2xl md:hidden">
+        <SheetContent side="bottom" className="flex max-h-[92dvh] flex-col rounded-t-2xl md:hidden">
           <SheetHeader>
-            <SheetTitle>Filters</SheetTitle>
+            <SheetTitle>Filters{activeCount > 0 ? ` · ${activeCount}` : ""}</SheetTitle>
             <SheetDescription>Narrow the lot without leaving the list.</SheetDescription>
           </SheetHeader>
-          <div className="overflow-y-auto px-4 pb-6">
-            <FilterPanel filters={filters} options={options} onChange={onChange} />
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
+            <FilterPanel vehicles={vehicles} filters={filters} options={options} onChange={onChange} sortValue={sortValue} onSortChange={onSortChange} sortOptions={sortOptions} />
           </div>
+          <FilterFooter resultCount={resultCount} onClear={onClear} onShow={() => setSheetOpen(false)} />
         </SheetContent>
       </Sheet>
+    </div>
+  );
+}
+
+function FilterFooter({
+  resultCount,
+  onClear,
+  onShow,
+}: {
+  resultCount?: number;
+  onClear?: () => void;
+  onShow: () => void;
+}) {
+  return (
+    <div className="flex gap-2 border-t border-border/60 px-4 py-3">
+      <button type="button" onClick={onClear} className="h-11 flex-1 rounded-xl border border-border text-sm font-semibold">
+        Clear all
+      </button>
+      <button type="button" onClick={onShow} className="h-11 flex-1 rounded-xl bg-primary text-sm font-semibold text-primary-foreground">
+        Show {resultCount ?? 0} results
+      </button>
     </div>
   );
 }

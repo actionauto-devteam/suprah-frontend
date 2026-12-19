@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useInventoryViewPreference } from "@/hooks/useInventoryViewPreference";
 import { InventoryQuickFilters } from "@/components/inventory/InventoryQuickFilters";
+import { matchesInventorySheetFilters, photoCountOf, readInventoryFilters } from "@/lib/inventory-filters";
 import { InventoryStaffBoard } from "@/components/inventory/InventoryStaffBoard";
 import { InventorySummaryStrip } from "@/components/inventory/InventorySummaryStrip";
 import { InventoryStartDealDialog } from "@/components/inventory/InventoryStartDealDialog";
@@ -157,6 +158,10 @@ function filterInventoryVehicles(allVehicles: Vehicle[], filters: any, debounced
         return false;
       }
 
+      if (!matchesInventorySheetFilters(vehicle, filters, metricsReady)) {
+        return false;
+      }
+
       return true;
     });
 }
@@ -193,25 +198,35 @@ type SortOption =
   | "cost-asc"
   | "cost-desc"
   | "demand-desc"
+  | "demand-asc"
   | "low-performing-desc"
   | "priceUpdated-desc"
-  | "priceUpdated-asc";
+  | "priceUpdated-asc"
+  | "photos-asc"
+  | "photos-desc";
 
 const INVENTORY_SORT_OPTIONS: Array<{ value: SortOption; label: string }> = [
-  { value: "make-asc", label: "Make (A-Z)" },
-  { value: "make-desc", label: "Make (Z-A)" },
-  { value: "price-asc", label: "Price: Low to High" },
-  { value: "price-desc", label: "Price: High to Low" },
-  { value: "mileage-asc", label: "Mileage: Low to High" },
-  { value: "mileage-desc", label: "Mileage: High to Low" },
+  { value: "stockNumber-asc", label: "Stock #" },
+  { value: "stockNumber-desc", label: "Stock # reverse" },
   { value: "year-desc", label: "Year: Newest" },
   { value: "year-asc", label: "Year: Oldest" },
+  { value: "make-asc", label: "Make (A-Z)" },
+  { value: "make-desc", label: "Make (Z-A)" },
+  { value: "location-asc", label: "Lot (A-Z)" },
+  { value: "location-desc", label: "Lot (Z-A)" },
+  { value: "mileage-asc", label: "Mileage: Low to High" },
+  { value: "mileage-desc", label: "Mileage: High to Low" },
+  { value: "price-asc", label: "Price: Low to High" },
+  { value: "price-desc", label: "Price: High to Low" },
   { value: "age-asc", label: "Newest on Lot" },
   { value: "age-desc", label: "Oldest on Lot" },
+  { value: "photos-desc", label: "Most photos" },
+  { value: "photos-asc", label: "Fewest photos" },
   { value: "created-desc", label: "Recently Added" },
   { value: "priceUpdated-desc", label: "Price Updated: Newest" },
   { value: "priceUpdated-asc", label: "Price Updated: Oldest" },
   { value: "demand-desc", label: "Most leads" },
+  { value: "demand-asc", label: "Fewest leads" },
   { value: "low-performing-desc", label: "Low Performing" },
 ];
 
@@ -344,6 +359,9 @@ function sortInventoryVehicles(
         break;
       case "priceUpdated":
         result = compareDate(a.priceUpdatedAt, b.priceUpdatedAt);
+        break;
+      case "photos":
+        result = compareNumber(photoCountOf(a), photoCountOf(b));
         break;
       case "demand":
         result = compareNumber(a.leadCount ?? 0, b.leadCount ?? 0);
@@ -528,19 +546,10 @@ function InventoryContent() {
     model: searchParams.get("model") || undefined,
     status: searchParams.get("status") || "all",
     year: searchParams.get("year") ? Number(searchParams.get("year")) : undefined,
-    minPrice: searchParams.get("minPrice") ? Number(searchParams.get("minPrice")) : undefined,
-    maxPrice: searchParams.get("maxPrice") ? Number(searchParams.get("maxPrice")) : undefined,
-    minMileage: searchParams.get("minMileage") ? Number(searchParams.get("minMileage")) : undefined,
-    maxMileage: searchParams.get("maxMileage") ? Number(searchParams.get("maxMileage")) : undefined,
-    bodyStyle: searchParams.get("bodyStyle") || undefined,
-    location: searchParams.get("location") || undefined,
     priceUpdated: searchParams.get("priceUpdated") || "all",
     highDemand: searchParams.get("highDemand") === "true" ? true : undefined,
     lowPerforming: searchParams.get("lowPerforming") === "true" ? true : undefined,
-    hasLeads: searchParams.get("hasLeads") === "true" ? true : undefined,
-    aging: searchParams.get("aging") || undefined,
-    priceChip: searchParams.get("priceChip") || undefined,
-    workStatus: searchParams.get("workStatus") || undefined,
+    ...readInventoryFilters(searchParams),
     sortBy: searchParams.get("sortBy") || "make",
     sortOrder: searchParams.get("sortOrder") || "asc",
   });
@@ -1095,26 +1104,7 @@ function InventoryContent() {
     page,
     limit,
     inventoryView,
-    filters.search,
-    filters.make,
-    filters.model,
-    filters.status,
-    filters.year,
-    filters.minPrice,
-    filters.maxPrice,
-    filters.minMileage,
-    filters.maxMileage,
-    filters.bodyStyle,
-    filters.location,
-    filters.priceUpdated,
-    filters.highDemand,
-    filters.lowPerforming,
-    filters.hasLeads,
-    filters.aging,
-    filters.priceChip,
-    filters.workStatus,
-    filters.sortBy,
-    filters.sortOrder,
+    filters,
   ]);
 
   const handleFilterChange = React.useCallback(
@@ -1157,6 +1147,17 @@ function InventoryContent() {
       aging: undefined,
       priceChip: undefined,
       workStatus: undefined,
+      stock: undefined,
+      vin: undefined,
+      driveTrain: undefined,
+      minYear: undefined,
+      maxYear: undefined,
+      agingMin: undefined,
+      addedFrom: undefined,
+      addedTo: undefined,
+      priceStaleDays: undefined,
+      minPhotos: undefined,
+      noPhotos: undefined,
       sortBy: "make",
       sortOrder: "asc",
     });
@@ -1240,8 +1241,15 @@ function InventoryContent() {
         case "recent-desc": sortBy = "recent"; sortOrder = "desc"; break;
         case "priceUpdated-desc": sortBy = "priceUpdated"; sortOrder = "desc"; break;
         case "priceUpdated-asc": sortBy = "priceUpdated"; sortOrder = "asc"; break;
+        case "photos-asc": sortBy = "photos"; sortOrder = "asc"; break;
+        case "photos-desc": sortBy = "photos"; sortOrder = "desc"; break;
         case "cost-asc": sortBy = "cost"; sortOrder = "asc"; break;
         case "cost-desc": sortBy = "cost"; sortOrder = "desc"; break;
+        case "demand-asc":
+          sortBy = "demand";
+          sortOrder = "asc";
+          requiresMetrics = true;
+          break;
         case "demand-desc":
           sortBy = "demand";
           sortOrder = "desc";
@@ -1287,7 +1295,7 @@ function InventoryContent() {
 
   const currentSortValue = React.useMemo(() => {
     const value = `${filters.sortBy}-${filters.sortOrder}`;
-    return INVENTORY_SORT_OPTIONS.some((option) => option.value === value)
+    return [...INVENTORY_SORT_OPTIONS, { value: "cost-asc" }, { value: "cost-desc" }].some((option) => option.value === value)
       ? (value as SortOption)
       : "make-asc";
   }, [filters.sortBy, filters.sortOrder]);
@@ -1536,7 +1544,10 @@ function InventoryContent() {
               onViewModeChange={setViewMode}
               sortValue={displayedSortValue}
               onSortChange={handleSortChange}
-              sortOptions={INVENTORY_SORT_OPTIONS}
+              sortOptions={showCost ? [...INVENTORY_SORT_OPTIONS, { value: "cost-asc", label: "Cost: Low to High" }, { value: "cost-desc", label: "Cost: High to Low" }] : INVENTORY_SORT_OPTIONS}
+              resultCount={total}
+              onClear={handleClearFilters}
+              showCost={showCost}
             />
             <ShopInventoryFilters
               filters={filters}
