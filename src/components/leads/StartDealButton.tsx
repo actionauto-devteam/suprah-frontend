@@ -5,20 +5,55 @@ import { useRouter } from "next/navigation";
 import { Handshake, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { dealDeskApi } from "@/lib/deal-desk/api";
+import { DealDeskError } from "@/lib/deal-desk/http";
 
+/**
+ * One click creates the deal from this lead and sends it to the desk.
+ *
+ * POST {API}/api/crm/deal-desk/deals/from-lead/<leadId> — same base URL and
+ * prefix as every other Deal Desk call, with the lead's id. A 404 with no
+ * server message means that route is not on the API yet.
+ */
 export function StartDealButton({ leadId }: { leadId: string }) {
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
 
   const start = async () => {
     if (busy) return;
+    const id = leadId.trim();
+    if (!id || id === "undefined" || id === "[object Object]") {
+      toast.error("This lead doesn't have an id, so a deal can't be started.");
+      return;
+    }
     setBusy(true);
     try {
-      const { deal, reused, permissions } = await dealDeskApi.startFromLead(leadId);
-      if (reused) toast.info(`Deal #${deal.dealNumber} is already open for this customer`);
-      router.push(deal.stage === "draft" && permissions?.edit ? `/crm/deal-desk/new?edit=${deal.id}` : `/crm/deal-desk/${deal.id}`);
+      const started = await dealDeskApi.startFromLead(id);
+      let deal = started.deal;
+      if (deal.stage === "draft" || deal.stage === "needs_info") {
+        try {
+          deal = (await dealDeskApi.submit(deal.id)).deal;
+        } catch (submitError) {
+          const message = submitError instanceof Error && submitError.message ? submitError.message : "Couldn't submit the deal.";
+          toast.error(message);
+          router.push(started.permissions?.edit ? `/crm/deal-desk/new?edit=${deal.id}` : `/crm/deal-desk/${deal.id}`);
+          return;
+        }
+        toast.success(`Deal #${deal.dealNumber} is on the desk`);
+      } else if (started.reused) {
+        toast.info(`Deal #${deal.dealNumber} is already on the desk`);
+      } else {
+        toast.success(`Deal #${deal.dealNumber} is on the desk`);
+      }
+      router.push(`/crm/deal-desk/${deal.id}`);
     } catch (error) {
-      toast.error(error instanceof Error && error.message ? error.message : "Couldn't start the deal. Try again.");
+      const missingRoute = error instanceof DealDeskError && error.status === 404 && /^request failed \(404\)$/i.test(error.message);
+      toast.error(
+        missingRoute
+          ? "Start Deal isn't on the server yet, so this lead couldn't be sent to the desk."
+          : error instanceof Error && error.message
+            ? error.message
+            : "Couldn't start the deal. Try again.",
+      );
       setBusy(false);
     }
   };

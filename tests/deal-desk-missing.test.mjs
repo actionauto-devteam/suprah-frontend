@@ -1,0 +1,146 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+function loadLib(name) {
+  const filename = fileURLToPath(new URL(`../src/lib/${name}.ts`, import.meta.url));
+  const { outputText } = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const cjs = { exports: {} };
+  new Function('exports', 'require', 'module', outputText)(cjs.exports, () => ({}), cjs);
+  return cjs.exports;
+}
+
+const { missingDealItems, isCreditAppSource, creditAppReceivedVisible, formatApiFailure, stageGateFailure } = loadLib('deal-desk/missing');
+
+const later = (label) => ({ label, blocksSubmit: false, blocksFi: true });
+
+const finance = {
+  purchaseType: 'finance',
+  creditApp: { grossMonthlyIncome: 0, consent: { granted: false } },
+  documents: [],
+};
+
+test('a finance deal lists income, authorization, the credit app, and the license', () => {
+  assert.deepEqual(missingDealItems(finance), [
+    later('Monthly income'),
+    later('Credit authorization'),
+    later('Credit app'),
+    later("Driver's license"),
+  ]);
+});
+
+test('each filled field drops off the checklist', () => {
+  const filled = {
+    purchaseType: 'finance',
+    creditApp: { grossMonthlyIncome: '4200', consentGranted: true },
+    documents: [{ kind: 'credit_app' }, { kind: 'drivers_license' }],
+  };
+  assert.deepEqual(missingDealItems(filled), []);
+  assert.deepEqual(missingDealItems({
+    ...finance,
+    creditApp: { grossMonthlyIncome: 3100, consent: { granted: true } },
+    documents: [{ kind: 'credit-app' }],
+  }), [later("Driver's license")]);
+});
+
+test('a cash deal only tracks the license', () => {
+  assert.deepEqual(missingDealItems({
+    fourSquare: { purchaseType: 'cash' },
+    creditApp: {},
+    documents: [],
+  }), [later("Driver's license")]);
+});
+
+test('a server missingItems list wins, including an empty list', () => {
+  assert.deepEqual(missingDealItems({ ...finance, missingItems: ['grossMonthlyIncome'] }), [
+    { label: 'Monthly income', blocksSubmit: false, blocksFi: false },
+  ]);
+  assert.deepEqual(missingDealItems({ ...finance, missingItems: [], missing: ['Credit authorization'] }), []);
+  assert.deepEqual(missingDealItems({
+    ...finance,
+    missing: [
+      { label: 'Monthly income', missing: true },
+      { key: 'drivers_license' },
+      { label: 'Credit app', ok: true },
+    ],
+  }), [
+    { label: 'Monthly income', blocksSubmit: false, blocksFi: false },
+    { label: "Driver's license", blocksSubmit: false, blocksFi: false },
+  ]);
+});
+
+test('structured missing items drop anything that blocks neither submit nor F&I', () => {
+  assert.deepEqual(missingDealItems({
+    missingItems: [
+      { code: 'customer_name', label: 'Customer name', blocksSubmit: true, blocksFi: true },
+      { code: 'stock_number', label: 'Stock number', blocksSubmit: false, blocksFi: false },
+      { code: 'gross_monthly_income', label: 'Gross monthly income', blocksSubmit: false, blocksFi: true },
+      { code: 'drivers_license', label: "Driver's license", blocksSubmit: false, blocksFi: true },
+    ],
+  }), [
+    { label: 'Customer name', blocksSubmit: true, blocksFi: true },
+    { label: 'Gross monthly income', blocksSubmit: false, blocksFi: true },
+    { label: "Driver's license", blocksSubmit: false, blocksFi: true },
+  ]);
+});
+
+test('a queue summary without credit fields or a server list does not invent gaps', () => {
+  assert.equal(missingDealItems({ purchaseType: 'finance', customerName: 'Ada' }), null);
+  assert.equal(missingDealItems(null), null);
+});
+
+test('the credit-app badge follows creditAppReceived, then the source', () => {
+  assert.equal(creditAppReceivedVisible({ creditAppReceived: true, source: 'crm' }), true);
+  assert.equal(creditAppReceivedVisible({ creditAppReceived: false, source: 'dealerscloud' }), false);
+  assert.equal(creditAppReceivedVisible({ source: 'dealerscloud' }), true);
+  assert.equal(creditAppReceivedVisible({ source: 'crm' }), false);
+  assert.equal(creditAppReceivedVisible({}), false);
+  assert.equal(creditAppReceivedVisible(null), false);
+});
+
+test('DealersCloud is a credit app, and a missing source is not', () => {
+  assert.equal(isCreditAppSource('dealerscloud'), true);
+  assert.equal(isCreditAppSource('DealersCloud'), true);
+  assert.equal(isCreditAppSource('dealers-cloud'), true);
+  assert.equal(isCreditAppSource('credit_app'), true);
+  assert.equal(isCreditAppSource('supra'), false);
+  assert.equal(isCreditAppSource(''), false);
+  assert.equal(isCreditAppSource(undefined), false);
+});
+
+test('Start Deal posts the lead id to from-lead, then submits and opens the deal', () => {
+  const button = fs.readFileSync(fileURLToPath(new URL('../src/components/leads/StartDealButton.tsx', import.meta.url)), 'utf8');
+  const api = fs.readFileSync(fileURLToPath(new URL('../src/lib/deal-desk/api.ts', import.meta.url)), 'utf8');
+  assert.match(api, /startFromLead: \(leadId: string\) => request<[^>]+>\(`\/deals\/from-lead\/\$\{encodeURIComponent\(leadId\)\}`, \{ body: \{\} \}\)/);
+  assert.match(button, /dealDeskApi\.startFromLead\(id\)/);
+  assert.match(button, /dealDeskApi\.submit\(deal\.id\)/);
+  assert.match(button, /router\.push\(`\/crm\/deal-desk\/\$\{deal\.id\}`\)/);
+});
+
+test('submit stays enabled without income, a credit app, or a license', () => {
+  const form = fs.readFileSync(fileURLToPath(new URL('../src/components/deal-desk/DealForm.tsx', import.meta.url)), 'utf8');
+  assert.match(form, /function submitRequirements/);
+  assert.match(form, /label: 'Customer name'/);
+  assert.match(form, /label: 'Phone or email'/);
+  assert.match(form, /label: 'Salesperson'/);
+  assert.match(form, /disabled=\{!ready\}/);
+  assert.doesNotMatch(form, /Gross monthly income" required/);
+  assert.doesNotMatch(form, /label: 'Monthly income'/);
+  assert.doesNotMatch(form, /label: 'Driver/);
+});
+
+test('a failed move into F&I shows the server sentence, not a generic title', () => {
+  const parsed = formatApiFailure(400, {
+    message: 'Request failed (400)',
+    missingItems: ['Monthly income', 'Credit authorization'],
+  });
+  assert.equal(parsed.message, 'Monthly income, Credit authorization');
+  const shown = stageGateFailure('approve', { message: parsed.message, details: parsed.details });
+  assert.equal(shown.title, 'Monthly income, Credit authorization');
+  assert.equal(stageGateFailure('startFi', { message: 'Add a driver\'s license before In F&I.' }).title, 'Add a driver\'s license before In F&I.');
+  assert.equal(stageGateFailure('cancel', { message: 'Add a driver\'s license before In F&I.' }), null);
+});

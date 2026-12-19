@@ -16,9 +16,10 @@ import {
   ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2, Trash2,
 } from 'lucide-react';
 import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui';
-import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, ReadinessRing } from './parts';
+import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing } from './parts';
 import { InsightsView } from './InsightsView';
-import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap } from '@/lib/deal-desk/hooks';
+import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap, useBootstrap } from '@/lib/deal-desk/hooks';
+import { queueTradeLabel, readFeatures } from '@/lib/deal-desk/trades';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { OPEN_STAGES, STAGE_META, duration, money, cn, slaState } from '@/lib/deal-desk/format';
 import type { DealScope, DealSummary, DealStage } from '@/lib/deal-desk/types';
@@ -732,7 +733,7 @@ const STAGE_HELP: Partial<Record<DealStage, string>> = {
 };
 
 /** Short "what happens next" line for each card. */
-function nextStep(d: DealSummary, meId?: string): string {
+function nextStep(d: DealSummary, meId?: string, purchaseContract = false): string {
   switch (d.stage) {
     case 'submitted':
       return 'Needs pickup';
@@ -743,7 +744,7 @@ function nextStep(d: DealSummary, meId?: string): string {
     case 'needs_info':
       return `Waiting on ${d.salesperson?.name?.split(' ')[0] || 'salesperson'}`;
     case 'structured':
-      return d.blockingFlags ? `Fix ${d.blockingFlags} blocking item${d.blockingFlags === 1 ? '' : 's'}` : d.purchaseType === 'cash' || d.selectedLender ? 'Ready to approve' : 'Choose a lender';
+      return d.blockingFlags ? `Fix ${d.blockingFlags} blocking item${d.blockingFlags === 1 ? '' : 's'}` : d.purchaseType === 'cash' || (purchaseContract && d.purchaseType === 'purchase_contract') || d.selectedLender ? 'Ready to approve' : 'Choose a lender';
     case 'ready_for_fi':
       return 'Ready to claim';
     case 'offered':
@@ -961,6 +962,9 @@ const ACCENT: Record<string, string> = {
 };
 
 function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT_PREFS }: { deal: DealSummary; sla?: Record<string, number>; flashAt?: number; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs?: BoardPrefs }) {
+  const { boot } = useBootstrap();
+  const purchaseContract = readFeatures(boot).purchaseContract;
+  const tradeLabel = queueTradeLabel(deal);
   const now = useNow();
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
@@ -971,7 +975,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
   const people = [deal.salesperson, deal.reviewer, deal.financeManager].filter(Boolean) as { name: string }[];
   const compact = prefs.density === 'compact';
   const href = `/crm/deal-desk/${deal.id}`;
-  const step = nextStep(deal, meId);
+  const step = nextStep(deal, meId, purchaseContract);
   const isManager = React.useContext(ManagerCtx);
   const canDelete = deal.stage === 'draft' && (isManager || (!!meId && (deal.createdBy?.id === meId || deal.salesperson?.id === meId)));
   const [confirmDelete, setConfirmDelete] = React.useState(false);
@@ -1042,8 +1046,11 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
             <div className="flex items-center gap-1.5">
               <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
               <SourceBadge source={deal.source} compact />
+              <CreditAppReceivedBadge deal={deal} />
               {deal.stockNumber && <span className="rounded bg-foreground/[0.06] px-1 font-mono text-[10px] text-muted-foreground">{deal.stockNumber}</span>}
               {deal.purchaseType === 'cash' && <span className="rounded bg-sky-500/15 px-1.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">CASH</span>}
+              {purchaseContract && deal.purchaseType === 'purchase_contract' && <span className="rounded bg-violet-500/15 px-1.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">CONTRACT</span>}
+              {tradeLabel && <span className="rounded bg-violet-500/15 px-1.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">{tradeLabel}</span>}
               {deal.outOfState && <span className="rounded bg-amber-500/15 px-1.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300" title="Out-of-state buyer">OOS</span>}
               {deal.escalated && <ShieldAlert className="size-3.5 text-rose-500" aria-label="Escalated" />}
               {deal.blockingFlags > 0 && (
@@ -1059,6 +1066,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               {deal.vehicleLabel || 'Vehicle not set'}
               {compact && prefs.show.amount && deal.amountFinanced != null && <span className="font-semibold text-foreground"> · {money(deal.amountFinanced)}</span>}
             </div>
+            <MissingChecklist deal={deal} className="mt-1.5" />
           </div>
           {!compact && prefs.show.readiness && deal.readiness != null && <ReadinessRing value={deal.readiness} size={38} />}
         </div>
@@ -1173,11 +1181,14 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
         <Link href={`/crm/deal-desk/${d.id}`} className="min-w-0 hover:underline">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-xs text-muted-foreground">#{d.dealNumber}</span>
+            <SourceBadge source={d.source} compact />
+            <CreditAppReceivedBadge deal={d} />
             <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">Dead</span>
             <span className="text-[11px] text-muted-foreground">was {STAGE_META[d.stage]?.label || d.stage}</span>
           </div>
           <div className="mt-1 truncate font-semibold">{d.customerName || 'Unnamed customer'}</div>
           <div className="truncate text-sm text-muted-foreground">{d.vehicleLabel || 'No vehicle yet'}{d.salesperson?.name ? ` · ${d.salesperson.name}` : ''}</div>
+          <MissingChecklist deal={d} className="mt-1.5" />
         </Link>
         <Button size="sm" variant={confirm ? 'primary' : 'outline'} loading={busy} onClick={restore}>
           {confirm ? 'Restore?' : 'Restore'}
@@ -1245,11 +1256,15 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
     >
       <td className="px-5 py-3">
         <div className="font-mono text-xs font-semibold">#{d.dealNumber}{d.stockNumber && <span className="ml-1.5 font-normal text-muted-foreground">{d.stockNumber}</span>}</div>
-        <SourceBadge source={d.source} />
+        <div className="mt-1 flex flex-wrap items-center gap-1">
+          <SourceBadge source={d.source} />
+          <CreditAppReceivedBadge deal={d} />
+        </div>
       </td>
       <td className="max-w-[18rem] px-3 py-3">
         <div className="truncate font-medium">{d.customerName}</div>
         <div className="truncate text-xs text-muted-foreground">{d.vehicleLabel || '—'}</div>
+        <MissingChecklist deal={d} className="mt-1" />
       </td>
       <td className="px-3 py-3">
         <StageBadge stage={d.stage} />

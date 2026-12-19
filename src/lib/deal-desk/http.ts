@@ -1,3 +1,5 @@
+import { formatApiFailure } from './missing';
+
 /**
  * Deal Desk HTTP client.
  *
@@ -7,7 +9,7 @@
  */
 
 export class DealDeskError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(message: string, public status: number, public details: string[] = []) {
     super(message);
   }
 }
@@ -89,8 +91,8 @@ export async function request<T>(
     /* empty body */
   }
   if (!res.ok) {
-    const message = json?.message || (Array.isArray(json?.errors) && json.errors[0]?.message) || `Request failed (${res.status})`;
-    throw new DealDeskError(message, res.status);
+    const { message, details } = formatApiFailure(res.status, json);
+    throw new DealDeskError(message, res.status, details);
   }
   return (json && 'data' in json ? json.data : json) as T;
 }

@@ -13,7 +13,7 @@ export type DealStage =
   | 'funded'
   | 'cancelled';
 
-export type DealSource = 'supra' | 'web' | 'crm';
+export type DealSource = 'supra' | 'web' | 'crm' | 'dealerscloud' | (string & {});
 
 export type DealClosedAs = 'declined' | 'sold';
 
@@ -53,7 +53,7 @@ export interface DealSummary {
   customerName: string;
   vehicleLabel: string;
   stockNumber?: string | null;
-  purchaseType?: 'cash' | 'finance';
+  purchaseType?: 'cash' | 'finance' | 'purchase_contract';
   outOfState?: boolean;
   createdBy?: PersonRef | null;
   salesperson: PersonRef | null;
@@ -73,10 +73,61 @@ export interface DealSummary {
   blockingFlags: number;
   warningFlags: number;
   docCount: number;
+  /**
+   * Present only while multi-trade is on. `value` is the credit: allowance
+   * when that number is set (including 0), otherwise ACV.
+   */
+  trades?: DealTrade[];
+  tradeCount?: number;
+  tradeValue?: number;
+  tradePayoff?: number;
+  netTradeEquity?: number;
+  /**
+   * Present on a purchase-contract deal while that flag is on.
+   * Rate, term, and payment are the recorded contract, not a lender quote.
+   */
+  contract?: {
+    rate: number | null;
+    term: number | null;
+    monthlyPayment: number | null;
+    downPayment: number | null;
+    amountFinanced: number | null;
+  };
+  /** Set by the server. Absent on older payloads — the badge then uses `source`. */
+  creditAppReceived?: boolean;
+  /**
+   * Server gap list. Each entry clears once that item is saved.
+   * `blocksFi` items are still required before Structured / Ready for F&I / In F&I.
+   */
+  missingItems?: { code: string; label: string; blocksSubmit: boolean; blocksFi: boolean }[];
+  /** Older name for the same list, if a payload still sends it. */
+  missing?: unknown;
   submittedAt?: string;
   createdAt: string;
   updatedAt: string;
   lastActivityAt?: string;
+}
+
+export interface DealTrade {
+  id: string | null;
+  index: number;
+  label: string;
+  vin: string | null;
+  year: number | null;
+  make: string | null;
+  model: string | null;
+  trim: string | null;
+  color: string | null;
+  mileage: number | null;
+  acv: number | null;
+  allowance: number | null;
+  /** Credit in the total: allowance when set (including 0), otherwise ACV. */
+  value: number;
+  desiredValue: number | null;
+  payoff: number | null;
+  payoffPerDiem: number | null;
+  payoffGoodThrough: string | null;
+  lienholder: string | null;
 }
 
 export interface DealFlag {
@@ -194,6 +245,8 @@ export interface DealDetail extends DealSummary {
     trim?: string;
     color?: string;
     mileage?: number;
+    /** Appraised cash value. Used as the credit when allowance is unset. */
+    acv?: number;
     allowance?: number;
     desiredValue?: number;
     payoff?: number;
@@ -210,7 +263,13 @@ export interface DealDetail extends DealSummary {
     backendProducts?: number;
     desiredPayment?: number;
     desiredTerm?: number;
-    purchaseType?: 'cash' | 'finance';
+    purchaseType?: 'cash' | 'finance' | 'purchase_contract';
+    /** Purchase contract APR percent. 0 is a real rate. */
+    rate?: number;
+    /** Purchase contract term in months. Counts as set at 1 or more. */
+    term?: number;
+    /** Purchase contract payment. Counts as set when greater than 0. */
+    monthlyPayment?: number;
     downPaymentWhen?: string;
     downPaymentMethod?: 'cash' | 'personal_check' | 'cashiers_check' | 'card';
     priceComments?: string;
@@ -352,6 +411,16 @@ export interface Bootstrap {
   };
   capabilities: { aiProvider: 'anthropic' | 'openai' | 'none'; piiEncryption: boolean };
   myPresence: { available: boolean; activeDealCount: number } | null;
+  /**
+   * Absent unless a Deal Desk flag is on. Missing `features`, or a missing
+   * flag, means that part of the desk stays as it is today.
+   */
+  features?: {
+    multiTrade?: true;
+    purchaseContract?: true;
+    purchaseTypes?: Array<'cash' | 'finance' | 'purchase_contract'>;
+    purchaseContractDocuments?: string[];
+  };
   consentText: string;
   requiredDocuments: string[];
   requiredDocumentsCash?: string[];
