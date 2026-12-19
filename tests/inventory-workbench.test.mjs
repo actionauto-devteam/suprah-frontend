@@ -1,0 +1,129 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  agingBucket,
+  agingTone,
+  daysOnLotOf,
+  formatLeadAge,
+  holdFromNotes,
+  leadCountOf,
+  matchesAgingBucket,
+  matchesHasLeads,
+  matchesPriceChip,
+  matchesWorkStatus,
+  transferRef,
+  vinLast8,
+  workStatus,
+} from "../src/lib/inventory-workbench.ts";
+import {
+  leadMatchesVehicle,
+  newestLeadAt,
+  normalizeVehicleLead,
+} from "../src/lib/inventory-lead-match.ts";
+
+const car = (overrides = {}) => ({
+  id: "veh-1",
+  stockNumber: "P2401",
+  year: 2021,
+  make: "Toyota",
+  model: "Tacoma",
+  price: 32990,
+  mileage: 41000,
+  vin: "3TMCZ5AN5MM123456",
+  image: "",
+  location: "Orem, UT",
+  status: "Ready for Sale",
+  daysOnLot: 12,
+  leadCount: 3,
+  ...overrides,
+});
+
+test("VIN last 8 is uppercase and stable", () => {
+  assert.equal(vinLast8("3tmcz5an5mm123456"), "MM123456");
+  assert.equal(vinLast8(""), "—");
+});
+
+test("aging buckets and tones cover the lot-age ranges", () => {
+  assert.equal(agingBucket(0), "0-14");
+  assert.equal(agingBucket(14), "0-14");
+  assert.equal(agingBucket(15), "15-30");
+  assert.equal(agingBucket(30), "15-30");
+  assert.equal(agingBucket(31), "31-60");
+  assert.equal(agingBucket(60), "31-60");
+  assert.equal(agingBucket(61), "61-90");
+  assert.equal(agingBucket(90), "61-90");
+  assert.equal(agingBucket(91), "90+");
+  assert.equal(agingTone(12), "fresh");
+  assert.equal(agingTone(45), "watch");
+  assert.equal(agingTone(75), "stale");
+  assert.equal(agingTone(120), "aged");
+  assert.equal(matchesAgingBucket(car({ daysOnLot: 41 }), "31-60"), true);
+  assert.equal(matchesAgingBucket(car({ daysOnLot: 41 }), "0-14"), false);
+});
+
+test("price chips and has-leads filters use the in-memory vehicle list", () => {
+  assert.equal(matchesPriceChip(car({ price: 9999 }), "under-10"), true);
+  assert.equal(matchesPriceChip(car({ price: 10000 }), "10-20"), true);
+  assert.equal(matchesPriceChip(car({ price: 32990 }), "30-plus"), true);
+  assert.equal(matchesHasLeads(car({ leadCount: 3 }), true, true), true);
+  assert.equal(matchesHasLeads(car({ leadCount: 0 }), true, true), false);
+  assert.equal(matchesHasLeads(car({ leadCount: 0 }), true, false), true);
+  assert.equal(leadCountOf(car({ leadCount: 3 })), 3);
+});
+
+test("work status prefers transit, then an unexpired hold, then feed status", () => {
+  const until = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const held = car({
+    notes: [{ text: `Reserved for Casey Nguyen until ${until}`, date: new Date().toISOString() }],
+  });
+  assert.equal(workStatus(car()), "Ready");
+  assert.equal(workStatus(car({ status: "In Recon" })), "In recon");
+  assert.equal(workStatus(car({ status: "In Transit" })), "In transit");
+  assert.equal(workStatus(car({ status: "Sold" })), "Sold pending");
+  assert.equal(workStatus(held), "Hold");
+  assert.equal(workStatus(held, { onTheWay: true }), "In transit");
+  assert.equal(matchesWorkStatus(held, "Hold"), true);
+  assert.equal(holdFromNotes(held)?.customerName, "Casey Nguyen");
+  assert.equal(
+    holdFromNotes(car({ notes: [{ text: "Reserved for Casey Nguyen until 2020-01-01T00:00:00.000Z", date: "2020-01-01" }] })),
+    null,
+  );
+});
+
+test("lead age, transfer ref, and days on lot stay compact for the work row", () => {
+  const now = Date.parse("2026-12-19T12:00:00.000Z");
+  assert.equal(formatLeadAge("2026-12-19T11:20:00.000Z", now), "40m");
+  assert.equal(formatLeadAge("2026-12-19T06:00:00.000Z", now), "6h");
+  assert.equal(formatLeadAge("2026-12-16T12:00:00.000Z", now), "3d");
+  assert.deepEqual(transferRef(car()), { ref: "P2401", refType: "stock" });
+  assert.deepEqual(transferRef(car({ stockNumber: "N/A" })), { ref: "123456", refType: "vin" });
+  assert.equal(daysOnLotOf(car({ daysOnLot: 19 })), 19);
+});
+
+test("leads match a vehicle by id, VIN, or stock and ignore unrelated search hits", () => {
+  const vehicle = car();
+  assert.equal(leadMatchesVehicle({ vehicleId: "veh-1" }, vehicle), "vehicleId");
+  assert.equal(leadMatchesVehicle({ vehicle: { vin: "3tmcz5an5mm123456" } }, vehicle), "vin");
+  assert.equal(leadMatchesVehicle({ vehicle: { stock: "p2401" } }, vehicle), "stock");
+  assert.equal(leadMatchesVehicle({ firstName: "P2401", vehicle: { vin: "OTHER" } }, vehicle), null);
+
+  const lead = normalizeVehicleLead({
+    _id: "lead-1",
+    firstName: "Alex",
+    lastName: "Rivera",
+    source: "Cars.com",
+    status: "Working",
+    assignedTo: "Jordan Hale",
+    createdAt: "2026-12-18T16:04:00.000Z",
+    followUp: { lastActivityAt: "2026-12-18T18:22:00.000Z" },
+  });
+  assert.equal(lead?.salesperson, "Jordan Hale");
+  assert.equal(lead?.lastContactAt, "2026-12-18T18:22:00.000Z");
+  assert.equal(
+    newestLeadAt([
+      { ...lead, createdAt: "2026-12-17T00:00:00.000Z" },
+      { ...lead, id: "lead-2", createdAt: "2026-12-18T16:04:00.000Z" },
+    ]),
+    "2026-12-18T16:04:00.000Z",
+  );
+});

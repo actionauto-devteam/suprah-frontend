@@ -20,13 +20,18 @@ function isInventoryViewMode(value: string | null): value is InventoryViewMode {
  */
 export function useInventoryViewPreference(
   fallback: InventoryViewMode = "grid",
+  options?: { scope?: "shop" | "staff" },
 ): readonly [InventoryViewMode, (mode: InventoryViewMode) => void] {
   const { user, isLoaded } = useUser();
   const [viewMode, setViewModeState] = React.useState<InventoryViewMode>(fallback);
+  const scope = options?.scope === "staff" ? "staff" : "shop";
 
   const storageKey = React.useMemo(
-    () => `${STORAGE_PREFIX}:${user?.id || "guest"}`,
-    [user?.id],
+    () =>
+      scope === "staff"
+        ? `${STORAGE_PREFIX}:staff:${user?.id || "guest"}`
+        : `${STORAGE_PREFIX}:${user?.id || "guest"}`,
+    [scope, user?.id],
   );
 
   React.useEffect(() => {
