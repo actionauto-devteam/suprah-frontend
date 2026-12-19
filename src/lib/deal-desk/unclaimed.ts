@@ -8,10 +8,17 @@
  * desk-bot account list.
  *
  * Queue summaries today only send `{ id, name }` for reviewer / FM. There is
- * no pickup source, actor, or isBot flag on the list payload, so bot pickups
- * that reuse a staff account are recognized by
- * `NEXT_PUBLIC_DEAL_DESK_BOT_REVIEWER_IDS` (comma-separated user ids).
+ * no pickup source, actor, or isBot flag on the list payload, so automated
+ * desk-bot pickup reviewer IDs are used. Defaults apply when
+ * `NEXT_PUBLIC_DEAL_DESK_BOT_REVIEWER_IDS` is unset. Set that env to a
+ * comma-separated id list to override, or to `none` / `off` to disable.
  */
+
+/** Automated desk-bot pickup reviewer IDs used when the env override is unset. */
+export const DEFAULT_BOT_REVIEWER_IDS = [
+  '69da55c3af11cf0737a9b4e9',
+  '69dd184dfd6a799036680f4f',
+] as const;
 
 export const PAST_PICKUP_STAGES = [
   'picked_up',
@@ -99,9 +106,16 @@ export function parseBotReviewerIds(raw?: string | readonly string[] | null): st
   return ids;
 }
 
-/** Build-time public env. Empty when unset, so only explicit bot flags apply. */
-export function configuredBotReviewerIds(): string[] {
-  return parseBotReviewerIds(process.env.NEXT_PUBLIC_DEAL_DESK_BOT_REVIEWER_IDS);
+/**
+ * Resolve automated desk-bot pickup reviewer IDs.
+ * Unset / blank env uses the defaults. `none` or `off` disables the list.
+ * Any other value replaces the defaults.
+ */
+export function configuredBotReviewerIds(raw: string | null | undefined = process.env.NEXT_PUBLIC_DEAL_DESK_BOT_REVIEWER_IDS): string[] {
+  if (raw == null || !String(raw).trim()) return [...DEFAULT_BOT_REVIEWER_IDS];
+  const value = String(raw).trim().toLowerCase();
+  if (value === 'none' || value === 'off') return [];
+  return parseBotReviewerIds(raw);
 }
 
 export function isPastPickupStage(stage?: string | null): boolean {

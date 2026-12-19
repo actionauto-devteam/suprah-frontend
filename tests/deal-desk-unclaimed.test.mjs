@@ -20,6 +20,8 @@ const {
   isPastPickupStage,
   countUnclaimedDeals,
   parseBotReviewerIds,
+  configuredBotReviewerIds,
+  DEFAULT_BOT_REVIEWER_IDS,
   PAST_PICKUP_STAGES,
 } = loadLib('deal-desk/unclaimed');
 
@@ -102,4 +104,53 @@ test('countUnclaimedDeals totals across stages', () => {
     { stage: 'in_fi', financeManager: fm },
   ];
   assert.equal(countUnclaimedDeals(deals, { botReviewerIds: [botId] }), 2);
+});
+
+test('default automated desk-bot pickup reviewer IDs apply when env is unset', () => {
+  assert.deepEqual([...DEFAULT_BOT_REVIEWER_IDS], [
+    '69da55c3af11cf0737a9b4e9',
+    '69dd184dfd6a799036680f4f',
+  ]);
+  assert.deepEqual(configuredBotReviewerIds(undefined), [...DEFAULT_BOT_REVIEWER_IDS]);
+  assert.deepEqual(configuredBotReviewerIds(''), [...DEFAULT_BOT_REVIEWER_IDS]);
+  assert.deepEqual(configuredBotReviewerIds('   '), [...DEFAULT_BOT_REVIEWER_IDS]);
+  for (const id of DEFAULT_BOT_REVIEWER_IDS) {
+    assert.equal(isBotPickup({ reviewer: { id, name: 'Desk reviewer' } }, { botReviewerIds: configuredBotReviewerIds(undefined) }), true);
+    assert.equal(isUnclaimedDeal({ stage: 'picked_up', reviewer: { id, name: 'Desk reviewer' } }, { botReviewerIds: configuredBotReviewerIds(undefined) }), true);
+  }
+  assert.equal(isUnclaimedDeal({ stage: 'picked_up', reviewer: human }, { botReviewerIds: configuredBotReviewerIds(undefined) }), false);
+});
+
+test('env override replaces the default bot reviewer ids, and none/off clears them', () => {
+  assert.deepEqual(configuredBotReviewerIds('override-a, override-b'), ['override-a', 'override-b']);
+  assert.equal(
+    isUnclaimedDeal(
+      { stage: 'structured', reviewer: { id: 'override-a', name: 'Desk reviewer' } },
+      { botReviewerIds: configuredBotReviewerIds('override-a, override-b') },
+    ),
+    true,
+  );
+  assert.equal(
+    isUnclaimedDeal(
+      { stage: 'structured', reviewer: { id: DEFAULT_BOT_REVIEWER_IDS[0], name: 'Desk reviewer' } },
+      { botReviewerIds: configuredBotReviewerIds('override-a') },
+    ),
+    false,
+  );
+  assert.deepEqual(configuredBotReviewerIds('none'), []);
+  assert.deepEqual(configuredBotReviewerIds('OFF'), []);
+  assert.equal(
+    isUnclaimedDeal(
+      { stage: 'picked_up', reviewer: { id: DEFAULT_BOT_REVIEWER_IDS[0], name: 'Desk reviewer' } },
+      { botReviewerIds: configuredBotReviewerIds('none') },
+    ),
+    false,
+  );
+  assert.equal(
+    isUnclaimedDeal(
+      { stage: 'picked_up', reviewer: { id: DEFAULT_BOT_REVIEWER_IDS[1], name: 'Desk reviewer' } },
+      { botReviewerIds: configuredBotReviewerIds('off') },
+    ),
+    false,
+  );
 });
