@@ -17,7 +17,7 @@ import {
   ChevronDown, Landmark, Search, StepBack, Star, Tag, Wallet, CalendarClock, LayoutGrid, ArrowRight, Trash2, Truck,
   Archive, ArchiveRestore, ScrollText, PiggyBank,
 } from 'lucide-react';
-import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, Skeleton, ErrorBanner, Checkbox, LiveDot, Menu, Input, Segmented } from './ui';
+import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, Skeleton, ErrorBanner, Checkbox, LiveDot, Menu, Input, Segmented, Select, Field } from './ui';
 import { DealMeetingLink } from './DealMeetingLink';
 import { DcHandoffPanel } from './DcHandoffPanel';
 import { OutcomeCard } from './OutcomeCard';
@@ -36,10 +36,21 @@ import { doesntQualifyList, eligibilityStatus, lenderReasonLine } from '@/lib/de
 import { LenderEligibilityBlock, UnknownChip } from './LenderEligibility';
 import { readFeatures, summaryTradeLines, type TradeLine, type TradeTotals } from '@/lib/deal-desk/trades';
 import { participantPeople } from '@/lib/deal-desk/mentions';
+import {
+  canShowMarkSigned,
+  canShowMoveBack,
+  dcDealNumberError,
+  dcDealNumberPrefill,
+  earlierMoveBackStages,
+  markSignedBody,
+  moveBackBody,
+  previousMoveBackStage,
+  stageDisplayLabel,
+} from '@/lib/deal-desk/advanceHolds';
 import type { DealDetail, DealEvent, DealPermissions, DealStage, LenderMatch, Person } from '@/lib/deal-desk/types';
 
 type Tab = 'overview' | 'numbers' | 'documents' | 'timeline' | 'log' | 'thread';
-type ModalKind = null | 'info' | 'cancel' | 'delete' | 'undoFunded' | 'dead' | 'deposit' | 'release' | 'approve' | 'ssn' | 'assign' | 'back';
+type ModalKind = null | 'info' | 'cancel' | 'delete' | 'undoFunded' | 'dead' | 'deposit' | 'release' | 'approve' | 'ssn' | 'assign' | 'back' | 'moveBack' | 'signed';
 type AssignRole = 'fm' | 'reviewer' | 'salesperson';
 
 const STAGE_NAME: Record<string, string> = {
@@ -437,7 +448,9 @@ function NextStep({
       icon = <PenLine className="size-5" />;
       title = deal.financeManager?.id === meId ? 'You’re working this deal' : `${deal.financeManager?.name || 'A Finance Manager'} is working this deal`;
       body = deal.selectedLender ? `Going with ${deal.selectedLender.name} at ${deal.selectedLender.rate}%. Print the summary for the customer, then mark it signed.` : 'Pick the lender in Numbers & lenders, print the summary, then mark it signed.';
-      if (perms.markSigned) main.push({ key: 'signed', label: 'Mark signed', icon: <PenLine className="size-4" />, variant: 'success', run: () => dealDeskApi.changeStage(deal.id, 'signed'), ok: 'Marked signed' });
+      if (canShowMarkSigned({ markSigned: perms.markSigned, stage: deal.stage, dead: deal.dead })) {
+        main.push({ key: 'signed', label: 'Mark signed', icon: <PenLine className="size-4" />, variant: 'success', onClick: () => openModal('signed') });
+      }
       break;
     case 'signed':
       tone = 'emerald';
@@ -459,6 +472,9 @@ function NextStep({
       body = deal.cancelReason || '';
       break;
   }
+  if (canShowMarkSigned({ markSigned: perms.markSigned, stage: deal.stage, dead: deal.dead }) && !main.some((a) => a.key === 'signed')) {
+    main.push({ key: 'signed', label: 'Mark signed', icon: <PenLine className="size-4" />, variant: deal.stage === 'in_fi' ? 'success' : 'outline', onClick: () => openModal('signed') });
+  }
   if (!title) return null;
 
   /* everything else → More */
@@ -467,6 +483,9 @@ function NextStep({
   if (perms.analyze && deal.stage === 'structured') more.push({ label: 'Re-run Deal Builder', icon: <Bot />, onClick: () => run({ key: 'analyze', label: '', icon: null, gate: true, run: () => dealDeskApi.analyze(deal.id) }) });
   if (perms.requestInfo) more.push({ label: 'Request info', icon: <MessageCircleQuestion />, hint: 'Sends it back to the salesperson', onClick: () => openModal('info') });
   if (perms.back && perms.backTo) more.push({ label: `Back a step`, icon: <StepBack />, hint: `Return to “${STAGE_NAME[perms.backTo] || perms.backTo}” to fix something`, onClick: () => openModal('back') });
+  if (canShowMoveBack({ moveBack: perms.moveBack, stage: deal.stage, stageHistory: deal.stageHistory })) {
+    more.push({ label: 'Move back', icon: <StepBack />, hint: 'Pick an earlier stage. Auto-advance stays held until someone moves it forward.', onClick: () => openModal('moveBack') });
+  }
   if (perms.assignFm || perms.assignReviewer || perms.assignSalesperson) more.push('divider');
   if (perms.assignFm) more.push({ label: deal.financeManager ? 'Reassign Finance Manager' : 'Assign Finance Manager', icon: <UserPlus />, hint: 'Skip the rotation', onClick: () => openAssign('fm') });
   if (perms.assignReviewer) more.push({ label: deal.reviewer ? 'Hand desk work to…' : 'Assign desk owner', icon: <Users />, onClick: () => openAssign('reviewer') });
@@ -564,12 +583,35 @@ function DealModals({
   const [note, setNote] = React.useState('');
   const [override, setOverride] = React.useState(false);
   const [ssn, setSsn] = React.useState<string | null>(null);
+  const [moveTo, setMoveTo] = React.useState('');
+  const [moveError, setMoveError] = React.useState<string | null>(null);
+  const [dcNumber, setDcNumber] = React.useState('');
+  const [signedError, setSignedError] = React.useState<string | null>(null);
   const close = () => {
     setModal(null);
     setNote('');
     setOverride(false);
     setSsn(null);
+    setMoveTo('');
+    setMoveError(null);
+    setDcNumber('');
+    setSignedError(null);
   };
+  React.useEffect(() => {
+    if (modal === 'signed') {
+      setDcNumber(dcDealNumberPrefill(deal.dcDealNumber));
+      setSignedError(null);
+    }
+    if (modal === 'moveBack') {
+      setMoveTo(previousMoveBackStage(deal) || '');
+      setNote('');
+      setMoveError(null);
+    }
+    // Prefill only when a dialog opens, so typing is not overwritten by a refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modal]);
+  const earlierStages = earlierMoveBackStages(deal);
+  const signedProblem = dcDealNumberError(dcNumber);
   const run = async (key: string, fn: () => Promise<{ deal: DealDetail }>, success?: string) => {
     setBusy(key);
     try {
@@ -607,6 +649,120 @@ function DealModals({
           ))}
         </div>
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="What needs fixing?" rows={3} autoFocus />
+      </Modal>
+
+      <Modal
+        open={modal === 'moveBack'}
+        onClose={close}
+        title="Move this deal back?"
+        description="Pick an earlier stage and say why. Auto-advance will not move it forward again until a person advances it or something material changes."
+        footer={
+          <>
+            <Button variant="outline" onClick={close}>Cancel</Button>
+            <Button
+              loading={busy === 'moveBack'}
+              disabled={note.trim().length < 3 || !moveTo}
+              icon={<StepBack className="size-4" />}
+              onClick={async () => {
+                const body = moveBackBody(note, moveTo);
+                if (!body) {
+                  setMoveError('Add a reason for moving this deal back.');
+                  return;
+                }
+                setBusy('moveBack');
+                setMoveError(null);
+                try {
+                  const res = await dealDeskApi.moveStageBack(deal.id, body);
+                  onDeal(res.deal);
+                  toast({ title: `Moved back to ${stageDisplayLabel(body.to || res.deal.stage) || 'an earlier stage'}`, tone: 'success' }, 3000);
+                  close();
+                } catch (e: unknown) {
+                  const message = e instanceof Error ? e.message : 'Couldn’t move the deal back.';
+                  setMoveError(message);
+                  toast({ title: 'Couldn’t move the deal back', body: message, tone: 'error' }, 8000);
+                } finally {
+                  setBusy(null);
+                }
+              }}
+            >
+              Move back
+            </Button>
+          </>
+        }
+      >
+        {deal.stage === 'in_fi' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The Finance Manager is taken off the deal unless you move it back to Working / Deposit or In F&I.</p>}
+        {deal.stage === 'offered' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The current offer to {deal.offer?.fmName || 'the Finance Manager'} is withdrawn.</p>}
+        <Field label="Earlier stage" required className="mb-3">
+          <Select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label="Earlier stage">
+            {earlierStages.map((option) => (
+              <option key={option.stage} value={option.stage}>{option.label}</option>
+            ))}
+          </Select>
+        </Field>
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {['Customer still shopping', 'Wrong sale price', 'Missing documents', 'Wrong vehicle / VIN', 'Needs more info'].map((s) => (
+            <button key={s} type="button" onClick={() => setNote(s)} className="rounded-full border border-border px-2.5 py-1 text-xs hover:border-primary/40 hover:bg-primary/5">{s}</button>
+          ))}
+        </div>
+        <Field label="Reason" required error={moveError || undefined}>
+          <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why is this deal moving back?" rows={3} autoFocus />
+        </Field>
+      </Modal>
+
+      <Modal
+        open={modal === 'signed'}
+        onClose={close}
+        title={`Mark deal #${deal.dealNumber} signed?`}
+        description="Enter the DealersCloud deal number. It has to be digits only."
+        footer={
+          <>
+            <Button variant="outline" onClick={close}>Cancel</Button>
+            <Button
+              variant="success"
+              loading={busy === 'signed'}
+              disabled={!!signedProblem}
+              icon={<PenLine className="size-4" />}
+              onClick={async () => {
+                const body = markSignedBody(dcNumber);
+                if (!body) {
+                  setSignedError(dcDealNumberError(dcNumber));
+                  return;
+                }
+                setBusy('signed');
+                setSignedError(null);
+                try {
+                  const res = await dealDeskApi.changeStage(deal.id, 'signed', undefined, body.dcDealNumber);
+                  onDeal(res.deal);
+                  toast({ title: 'Marked signed', tone: 'success' }, 3000);
+                  close();
+                } catch (e: unknown) {
+                  const message = e instanceof Error ? e.message : 'Couldn’t mark the deal signed.';
+                  setSignedError(message);
+                  toast({ title: 'Couldn’t mark signed', body: message, tone: 'error' }, 8000);
+                } finally {
+                  setBusy(null);
+                }
+              }}
+            >
+              Mark signed
+            </Button>
+          </>
+        }
+      >
+        <Field label="DealersCloud deal #" required error={signedError || (dcNumber && signedProblem) || undefined} hint="Digits only, from DealersCloud.">
+          <Input
+            value={dcNumber}
+            onChange={(e) => {
+              setDcNumber(e.target.value);
+              setSignedError(null);
+            }}
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="DealersCloud deal number"
+            aria-label="DealersCloud deal number"
+            autoFocus
+          />
+        </Field>
       </Modal>
 
       <Modal open={modal === 'cancel'} onClose={close} title={`Cancel deal #${deal.dealNumber}?`} description="This closes the deal for everyone. It stays in history." footer={<><Button variant="outline" onClick={close}>Keep deal</Button><Button variant="danger" loading={busy === 'cancel'} disabled={note.trim().length < 3} onClick={() => run('cancel', () => dealDeskApi.changeStage(deal.id, 'cancelled', note.trim()), 'Deal cancelled')}>Cancel deal</Button></>}>

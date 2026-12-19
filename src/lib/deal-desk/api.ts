@@ -24,6 +24,8 @@ import type {
   DcHandoffStatus,
   DealersCloudRef,
   AutoAdvance,
+  AutoAdvanceHold,
+  DealStage,
 } from './types';
 
 export interface DealPayload {
@@ -72,10 +74,10 @@ export const dealDeskApi = {
     request<{ handoffs: DcHandoffListItem[] }>(`/dc-handoffs${qs({ status })}`, { signal }),
   updateDcHandoff: (id: string, body: { status: 'entered'; dcDealId: string; dcUrl: string; note?: string } | { status: 'failed'; note: string }) =>
     request<{ dcHandoff: DcHandoff; entrySheet?: string; dealersCloud?: DealersCloudRef }>(`/deals/${id}/dc-handoff`, { method: 'PATCH', body }),
-  /** Same shape as `autoAdvance` plus minReadiness. A 404 means the desk should hide it. */
-  getAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; deal?: DealDetail }>(`/deals/${id}/auto-advance`),
-  pauseAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; deal?: DealDetail }>(`/deals/${id}/auto-advance/pause`, { body: {} }),
-  resumeAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; deal?: DealDetail }>(`/deals/${id}/auto-advance/resume`, { body: {} }),
+  /** Same shape as `autoAdvance` plus minReadiness, hold, and autoAdvanceHold. A 404 means the desk should hide it. */
+  getAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; autoAdvanceHold?: AutoAdvanceHold | null; hold?: AutoAdvanceHold | null; deal?: DealDetail }>(`/deals/${id}/auto-advance`),
+  pauseAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; autoAdvanceHold?: AutoAdvanceHold | null; hold?: AutoAdvanceHold | null; deal?: DealDetail }>(`/deals/${id}/auto-advance/pause`, { body: {} }),
+  resumeAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; autoAdvanceHold?: AutoAdvanceHold | null; hold?: AutoAdvanceHold | null; deal?: DealDetail }>(`/deals/${id}/auto-advance/resume`, { body: {} }),
   createDeal: (body: DealPayload) => request<{ deal: DealDetail }>('/deals', { body }),
   startFromLead: (leadId: string) => request<{ deal: DealDetail; reused: boolean; permissions: DealPermissions }>(`/deals/from-lead/${encodeURIComponent(leadId)}`, { body: {} }),
   updateDeal: (id: string, body: DealPayload) => request<{ deal: DealDetail }>(`/deals/${id}`, { method: 'PATCH', body }),
@@ -92,8 +94,11 @@ export const dealDeskApi = {
   acceptOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/accept`, { body: {} }),
   declineOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/decline`, { body: {} }),
   release: (id: string, reason?: string) => request<{ deal: DealDetail }>(`/deals/${id}/release`, { body: { reason } }),
-  changeStage: (id: string, to: 'signed' | 'funded' | 'cancelled' | 'structured', reason?: string) =>
-    request<{ deal: DealDetail }>(`/deals/${id}/stage`, { body: { to, reason } }),
+  changeStage: (id: string, to: 'signed' | 'funded' | 'cancelled' | 'structured', reason?: string, dcDealNumber?: number) =>
+    request<{ deal: DealDetail }>(`/deals/${id}/stage`, { body: { to, reason, ...(dcDealNumber != null ? { dcDealNumber } : {}) } }),
+  /** Move to an earlier stage. Sets a manual-move-back lock so auto-advance will not re-advance. */
+  moveStageBack: (id: string, body: { reason: string; to?: DealStage | string }) =>
+    request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/stage/back`, { body }),
   decline: (id: string, reason: DeclineReason, note?: string) => request<{ deal: DealDetail }>(`/deals/${id}/decline`, { body: { reason, note } }),
   markSold: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/sold`, { body: {} }),
   /** Working / Deposit → In F&I. */

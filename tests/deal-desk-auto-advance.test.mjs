@@ -185,6 +185,7 @@ test('an auto-advance payload can be the object itself or wrapped, and junk is i
     auto: { status: 'waiting', label: 'Auto: waiting', minReadiness: 80 },
     minReadiness: 80,
     deal: null,
+    hold: null,
   });
   const wrapped = parseAutoAdvancePayload({ autoAdvance: { status: 'ready', label: 'Auto: ready' }, minReadiness: 75 });
   assert.equal(wrapped.auto.status, 'ready');
