@@ -8,7 +8,22 @@ import { DupStockBadge } from './DuplicateStockWarning';
 import { useNow } from '@/lib/deal-desk/hooks';
 import { STAGE_META, SLA_TONE, slaState, clock, money, cn } from '@/lib/deal-desk/format';
 import { creditAppReceivedVisible, missingDealItems, type DealGapInput, type GapItem } from '@/lib/deal-desk/missing';
+import { dcStatusLabel } from '@/lib/deal-desk/dcHandoff';
 import type { DealStage, DealSummary } from '@/lib/deal-desk/types';
+
+const DC_TONE: Record<string, string> = {
+  requested: 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200',
+  entered: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200',
+  failed: 'border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-200',
+};
+
+/** Requested / Entered / Failed. Pass `prefix={false}` on the deal itself. */
+export function DcStatusChip({ status, className, prefix = 'DC' }: { status?: string | null; className?: string; prefix?: string | false }) {
+  const label = dcStatusLabel(status);
+  if (!label) return null;
+  const key = (status || '').trim().toLowerCase();
+  return <Pill className={cn(DC_TONE[key] || 'border-border bg-muted text-muted-foreground', className)}>{prefix ? `${prefix} ${label}` : label}</Pill>;
+}
 
 export function StageBadge({ stage, className }: { stage: DealStage; className?: string }) {
   const m = STAGE_META[stage];
@@ -225,6 +240,7 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
             <SourceBadge source={deal.source} compact />
             <CreditAppReceivedBadge deal={deal} />
             <DupStockBadge show={deal.hasDuplicateStock} />
+            <DcStatusChip status={deal.dcHandoff?.status} />
             {deal.escalated && <ShieldAlert className="size-3.5 text-rose-500" aria-label="Escalated" />}
           </div>
           <div className="mt-0.5 truncate text-sm font-semibold group-hover:text-primary">{deal.customerName}</div>

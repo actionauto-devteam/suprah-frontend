@@ -40,6 +40,59 @@ export interface PersonRef {
   name: string;
 }
 
+export type DcHandoffStatus = 'requested' | 'entered' | 'failed';
+
+/** Person stamped on a DealersCloud handoff. Name can be missing on an older payload. */
+export interface DcActor {
+  id?: string;
+  name?: string;
+}
+
+/**
+ * DealersCloud entry request. The desk never calls DealersCloud — a person
+ * (or a browser bot) types the entry sheet in. Sensitive fields are not part
+ * of this shape.
+ */
+export interface DcHandoff {
+  status: DcHandoffStatus | string;
+  requestedBy?: DcActor | null;
+  requestedAt?: string;
+  snapshot?: Record<string, unknown>;
+  fieldOrder?: string[];
+  entrySheet?: string | null;
+  dcDealId?: string | null;
+  dcUrl?: string | null;
+  note?: string | null;
+  updatedBy?: DcActor | null;
+  updatedAt?: string | null;
+  history?: DcHandoffHistoryEntry[];
+}
+
+export interface DcHandoffHistoryEntry {
+  status?: string;
+  at?: string;
+  by?: DcActor | null;
+  note?: string | null;
+  dcDealId?: string | null;
+  dcUrl?: string | null;
+}
+
+export interface DealersCloudRef {
+  dealId?: string | null;
+  dealUrl?: string | null;
+}
+
+/** One row from GET /dc-handoffs. */
+export interface DcHandoffListItem {
+  dealId: string;
+  dealNumber?: number | string | null;
+  buyerName?: string | null;
+  stock?: string | null;
+  requestedAt?: string | null;
+  status?: DcHandoffStatus | string | null;
+  entrySheet?: string | null;
+}
+
 /** Another open deal already using this stock number. */
 export interface DuplicateStockDeal {
   dealId: string;
@@ -118,6 +171,11 @@ export interface DealSummary {
   };
   /** Set by the server. Absent on older payloads — the badge then uses `source`. */
   creditAppReceived?: boolean;
+  /**
+   * DealersCloud handoff. Missing when that flag is off (hide the UI).
+   * Null means the deal has not been sent yet.
+   */
+  dcHandoff?: DcHandoff | null;
   /**
    * Server gap list. Each entry clears once that item is saved.
    * `blocksFi` items are still required before Structured / Ready for F&I / In F&I.
@@ -397,6 +455,10 @@ export interface DealDetail extends DealSummary {
   depositRequested: boolean;
   /** Deposit taken during Working / Deposit. */
   deposit?: DealDeposit | null;
+  /** Links recorded after someone pastes the deal back from DealersCloud. */
+  externalRefs?: {
+    dealersCloud?: DealersCloudRef | null;
+  } | null;
 }
 
 export interface DealMessage {

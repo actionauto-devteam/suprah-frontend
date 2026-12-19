@@ -19,6 +19,10 @@ import type {
   QuoteResult,
   RateGuide,
   StockCheckResult,
+  DcHandoff,
+  DcHandoffListItem,
+  DcHandoffStatus,
+  DealersCloudRef,
 } from './types';
 
 export interface DealPayload {
@@ -59,6 +63,14 @@ export const dealDeskApi = {
   stockCheck: (params: { stockNumber: string; excludeDealId?: string }, signal?: AbortSignal) =>
     request<StockCheckResult>(`/deals/stock-check${qs(params)}`, { signal }),
   getDeal: (id: string) => request<DealBundle>(`/deals/${id}`),
+  /** Resolves a deal number for /crm/deal-desk/n/:dealNumber. */
+  dealByNumber: (dealNumber: string | number) => request<{ id: string }>(`/deals/by-number/${encodeURIComponent(String(dealNumber))}`),
+  /** Ask someone to type this deal into DealersCloud. 404 means the flag is off. */
+  requestDcHandoff: (id: string) => request<{ dcHandoff: DcHandoff; entrySheet?: string }>(`/deals/${id}/dc-handoff`, { body: {} }),
+  listDcHandoffs: (status: DcHandoffStatus, signal?: AbortSignal) =>
+    request<{ handoffs: DcHandoffListItem[] }>(`/dc-handoffs${qs({ status })}`, { signal }),
+  updateDcHandoff: (id: string, body: { status: 'entered'; dcDealId: string; dcUrl: string; note?: string } | { status: 'failed'; note: string }) =>
+    request<{ dcHandoff: DcHandoff; entrySheet?: string; dealersCloud?: DealersCloudRef }>(`/deals/${id}/dc-handoff`, { method: 'PATCH', body }),
   createDeal: (body: DealPayload) => request<{ deal: DealDetail }>('/deals', { body }),
   startFromLead: (leadId: string) => request<{ deal: DealDetail; reused: boolean; permissions: DealPermissions }>(`/deals/from-lead/${encodeURIComponent(leadId)}`, { body: {} }),
   updateDeal: (id: string, body: DealPayload) => request<{ deal: DealDetail }>(`/deals/${id}`, { method: 'PATCH', body }),
