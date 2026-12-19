@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { dealDeskApi, type DealBundle } from './api';
 import { retainDealDeskSocket, releaseDealDeskSocket, onSocketStatus } from './socket';
 import { OPEN_STAGES, CLOSED_STAGES } from './format';
+import { outcomePendingNotice } from './approvalAccuracy';
 import type { Bootstrap, DealMessage, DealScope, DealSummary, FmPresence, QueueMetrics } from './types';
 
 /* ───────────────────────── socket subscription ───────────────────────── */
@@ -217,6 +218,12 @@ export function useDeals(filters: DealFilters) {
     'deal:removed': ({ dealId }: { dealId: string }) => {
       setDeals((prev) => prev.filter((d) => d.id !== dealId));
     },
+    'deal:outcome_pending': (payload: unknown) => {
+      const notice = outcomePendingNotice(payload);
+      if (!notice) return;
+      setDeals((prev) => prev.map((d) => (d.id === notice.dealId ? { ...d, outcomePending: true } : d)));
+      setFlash((f) => ({ ...f, [notice.dealId]: Date.now() }));
+    },
     connect: () => load(),
   });
 
@@ -285,6 +292,10 @@ export function useDeal(id: string | undefined) {
       },
       'deal:typing': (p: { dealId: string; name: string }) => {
         if (p.dealId === id) setTyping({ name: p.name, at: Date.now() });
+      },
+      'deal:outcome_pending': (payload: unknown) => {
+        const notice = outcomePendingNotice(payload);
+        if (notice?.dealId === id) scheduleRefetch();
       },
       connect: () => scheduleRefetch(),
     },

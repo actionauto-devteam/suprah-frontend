@@ -18,7 +18,7 @@ import { dealFormDraft } from '@/lib/deal-desk/formDraft';
 import { Button, Card, Input, Select, Checkbox, Switch, PageHeader, Kicker, Skeleton, ErrorBanner, Textarea, YesNo, Chips } from './ui';
 import { DocumentsPanel } from './DocumentsPanel';
 import { DuplicateStockWarning, useDuplicateStockCheck } from './DuplicateStockWarning';
-import { MissingChecklist } from './parts';
+import { MissingChecklist, TrackRecordNote } from './parts';
 import { dealDeskApi, type DealPayload } from '@/lib/deal-desk/api';
 import { useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { estimate, money, toNum, cn } from '@/lib/deal-desk/format';
@@ -1490,6 +1490,7 @@ function LenderPreview({ quote, loading, hasScore, hasPrice, onAddScore }: { quo
                 <span className="shrink-0 tabular-nums">{money(m.payment)}/mo · {m.term} mo</span>
               </div>
               <LenderEligibilityBlock match={m} notesLimit={1} />
+              <TrackRecordNote record={m.trackRecord} />
             </li>
           ))}
         </ul>

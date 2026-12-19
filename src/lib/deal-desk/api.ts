@@ -108,6 +108,13 @@ export const dealDeskApi = {
   assign: (id: string, role: 'fm' | 'reviewer' | 'salesperson', userId: string, note?: string) =>
     request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/assign`, { body: { role, userId, note } }),
   selectLender: (id: string, pick: { lenderId?: string; name?: string; note?: string; clear?: boolean }) => request<{ deal: DealDetail }>(`/deals/${id}/select-lender`, { body: pick }),
+  /** What the desk predicted, and every DealersCloud result recorded for this deal. `{enabled:false}` when the flag is off. */
+  getOutcome: (id: string) => request<Record<string, unknown>>(`/deals/${id}/outcome`),
+  /** Appends a version. `source` is always `fm` from this desk. */
+  saveOutcome: (id: string, body: Record<string, unknown>) => request<Record<string, unknown>>(`/deals/${id}/outcome`, { body }),
+  approvalAccuracy: (params: { from?: string; to?: string; lenderId?: string }) => request<Record<string, unknown>>(`/approval-accuracy${qs(params)}`),
+  approvalAccuracySummary: (range = 'week') => request<Record<string, unknown>>(`/approval-accuracy/summary${qs({ range })}`),
+  lenderTrackRecord: () => request<Record<string, unknown>>('/lenders/track-record'),
   backStep: (id: string, reason: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/back`, { body: { reason } }),
   /** Fetches the PDF with the Bearer token and saves/opens it. */
   downloadSummary: (id: string, dealNumber: number, open = false) => downloadSummaryPdf(id, dealNumber, open),
@@ -135,7 +142,10 @@ export const dealDeskApi = {
   deleteLender: (id: string) => request<null>(`/lenders/${id}`, { method: 'DELETE' }),
   importPartnerLenders: () => request<{ added: number; updated: number; total: number; lenders: Lender[] }>('/lenders/import-partners', { body: {} }),
 
-  listLenderRules: () => request<{ rules: LenderRule[]; canApprove?: boolean }>('/lender-rules'),
+  listLenderRules: (params?: { needsReview?: boolean }) =>
+    request<{ rules: LenderRule[]; canApprove?: boolean }>(`/lender-rules${qs(params?.needsReview ? { needsReview: 'true' } : {})}`),
+  /** Clears the needs-review flag after someone has looked at the rule. */
+  clearLenderRuleReview: (ruleId: string) => request<{ rule?: LenderRule }>(`/lender-rules/${ruleId}/review-clear`, { body: {} }),
   getLenderRule: (ruleId: string) => request<{ rule: LenderRule }>(`/lender-rules/${ruleId}`),
   proposeLenderRule: (body: Record<string, unknown>) => request<{ rule: LenderRule }>('/lender-rules/proposals', { body }),
   updateLenderRule: (ruleId: string, body: Record<string, unknown>) => request<{ rule: LenderRule }>(`/lender-rules/${ruleId}`, { method: 'PATCH', body }),

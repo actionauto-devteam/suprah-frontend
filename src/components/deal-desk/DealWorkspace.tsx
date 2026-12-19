@@ -20,8 +20,9 @@ import {
 import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, Skeleton, ErrorBanner, Checkbox, LiveDot, Menu, Input, Segmented } from './ui';
 import { DealMeetingLink } from './DealMeetingLink';
 import { DcHandoffPanel } from './DcHandoffPanel';
+import { OutcomeCard } from './OutcomeCard';
 import { Linkify } from './Linkify';
-import { StageBadge, SourceBadge, CreditAppReceivedBadge, MissingChecklist, SlaTimer, OfferCountdown, ReadinessRing, FitPill } from './parts';
+import { StageBadge, SourceBadge, CreditAppReceivedBadge, MissingChecklist, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
 import { DuplicateStockWarning } from './DuplicateStockWarning';
 import { AutoAdvanceHeaderControls, AutoAdvanceScope, DealAutoSections } from './AutoAdvance';
 import { DocumentsPanel } from './DocumentsPanel';
@@ -96,6 +97,7 @@ export function DealWorkspace({ id }: { id: string }) {
         manual={(boot?.settings.assignmentMode || 'manual') === 'manual'}
       />
       <DcHandoffPanel deal={deal} onDeal={refresh} />
+      <OutcomeCard deal={deal} onDeal={refresh} />
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
@@ -1214,6 +1216,7 @@ function LenderCard({ m, deal, perms, onDeal, best, chosen, isSelected }: { m: L
         </div>
 
         <LenderEligibilityBlock match={m} showChip={false} />
+        <TrackRecordNote record={m.trackRecord} />
 
         {chosen && m.selectedBy && (
           <div className="mt-2 text-[11px] text-muted-foreground">

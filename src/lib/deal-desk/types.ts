@@ -254,6 +254,11 @@ export interface DealSummary {
    */
   autoAdvance?: AutoAdvance | null;
   /**
+   * The desk predicted a DealersCloud result and nobody has recorded it yet.
+   * Missing or false hides the queue badge.
+   */
+  outcomePending?: boolean;
+  /**
    * Server gap list. Each entry clears once that item is saved.
    * `blocksFi` items are still required before Structured / Ready for F&I / In F&I.
    */
@@ -317,6 +322,11 @@ export interface LenderMatch {
   processingFee?: number;
   estimateOnly?: boolean;
   notes?: string[];
+  /**
+   * How this lender has matched DealersCloud on similar deals.
+   * Missing when approval tracking is off — the row stays as it was.
+   */
+  trackRecord?: LenderTrackRecord | null;
   /**
    * Present when lender rules ran. Missing on an older payload — the ranking
    * then stays the rate-sheet list it already was.
@@ -517,6 +527,15 @@ export interface DealDetail extends DealSummary {
     hasExtraction?: boolean;
   };
   lenderMatches: LenderMatch[];
+  /**
+   * The prediction the desk is waiting to compare with DealersCloud.
+   * Missing when approval tracking is off.
+   */
+  currentPrediction?: ApprovalPrediction | null;
+  /**
+   * The latest recorded DealersCloud result, when someone has saved one.
+   */
+  outcome?: DealOutcomeSummary | null;
   /**
    * Lenders a program rule removed from the ranking. Omitted when lender
    * rules are off — treat a missing list as empty.
@@ -756,6 +775,79 @@ export interface LenderRule {
   maxMileage?: number;
   minModelYear?: number;
   updatedAt?: string;
+  /** Set when a recorded miss should make someone look at this rule again. */
+  needsReview?: boolean;
+  reviewReason?: string | null;
+  reviewDealId?: string | null;
+}
+
+export type OutcomeResult = 'approved_as_is' | 'countered' | 'declined' | 'customer_walked';
+export type OutcomeReasonCode =
+  | 'rate_higher'
+  | 'ltv_too_high'
+  | 'pti_dti'
+  | 'income_verification'
+  | 'credit_score'
+  | 'time_on_job'
+  | 'stips'
+  | 'out_of_state'
+  | 'customer_declined_terms'
+  | 'other';
+export type OutcomeClassification = 'hit' | 'partial' | 'miss' | 'walked';
+export type ApproverType = 'desk' | 'auto' | 'manual';
+
+/** Same shape on a ranked lender, a live quote, and GET /lenders/track-record. */
+export interface LenderTrackRecord {
+  lenderId?: string;
+  lenderName?: string;
+  approvedAsIs?: number;
+  total?: number;
+  partial?: number;
+  miss?: number;
+  avgDeltaDollars?: number | null;
+  /** `rule:<ids>` or an LTV band such as `115-125`. */
+  bucket?: string;
+  sampleSize?: number;
+}
+
+export interface ApprovalPrediction {
+  id?: string;
+  dealNumber?: number | string;
+  predictedAt?: string;
+  predictedBy?: { id?: string; name?: string } | 'auto';
+  approverType?: ApproverType | string;
+  lender?: { id?: string; name?: string } | null;
+  rate?: number | null;
+  term?: number | null;
+  payment?: number | null;
+  down?: number | null;
+  amountFinanced?: number | null;
+  ltv?: number | null;
+  bookValue?: number | null;
+  bookSource?: string | null;
+  readiness?: number | null;
+  appliedRules?: { id?: string; version?: number }[];
+  current?: boolean;
+}
+
+/** Compact outcome on the deal detail. The outcome GET may send the same fields plus the structure. */
+export interface DealOutcomeSummary {
+  result?: OutcomeResult | string;
+  classification?: OutcomeClassification | null;
+  lenderMatched?: boolean | null;
+  paymentGap?: number | null;
+  rateGap?: number | null;
+  reasonCode?: OutcomeReasonCode | string | null;
+  reason?: string | null;
+  source?: string | null;
+  recordedAt?: string | null;
+  predictionId?: string | null;
+  lender?: { id?: string; name?: string } | null;
+  rate?: number | null;
+  term?: number | null;
+  payment?: number | null;
+  amountFinanced?: number | null;
+  backendProducts?: { name?: string; price?: number | null }[];
 }
 
 export interface LenderRuleHistoryEntry {

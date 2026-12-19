@@ -296,6 +296,17 @@ export function showApproverActions(approver: boolean | null): boolean {
   return approver !== false;
 }
 
+/** True only when the server flagged the rule. A missing field stays off. */
+export function ruleNeedsReview(rule: unknown): boolean {
+  return asRecord(rule)?.needsReview === true;
+}
+
+export function reviewDealHref(rule: unknown): string | null {
+  const row = asRecord(rule);
+  const id = row?.reviewDealId != null ? String(row.reviewDealId).trim() : '';
+  return id ? `/crm/deal-desk/${id}` : null;
+}
+
 export function rulesFromPayload(data: unknown): Record<string, any>[] {
   const list = Array.isArray(data) ? data : asRecord(data)?.rules;
   if (!Array.isArray(list)) return [];
