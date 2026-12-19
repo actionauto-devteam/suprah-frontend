@@ -24,6 +24,7 @@ export interface Vehicle {
   ageDays?: number;
   priceUpdatedAt?: string;
   leadCount?: number;
+  newestLeadAt?: string | null;
   images?: string[];
   bodyStyle?: string;
   driveTrain?: string;
@@ -35,10 +36,10 @@ export interface Vehicle {
   cost?: number;
   notes?: Array<{
     text: string;
-    author: {
-      name: string;
-      email: string;
-    };
+    author?: {
+      name?: string;
+      email?: string;
+    } | string;
     date: string;
   }>;
   dateAdded?: string;

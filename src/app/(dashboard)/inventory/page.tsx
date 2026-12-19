@@ -31,6 +31,23 @@ import { useOrg } from "@/hooks/useOrg";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useInventoryViewPreference } from "@/hooks/useInventoryViewPreference";
+import { InventoryQuickFilters } from "@/components/inventory/InventoryQuickFilters";
+import { InventoryStaffBoard } from "@/components/inventory/InventoryStaffBoard";
+import { InventorySummaryStrip } from "@/components/inventory/InventorySummaryStrip";
+import { InventoryStartDealDialog } from "@/components/inventory/InventoryStartDealDialog";
+import {
+  InventoryHoldDialog,
+  InventoryLeadsSheet,
+  InventoryShareDialog,
+  InventoryTransferDialog,
+} from "@/components/inventory/InventoryWorkDialogs";
+import { fetchVehicleLeadSummaries } from "@/lib/inventory-leads";
+import {
+  matchesAgingBucket,
+  matchesHasLeads,
+  matchesPriceChip,
+  matchesWorkStatus,
+} from "@/lib/inventory-workbench";
 
 const ShippingQuoteModal = React.lazy(() => import("@/components/shipping-quote-modal").then((m) => ({ default: m.ShippingQuoteModal })));
 const VehicleDetailsModal = React.lazy(() => import("@/components/vehicle-details-modal").then((m) => ({ default: m.VehicleDetailsModal })));
@@ -124,6 +141,22 @@ function filterInventoryVehicles(allVehicles: Vehicle[], filters: any, debounced
         return false;
       }
 
+      if (!matchesHasLeads(vehicle, filters.hasLeads, metricsReady)) {
+        return false;
+      }
+
+      if (!matchesAgingBucket(vehicle, filters.aging)) {
+        return false;
+      }
+
+      if (!matchesPriceChip(vehicle, filters.priceChip)) {
+        return false;
+      }
+
+      if (!matchesWorkStatus(vehicle, filters.workStatus)) {
+        return false;
+      }
+
       return true;
     });
 }
@@ -178,7 +211,7 @@ const INVENTORY_SORT_OPTIONS: Array<{ value: SortOption; label: string }> = [
   { value: "created-desc", label: "Recently Added" },
   { value: "priceUpdated-desc", label: "Price Updated: Newest" },
   { value: "priceUpdated-asc", label: "Price Updated: Oldest" },
-  { value: "demand-desc", label: "Most Inquiries" },
+  { value: "demand-desc", label: "Most leads" },
   { value: "low-performing-desc", label: "Low Performing" },
 ];
 
@@ -420,7 +453,9 @@ function InventoryContent() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { getToken } = useAuth();
-  const { isCustomer } = useOrg();
+  const { isCustomer, userRole } = useOrg();
+  const isStaff = !isCustomer;
+  const showCost = userRole === "admin" || userRole === "super_admin";
   const isMobile = useIsMobile();
   // Staff only (2026-11-28): the cars the dealership's plan doesn't show customers yet.
   const planListings = usePlanListings(!isCustomer);
@@ -457,7 +492,9 @@ function InventoryContent() {
   const skipNextInventoryViewFetchRef = React.useRef<InventoryView | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [shippingRates, setShippingRates] = React.useState<Record<string, number>>({});
-  const [viewMode, setViewMode] = useInventoryViewPreference("grid");
+  const [viewMode, setViewMode] = useInventoryViewPreference(isCustomer ? "grid" : "list", {
+    scope: isCustomer ? "shop" : "staff",
+  });
 
   // Active inventory vs Archive/Sold. Archived vehicles are the ones no
   // longer present in the latest confirmed FTP upload — kept with full
@@ -482,7 +519,7 @@ function InventoryContent() {
   } = useInventoryActions();
 
   const [page, setPage] = React.useState(Number(searchParams.get("page")) || 1);
-  const [limit, setLimit] = React.useState(Number(searchParams.get("limit")) || 12);
+  const [limit, setLimit] = React.useState(Number(searchParams.get("limit")) || (isCustomer ? 12 : 24));
   const resultsTopRef = React.useRef<HTMLDivElement | null>(null);
 
   const [filters, setFilters] = React.useState<any>({
@@ -500,6 +537,10 @@ function InventoryContent() {
     priceUpdated: searchParams.get("priceUpdated") || "all",
     highDemand: searchParams.get("highDemand") === "true" ? true : undefined,
     lowPerforming: searchParams.get("lowPerforming") === "true" ? true : undefined,
+    hasLeads: searchParams.get("hasLeads") === "true" ? true : undefined,
+    aging: searchParams.get("aging") || undefined,
+    priceChip: searchParams.get("priceChip") || undefined,
+    workStatus: searchParams.get("workStatus") || undefined,
     sortBy: searchParams.get("sortBy") || "make",
     sortOrder: searchParams.get("sortOrder") || "asc",
   });
@@ -823,7 +864,7 @@ function InventoryContent() {
       } else {
         start();
       }
-    }, 6000);
+    }, isStaff ? 400 : 6000);
 
     return () => {
       cancelled = true;
@@ -832,7 +873,7 @@ function InventoryContent() {
         (window as any).cancelIdleCallback(idleId);
       }
     };
-  }, [allVehicles.length, fetchDemandMetrics, metricsReady, inventoryView]);
+  }, [allVehicles.length, fetchDemandMetrics, metricsReady, inventoryView, isStaff]);
 
   const filteredVehicles = React.useMemo(() => {
     return filterInventoryVehicles(allVehicles, filters, debouncedSearch, metricsReady);
@@ -852,6 +893,10 @@ function InventoryContent() {
     filters.priceUpdated,
     filters.highDemand,
     filters.lowPerforming,
+    filters.hasLeads,
+    filters.aging,
+    filters.priceChip,
+    filters.workStatus,
     metricsReady,
   ]);
 
@@ -884,7 +929,11 @@ function InventoryContent() {
           filters.location ||
           (filters.priceUpdated && filters.priceUpdated !== "all") ||
           filters.highDemand ||
-          filters.lowPerforming,
+          filters.lowPerforming ||
+          filters.hasLeads ||
+          filters.aging ||
+          filters.priceChip ||
+          filters.workStatus,
       ),
     [
       debouncedSearch,
@@ -901,6 +950,10 @@ function InventoryContent() {
       filters.priceUpdated,
       filters.highDemand,
       filters.lowPerforming,
+      filters.hasLeads,
+      filters.aging,
+      filters.priceChip,
+      filters.workStatus,
     ],
   );
 
@@ -951,6 +1004,34 @@ function InventoryContent() {
     () => inventoryShippingStates(shippingResult, visibleVehicles),
     [shippingResult, visibleVehicles],
   );
+  React.useEffect(() => {
+    if (!isStaff || !metricsReady || visibleVehicles.length === 0) return;
+    let cancelled = false;
+    void getToken().then(async (token) => {
+      if (!token || cancelled) return;
+      try {
+        const summaries = await fetchVehicleLeadSummaries(
+          visibleVehicles.map((vehicle) => vehicle.id),
+          token,
+        );
+        if (cancelled || !summaries.proposedAvailable) return;
+        const byId = new Map(summaries.summaries.map((row) => [row.vehicleId, row]));
+        setAllVehicles((current) =>
+          current.map((vehicle) => {
+            const summary = byId.get(vehicle.id);
+            if (!summary) return vehicle;
+            return { ...vehicle, leadCount: summary.leadCount, newestLeadAt: summary.newestLeadAt };
+          }),
+        );
+      } catch {
+        // Newest-lead age is optional. The metrics count still shows.
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [getToken, isStaff, metricsReady, visibleVehicles]);
+
   const waitingIds = React.useMemo(
     () =>
       new Set(
@@ -1012,6 +1093,10 @@ function InventoryContent() {
     filters.priceUpdated,
     filters.highDemand,
     filters.lowPerforming,
+    filters.hasLeads,
+    filters.aging,
+    filters.priceChip,
+    filters.workStatus,
     filters.sortBy,
     filters.sortOrder,
   ]);
@@ -1021,7 +1106,7 @@ function InventoryContent() {
       sortRequestRef.current += 1;
       setPendingSortValue(null);
       if (
-        (key === "highDemand" || key === "lowPerforming") &&
+        (key === "highDemand" || key === "lowPerforming" || key === "hasLeads" || value === "demand-desc") &&
         value &&
         !metricsReady
       ) {
@@ -1052,6 +1137,10 @@ function InventoryContent() {
       priceUpdated: "all",
       highDemand: undefined,
       lowPerforming: undefined,
+      hasLeads: undefined,
+      aging: undefined,
+      priceChip: undefined,
+      workStatus: undefined,
       sortBy: "make",
       sortOrder: "asc",
     });
@@ -1236,6 +1325,34 @@ function InventoryContent() {
     router.push(`/transportation/create-load?${params.toString()}`);
   }, [router]);
 
+  const [workVehicle, setWorkVehicle] = React.useState<Vehicle | null>(null);
+  const [transferOpen, setTransferOpen] = React.useState(false);
+  const [holdOpen, setHoldOpen] = React.useState(false);
+  const [shareOpen, setShareOpen] = React.useState(false);
+  const [leadsOpen, setLeadsOpen] = React.useState(false);
+  const [dealOpen, setDealOpen] = React.useState(false);
+
+  const openWork = React.useCallback((vehicle: Vehicle, setter: (open: boolean) => void) => {
+    setWorkVehicle(vehicle);
+    setter(true);
+  }, []);
+
+  const staffActions = React.useMemo(
+    () => ({
+      onDetails: handleVehicleClick,
+      onLeads: (vehicle: Vehicle) => openWork(vehicle, setLeadsOpen),
+      onTransfer: (vehicle: Vehicle) => openWork(vehicle, setTransferOpen),
+      onHold: (vehicle: Vehicle) => openWork(vehicle, setHoldOpen),
+      onStartDeal: (vehicle: Vehicle) => openWork(vehicle, setDealOpen),
+      onShare: (vehicle: Vehicle) => openWork(vehicle, setShareOpen),
+      onCreateLoad: handleCreateLoad,
+      onStatus: handleVehicleClick,
+      onVideo: handleVideo,
+      onApply: handleApplyNow,
+    }),
+    [handleApplyNow, handleCreateLoad, handleVehicleClick, handleVideo, openWork],
+  );
+
   const handlePageChange = React.useCallback((nextPage: number) => {
     setPage(nextPage);
     window.requestAnimationFrame(() => {
@@ -1280,7 +1397,7 @@ function InventoryContent() {
           <div className="absolute top-0 left-0 right-0 h-0.5 bg-linear-to-r from-primary via-emerald-400 to-primary/0" />
           <div className="absolute -top-10 -right-10 h-52 w-52 rounded-full bg-primary/6 blur-3xl pointer-events-none" />
 
-          <div className="relative px-3 py-3 sm:px-6 sm:py-5">
+          <div className="relative px-3 py-2 sm:px-6 sm:py-5">
             <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-4">
               <div className="min-w-0 space-y-1.5 sm:space-y-2">
                 <div className="flex items-center gap-2">
@@ -1294,14 +1411,14 @@ function InventoryContent() {
                 </div>
 
                 <div>
-                  <h1 className="text-xl xs:text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight leading-none text-foreground uppercase">
+                  <h1 className="text-lg xs:text-xl sm:text-3xl lg:text-4xl font-black tracking-tight leading-none text-foreground uppercase">
                     {inventoryView === "archived" ? (
                       <>Archive <span className="text-primary">/ Sold</span></>
                     ) : (
                       <>All <span className="text-primary">Inventory</span></>
                     )}
                   </h1>
-                  <p className="hidden sm:block text-xs text-muted-foreground mt-1.5 font-medium">
+                  <p className="hidden md:block text-xs text-muted-foreground mt-1.5 font-medium">
                     {inventoryView === "archived"
                       ? "Vehicles no longer in the latest FTP upload — full history preserved"
                       : "Manage and review every vehicle on the lot"}
@@ -1376,26 +1493,72 @@ function InventoryContent() {
         {/* Match Transportation mobile section boundaries:
             the line is page-level, full-width, and backed by a contrasting
             card surface instead of relying only on child-control borders. */}
-        <div className="-mx-3 border-y border-border bg-card/70 px-3 py-3 md:mx-0 md:border-0 md:bg-transparent md:p-0">
-          <ShopInventoryFilters
-            filters={filters}
-            onFilterChange={handleFilterChange}
-            onClearFilters={handleClearFilters}
-            apiPath="/api/vehicles/filters"
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            currentSortValue={displayedSortValue}
-            onSortChange={handleSortChange}
-            sortOptions={INVENTORY_SORT_OPTIONS}
-            resultCount={total}
-            isSorting={pendingSortValue !== null}
-          />
-        </div>
+        {isStaff ? (
+          <div className="space-y-2">
+            {inventoryView === "active" ? (
+              <InventorySummaryStrip
+                vehicles={allVehicles}
+                metricsReady={metricsReady}
+                active={filters}
+                onSelect={(next) => {
+                  handleFilterChange("aging", next.aging);
+                  handleFilterChange("hasLeads", next.hasLeads);
+                  handleFilterChange("workStatus", next.workStatus);
+                }}
+              />
+            ) : null}
+            <InventoryQuickFilters
+              vehicles={allVehicles}
+              filters={filters}
+              metricsReady={metricsReady}
+              onChange={(key, value) => handleFilterChange(key, value)}
+              search={filters.search}
+              onSearchChange={(value) => handleFilterChange("search", value)}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              sortValue={displayedSortValue}
+              onSortChange={handleSortChange}
+              sortOptions={INVENTORY_SORT_OPTIONS}
+            />
+            <ShopInventoryFilters
+              filters={filters}
+              onFilterChange={handleFilterChange}
+              onClearFilters={handleClearFilters}
+              apiPath="/api/vehicles/filters"
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              currentSortValue={displayedSortValue}
+              onSortChange={handleSortChange}
+              sortOptions={INVENTORY_SORT_OPTIONS}
+              resultCount={total}
+              isSorting={pendingSortValue !== null}
+              hideSearch
+              hideViewToggle
+              hideSort
+            />
+          </div>
+        ) : (
+          <div className="-mx-3 border-y border-border bg-card/70 px-3 py-3 md:mx-0 md:border-0 md:bg-transparent md:p-0">
+            <ShopInventoryFilters
+              filters={filters}
+              onFilterChange={handleFilterChange}
+              onClearFilters={handleClearFilters}
+              apiPath="/api/vehicles/filters"
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              currentSortValue={displayedSortValue}
+              onSortChange={handleSortChange}
+              sortOptions={INVENTORY_SORT_OPTIONS}
+              resultCount={total}
+              isSorting={pendingSortValue !== null}
+            />
+          </div>
+        )}
       </div>
 
       {cappedListings && inventoryView === "active" ? <PlanListingNotice capped={cappedListings} /> : null}
 
-      <div className="min-h-5 text-xs text-muted-foreground" role="status" aria-live="polite">
+      <div className="min-h-0 text-xs text-muted-foreground empty:hidden" role="status" aria-live="polite">
         {error && !isInitialLoading ? error : pendingInventoryView
           ? "Loading selected inventory; current vehicles remain visible…"
           : preparedPhotos.pending ? "Updating vehicles; showing previous results…" : null}
@@ -1449,6 +1612,21 @@ function InventoryContent() {
           </div>
         ) : (
           <div className="space-y-6 sm:space-y-8">
+            {isStaff && viewMode === "list" ? (
+              <InventoryStaffBoard
+                vehicles={preparedPhotos.vehicles}
+                actions={staffActions}
+                metricsReady={metricsReady}
+                showCost={showCost}
+                shippingOnTheWay={
+                  new Set(
+                    [...shippingStates.entries()]
+                      .filter(([, state]) => isVehicleOnTheWay(state))
+                      .map(([id]) => id),
+                  )
+                }
+              />
+            ) : (
             <div
               className={cn(
                 "items-stretch",
@@ -1531,6 +1709,7 @@ function InventoryContent() {
                 );
               })}
             </div>
+            )}
 
             <InventoryPagination
               currentPage={page}
@@ -1603,6 +1782,12 @@ function InventoryContent() {
           vehicle={selectedVehicle}
         />
       </DeferredInventoryModal>
+
+      <InventoryTransferDialog vehicle={workVehicle} open={transferOpen} onOpenChange={setTransferOpen} />
+      <InventoryHoldDialog vehicle={workVehicle} open={holdOpen} onOpenChange={setHoldOpen} getToken={getToken} />
+      <InventoryShareDialog vehicle={workVehicle} open={shareOpen} onOpenChange={setShareOpen} getToken={getToken} />
+      <InventoryLeadsSheet vehicle={workVehicle} open={leadsOpen} onOpenChange={setLeadsOpen} getToken={getToken} />
+      <InventoryStartDealDialog vehicle={workVehicle} open={dealOpen} onOpenChange={setDealOpen} getToken={getToken} />
 
       <DeferredInventoryModal open={openModals.finance} onClose={() => setFinanceOpen(false)}>
         <FinanceApplicationModal
