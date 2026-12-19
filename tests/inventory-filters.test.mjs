@@ -46,6 +46,11 @@ test('the filter sheet keeps Suprah chips and adds the supported DealersCloud se
   assert.match(sheet, /Other/);
   assert.match(sheet, /Show \{resultCount/);
   assert.match(sheet, /Clear all/);
+  assert.match(sheet, /Select a make first/);
+  assert.match(sheet, /Search stock, VIN/);
+  assert.match(sheet, /defaultOpen/);
+  assert.match(sheet, /Drive Type/);
+  assert.match(sheet, /placeholder="2018"/);
   assert.match(filters, /priceStaleDays/);
   assert.match(filters, /noPhotos/);
   assert.match(filters, /agingMin/);

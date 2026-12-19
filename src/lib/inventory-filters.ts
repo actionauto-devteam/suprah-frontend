@@ -82,6 +82,21 @@ export function distinctValues(vehicles: Vehicle[], read: (vehicle: Vehicle) => 
   );
 }
 
+export function countedValues(
+  vehicles: Vehicle[],
+  read: (vehicle: Vehicle) => string | undefined | null,
+): Array<{ value: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const vehicle of vehicles) {
+    const value = String(read(vehicle) || "").trim();
+    if (!value) continue;
+    counts.set(value, (counts.get(value) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([value, count]) => ({ value, count }))
+    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value, undefined, { sensitivity: "base" }));
+}
+
 function includesText(value: string | undefined, query?: string) {
   if (!query) return true;
   return String(value || "").toLowerCase().includes(query.trim().toLowerCase());
