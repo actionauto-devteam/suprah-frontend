@@ -111,6 +111,28 @@ export interface StockCheckResult {
 
 export type AutoAdvanceStatus = 'off' | 'paused' | 'waiting' | 'advancing' | 'ready' | 'stopped';
 
+/** One reason auto-advance is holding. Labels come from the API. */
+export interface AutoAdvanceHoldReason {
+  code: string;
+  label: string;
+}
+
+/** Visible auto-advance hold. Null / missing means the deal is not held. */
+export interface AutoAdvanceHold {
+  reasons: AutoAdvanceHoldReason[];
+  at: string;
+}
+
+/** Lock set when a person moves the deal back, so auto-advance does not re-advance. */
+export interface ManualMoveBack {
+  at?: string;
+  from?: string;
+  to?: string;
+  reason?: string;
+  by?: PersonRef | null;
+  clearedAt?: string | null;
+}
+
 /** Live auto-advance state on a deal, and the body of GET/POST …/auto-advance. */
 export interface AutoAdvance {
   enabled?: boolean;
@@ -121,6 +143,10 @@ export interface AutoAdvance {
   waitingOn?: string[];
   /** Present on GET/POST …/auto-advance. Absent on older deal payloads. */
   minReadiness?: number;
+  /** Same hold as `autoAdvanceHold` on the deal. Present on GET …/auto-advance. */
+  hold?: AutoAdvanceHold | null;
+  /** Set after a manual move-back. Auto-advance stays held until it clears. */
+  manualMoveBack?: ManualMoveBack | null;
 }
 
 export interface AutoAdvanceBlocker {
@@ -253,6 +279,13 @@ export interface DealSummary {
    * Older payloads omit the object.
    */
   autoAdvance?: AutoAdvance | null;
+  /**
+   * Why auto-advance is holding. Null / missing hides the hold badge.
+   * When set, the desk shows this instead of the usual auto-advance status.
+   */
+  autoAdvanceHold?: AutoAdvanceHold | null;
+  /** Numeric DealersCloud deal number, once one has been recorded. */
+  dcDealNumber?: number | null;
   /**
    * The desk predicted a DealersCloud result and nobody has recorded it yet.
    * Missing or false hides the queue badge.
@@ -546,6 +579,10 @@ export interface DealDetail extends DealSummary {
   offerAttempts: { fmId: string; fmName?: string; offeredAt?: string; outcome: string; at: string; round: number }[];
   timestamps: Record<string, string | undefined>;
   needsInfoNote?: string;
+  /** Structured needs-info items. Unresolved rows can hold auto-advance. */
+  needsInfoItems?: { label?: string; status?: string; resolved?: boolean; done?: boolean }[];
+  /** Open price / discount request. An open status can hold auto-advance. */
+  priceRequest?: { status?: string; amount?: number; note?: string; requestedAt?: string } | null;
   cancelReason?: string;
   declineReason?: DeclineReason;
   depositRequested: boolean;
@@ -613,6 +650,8 @@ export interface DealPermissions {
   declineOffer: boolean;
   release: boolean;
   markSigned: boolean;
+  /** Reviewer, manager, or admin, and the deal has an earlier stage. */
+  moveBack?: boolean;
   markFunded: boolean;
   cancel: boolean;
   decline: boolean;

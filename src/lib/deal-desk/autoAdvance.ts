@@ -412,15 +412,23 @@ export function alternativeReasons(alternatives: unknown): string[] {
 }
 
 /** GET/POST …/auto-advance, a wrapped `{ autoAdvance }`, or a deal. Null when unusable. */
-export function parseAutoAdvancePayload(payload: unknown): { auto: AutoAdvanceInput | null; minReadiness: number | null; deal: Record<string, unknown> | null } | null {
+export function parseAutoAdvancePayload(payload: unknown): { auto: AutoAdvanceInput | null; minReadiness: number | null; deal: Record<string, unknown> | null; hold: Record<string, unknown> | null } | null {
   if (!payload || typeof payload !== 'object') return null;
   const root = payload as Record<string, unknown>;
   const nestedDeal = root.deal && typeof root.deal === 'object' ? (root.deal as Record<string, unknown>) : null;
   const source = firstObject(root.autoAdvance) || firstObject(nestedDeal?.autoAdvance) || (looksLikeAuto(root) ? root : null);
   const auto = source ? normalizeAuto(source) : null;
   const minReadiness = readinessNumber(root.minReadiness ?? source?.minReadiness ?? nestedDeal?.minReadiness);
-  if (!auto && minReadiness == null && !nestedDeal) return null;
-  return { auto, minReadiness, deal: nestedDeal };
+  const hold = firstHold(root.autoAdvanceHold) || firstHold(root.hold) || firstHold(nestedDeal?.autoAdvanceHold) || firstHold(source?.hold) || firstHold(firstObject(nestedDeal?.autoAdvance)?.hold);
+  if (!auto && minReadiness == null && !nestedDeal && !hold) return null;
+  return { auto, minReadiness, deal: nestedDeal, hold };
+}
+
+function firstHold(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object') return null;
+  const reasons = (value as { reasons?: unknown }).reasons;
+  if (!Array.isArray(reasons) || !reasons.length) return null;
+  return value as Record<string, unknown>;
 }
 
 function looksLikeAuto(value: Record<string, unknown>): boolean {

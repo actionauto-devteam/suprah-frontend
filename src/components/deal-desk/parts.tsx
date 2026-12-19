@@ -266,7 +266,7 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
           </div>
           <div className="mt-0.5 truncate text-sm font-semibold group-hover:text-primary">{deal.customerName}</div>
           <div className="truncate text-xs text-muted-foreground">{deal.vehicleLabel || 'Vehicle not set'}</div>
-          <AutoAdvanceChip auto={deal.autoAdvance} className="mt-1.5" />
+          <AutoAdvanceChip auto={deal.autoAdvance} hold={deal.autoAdvanceHold} className="mt-1.5" />
           <MissingChecklist deal={deal} className="mt-1" />
         </div>
         {deal.readiness != null && <ReadinessRing value={deal.readiness} size={36} />}

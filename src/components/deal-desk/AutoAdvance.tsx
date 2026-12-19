@@ -30,10 +30,12 @@ import {
   waitingLabels,
   type AutoAdvanceInput,
 } from '@/lib/deal-desk/autoAdvance';
-import type { DealAlternatives, DealDetail, SigningText } from '@/lib/deal-desk/types';
+import { holdBadgeView, parseAutoAdvanceHold, type AutoAdvanceHold as HoldInput } from '@/lib/deal-desk/advanceHolds';
+import type { AutoAdvanceHold, DealAlternatives, DealDetail, SigningText } from '@/lib/deal-desk/types';
 
 export interface AutoAdvanceController {
   snapshot: AutoAdvanceInput | null;
+  hold: HoldInput | null;
   minReadiness: number | null;
   busy: boolean;
   action: 'pause' | 'resume' | null;
@@ -54,6 +56,7 @@ export function useDealAutoAdvance(deal: DealDetail, onDeal: (d?: DealDetail) =>
   const onDealRef = React.useRef(onDeal);
   onDealRef.current = onDeal;
   const [remote, setRemote] = React.useState<AutoAdvanceInput | null>(null);
+  const [remoteHold, setRemoteHold] = React.useState<HoldInput | null>(null);
   const [fetchedMin, setFetchedMin] = React.useState<number | null | undefined>(undefined);
   const [pending, setPending] = React.useState<AutoAdvanceInput | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -63,6 +66,7 @@ export function useDealAutoAdvance(deal: DealDetail, onDeal: (d?: DealDetail) =>
   if (seenId !== deal.id) {
     setSeenId(deal.id);
     setRemote(null);
+    setRemoteHold(null);
     setFetchedMin(undefined);
     setPending(null);
   }
@@ -75,11 +79,14 @@ export function useDealAutoAdvance(deal: DealDetail, onDeal: (d?: DealDetail) =>
       .then((res) => {
         if (cancel || gen !== generation.current) return;
         const parsed = parseAutoAdvancePayload(res);
+        const hold = parseAutoAdvanceHold(res) || (parsed?.hold as HoldInput | null) || null;
         if (!parsed) {
           setFetchedMin(null);
+          setRemoteHold(hold);
           return;
         }
         if (parsed.auto) setRemote(parsed.auto);
+        setRemoteHold(hold);
         setFetchedMin(parsed.minReadiness);
       })
       .catch((err: unknown) => {
@@ -92,6 +99,7 @@ export function useDealAutoAdvance(deal: DealDetail, onDeal: (d?: DealDetail) =>
   }, [deal.id, deal.updatedAt]);
 
   const snapshot = pending ?? shownAuto(deal.autoAdvance, remote);
+  const hold = shownHold(deal.autoAdvanceHold, deal.autoAdvance?.hold, remoteHold);
   const minReadiness = fetchedMin ?? readinessNumber(snapshot?.minReadiness);
   const action = autoAdvanceAction(snapshot);
 
@@ -109,11 +117,13 @@ export function useDealAutoAdvance(deal: DealDetail, onDeal: (d?: DealDetail) =>
       .then((res) => {
         const parsed = parseAutoAdvancePayload(res);
         const next = parsed?.auto ? { ...optimistic, ...parsed.auto } : optimistic;
+        const nextHold = parseAutoAdvanceHold(res) || (parsed?.hold as HoldInput | null) || null;
         setRemote(next);
+        setRemoteHold(nextHold);
         if (parsed) setFetchedMin(parsed.minReadiness);
         setPending(null);
         if (parsed?.deal) onDealRef.current(parsed.deal as unknown as DealDetail);
-        else onDealRef.current({ ...dealRef.current, autoAdvance: next as DealDetail['autoAdvance'] });
+        else onDealRef.current({ ...dealRef.current, autoAdvance: next as DealDetail['autoAdvance'], autoAdvanceHold: asDealHold(nextHold) });
       })
       .catch((err: unknown) => {
         setPending(null);
@@ -133,13 +143,35 @@ export function useDealAutoAdvance(deal: DealDetail, onDeal: (d?: DealDetail) =>
       });
   }, [pending, remote]);
 
-  return { snapshot, minReadiness, busy, action, run };
+  return { snapshot, hold, minReadiness, busy, action, run };
 }
 
 /** The deal payload wins once it carries auto-advance. The GET result fills the gap when it does not. */
 function shownAuto(dealAuto?: AutoAdvanceInput | null, remoteAuto?: AutoAdvanceInput | null): AutoAdvanceInput | null {
   if (dealAuto && (dealAuto.status || dealAuto.label || dealAuto.enabled != null || dealAuto.paused != null || dealAuto.waitingOn)) return dealAuto;
   return remoteAuto ?? dealAuto ?? null;
+}
+
+/** Deal hold wins when the field is present, including an explicit null. GET fills older payloads. */
+function shownHold(
+  dealHold?: HoldInput | DealDetail['autoAdvanceHold'] | null,
+  nestedHold?: HoldInput | AutoAdvanceHold | null,
+  remoteHold?: HoldInput | null,
+): HoldInput | null {
+  if (dealHold !== undefined) return parseAutoAdvanceHold({ autoAdvanceHold: dealHold });
+  if (nestedHold !== undefined && nestedHold !== null) return parseAutoAdvanceHold({ hold: nestedHold });
+  return parseAutoAdvanceHold(remoteHold ? { hold: remoteHold } : null);
+}
+
+function asDealHold(hold: HoldInput | null): AutoAdvanceHold | null {
+  if (!hold || !Array.isArray(hold.reasons) || !hold.reasons.length) return null;
+  const reasons = hold.reasons
+    .filter((row): row is NonNullable<typeof row> => !!row)
+    .map((row) => ({ code: String(row.code || ''), label: String(row.label || row.code || '') }))
+    .filter((row) => row.code || row.label);
+  if (!reasons.length) return null;
+  const at = hold.at instanceof Date ? hold.at.toISOString() : typeof hold.at === 'string' ? hold.at : '';
+  return { reasons, at };
 }
 
 export function AutoAdvanceScope({ deal, onDeal, children }: { deal: DealDetail; onDeal: (d?: DealDetail) => void; children: React.ReactNode }) {
@@ -151,8 +183,39 @@ function useAuto(): AutoAdvanceController | null {
   return React.useContext(AutoAdvanceContext);
 }
 
-/** Status chip. Renders nothing without a label or for off / disabled. */
-export function AutoAdvanceChip({ auto, className }: { auto?: AutoAdvanceInput | null; className?: string }) {
+/** Hold badge. Lists every reason in a tooltip and a hover popover. */
+export function AutoAdvanceHoldBadge({ hold, className }: { hold?: HoldInput | null; className?: string }) {
+  const view = holdBadgeView(hold);
+  if (!view) return null;
+  return (
+    <span className={cn('group/hold relative inline-flex max-w-full min-w-0', className)} data-testid="auto-advance-hold">
+      <span
+        tabIndex={0}
+        title={view.tooltip}
+        aria-label={view.label}
+        className="inline-flex max-w-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium leading-5 text-amber-800 outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40 dark:text-amber-200"
+      >
+        <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+        <span className="min-w-0 truncate">{view.label}</span>
+      </span>
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute left-0 top-full z-30 mt-1 hidden min-w-[12rem] max-w-[18rem] rounded-lg border border-border bg-background px-2.5 py-2 text-left text-[11px] leading-4 text-foreground shadow-lg group-hover/hold:block group-focus-within/hold:block"
+      >
+        <span className="mb-1 block font-semibold text-amber-800 dark:text-amber-200">Auto-advance held</span>
+        <ul className="space-y-0.5">
+          {view.reasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+      </span>
+    </span>
+  );
+}
+
+/** Status chip. When a hold is set, the hold replaces the usual auto-advance status. */
+export function AutoAdvanceChip({ auto, hold, className }: { auto?: AutoAdvanceInput | null; hold?: HoldInput | DealDetail['autoAdvanceHold'] | null; className?: string }) {
+  if (holdBadgeView(hold)) return <AutoAdvanceHoldBadge hold={hold} className={className} />;
   const view = autoAdvanceView(auto);
   if (!view) return null;
   return (
@@ -194,10 +257,10 @@ export function AutoAdvanceToggle({ action, busy, onToggle, className }: { actio
 export function AutoAdvanceHeaderControls() {
   const auto = useAuto();
   if (!auto) return null;
-  if (!autoAdvanceView(auto.snapshot) && !auto.action) return null;
+  if (!holdBadgeView(auto.hold) && !autoAdvanceView(auto.snapshot) && !auto.action) return null;
   return (
     <>
-      <AutoAdvanceChip auto={auto.snapshot} />
+      <AutoAdvanceChip auto={auto.snapshot} hold={auto.hold} />
       <AutoAdvanceToggle action={auto.action} busy={auto.busy} onToggle={auto.run} />
     </>
   );
@@ -206,8 +269,10 @@ export function AutoAdvanceHeaderControls() {
 export function DealAutoSections({ deal }: { deal: DealDetail }) {
   const auto = useAuto();
   const snapshot = auto?.snapshot ?? deal.autoAdvance ?? null;
+  const hold = auto?.hold ?? parseAutoAdvanceHold(deal);
   const showAuto = Boolean(
-    autoAdvanceView(snapshot)
+    holdBadgeView(hold)
+    || autoAdvanceView(snapshot)
     || waitingLabels(deal.blockers, snapshot?.waitingOn).length
     || readinessCompare(readinessNumber(deal.readiness) ?? readinessNumber(deal.analysis?.readiness), auto?.minReadiness ?? snapshot?.minReadiness)
     || autoMoveRows(deal.history).length,
@@ -226,11 +291,13 @@ export function DealAutoSections({ deal }: { deal: DealDetail }) {
 
 function AutoAdvancePanel({ deal, auto }: { deal: DealDetail; auto: AutoAdvanceController | null }) {
   const snapshot = auto?.snapshot ?? deal.autoAdvance ?? null;
-  const waiting = waitingLabels(deal.blockers, snapshot?.waitingOn);
+  const hold = auto?.hold ?? parseAutoAdvanceHold(deal);
+  const holdView = holdBadgeView(hold);
+  const waiting = holdView ? holdView.reasons : waitingLabels(deal.blockers, snapshot?.waitingOn);
   const compare = readinessCompare(readinessNumber(deal.readiness) ?? readinessNumber(deal.analysis?.readiness), auto?.minReadiness ?? snapshot?.minReadiness);
   const moves = autoMoveRows(deal.history);
   const view = autoAdvanceView(snapshot);
-  if (!view && !waiting.length && !compare && !moves.length) return null;
+  if (!holdView && !view && !waiting.length && !compare && !moves.length) return null;
 
   return (
     <Card data-testid="auto-advance-panel">
@@ -241,10 +308,10 @@ function AutoAdvancePanel({ deal, auto }: { deal: DealDetail; auto: AutoAdvanceC
         actions={auto ? <AutoAdvanceToggle action={auto.action} busy={auto.busy} onToggle={auto.run} /> : undefined}
       />
       <div className="space-y-4 px-4 py-4 sm:px-5">
-        {view && <AutoAdvanceChip auto={snapshot} />}
+        {(holdView || view) && <AutoAdvanceChip auto={snapshot} hold={hold} />}
         {waiting.length > 0 && (
           <section>
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Waiting on</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{holdView ? 'Held on' : 'Waiting on'}</div>
             <ul className="mt-1.5 space-y-1">
               {waiting.map((label) => (
                 <li key={label} className="text-sm">{label}</li>

@@ -1116,7 +1116,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               {deal.vehicleLabel || 'Vehicle not set'}
               {compact && prefs.show.amount && deal.amountFinanced != null && <span className="font-semibold text-foreground"> · {money(deal.amountFinanced)}</span>}
             </div>
-            <AutoAdvanceChip auto={deal.autoAdvance} className="mt-1.5" />
+            <AutoAdvanceChip auto={deal.autoAdvance} hold={deal.autoAdvanceHold} className="mt-1.5" />
             <MissingChecklist deal={deal} className="mt-1.5" />
           </div>
           {!compact && prefs.show.readiness && deal.readiness != null && <ReadinessRing value={deal.readiness} size={38} />}
@@ -1326,7 +1326,7 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
       <td className="px-3 py-3">
         <div className="flex flex-col items-start gap-1">
           <StageBadge stage={d.stage} />
-          <AutoAdvanceChip auto={d.autoAdvance} className="max-w-[16rem]" />
+          <AutoAdvanceChip auto={d.autoAdvance} hold={d.autoAdvanceHold} className="max-w-[16rem]" />
         </div>
       </td>
       <td className="px-3 py-3">
