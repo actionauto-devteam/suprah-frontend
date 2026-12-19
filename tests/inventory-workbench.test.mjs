@@ -19,7 +19,18 @@ import {
   leadMatchesVehicle,
   newestLeadAt,
   normalizeVehicleLead,
+  chunkIds,
+  parseLeadSummaries,
+  parseVehicleLeadsResponse,
+  summariesWithMissingAsZero,
 } from "../src/lib/inventory-lead-match.ts";
+import {
+  activeQuickFilterChips,
+  activeQuickFilterCount,
+  inventorySummary,
+  isHotLead,
+  summaryChipLabel,
+} from "../src/lib/inventory-workbench.ts";
 
 const car = (overrides = {}) => ({
   id: "veh-1",
@@ -108,17 +119,22 @@ test("leads match a vehicle by id, VIN, or stock and ignore unrelated search hit
   assert.equal(leadMatchesVehicle({ firstName: "P2401", vehicle: { vin: "OTHER" } }, vehicle), null);
 
   const lead = normalizeVehicleLead({
-    _id: "lead-1",
+    id: "lead-1",
     firstName: "Alex",
     lastName: "Rivera",
     source: "Cars.com",
     status: "Working",
-    assignedTo: "Jordan Hale",
+    assignedTo: "665f0c2a9b1e4a0012ab11bb",
+    salesperson: "Jordan Hale",
+    phone: "8015550100",
     createdAt: "2026-12-18T16:04:00.000Z",
-    followUp: { lastActivityAt: "2026-12-18T18:22:00.000Z" },
+    lastContactAt: "2026-12-18T18:22:00.000Z",
+    match: "vehicleId",
   });
   assert.equal(lead?.salesperson, "Jordan Hale");
+  assert.equal(lead?.assignedTo, "665f0c2a9b1e4a0012ab11bb");
   assert.equal(lead?.lastContactAt, "2026-12-18T18:22:00.000Z");
+  assert.equal(lead?.match, "vehicleId");
   assert.equal(
     newestLeadAt([
       { ...lead, createdAt: "2026-12-17T00:00:00.000Z" },
@@ -126,4 +142,64 @@ test("leads match a vehicle by id, VIN, or stock and ignore unrelated search hit
     ]),
     "2026-12-18T16:04:00.000Z",
   );
+});
+
+test("quick filter summaries count and label the active chips", () => {
+  const filters = { location: "Lehi", aging: "31-60", hasLeads: true };
+  assert.equal(activeQuickFilterCount(filters), 3);
+  assert.deepEqual(
+    activeQuickFilterChips(filters).map((chip) => chip.label),
+    ["Lehi", "31–60d", "Has leads"],
+  );
+  assert.equal(summaryChipLabel("location", filters), "Lehi");
+  assert.equal(summaryChipLabel("aging", {}), "Age");
+  assert.equal(activeQuickFilterCount({}), 0);
+});
+
+test("hot leads and the summary strip count aged, interested, and in-transit cars", () => {
+  const now = Date.parse("2026-12-19T12:00:00.000Z");
+  assert.equal(isHotLead("2026-12-19T03:00:00.000Z", now), true);
+  assert.equal(isHotLead("2026-12-17T12:00:00.000Z", now), false);
+  const summary = inventorySummary([
+    car({ daysOnLot: 104, leadCount: 0, status: "Ready for Sale" }),
+    car({ id: "veh-2", daysOnLot: 8, leadCount: 2, status: "In Transit" }),
+    car({ id: "veh-3", daysOnLot: 12, leadCount: 3, status: "Ready for Sale" }),
+  ]);
+  assert.deepEqual(summary, { total: 3, aged90: 1, withLeads: 2, inTransit: 1 });
+});
+
+test("lead summary ids are chunked and omitted vehicles count as zero", () => {
+  const ids = Array.from({ length: 51 }, (_, index) => `veh-${index + 1}`);
+  const chunks = chunkIds(ids);
+  assert.equal(chunks.length, 2);
+  assert.equal(chunks[0].length, 50);
+  assert.equal(chunks[1].length, 1);
+
+  const parsed = parseLeadSummaries({
+    data: { summaries: [{ vehicleId: "veh-1", leadCount: 3, newestLeadAt: "2026-12-18T16:04:00.000Z" }] },
+  });
+  assert.deepEqual(summariesWithMissingAsZero(["veh-1", "veh-2"], parsed), [
+    { vehicleId: "veh-1", leadCount: 3, newestLeadAt: "2026-12-18T16:04:00.000Z" },
+    { vehicleId: "veh-2", leadCount: 0, newestLeadAt: null },
+  ]);
+
+  const list = parseVehicleLeadsResponse(
+    {
+      data: {
+        vehicleId: "veh-1",
+        stockNumber: "P2401",
+        vin: "3TMCZ5AN5MM123456",
+        leadCount: 1,
+        newestLeadAt: "2026-12-18T16:04:00.000Z",
+        page: 1,
+        limit: 50,
+        total: 1,
+        leads: [{ id: "lead-1", firstName: "Alex", lastName: "Rivera", source: "Cars.com", status: "Working", salesperson: "Jordan Hale", match: "vin" }],
+      },
+    },
+    car(),
+  );
+  assert.equal(list.leadCount, 1);
+  assert.equal(list.leads[0].salesperson, "Jordan Hale");
+  assert.equal(list.leads[0].match, "vin");
 });

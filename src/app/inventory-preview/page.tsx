@@ -4,6 +4,7 @@ import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { InventoryQuickFilters } from "@/components/inventory/InventoryQuickFilters";
 import { InventoryStaffBoard } from "@/components/inventory/InventoryStaffBoard";
+import { InventorySummaryStrip } from "@/components/inventory/InventorySummaryStrip";
 import {
   InventoryHoldDialog,
   InventoryLeadsSheet,
@@ -29,6 +30,17 @@ function PreviewInner() {
   const [shareOpen, setShareOpen] = React.useState(false);
   const [dealOpen, setDealOpen] = React.useState(false);
   const [menuHint, setMenuHint] = React.useState(scene === "menu");
+  const [filters, setFilters] = React.useState<{
+    location?: string;
+    workStatus?: string;
+    aging?: string;
+    priceChip?: string;
+    bodyStyle?: string;
+    hasLeads?: boolean;
+  }>(scene === "chips" ? { hasLeads: true, aging: "31-60" } : {});
+  const [search, setSearch] = React.useState("");
+  const [viewMode, setViewMode] = React.useState<"grid" | "list">("list");
+  const [sortValue, setSortValue] = React.useState("make-asc");
 
   React.useEffect(() => {
     const root = document.documentElement;
@@ -46,6 +58,7 @@ function PreviewInner() {
     setTransferOpen(scene === "transfer");
     setLeadsOpen(scene === "leads");
     setMenuHint(scene === "menu");
+    setFilters(scene === "chips" ? { hasLeads: true, aging: "31-60" } : {});
     if (scene === "transfer" || scene === "leads" || scene === "menu") {
       setVehicle(PREVIEW_VEHICLES[0]);
     }
@@ -54,22 +67,41 @@ function PreviewInner() {
   const getToken = React.useCallback(async () => "preview", []);
 
   return (
-    <div className="min-h-screen bg-background px-3 py-4 text-foreground sm:px-6">
-      <div className="mx-auto flex w-full max-w-8xl flex-col gap-3">
-        <header className="rounded-2xl border border-border/40 bg-card px-4 py-3 dark:bg-zinc-900/60">
+    <div className="min-h-screen bg-background px-3 py-3 text-foreground sm:px-6">
+      <div className="mx-auto flex w-full max-w-8xl flex-col gap-2 sm:gap-3">
+        <header className="rounded-2xl border border-border/40 bg-card px-3 py-2 dark:bg-zinc-900/60 sm:px-4 sm:py-3">
           <p className="text-[11px] font-black uppercase tracking-[0.25em] text-primary/80">Dealership</p>
-          <h1 className="text-2xl font-black uppercase tracking-tight">
+          <h1 className="text-xl font-black uppercase tracking-tight sm:text-2xl">
             All <span className="text-primary">Inventory</span>
           </h1>
-          <p className="text-xs text-muted-foreground">Preview with sample cars only. No customer records.</p>
+          <p className="hidden text-xs text-muted-foreground sm:block">Preview with sample cars only. No customer records.</p>
           <p className="mt-1 text-xs font-bold tabular-nums">{PREVIEW_VEHICLES.length} vehicles</p>
         </header>
 
+        <InventorySummaryStrip
+          vehicles={PREVIEW_VEHICLES}
+          metricsReady
+          active={filters}
+          onSelect={(next) => setFilters((current) => ({ ...current, ...next }))}
+        />
+
         <InventoryQuickFilters
           vehicles={PREVIEW_VEHICLES}
-          filters={scene === "chips" ? { hasLeads: true, aging: "31-60" } : {}}
+          filters={filters}
           metricsReady
-          onChange={() => undefined}
+          search={search}
+          onSearchChange={setSearch}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          sortValue={sortValue}
+          onSortChange={setSortValue}
+          sortOptions={[
+            { value: "make-asc", label: "Make (A-Z)" },
+            { value: "demand-desc", label: "Most leads" },
+            { value: "age-desc", label: "Oldest on Lot" },
+          ]}
+          defaultFiltersOpen={scene === "filters"}
+          onChange={(key, value) => setFilters((current) => ({ ...current, [key]: value }))}
         />
 
         {menuHint ? (

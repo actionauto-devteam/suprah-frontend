@@ -355,7 +355,7 @@ export function InventoryLeadsSheet({
   previewLeads?: VehicleLead[];
 }) {
   const [leads, setLeads] = React.useState<VehicleLead[]>(previewLeads ?? []);
-  const [source, setSource] = React.useState<"proposed" | "search">("proposed");
+  const [source, setSource] = React.useState<"contract" | "search">("contract");
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -363,7 +363,7 @@ export function InventoryLeadsSheet({
     if (!open || !vehicle) return;
     if (previewLeads) {
       setLeads(previewLeads);
-      setSource("proposed");
+      setSource("contract");
       setError(null);
       return;
     }

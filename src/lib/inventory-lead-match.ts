@@ -1,15 +1,39 @@
+export type VehicleLeadMatch = "vehicleId" | "vin" | "stock" | "search";
+
 export interface VehicleLead {
   id: string;
   firstName: string;
   lastName: string;
   source: string;
-  salesperson: string;
-  lastContactAt: string | null;
-  createdAt: string | null;
   status: string;
+  assignedTo: string | null;
+  salesperson: string;
   phone?: string;
-  match: "vehicleId" | "vin" | "stock" | "search";
+  createdAt: string | null;
+  lastContactAt: string | null;
+  match: VehicleLeadMatch;
 }
+
+export interface VehicleLeadsResponse {
+  vehicleId: string;
+  stockNumber: string | null;
+  vin: string | null;
+  leadCount: number;
+  newestLeadAt: string | null;
+  page: number;
+  limit: number;
+  total: number;
+  leads: VehicleLead[];
+}
+
+export interface VehicleLeadSummary {
+  vehicleId: string;
+  leadCount: number;
+  newestLeadAt: string | null;
+}
+
+export const LEAD_SUMMARY_CHUNK_SIZE = 50;
+export const VEHICLE_LEADS_MAX_LIMIT = 100;
 
 export interface LeadMatchVehicle {
   id: string;
@@ -29,7 +53,17 @@ function leadId(raw: Record<string, unknown>): string {
   return text(raw.id || raw._id);
 }
 
+function assignedToOf(raw: Record<string, unknown>): string | null {
+  const assigned = raw.assignedTo;
+  if (!assigned) return null;
+  if (typeof assigned === "string") return assigned.trim() || null;
+  const assignedObj = asRecord(assigned);
+  return assignedObj ? text(assignedObj.id || assignedObj._id) || null : String(assigned);
+}
+
 function salespersonOf(raw: Record<string, unknown>): string {
+  const named = text(raw.salesperson);
+  if (named) return named;
   const assigned = raw.assignedTo;
   if (typeof assigned === "string" && assigned && !/^[a-f0-9]{24}$/i.test(assigned)) return assigned;
   const assignedObj = asRecord(assigned);
@@ -41,6 +75,7 @@ function salespersonOf(raw: Record<string, unknown>): string {
 function lastContactOf(raw: Record<string, unknown>): string | null {
   const followUp = asRecord(raw.followUp);
   return (
+    text(raw.lastContactAt) ||
     text(followUp?.lastActivityAt) ||
     text(followUp?.lastCustomerActivityAt) ||
     text(followUp?.lastRepResponseAt) ||
@@ -50,7 +85,13 @@ function lastContactOf(raw: Record<string, unknown>): string | null {
   );
 }
 
-export function normalizeVehicleLead(raw: unknown, match: VehicleLead["match"] = "search"): VehicleLead | null {
+function matchOf(raw: Record<string, unknown>, fallback: VehicleLeadMatch): VehicleLeadMatch {
+  const value = text(raw.match);
+  if (value === "vehicleId" || value === "vin" || value === "stock" || value === "search") return value;
+  return fallback;
+}
+
+export function normalizeVehicleLead(raw: unknown, match: VehicleLeadMatch = "search"): VehicleLead | null {
   const row = asRecord(raw);
   if (!row) return null;
   const id = leadId(row);
@@ -60,13 +101,67 @@ export function normalizeVehicleLead(raw: unknown, match: VehicleLead["match"] =
     firstName: text(row.firstName) || "Unknown",
     lastName: text(row.lastName),
     source: text(row.source) || "Unknown",
-    salesperson: salespersonOf(row),
-    lastContactAt: lastContactOf(row),
-    createdAt: text(row.createdAt) || null,
     status: text(row.status) || "New",
+    assignedTo: assignedToOf(row),
+    salesperson: salespersonOf(row),
     phone: text(row.phone) || undefined,
-    match,
+    createdAt: text(row.createdAt) || null,
+    lastContactAt: lastContactOf(row),
+    match: matchOf(row, match),
   };
+}
+
+export function chunkIds(ids: string[], size = LEAD_SUMMARY_CHUNK_SIZE): string[][] {
+  const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += size) chunks.push(unique.slice(i, i + size));
+  return chunks;
+}
+
+export function summariesWithMissingAsZero(
+  requestedIds: string[],
+  summaries: VehicleLeadSummary[],
+): VehicleLeadSummary[] {
+  const byId = new Map(summaries.map((row) => [row.vehicleId, row]));
+  return requestedIds.map((vehicleId) => byId.get(vehicleId) || { vehicleId, leadCount: 0, newestLeadAt: null });
+}
+
+export function parseVehicleLeadsResponse(payload: unknown, vehicle: LeadMatchVehicle): VehicleLeadsResponse {
+  const root = asRecord(payload);
+  const data = asRecord(root?.data) || root || {};
+  const leads = (Array.isArray(data.leads) ? data.leads : [])
+    .map((row) => normalizeVehicleLead(row, leadMatchesVehicle(row, vehicle) || "search"))
+    .filter((row): row is VehicleLead => Boolean(row));
+  return {
+    vehicleId: text(data.vehicleId) || vehicle.id,
+    stockNumber: text(data.stockNumber) || vehicle.stockNumber || null,
+    vin: text(data.vin) || vehicle.vin || null,
+    leadCount: Math.max(0, Number(data.leadCount ?? leads.length) || 0),
+    newestLeadAt: text(data.newestLeadAt) || newestLeadAt(leads),
+    page: Math.max(1, Number(data.page ?? 1) || 1),
+    limit: Math.max(1, Number(data.limit ?? leads.length) || 1),
+    total: Math.max(0, Number(data.total ?? leads.length) || 0),
+    leads,
+  };
+}
+
+export function parseLeadSummaries(payload: unknown): VehicleLeadSummary[] {
+  const root = asRecord(payload);
+  const data = asRecord(root?.data) || root;
+  const rows = Array.isArray(data?.summaries) ? data.summaries : [];
+  return rows
+    .map((row) => {
+      const item = asRecord(row);
+      if (!item) return null;
+      const vehicleId = text(item.vehicleId);
+      if (!vehicleId) return null;
+      return {
+        vehicleId,
+        leadCount: Math.max(0, Number(item.leadCount ?? 0) || 0),
+        newestLeadAt: text(item.newestLeadAt) || null,
+      } satisfies VehicleLeadSummary;
+    })
+    .filter((row): row is VehicleLeadSummary => Boolean(row));
 }
 
 export function leadMatchesVehicle(lead: unknown, vehicle: LeadMatchVehicle): VehicleLead["match"] | null {

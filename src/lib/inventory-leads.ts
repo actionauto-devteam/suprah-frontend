@@ -1,33 +1,39 @@
 import { apiClient } from "@/lib/api-client";
 import type { Vehicle } from "@/types/inventory";
 import {
+  VEHICLE_LEADS_MAX_LIMIT,
+  chunkIds,
   isMissingEndpoint,
   leadMatchesVehicle,
   newestLeadAt,
   normalizeVehicleLead,
+  parseLeadSummaries,
+  parseVehicleLeadsResponse,
+  summariesWithMissingAsZero,
   type VehicleLead,
+  type VehicleLeadSummary,
+  type VehicleLeadsResponse,
 } from "@/lib/inventory-lead-match";
 
 export {
+  chunkIds,
   isMissingEndpoint,
   leadMatchesVehicle,
   newestLeadAt,
   normalizeVehicleLead,
+  parseLeadSummaries,
+  parseVehicleLeadsResponse,
+  summariesWithMissingAsZero,
   type VehicleLead,
+  type VehicleLeadSummary,
+  type VehicleLeadsResponse,
 };
 
 export const VEHICLE_LEADS_PATH = (vehicleId: string) => `/api/vehicles/${vehicleId}/leads`;
 export const VEHICLE_LEAD_SUMMARIES_PATH = "/api/vehicles/lead-summaries";
 
-export interface VehicleLeadSummary {
-  vehicleId: string;
-  leadCount: number;
-  newestLeadAt: string | null;
-}
-
-export interface VehicleLeadsResult {
-  leads: VehicleLead[];
-  source: "proposed" | "search";
+export interface VehicleLeadsResult extends VehicleLeadsResponse {
+  source: "contract" | "search";
   proposedAvailable: boolean;
 }
 
@@ -60,16 +66,20 @@ async function searchLeads(query: string, token: string): Promise<unknown[]> {
 export async function fetchVehicleLeads(
   vehicle: Pick<Vehicle, "id" | "vin" | "stockNumber">,
   token: string,
+  options?: { page?: number; limit?: number; status?: string; includeClosed?: boolean },
 ): Promise<VehicleLeadsResult> {
+  const limit = Math.min(VEHICLE_LEADS_MAX_LIMIT, Math.max(1, options?.limit ?? 50));
   try {
     const response = await apiClient.get(VEHICLE_LEADS_PATH(vehicle.id), {
       headers: { Authorization: `Bearer ${token}` },
-      params: { limit: 50 },
+      params: {
+        page: options?.page ?? 1,
+        limit,
+        ...(options?.status ? { status: options.status } : {}),
+        ...(options?.includeClosed ? { includeClosed: true } : {}),
+      },
     });
-    const leads = unwrapLeads(response.data)
-      .map((row) => normalizeVehicleLead(row, leadMatchesVehicle(row, vehicle) || "search"))
-      .filter((row): row is VehicleLead => Boolean(row));
-    return { leads, source: "proposed", proposedAvailable: true };
+    return { ...parseVehicleLeadsResponse(response.data, vehicle), source: "contract", proposedAvailable: true };
   } catch (error) {
     if (!isMissingEndpoint(error)) throw error;
   }
@@ -86,36 +96,39 @@ export async function fetchVehicleLeads(
     }
   }
 
-  return { leads: [...seen.values()], source: "search", proposedAvailable: false };
+  const leads = [...seen.values()];
+  return {
+    vehicleId: vehicle.id,
+    stockNumber: vehicle.stockNumber || null,
+    vin: vehicle.vin || null,
+    leadCount: leads.length,
+    newestLeadAt: newestLeadAt(leads),
+    page: 1,
+    limit,
+    total: leads.length,
+    leads,
+    source: "search",
+    proposedAvailable: false,
+  };
 }
 
 export async function fetchVehicleLeadSummaries(
   vehicleIds: string[],
   token: string,
 ): Promise<{ summaries: VehicleLeadSummary[]; proposedAvailable: boolean }> {
-  if (vehicleIds.length === 0) return { summaries: [], proposedAvailable: true };
+  const requested = [...new Set(vehicleIds.map((id) => id.trim()).filter(Boolean))];
+  if (requested.length === 0) return { summaries: [], proposedAvailable: true };
+
+  const collected: VehicleLeadSummary[] = [];
   try {
-    const response = await apiClient.get(VEHICLE_LEAD_SUMMARIES_PATH, {
-      headers: { Authorization: `Bearer ${token}` },
-      params: { ids: vehicleIds.join(",") },
-    });
-    const root = asRecord(response.data);
-    const data = asRecord(root?.data) || root;
-    const rows = Array.isArray(data?.summaries) ? data.summaries : Array.isArray(data) ? data : [];
-    const summaries = rows
-      .map((row) => {
-        const item = asRecord(row);
-        if (!item) return null;
-        const vehicleId = text(item.vehicleId || item.id);
-        if (!vehicleId) return null;
-        return {
-          vehicleId,
-          leadCount: Math.max(0, Number(item.leadCount ?? 0) || 0),
-          newestLeadAt: text(item.newestLeadAt) || null,
-        } satisfies VehicleLeadSummary;
-      })
-      .filter((row): row is VehicleLeadSummary => Boolean(row));
-    return { summaries, proposedAvailable: true };
+    for (const ids of chunkIds(requested)) {
+      const response = await apiClient.get(VEHICLE_LEAD_SUMMARIES_PATH, {
+        headers: { Authorization: `Bearer ${token}` },
+        params: { ids: ids.join(",") },
+      });
+      collected.push(...parseLeadSummaries(response.data));
+    }
+    return { summaries: summariesWithMissingAsZero(requested, collected), proposedAvailable: true };
   } catch (error) {
     if (isMissingEndpoint(error)) return { summaries: [], proposedAvailable: false };
     throw error;

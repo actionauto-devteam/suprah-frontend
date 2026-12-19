@@ -33,6 +33,10 @@ interface ShopInventoryFiltersProps {
    * cars) and Price Last Updated (staff only). Inventory is unchanged.
    */
   marketplace?: boolean;
+  /** Staff workbench already owns search, view, and sort. */
+  hideSearch?: boolean;
+  hideViewToggle?: boolean;
+  hideSort?: boolean;
 }
 
 
@@ -185,6 +189,9 @@ export function ShopInventoryFilters({
   resultCount,
   isSorting = false,
   marketplace = false,
+  hideSearch = false,
+  hideViewToggle = false,
+  hideSort = false,
 }: ShopInventoryFiltersProps) {
   const { getToken } = useAuth();
   const [filterOptions, setFilterOptions] = React.useState<FilterOptions | null>(null);
@@ -356,7 +363,9 @@ export function ShopInventoryFilters({
   return (
     <div className="space-y-2.5">
       {/* Search + remembered Grid/List preference control — shared by mobile and desktop. */}
+      {hideSearch && hideViewToggle ? null : (
       <div className="flex items-center gap-2">
+        {hideSearch ? null : (
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/60" />
           <Input
@@ -376,7 +385,9 @@ export function ShopInventoryFilters({
             </button>
           )}
         </div>
+        )}
 
+        {hideViewToggle ? null : (
         <div className="flex shrink-0 items-center overflow-hidden rounded-xl border border-border/60 bg-background/60 shadow-sm dark:border-zinc-700">
           <button
             type="button"
@@ -407,7 +418,9 @@ export function ShopInventoryFilters({
             <List className="h-4 w-4" />
           </button>
         </div>
+        )}
       </div>
+      )}
 
       {/* Mobile toolbar: filters expand inline so inventory stays navigable. */}
       <div className="flex items-center gap-2 md:hidden">
@@ -432,6 +445,7 @@ export function ShopInventoryFilters({
           )}
         </button>
 
+        {hideSort ? null : (
         <div className="relative min-w-0 flex-1">
           <PillSelect
             value={currentSortValue}
@@ -455,6 +469,7 @@ export function ShopInventoryFilters({
             </span>
           )}
         </div>
+        )}
       </div>
 
       {activeCount > 0 && !mobileFiltersOpen && (
@@ -714,6 +729,7 @@ export function ShopInventoryFilters({
             </button>
           </div>
 
+          {hideSort ? null : (
           <div className="relative shrink-0">
             <PillSelect
               value={currentSortValue}
@@ -733,6 +749,7 @@ export function ShopInventoryFilters({
               </span>
             )}
           </div>
+          )}
         </div>
 
         {showRanges && (

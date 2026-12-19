@@ -33,6 +33,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useInventoryViewPreference } from "@/hooks/useInventoryViewPreference";
 import { InventoryQuickFilters } from "@/components/inventory/InventoryQuickFilters";
 import { InventoryStaffBoard } from "@/components/inventory/InventoryStaffBoard";
+import { InventorySummaryStrip } from "@/components/inventory/InventorySummaryStrip";
 import { InventoryStartDealDialog } from "@/components/inventory/InventoryStartDealDialog";
 import {
   InventoryHoldDialog,
@@ -1013,7 +1014,7 @@ function InventoryContent() {
           visibleVehicles.map((vehicle) => vehicle.id),
           token,
         );
-        if (cancelled || !summaries.proposedAvailable || summaries.summaries.length === 0) return;
+        if (cancelled || !summaries.proposedAvailable) return;
         const byId = new Map(summaries.summaries.map((row) => [row.vehicleId, row]));
         setAllVehicles((current) =>
           current.map((vehicle) => {
@@ -1396,7 +1397,7 @@ function InventoryContent() {
           <div className="absolute top-0 left-0 right-0 h-0.5 bg-linear-to-r from-primary via-emerald-400 to-primary/0" />
           <div className="absolute -top-10 -right-10 h-52 w-52 rounded-full bg-primary/6 blur-3xl pointer-events-none" />
 
-          <div className="relative px-3 py-3 sm:px-6 sm:py-5">
+          <div className="relative px-3 py-2 sm:px-6 sm:py-5">
             <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-4">
               <div className="min-w-0 space-y-1.5 sm:space-y-2">
                 <div className="flex items-center gap-2">
@@ -1410,14 +1411,14 @@ function InventoryContent() {
                 </div>
 
                 <div>
-                  <h1 className="text-xl xs:text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight leading-none text-foreground uppercase">
+                  <h1 className="text-lg xs:text-xl sm:text-3xl lg:text-4xl font-black tracking-tight leading-none text-foreground uppercase">
                     {inventoryView === "archived" ? (
                       <>Archive <span className="text-primary">/ Sold</span></>
                     ) : (
                       <>All <span className="text-primary">Inventory</span></>
                     )}
                   </h1>
-                  <p className="hidden sm:block text-xs text-muted-foreground mt-1.5 font-medium">
+                  <p className="hidden md:block text-xs text-muted-foreground mt-1.5 font-medium">
                     {inventoryView === "archived"
                       ? "Vehicles no longer in the latest FTP upload — full history preserved"
                       : "Manage and review every vehicle on the lot"}
@@ -1492,35 +1493,72 @@ function InventoryContent() {
         {/* Match Transportation mobile section boundaries:
             the line is page-level, full-width, and backed by a contrasting
             card surface instead of relying only on child-control borders. */}
-        <div className="-mx-3 border-y border-border bg-card/70 px-3 py-3 md:mx-0 md:border-0 md:bg-transparent md:p-0">
-          <ShopInventoryFilters
-            filters={filters}
-            onFilterChange={handleFilterChange}
-            onClearFilters={handleClearFilters}
-            apiPath="/api/vehicles/filters"
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            currentSortValue={displayedSortValue}
-            onSortChange={handleSortChange}
-            sortOptions={INVENTORY_SORT_OPTIONS}
-            resultCount={total}
-            isSorting={pendingSortValue !== null}
-          />
-        </div>
+        {isStaff ? (
+          <div className="space-y-2">
+            {inventoryView === "active" ? (
+              <InventorySummaryStrip
+                vehicles={allVehicles}
+                metricsReady={metricsReady}
+                active={filters}
+                onSelect={(next) => {
+                  handleFilterChange("aging", next.aging);
+                  handleFilterChange("hasLeads", next.hasLeads);
+                  handleFilterChange("workStatus", next.workStatus);
+                }}
+              />
+            ) : null}
+            <InventoryQuickFilters
+              vehicles={allVehicles}
+              filters={filters}
+              metricsReady={metricsReady}
+              onChange={(key, value) => handleFilterChange(key, value)}
+              search={filters.search}
+              onSearchChange={(value) => handleFilterChange("search", value)}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              sortValue={displayedSortValue}
+              onSortChange={handleSortChange}
+              sortOptions={INVENTORY_SORT_OPTIONS}
+            />
+            <ShopInventoryFilters
+              filters={filters}
+              onFilterChange={handleFilterChange}
+              onClearFilters={handleClearFilters}
+              apiPath="/api/vehicles/filters"
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              currentSortValue={displayedSortValue}
+              onSortChange={handleSortChange}
+              sortOptions={INVENTORY_SORT_OPTIONS}
+              resultCount={total}
+              isSorting={pendingSortValue !== null}
+              hideSearch
+              hideViewToggle
+              hideSort
+            />
+          </div>
+        ) : (
+          <div className="-mx-3 border-y border-border bg-card/70 px-3 py-3 md:mx-0 md:border-0 md:bg-transparent md:p-0">
+            <ShopInventoryFilters
+              filters={filters}
+              onFilterChange={handleFilterChange}
+              onClearFilters={handleClearFilters}
+              apiPath="/api/vehicles/filters"
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              currentSortValue={displayedSortValue}
+              onSortChange={handleSortChange}
+              sortOptions={INVENTORY_SORT_OPTIONS}
+              resultCount={total}
+              isSorting={pendingSortValue !== null}
+            />
+          </div>
+        )}
       </div>
-
-      {isStaff && inventoryView === "active" ? (
-        <InventoryQuickFilters
-          vehicles={allVehicles}
-          filters={filters}
-          metricsReady={metricsReady}
-          onChange={(key, value) => handleFilterChange(key, value)}
-        />
-      ) : null}
 
       {cappedListings && inventoryView === "active" ? <PlanListingNotice capped={cappedListings} /> : null}
 
-      <div className="min-h-5 text-xs text-muted-foreground" role="status" aria-live="polite">
+      <div className="min-h-0 text-xs text-muted-foreground empty:hidden" role="status" aria-live="polite">
         {error && !isInitialLoading ? error : pendingInventoryView
           ? "Loading selected inventory; current vehicles remain visible…"
           : preparedPhotos.pending ? "Updating vehicles; showing previous results…" : null}

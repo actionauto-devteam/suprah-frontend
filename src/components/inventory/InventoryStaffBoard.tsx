@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { MoreHorizontal } from "lucide-react";
+import { ArrowLeftRight, Handshake, MessageSquare, MoreHorizontal, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,12 +18,14 @@ import {
   formatMiles,
   formatMoney,
   holdFromNotes,
+  isHotLead,
   leadCountOf,
   locationLabel,
   vehicleTitle,
   vinLast8,
   workStatus,
 } from "@/lib/inventory-workbench";
+import { inventoryGlass } from "@/components/inventory/inventory-surface";
 import type { Vehicle } from "@/types/inventory";
 
 export interface InventoryStaffActions {
@@ -40,63 +42,97 @@ export interface InventoryStaffActions {
 }
 
 const STATUS_CLASS: Record<string, string> = {
-  Ready: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  "In recon": "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  Hold: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
-  "In transit": "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  "Sold pending": "bg-rose-500/15 text-rose-700 dark:text-rose-300",
-  Other: "bg-muted text-muted-foreground",
+  Ready: "border-emerald-500/40 bg-emerald-950/80 text-emerald-200",
+  "In recon": "border-amber-500/40 bg-amber-950/80 text-amber-200",
+  Hold: "border-violet-500/40 bg-violet-950/80 text-violet-200",
+  "In transit": "border-sky-500/40 bg-sky-950/80 text-sky-200",
+  "Sold pending": "border-rose-500/40 bg-rose-950/80 text-rose-200",
+  Other: "border-border bg-background/90 text-muted-foreground",
 };
 
 const AGE_CLASS = {
-  fresh: "text-emerald-700 dark:text-emerald-300",
-  watch: "text-amber-700 dark:text-amber-300",
-  stale: "text-orange-700 dark:text-orange-300",
-  aged: "text-rose-700 dark:text-rose-300",
+  fresh: "border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+  watch: "border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300",
+  stale: "border-orange-500/30 bg-orange-500/12 text-orange-700 dark:text-orange-300",
+  aged: "border-rose-500/30 bg-rose-500/12 text-rose-700 dark:text-rose-300",
 };
 
-function LeadBadge({ vehicle, metricsReady }: { vehicle: Vehicle; metricsReady: boolean }) {
+function stop(event: React.SyntheticEvent) {
+  event.stopPropagation();
+}
+
+function LeadPill({
+  vehicle,
+  metricsReady,
+  onClick,
+}: {
+  vehicle: Vehicle;
+  metricsReady: boolean;
+  onClick: () => void;
+}) {
+  const count = leadCountOf(vehicle);
+  const [age, setAge] = React.useState<string | null>(null);
+  const [hot, setHot] = React.useState(false);
+  React.useEffect(() => {
+    setAge(formatLeadAge(vehicle.newestLeadAt));
+    setHot(count > 0 && isHotLead(vehicle.newestLeadAt));
+  }, [count, vehicle.newestLeadAt]);
   if (!metricsReady && vehicle.leadCount == null) {
     return <span className="text-[11px] text-muted-foreground">Leads…</span>;
   }
-  const count = leadCountOf(vehicle);
-  if (count < 1) return <span className="text-[11px] text-muted-foreground">0 leads</span>;
-  const age = formatLeadAge(vehicle.newestLeadAt);
   return (
-    <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+    <button
+      type="button"
+      onClick={(event) => {
+        stop(event);
+        onClick();
+      }}
+      className={cn(
+        "inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold",
+        hot
+          ? "border-primary/30 bg-primary/15 text-primary shadow-sm shadow-primary/20"
+          : count > 0
+            ? "border-border bg-foreground/5 text-foreground"
+            : "border-border text-muted-foreground",
+      )}
+    >
+      <User className="size-3" />
       {count} {count === 1 ? "lead" : "leads"}
       {age ? ` · ${age}` : ""}
-    </span>
+    </button>
   );
 }
 
-function ActionButtons({
-  vehicle,
-  actions,
-  compact,
-}: {
-  vehicle: Vehicle;
-  actions: InventoryStaffActions;
-  compact?: boolean;
-}) {
+function ActionButtons({ vehicle, actions }: { vehicle: Vehicle; actions: InventoryStaffActions }) {
   const hold = holdFromNotes(vehicle);
   return (
-    <div className={cn("flex flex-wrap items-center gap-1", compact && "justify-end")}>
-      <Button size="sm" variant="outline" className="h-8 px-2 text-[11px]" onClick={() => actions.onTransfer(vehicle)}>Transfer</Button>
-      <Button size="sm" variant="outline" className="h-8 px-2 text-[11px]" onClick={() => actions.onHold(vehicle)} disabled={vehicle.status !== "Ready for Sale"}>
-        {hold ? "Held" : "Hold"}
+    <div className="flex flex-nowrap items-center gap-1.5" onClick={stop} onKeyDown={stop}>
+      <Button className="h-10 min-w-0 flex-1 px-2.5 text-xs shadow-lg shadow-primary/30 lg:flex-none" onClick={() => actions.onTransfer(vehicle)}>
+        <ArrowLeftRight className="size-3.5" />
+        Transfer
       </Button>
-      <Button size="sm" variant="outline" className="h-8 px-2 text-[11px]" onClick={() => actions.onStartDeal(vehicle)}>Deal</Button>
-      <Button size="sm" variant="outline" className="h-8 px-2 text-[11px]" onClick={() => actions.onShare(vehicle)}>Share</Button>
-      <Button size="sm" variant="outline" className="h-8 px-2 text-[11px]" onClick={() => actions.onLeads(vehicle)}>Leads</Button>
-      <Button size="sm" className="h-8 px-2 text-[11px]" onClick={() => actions.onDetails(vehicle)}>Details</Button>
+      <Button variant="ghost" className="h-10 min-w-0 flex-1 px-2.5 text-xs lg:flex-none" onClick={() => actions.onStartDeal(vehicle)}>
+        <Handshake className="size-3.5" />
+        Deal
+      </Button>
+      <Button variant="ghost" className="h-10 min-w-0 flex-1 px-2.5 text-xs lg:flex-none" onClick={() => actions.onShare(vehicle)}>
+        <MessageSquare className="size-3.5" />
+        Share
+      </Button>
+      <Button variant="secondary" className="h-10 min-w-0 flex-1 px-2.5 text-xs lg:flex-none" onClick={() => actions.onLeads(vehicle)}>
+        <User className="size-3.5" />
+        Leads
+      </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label="More actions">
-            <MoreHorizontal className="h-4 w-4" />
+          <Button variant="ghost" className="h-10 w-10 p-0" aria-label="More actions">
+            <MoreHorizontal className="size-4" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem disabled={vehicle.status !== "Ready for Sale"} onClick={() => actions.onHold(vehicle)}>
+            {hold ? "Held" : "Hold"}
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => actions.onCreateLoad(vehicle)}>Create managed load</DropdownMenuItem>
           {actions.onStatus ? <DropdownMenuItem onClick={() => actions.onStatus?.(vehicle)}>Change status</DropdownMenuItem> : null}
           {actions.onVideo ? <DropdownMenuItem onClick={() => actions.onVideo?.(vehicle)}>Video</DropdownMenuItem> : null}
@@ -123,73 +159,62 @@ export function InventoryStaffBoard({
   shippingOnTheWay?: Set<string>;
 }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-border/50 bg-card dark:bg-zinc-900/50">
-      <div className="hidden grid-cols-[4.5rem_minmax(12rem,1.6fr)_5.5rem_6.5rem_5.5rem_5.5rem_6.5rem_7rem_minmax(16rem,1.4fr)] gap-2 border-b border-border/50 px-3 py-2 text-[11px] font-black uppercase tracking-[0.14em] text-muted-foreground lg:grid">
-        <span>Photo</span>
-        <span>Vehicle</span>
-        <span>Miles</span>
-        <span>Price</span>
-        <span>Lot</span>
-        <span>Age</span>
-        <span>Status</span>
-        <span>Leads</span>
-        <span className="text-right">Work</span>
-      </div>
-      <ul className="divide-y divide-border/50">
-        {vehicles.map((vehicle) => {
-          const days = daysOnLotOf(vehicle);
-          const status = workStatus(vehicle, { onTheWay: shippingOnTheWay?.has(vehicle.id) });
-          const hold = holdFromNotes(vehicle);
-          return (
-            <li key={vehicle.id} className="px-2 py-2 sm:px-3">
-              <div className="flex gap-2 lg:grid lg:grid-cols-[4.5rem_minmax(12rem,1.6fr)_5.5rem_6.5rem_5.5rem_5.5rem_6.5rem_7rem_minmax(16rem,1.4fr)] lg:items-center lg:gap-2">
-                <button type="button" onClick={() => actions.onDetails(vehicle)} className="h-14 w-16 shrink-0 overflow-hidden rounded-lg bg-muted lg:h-12 lg:w-[4.5rem]">
-                  {vehicle.image ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={vehicle.image} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <span className="flex h-full items-center justify-center text-[11px] text-muted-foreground">No photo</span>
-                  )}
-                </button>
-                <div className="min-w-0 flex-1">
-                  <button type="button" onClick={() => actions.onDetails(vehicle)} className="block w-full text-left">
-                    <p className="text-sm font-semibold leading-snug text-foreground">{vehicleTitle(vehicle)}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Stock {vehicle.stockNumber || "—"} · VIN {vinLast8(vehicle.vin)}
+    <div className="space-y-2">
+      {vehicles.map((vehicle) => {
+        const days = daysOnLotOf(vehicle);
+        const status = workStatus(vehicle, { onTheWay: shippingOnTheWay?.has(vehicle.id) });
+        const hold = holdFromNotes(vehicle);
+        return (
+          <article
+            key={vehicle.id}
+            className={cn(inventoryGlass, "group overflow-hidden p-3 transition-transform hover:-translate-y-0.5")}
+          >
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+              <div className="flex min-w-0 flex-1 gap-3">
+              <button
+                type="button"
+                onClick={() => actions.onDetails(vehicle)}
+                className="relative h-[4.5rem] w-24 shrink-0 overflow-hidden rounded-xl bg-muted sm:h-20 sm:w-28"
+              >
+                {vehicle.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={vehicle.image} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <span className="flex h-full items-center justify-center text-[11px] text-muted-foreground">No photo</span>
+                )}
+                <span className={cn("absolute left-1.5 top-1.5 rounded-full border px-1.5 py-0.5 text-[11px] font-semibold shadow-sm backdrop-blur-md", STATUS_CLASS[status])}>
+                  {status}
+                </span>
+              </button>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-2">
+                  <button type="button" onClick={() => actions.onDetails(vehicle)} className="min-w-0 text-left">
+                    <h2 className="text-sm font-semibold leading-snug text-foreground sm:text-base">{vehicleTitle(vehicle)}</h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Stock {vehicle.stockNumber || "—"} · VIN {vinLast8(vehicle.vin)} · {formatMiles(vehicle.mileage)} · {locationLabel(vehicle.location)}
                       {showCost && vehicle.cost ? ` · Cost ${formatMoney(vehicle.cost)}` : ""}
                     </p>
                   </button>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 lg:hidden">
-                    <span className="text-[11px] tabular-nums text-muted-foreground">{formatMiles(vehicle.mileage)}</span>
-                    <span className="text-[11px] font-semibold tabular-nums">{formatMoney(vehicle.price)}</span>
-                    <span className="text-[11px] text-muted-foreground">{locationLabel(vehicle.location)}</span>
-                    <span className={cn("text-[11px] font-semibold tabular-nums", AGE_CLASS[agingTone(days)])}>{days}d</span>
-                    <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", STATUS_CLASS[status])}>{status}</span>
-                    <button type="button" onClick={() => actions.onLeads(vehicle)}>
-                      <LeadBadge vehicle={vehicle} metricsReady={metricsReady} />
-                    </button>
+                  <div className="shrink-0 text-right">
+                    <div className="text-lg font-bold tabular-nums leading-none text-foreground">{formatMoney(vehicle.price)}</div>
+                    <span className={cn("mt-1 inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold", AGE_CLASS[agingTone(days)])}>
+                      {days}d
+                    </span>
                   </div>
-                  {hold ? <p className="mt-0.5 text-[11px] text-violet-700 dark:text-violet-300">Held for {hold.customerName}</p> : null}
                 </div>
-                <span className="hidden text-xs tabular-nums lg:block">{formatMiles(vehicle.mileage)}</span>
-                <span className="hidden text-xs font-semibold tabular-nums lg:block">{formatMoney(vehicle.price)}</span>
-                <span className="hidden text-xs lg:block">{locationLabel(vehicle.location)}</span>
-                <span className={cn("hidden text-xs font-semibold tabular-nums lg:block", AGE_CLASS[agingTone(days)])}>{days}d</span>
-                <span className={cn("hidden w-fit rounded-full px-2 py-0.5 text-[11px] font-semibold lg:inline-flex", STATUS_CLASS[status])}>{status}</span>
-                <button type="button" className="hidden text-left lg:block" onClick={() => actions.onLeads(vehicle)}>
-                  <LeadBadge vehicle={vehicle} metricsReady={metricsReady} />
-                </button>
-                <div className="hidden lg:block">
-                  <ActionButtons vehicle={vehicle} actions={actions} compact />
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <LeadPill vehicle={vehicle} metricsReady={metricsReady} onClick={() => actions.onLeads(vehicle)} />
+                  {hold ? <span className="text-[11px] text-violet-700 dark:text-violet-300">Held for {hold.customerName}</span> : null}
                 </div>
               </div>
-              <div className="mt-2 lg:hidden">
+              </div>
+              <div className="lg:shrink-0">
                 <ActionButtons vehicle={vehicle} actions={actions} />
               </div>
-            </li>
-          );
-        })}
-      </ul>
+            </div>
+          </article>
+        );
+      })}
     </div>
   );
 }

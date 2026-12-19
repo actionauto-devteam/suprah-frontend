@@ -175,3 +175,75 @@ export function countBy<T>(items: T[], key: (item: T) => string | null | undefin
   }
   return counts;
 }
+
+export interface InventoryQuickFilterState {
+  location?: string;
+  workStatus?: string;
+  aging?: string;
+  priceChip?: string;
+  bodyStyle?: string;
+  hasLeads?: boolean;
+}
+
+export type QuickFilterGroup = "location" | "workStatus" | "aging" | "priceChip" | "bodyStyle" | "hasLeads";
+
+export interface ActiveQuickFilterChip {
+  key: QuickFilterGroup;
+  label: string;
+}
+
+export function agingLabel(id?: string): string | undefined {
+  return AGING_BUCKETS.find((bucket) => bucket.id === id)?.label;
+}
+
+export function priceChipLabel(id?: string): string | undefined {
+  return PRICE_CHIPS.find((chip) => chip.id === id)?.label;
+}
+
+export function activeQuickFilterCount(filters: InventoryQuickFilterState): number {
+  return activeQuickFilterChips(filters).length;
+}
+
+export function activeQuickFilterChips(filters: InventoryQuickFilterState): ActiveQuickFilterChip[] {
+  const chips: ActiveQuickFilterChip[] = [];
+  if (filters.location) chips.push({ key: "location", label: filters.location });
+  if (filters.workStatus && filters.workStatus !== "all") chips.push({ key: "workStatus", label: filters.workStatus });
+  if (filters.aging) chips.push({ key: "aging", label: agingLabel(filters.aging) || filters.aging });
+  if (filters.priceChip) chips.push({ key: "priceChip", label: priceChipLabel(filters.priceChip) || filters.priceChip });
+  if (filters.bodyStyle) chips.push({ key: "bodyStyle", label: filters.bodyStyle });
+  if (filters.hasLeads) chips.push({ key: "hasLeads", label: "Has leads" });
+  return chips;
+}
+
+export function isHotLead(iso?: string | null, now = Date.now()): boolean {
+  if (!iso) return false;
+  const then = Date.parse(iso);
+  if (!Number.isFinite(then)) return false;
+  return now - then <= 24 * 60 * 60 * 1000;
+}
+
+export function inventorySummary(vehicles: Vehicle[], metricsReady = true) {
+  return {
+    total: vehicles.length,
+    aged90: vehicles.filter((vehicle) => daysOnLotOf(vehicle) >= 90).length,
+    withLeads: metricsReady ? vehicles.filter((vehicle) => leadCountOf(vehicle) > 0).length : 0,
+    inTransit: vehicles.filter((vehicle) => workStatus(vehicle) === "In transit").length,
+  };
+}
+
+export function summaryChipLabel(group: QuickFilterGroup, filters: InventoryQuickFilterState): string {
+  switch (group) {
+    case "location":
+      return filters.location || "Lot";
+    case "workStatus":
+      return filters.workStatus && filters.workStatus !== "all" ? filters.workStatus : "Status";
+    case "aging":
+      return filters.aging ? agingLabel(filters.aging) || "Age" : "Age";
+    case "priceChip":
+      return filters.priceChip ? priceChipLabel(filters.priceChip) || "Price" : "Price";
+    case "bodyStyle":
+      return filters.bodyStyle || "Body";
+    case "hasLeads":
+      return "Has leads";
+  }
+}
