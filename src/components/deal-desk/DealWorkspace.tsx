@@ -21,6 +21,7 @@ import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, 
 import { DealMeetingLink } from './DealMeetingLink';
 import { Linkify } from './Linkify';
 import { StageBadge, SourceBadge, CreditAppReceivedBadge, MissingChecklist, SlaTimer, OfferCountdown, ReadinessRing, FitPill } from './parts';
+import { DuplicateStockWarning } from './DuplicateStockWarning';
 import { DocumentsPanel } from './DocumentsPanel';
 import { ThreadPanel } from './ThreadPanel';
 import { useDeal, useBootstrap, toast } from '@/lib/deal-desk/hooks';
@@ -184,6 +185,7 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
             {deal.vehicle.vin && <span className="ml-2 font-mono text-xs">{deal.vehicle.vin}</span>}
           </p>
           <MissingChecklist deal={deal} className="mt-2" />
+          <DuplicateStockWarning className="mt-2 max-w-3xl" stockNumber={deal.vehicle?.stockNumber || deal.stockNumber} hits={deal.duplicateStock} excludeDealId={deal.id} />
         </div>
         <div className="flex items-center gap-3 sm:gap-4">
           {deal.fourSquare?.purchaseType === 'cash' ? (

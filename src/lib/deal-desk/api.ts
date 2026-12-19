@@ -18,6 +18,7 @@ import type {
   QueueMetrics,
   QuoteResult,
   RateGuide,
+  StockCheckResult,
 } from './types';
 
 export interface DealPayload {
@@ -54,6 +55,9 @@ export const dealDeskApi = {
 
   listDeals: (params: { scope?: DealScope; stage?: string; source?: string; stock?: string; member?: string; q?: string; limit?: number; page?: number }, signal?: AbortSignal) =>
     request<{ deals: DealSummary[]; total: number; page: number; limit: number }>(`/deals${qs(params)}`, { signal }),
+  /** Other deals on this stock number. `excludeDealId` while editing so a deal doesn't match itself. */
+  stockCheck: (params: { stockNumber: string; excludeDealId?: string }, signal?: AbortSignal) =>
+    request<StockCheckResult>(`/deals/stock-check${qs(params)}`, { signal }),
   getDeal: (id: string) => request<DealBundle>(`/deals/${id}`),
   createDeal: (body: DealPayload) => request<{ deal: DealDetail }>('/deals', { body }),
   startFromLead: (leadId: string) => request<{ deal: DealDetail; reused: boolean; permissions: DealPermissions }>(`/deals/from-lead/${encodeURIComponent(leadId)}`, { body: {} }),
