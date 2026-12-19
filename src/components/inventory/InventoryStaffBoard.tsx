@@ -105,27 +105,29 @@ function LeadPill({
 
 function ActionButtons({ vehicle, actions }: { vehicle: Vehicle; actions: InventoryStaffActions }) {
   const hold = holdFromNotes(vehicle);
+  const mobileBtn = "h-10 min-h-10 min-w-0 flex-1 shrink gap-1 px-1.5 text-[11px] max-[379px]:px-0 lg:flex-none lg:shrink-0 lg:px-2.5 lg:text-xs";
+  const label = "max-[379px]:sr-only";
   return (
-    <div className="flex flex-nowrap items-center gap-1.5" onClick={stop} onKeyDown={stop}>
-      <Button className="h-10 min-w-0 flex-1 px-2.5 text-xs shadow-lg shadow-primary/30 lg:flex-none" onClick={() => actions.onTransfer(vehicle)}>
+    <div className="flex w-full min-w-0 flex-nowrap items-center gap-1 lg:w-auto lg:gap-1.5" onClick={stop} onKeyDown={stop}>
+      <Button className={cn(mobileBtn, "shadow-lg shadow-primary/30")} aria-label="Transfer" onClick={() => actions.onTransfer(vehicle)}>
         <ArrowLeftRight className="size-3.5" />
-        Transfer
+        <span className={label}>Transfer</span>
       </Button>
-      <Button variant="ghost" className="h-10 min-w-0 flex-1 px-2.5 text-xs lg:flex-none" onClick={() => actions.onStartDeal(vehicle)}>
+      <Button variant="ghost" className={mobileBtn} aria-label="Deal" onClick={() => actions.onStartDeal(vehicle)}>
         <Handshake className="size-3.5" />
-        Deal
+        <span className={label}>Deal</span>
       </Button>
-      <Button variant="ghost" className="h-10 min-w-0 flex-1 px-2.5 text-xs lg:flex-none" onClick={() => actions.onShare(vehicle)}>
+      <Button variant="ghost" className={mobileBtn} aria-label="Share" onClick={() => actions.onShare(vehicle)}>
         <MessageSquare className="size-3.5" />
-        Share
+        <span className={label}>Share</span>
       </Button>
-      <Button variant="secondary" className="h-10 min-w-0 flex-1 px-2.5 text-xs lg:flex-none" onClick={() => actions.onLeads(vehicle)}>
+      <Button variant="secondary" className={mobileBtn} aria-label="Leads" onClick={() => actions.onLeads(vehicle)}>
         <User className="size-3.5" />
-        Leads
+        <span className={label}>Leads</span>
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" className="h-10 w-10 p-0" aria-label="More actions">
+          <Button variant="ghost" className="h-10 w-10 shrink-0 p-0" aria-label="More actions">
             <MoreHorizontal className="size-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -188,7 +190,7 @@ export function InventoryStaffBoard({
               </button>
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-2">
-                  <button type="button" onClick={() => actions.onDetails(vehicle)} className="min-w-0 text-left">
+                  <button type="button" onClick={() => actions.onDetails(vehicle)} className="min-w-0 flex-1 text-left">
                     <h2 className="text-sm font-semibold leading-snug text-foreground sm:text-base">{vehicleTitle(vehicle)}</h2>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       Stock {vehicle.stockNumber || "—"} · VIN {vinLast8(vehicle.vin)} · {formatMiles(vehicle.mileage)} · {locationLabel(vehicle.location)}
@@ -196,7 +198,7 @@ export function InventoryStaffBoard({
                     </p>
                   </button>
                   <div className="shrink-0 text-right">
-                    <div className="text-lg font-bold tabular-nums leading-none text-foreground">{formatMoney(vehicle.price)}</div>
+                    <div className="whitespace-nowrap text-base font-bold tabular-nums leading-none text-foreground sm:text-lg">{formatMoney(vehicle.price)}</div>
                     <span className={cn("mt-1 inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold", AGE_CLASS[agingTone(days)])}>
                       {days}d
                     </span>
@@ -208,7 +210,7 @@ export function InventoryStaffBoard({
                 </div>
               </div>
               </div>
-              <div className="lg:shrink-0">
+              <div className="min-w-0 w-full lg:w-auto lg:shrink-0">
                 <ActionButtons vehicle={vehicle} actions={actions} />
               </div>
             </div>
