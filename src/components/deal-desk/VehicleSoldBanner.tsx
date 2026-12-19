@@ -8,6 +8,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Car } from 'lucide-react';
 import { Button, Modal, Pill } from './ui';
+import { VehicleThumb } from './TurnCarsPanel';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { toast } from '@/lib/deal-desk/hooks';
 import { money, cn } from '@/lib/deal-desk/format';
@@ -52,31 +53,29 @@ export function VehicleSoldBanner({
       <div
         role="alert"
         data-testid="vehicle-sold-banner"
-        className="mt-4 flex flex-col gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-950 dark:text-rose-50 sm:flex-row sm:items-center sm:justify-between"
+        className="mt-3 flex flex-col gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-950 dark:text-rose-50 sm:flex-row sm:items-center sm:justify-between"
       >
         <div className="flex min-w-0 items-start gap-2">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-rose-600 dark:text-rose-300" aria-hidden />
-          <div className="min-w-0">
-            <div className="font-semibold">{title}</div>
-            <p className="mt-0.5 text-xs opacity-80">
-              Reassign a vehicle or mark this deal Dead before moving to F&I.
-              {flag.soldOnDealId && flag.soldOnDealNumber != null && (
-                <>
-                  {' '}
-                  <Link href={`/crm/deal-desk/${flag.soldOnDealId}`} className="font-semibold underline underline-offset-2">
-                    Open Deal #{flag.soldOnDealNumber}
-                  </Link>
-                </>
-              )}
-            </p>
-          </div>
+          <p className="min-w-0 leading-snug">
+            <span className="font-semibold">{title}.</span>{' '}
+            <span className="text-xs opacity-80">Reassign a vehicle or mark this deal Dead before F&I.</span>
+            {flag.soldOnDealId && flag.soldOnDealNumber != null && (
+              <>
+                {' '}
+                <Link href={`/crm/deal-desk/${flag.soldOnDealId}`} className="text-xs font-semibold underline underline-offset-2">
+                  Deal #{flag.soldOnDealNumber}
+                </Link>
+              </>
+            )}
+          </p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           <Button type="button" size="sm" onClick={() => setOpen(true)} icon={<Car className="size-4" />}>
             Reassign vehicle
           </Button>
           {canMarkDead && onMarkDead && (
-            <Button type="button" size="sm" variant="outline" onClick={onMarkDead}>
+            <Button type="button" size="sm" variant="ghost" onClick={onMarkDead}>
               Mark dead
             </Button>
           )}
@@ -172,14 +171,7 @@ export function ReassignVehicleDialog({
           const key = row.vehicleId || row.stockNumber;
           return (
             <li key={key} className="flex flex-col gap-3 rounded-xl border border-border bg-card/80 p-3 sm:flex-row sm:items-center">
-              {row.photoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={row.photoUrl} alt="" className="h-20 w-full rounded-lg object-cover sm:h-16 sm:w-24" />
-              ) : (
-                <div className="grid h-20 w-full place-items-center rounded-lg bg-muted text-muted-foreground sm:h-16 sm:w-24">
-                  <Car className="size-5" />
-                </div>
-              )}
+              <VehicleThumb src={row.photoUrl} className="h-16 w-24" />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {index < 3 && !showAll && <Pill className="border-primary/30 bg-primary/10 text-primary">Top {index + 1}</Pill>}

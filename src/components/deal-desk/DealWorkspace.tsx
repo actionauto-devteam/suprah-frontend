@@ -28,7 +28,7 @@ import { DuplicateStockWarning } from './DuplicateStockWarning';
 import { VehicleSoldBanner } from './VehicleSoldBanner';
 import { TurnCarsPanel } from './TurnCarsPanel';
 import { parseVehicleUnavailable, isFiBlockedBySoldVehicle } from '@/lib/deal-desk/vehicleSold';
-import { shouldOpenTurnCarsTab, turnCarsTabCount } from '@/lib/deal-desk/turnCars';
+import { parseTurnCarsList, shouldOpenTurnCarsTab, turnCarsTabCount } from '@/lib/deal-desk/turnCars';
 import { AutoAdvanceHeaderControls, AutoAdvanceScope, DealAutoSections } from './AutoAdvance';
 import { DocumentsPanel } from './DocumentsPanel';
 import { ThreadPanel } from './ThreadPanel';
@@ -70,6 +70,7 @@ export function DealWorkspace({ id }: { id: string }) {
   const [modal, setModal] = React.useState<ModalKind>(null);
   const [assignRole, setAssignRole] = React.useState<AssignRole>('fm');
   const tabInit = React.useRef(false);
+  const [turnCarsTotal, setTurnCarsTotal] = React.useState<number | null>(null);
 
   React.useEffect(() => {
     if (!bundle || tabInit.current) return;
@@ -80,6 +81,19 @@ export function DealWorkspace({ id }: { id: string }) {
     }
     if (bundle.deal.analysis && ['structured', 'ready_for_fi', 'offered', 'in_fi', 'signed'].includes(bundle.deal.stage)) setTab('numbers');
   }, [bundle, searchParams]);
+
+  React.useEffect(() => {
+    if (!bundle?.deal.id) return;
+    let cancel = false;
+    dealDeskApi.turnCars(bundle.deal.id, { limit: 1 }).then((data) => {
+      if (!cancel) setTurnCarsTotal(parseTurnCarsList(data).total);
+    }).catch(() => {
+      if (!cancel) setTurnCarsTotal(null);
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [bundle?.deal.id, bundle?.deal.updatedAt, bundle?.deal.turnCar?.optionsCount]);
 
   if (error && !bundle) return <div className="mx-auto max-w-4xl p-6"><ErrorBanner message={error} onRetry={reload} /></div>;
   if (loading || !bundle)
@@ -135,7 +149,7 @@ export function DealWorkspace({ id }: { id: string }) {
             tabs={[
               { value: 'overview', label: 'Deal', icon: <User className="size-4" /> },
               { value: 'numbers', label: deal.fourSquare?.purchaseType === 'cash' || contractMode ? 'Numbers' : 'Numbers & lenders', icon: <BarChart3 className="size-4" />, badge: contractMode || deal.fourSquare?.purchaseType === 'cash' ? undefined : deal.lenderMatches.filter((m) => m.fit !== 'fail').length || undefined },
-              { value: 'turn-cars', label: `Cars they qualify for (${turnCarsTabCount(deal)})`, icon: <Car className="size-4" />, badge: turnCarsTabCount(deal) || undefined },
+              { value: 'turn-cars', label: `Cars they qualify for (${turnCarsTotal ?? turnCarsTabCount(deal)})`, icon: <Car className="size-4" /> },
               { value: 'documents', label: 'Documents', icon: <FileStack className="size-4" />, badge: deal.documents.length },
               { value: 'timeline', label: 'Timeline', icon: <History className="size-4" /> },
               { value: 'log', label: 'Log', icon: <ScrollText className="size-4" />, badge: events.filter((e) => e.action === 'edited').length || undefined },
@@ -145,7 +159,7 @@ export function DealWorkspace({ id }: { id: string }) {
           />
           {tab === 'overview' && <Overview deal={deal} perms={permissions} openAssign={openAssign} />}
           {tab === 'numbers' && <Numbers deal={deal} perms={permissions} onDeal={refresh} />}
-          {tab === 'turn-cars' && <TurnCarsPanel deal={deal} onDeal={refresh} />}
+          {tab === 'turn-cars' && <TurnCarsPanel deal={deal} onDeal={refresh} onCount={setTurnCarsTotal} />}
           {tab === 'documents' && (
             <Card className="p-4 sm:p-5">
               <DocumentsPanel dealId={deal.id} documents={deal.documents} canUpload={permissions.uploadDocs} canDelete={permissions.edit} onChange={setDeal} cash={deal.fourSquare?.purchaseType === 'cash'} requiredKinds={contractMode ? features.purchaseContractDocuments : undefined} />

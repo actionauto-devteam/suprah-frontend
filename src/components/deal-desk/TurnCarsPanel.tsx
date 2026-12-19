@@ -2,12 +2,12 @@
 
 /**
  * Cars the customer qualifies for.
- * Desktop: sortable table with lender, rate, term, payments, down, co-signer,
- * stips, LTV, and backend room. Phone: car cards with Show customer / Switch car.
+ * Desktop rows follow the lender-card pattern. Phone cards stay compact
+ * so the list clears the bottom nav.
  */
 import * as React from 'react';
-import { Car, Copy, Link2, MessageSquareText, MonitorSmartphone, Share2 } from 'lucide-react';
-import { Button, Card, CardHeader, Checkbox, EmptyState, Field, Input, Kicker, Modal, Pill, Select, Switch } from './ui';
+import { Car, ChevronDown, Copy, Link2, MessageSquareText, MonitorSmartphone, Share2 } from 'lucide-react';
+import { Button, Card, Checkbox, EmptyState, Input, Kicker, Modal, Pill, Select, Switch } from './ui';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { toast, useBootstrap } from '@/lib/deal-desk/hooks';
 import { money, cn } from '@/lib/deal-desk/format';
@@ -60,7 +60,28 @@ async function copyText(value: string): Promise<boolean> {
   }
 }
 
-export function TurnCarsPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (d?: DealDetail) => void }) {
+export function VehicleThumb({ src, className }: { src?: string | null; className?: string }) {
+  const [failed, setFailed] = React.useState(false);
+  const show = !!src && !failed;
+  return (
+    <div className={cn('relative shrink-0 overflow-hidden rounded-lg bg-muted', className)}>
+      {show ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" className="size-full object-cover" onError={() => setFailed(true)} />
+      ) : (
+        <div className="grid size-full place-items-center text-muted-foreground">
+          <Car className="size-5" aria-hidden />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function carSubline(row: { stockNumber?: string; miles?: number | null; price?: number | null }) {
+  return [row.stockNumber, row.miles != null ? formatMiles(row.miles) : '', row.price != null ? money(row.price) : ''].filter(Boolean).join(' · ');
+}
+
+export function TurnCarsPanel({ deal, onDeal, onCount }: { deal: DealDetail; onDeal: (d?: DealDetail) => void; onCount?: (n: number) => void }) {
   const { boot } = useBootstrap();
   const canCredit = !!(boot?.roles.isFm || boot?.roles.isManager || boot?.roles.isAdmin);
   const [filters, setFilters] = React.useState<TurnCarFilters>({ sort: 'fit', limit: 50 });
@@ -78,13 +99,15 @@ export function TurnCarsPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (d?:
     setError(null);
     try {
       const data = await dealDeskApi.turnCars(deal.id, staffTurnCarsQuery(filters));
-      setList(parseTurnCarsList(data));
+      const parsed = parseTurnCarsList(data);
+      setList(parsed);
+      if (!filters.maxPayment && !filters.maxDown && !filters.noCoSigner && !filters.bodyType) onCount?.(parsed.total);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Couldn’t load cars they qualify for');
     } finally {
       setLoading(false);
     }
-  }, [deal.id, filters]);
+  }, [deal.id, filters, onCount]);
 
   React.useEffect(() => {
     void load();
@@ -115,17 +138,22 @@ export function TurnCarsPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (d?:
     }
   };
 
+  const openSwitch = (row: TurnCarOption, source: 'staff' | 'customer_pick' = 'staff') => {
+    setSwitchSource(source);
+    setSwitchCar(row);
+  };
+
   return (
-    <div className="space-y-4" data-testid="turn-cars-panel">
+    <div className="space-y-4 pb-4" data-testid="turn-cars-panel">
       <Card className="p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
+          <div className="min-w-0">
             <Kicker>Turn cars</Kicker>
             <h2 className="text-base font-semibold">Cars they qualify for ({count})</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {count
                 ? `${deal.customer?.firstName || 'This customer'} qualifies on ${count} car${count === 1 ? '' : 's'}${lowest != null ? `, from ${money(lowest)}/mo` : ''}.`
-                : 'No other in-stock units fit this file yet. Try a what-if below, or wait for Deal Builder.'}
+                : 'No other in-stock units fit this file yet. Try a different deal below, or wait for Deal Builder.'}
             </p>
           </div>
           <Button type="button" variant="outline" icon={<Share2 className="size-4" />} onClick={() => setShareOpen(true)}>
@@ -133,7 +161,7 @@ export function TurnCarsPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (d?:
           </Button>
         </div>
         {pickId && (
-          <div className="mt-3 flex flex-col gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-3 flex flex-col gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
             <span>
               Customer likes {pickCar ? vehicleTitle(pickCar) : 'a car on this list'}
               {pickCar?.stockNumber ? ` (${pickCar.stockNumber})` : ''}.
@@ -143,8 +171,7 @@ export function TurnCarsPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (d?:
               size="sm"
               onClick={() => {
                 const car = pickCar || ({ vehicleId: pickId, stockNumber: '', year: null, make: '', model: 'this car', trim: '', bodyType: '', color: '', miles: null, price: null, bookValue: null, photoUrl: '', bestLender: null, rate: null, termMonths: null, payment: null, paymentWithBackend: null, paymentWithoutBackend: null, downNeeded: null, coSignerRequired: null, coSignerReason: null, stips: [], ltv: null, backendRoom: null, backendRoomLimited: false, noBackendRoom: false, fitScore: null } as TurnCarOption);
-                setSwitchSource('customer_pick');
-                setSwitchCar(car);
+                openSwitch(car, 'customer_pick');
               }}
             >
               Confirm switch
@@ -156,13 +183,15 @@ export function TurnCarsPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (d?:
       <WhatIfPanel dealId={deal.id} onApplied={() => { onDeal(); void load(); }} />
 
       <Card>
-        <CardHeader
-          kicker="Inventory"
-          title="Qualifying cars"
-          actions={
+        <div className="flex flex-col gap-3 border-b border-border/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div>
+            <Kicker>Inventory</Kicker>
+            <h3 className="text-sm font-semibold">Qualifying cars</h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <Select
               aria-label="Sort"
-              className="h-8 w-36 text-xs"
+              className="h-8 w-[8.5rem] text-xs"
               value={filters.sort || 'fit'}
               onChange={(e) => setFilters((f) => ({ ...f, sort: e.target.value as TurnCarSort }))}
             >
@@ -171,48 +200,29 @@ export function TurnCarsPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (d?:
               <option value="down">Down</option>
               <option value="rate">Rate</option>
             </Select>
-          }
-        />
-        <div className="flex flex-wrap gap-2 border-b border-border/70 px-4 py-3 sm:px-5">
-          <Input
-            className="h-8 w-28 text-xs"
-            inputMode="decimal"
-            placeholder="Max payment"
-            value={filters.maxPayment ?? ''}
-            onChange={(e) => setFilters((f) => ({ ...f, maxPayment: e.target.value }))}
-          />
-          <Input
-            className="h-8 w-28 text-xs"
-            inputMode="decimal"
-            placeholder="Max down"
-            value={filters.maxDown ?? ''}
-            onChange={(e) => setFilters((f) => ({ ...f, maxDown: e.target.value }))}
-          />
-          {(list?.facets.bodyType || []).map((body) => (
-            <button
-              key={body}
-              type="button"
-              aria-pressed={filters.bodyType === body}
-              onClick={() => setFilters((f) => ({ ...f, bodyType: f.bodyType === body ? '' : body }))}
-              className={cn(
-                'h-8 rounded-lg px-2.5 text-xs font-medium transition',
-                filters.bodyType === body ? 'bg-foreground/10 text-foreground' : 'border border-border text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {body}
-            </button>
-          ))}
-          <button
-            type="button"
-            aria-pressed={!!filters.noCoSigner}
-            onClick={() => setFilters((f) => ({ ...f, noCoSigner: !f.noCoSigner }))}
-            className={cn(
-              'h-8 rounded-lg px-2.5 text-xs font-medium transition',
-              filters.noCoSigner ? 'bg-foreground/10 text-foreground' : 'border border-border text-muted-foreground hover:text-foreground',
-            )}
-          >
-            No co-signer
-          </button>
+            <Input
+              className="h-8 w-[7.25rem] text-xs"
+              inputMode="decimal"
+              placeholder="Max payment"
+              value={filters.maxPayment ?? ''}
+              onChange={(e) => setFilters((f) => ({ ...f, maxPayment: e.target.value }))}
+            />
+            <Input
+              className="h-8 w-[6.5rem] text-xs"
+              inputMode="decimal"
+              placeholder="Max down"
+              value={filters.maxDown ?? ''}
+              onChange={(e) => setFilters((f) => ({ ...f, maxDown: e.target.value }))}
+            />
+            {(list?.facets.bodyType || []).map((body) => (
+              <FilterChip key={body} on={filters.bodyType === body} onClick={() => setFilters((f) => ({ ...f, bodyType: f.bodyType === body ? '' : body }))}>
+                {body}
+              </FilterChip>
+            ))}
+            <FilterChip on={!!filters.noCoSigner} onClick={() => setFilters((f) => ({ ...f, noCoSigner: !f.noCoSigner }))}>
+              No co-signer
+            </FilterChip>
+          </div>
         </div>
 
         {error && <p role="alert" className="px-5 py-4 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
@@ -221,45 +231,29 @@ export function TurnCarsPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (d?:
           <EmptyState icon={<Car className="size-5" />} title="Turn cars aren’t turned on" body="The desk will show qualifying cars here when that flag is on." />
         )}
         {!loading && list?.enabled !== false && !(list?.options.length) && (
-          <EmptyState icon={<Car className="size-5" />} title="No cars match these filters" body="Clear a filter or run a what-if to see more units." />
+          <EmptyState icon={<Car className="size-5" />} title="No cars match these filters" body="Clear a filter or try a different deal to see more units." />
         )}
 
         {!!list?.options.length && (
           <>
-            <div className="hidden overflow-x-auto md:block">
-              <TurnCarsTable
-                options={list.options}
-                onSwitch={(row) => {
-                  setSwitchSource('staff');
-                  setSwitchCar(row);
-                }}
-              />
+            <div className="hidden md:block">
+              <TurnCarRows options={list.options} onSwitch={(row) => openSwitch(row)} />
             </div>
-            <div className="space-y-3 p-3 md:hidden" data-testid="turn-cars-phone">
-              {list.options.map((row) => (
-                <PhoneCarCard
-                  key={row.vehicleId}
-                  row={row}
-                  onShow={() => setShowCustomer(row)}
-                  onSwitch={() => {
-                    setSwitchSource('staff');
-                    setSwitchCar(row);
-                  }}
-                />
+            <div className="space-y-2 p-3 pb-28 md:hidden" data-testid="turn-cars-phone">
+              {groupTurnCarsByTier(list.options).map((group) => (
+                <div key={group.tier} className="space-y-2">
+                  {group.tier !== 'full' && <TierDivider label={group.label} count={group.options.length} />}
+                  {group.options.map((row) => (
+                    <PhoneCarCard key={row.vehicleId} row={row} onShow={() => setShowCustomer(row)} onSwitch={() => openSwitch(row)} />
+                  ))}
+                </div>
               ))}
             </div>
           </>
         )}
       </Card>
 
-      <ShareTurnCarsSheet
-        deal={deal}
-        open={shareOpen}
-        canCredit={canCredit}
-        dealershipName={boot?.settings ? undefined : undefined}
-        onClose={() => setShareOpen(false)}
-        onDeal={onDeal}
-      />
+      <ShareTurnCarsSheet deal={deal} open={shareOpen} canCredit={canCredit} onClose={() => setShareOpen(false)} onDeal={onDeal} />
 
       <Modal
         open={!!switchCar}
@@ -285,12 +279,9 @@ export function TurnCarsPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (d?:
       >
         {showCustomer && (
           <div className="space-y-3">
-            {showCustomer.photoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={showCustomer.photoUrl} alt="" className="h-44 w-full rounded-xl object-cover" />
-            ) : null}
+            <VehicleThumb src={showCustomer.photoUrl} className="h-36 w-full" />
             <div className="text-lg font-semibold">{vehicleTitle(showCustomer)}</div>
-            <div className="text-sm text-muted-foreground">{formatMiles(showCustomer.miles)} · {money(showCustomer.price)}</div>
+            <div className="text-sm text-muted-foreground">{carSubline(showCustomer)}</div>
             <div className="text-base font-semibold">{formatPayment(showCustomer.paymentWithBackend ?? showCustomer.payment)} · {money(showCustomer.downNeeded)} down</div>
             <p className="text-xs text-muted-foreground">Estimates are subject to final lender approval.</p>
           </div>
@@ -300,101 +291,116 @@ export function TurnCarsPanel({ deal, onDeal }: { deal: DealDetail; onDeal: (d?:
   );
 }
 
-function TurnCarsTable({ options, onSwitch }: { options: TurnCarOption[]; onSwitch: (row: TurnCarOption) => void }) {
+function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={cn(
+        'h-8 rounded-lg px-2.5 text-xs font-medium transition',
+        on ? 'bg-foreground/10 text-foreground' : 'border border-border text-muted-foreground hover:text-foreground',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function TierDivider({ label, count }: { label: string; count: number }) {
+  return (
+    <div className="flex items-center gap-3 px-1 py-1">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</span>
+      <span className="text-[11px] tabular-nums text-muted-foreground">{count}</span>
+      <span className="h-px flex-1 bg-border" />
+    </div>
+  );
+}
+
+function TurnCarRows({ options, onSwitch }: { options: TurnCarOption[]; onSwitch: (row: TurnCarOption) => void }) {
   const groups = groupTurnCarsByTier(options);
   return (
-    <table className="w-full min-w-[1100px] text-left text-sm">
-      <thead className="text-[11px] uppercase tracking-wide text-muted-foreground">
-        <tr>
-          <th className="px-4 py-2 font-medium sm:px-5">Car</th>
-          <th className="px-2 py-2 font-medium">Lender</th>
-          <th className="px-2 py-2 text-right font-medium">Rate</th>
-          <th className="px-2 py-2 text-right font-medium">Term</th>
-          <th className="px-2 py-2 text-right font-medium">With backend</th>
-          <th className="px-2 py-2 text-right font-medium">Without backend</th>
-          <th className="px-2 py-2 text-right font-medium">Down</th>
-          <th className="px-2 py-2 font-medium">Co-signer</th>
-          <th className="px-2 py-2 font-medium">Stips</th>
-          <th className="px-2 py-2 text-right font-medium">LTV</th>
-          <th className="px-2 py-2 text-right font-medium">Backend room</th>
-          <th className="px-2 py-2 text-right font-medium">Fit</th>
-          <th className="px-4 py-2 font-medium sm:px-5" />
-        </tr>
-      </thead>
-      <tbody>
-        {groups.map((group) => (
-          <React.Fragment key={group.tier}>
-            {group.tier !== 'full' && (
-              <tr className="border-t border-border/70 bg-muted/40">
-                <td colSpan={13} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground sm:px-5">
-                  {group.label}
-                </td>
-              </tr>
-            )}
-            {group.options.map((row) => (
-              <tr key={row.vehicleId} className="border-t border-border/70">
-                <td className="px-4 py-2.5 sm:px-5">
-                  <div className="font-medium">{vehicleTitle(row)}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {row.stockNumber}
-                    {row.miles != null ? ` · ${formatMiles(row.miles)}` : ''}
-                    {row.price != null ? ` · ${money(row.price)}` : ''}
-                  </div>
-                </td>
-                <td className="px-2 py-2.5">{row.bestLender?.name || '—'}</td>
-                <td className="px-2 py-2.5 text-right tabular-nums">{formatRate(row.rate)}</td>
-                <td className="px-2 py-2.5 text-right tabular-nums">{row.termMonths != null ? `${row.termMonths} mo` : '—'}</td>
-                <td className="px-2 py-2.5 text-right tabular-nums">{formatPayment(row.paymentWithBackend ?? row.payment)}</td>
-                <td className="px-2 py-2.5 text-right tabular-nums">{formatPayment(row.paymentWithoutBackend)}</td>
-                <td className="px-2 py-2.5 text-right tabular-nums">{money(row.downNeeded)}</td>
-                <td className="px-2 py-2.5 text-xs">{coSignerLabel(row.coSignerRequired, row.coSignerReason)}</td>
-                <td className="px-2 py-2.5 text-xs">{row.stips.length ? row.stips.join(', ') : '—'}</td>
-                <td className="px-2 py-2.5 text-right tabular-nums">{formatLtv(row.ltv)}</td>
-                <td className="px-2 py-2.5 text-right tabular-nums">{money(row.backendRoom)}</td>
-                <td className="px-2 py-2.5 text-right tabular-nums">{row.fitScore ?? '—'}</td>
-                <td className="px-4 py-2.5 sm:px-5">
-                  <Button type="button" size="sm" variant="outline" onClick={() => onSwitch(row)}>Switch to this car</Button>
-                </td>
-              </tr>
-            ))}
-          </React.Fragment>
-        ))}
-      </tbody>
-    </table>
+    <div className="divide-y divide-border/70">
+      {groups.map((group) => (
+        <div key={group.tier}>
+          {group.tier !== 'full' && (
+            <div className="bg-muted/30 px-4 py-2 sm:px-5">
+              <TierDivider label={group.label} count={group.options.length} />
+            </div>
+          )}
+          {group.options.map((row) => (
+            <article key={row.vehicleId} className="group flex items-center gap-3 px-4 py-3 sm:px-5">
+              <VehicleThumb src={row.photoUrl} className="size-16" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-semibold">{vehicleTitle(row)}</div>
+                <div className="truncate text-xs text-muted-foreground">{carSubline(row)}</div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {row.coSignerRequired === true && <Pill className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">Co-signer</Pill>}
+                  {row.stips.slice(0, 2).map((stip) => (
+                    <Pill key={stip} className="border-border text-muted-foreground">{stip}</Pill>
+                  ))}
+                  {row.ltv != null && <Pill className="border-border text-muted-foreground">LTV {formatLtv(row.ltv)}</Pill>}
+                </div>
+              </div>
+              <div className="hidden shrink-0 text-right sm:block">
+                <div className="text-lg font-bold tabular-nums leading-none">{formatPayment(row.paymentWithBackend ?? row.payment)}</div>
+                <div className="mt-1 text-xs tabular-nums text-muted-foreground">
+                  {formatPayment(row.paymentWithoutBackend)} without · {money(row.downNeeded)} down
+                </div>
+                <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                  {formatRate(row.rate)}
+                  {row.termMonths != null ? ` · ${row.termMonths} mo` : ''}
+                  {row.bestLender?.name ? ` · ${row.bestLender.name}` : ''}
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="shrink-0 group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground"
+                onClick={() => onSwitch(row)}
+              >
+                Switch to this car
+              </Button>
+            </article>
+          ))}
+        </div>
+      ))}
+    </div>
   );
 }
 
 function PhoneCarCard({ row, onShow, onSwitch }: { row: TurnCarOption; onShow: () => void; onSwitch: () => void }) {
   return (
-    <article className="overflow-hidden rounded-xl border border-border bg-card/80">
-      {row.photoUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={row.photoUrl} alt="" className="h-36 w-full object-cover" />
-      ) : (
-        <div className="grid h-28 place-items-center bg-muted text-muted-foreground"><Car className="size-6" /></div>
-      )}
-      <div className="space-y-2 p-3">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="font-semibold">{vehicleTitle(row)}</div>
-            <div className="text-xs text-muted-foreground">{row.stockNumber}{row.miles != null ? ` · ${formatMiles(row.miles)}` : ''}</div>
+    <article className="rounded-xl border border-border bg-card/80 p-3">
+      <div className="flex gap-3">
+        <VehicleThumb src={row.photoUrl} className="h-[4.5rem] w-24" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold">{vehicleTitle(row)}</div>
+          <div className="truncate text-xs text-muted-foreground">{carSubline(row)}</div>
+          <div className="mt-1 text-sm font-semibold tabular-nums">
+            {formatPayment(row.paymentWithBackend ?? row.payment)}
+            <span className="font-medium text-muted-foreground"> · {money(row.downNeeded)} down</span>
           </div>
-          <div className="text-sm font-bold tabular-nums">{money(row.price)}</div>
         </div>
-        <div className="text-sm font-medium">{formatPayment(row.paymentWithBackend ?? row.payment)} · {money(row.downNeeded)} down</div>
-        {row.coSignerRequired === true && <Pill className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">Co-signer needed</Pill>}
-        {row.backendRoomLimited && <Pill className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">Limited backend room</Pill>}
-        {row.noBackendRoom && <Pill className="border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300">No backend room</Pill>}
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" className="flex-1" onClick={onShow}>Show customer</Button>
-          <Button type="button" className="flex-1" onClick={onSwitch}>Switch car</Button>
+      </div>
+      {(row.coSignerRequired === true || row.backendRoomLimited || row.noBackendRoom) && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {row.coSignerRequired === true && <Pill className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">Co-signer needed</Pill>}
+          {row.backendRoomLimited && <Pill className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">Limited backend room</Pill>}
+          {row.noBackendRoom && <Pill className="border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300">No backend room</Pill>}
         </div>
+      )}
+      <div className="mt-2.5 flex gap-2">
+        <Button type="button" className="flex-1" onClick={onShow}>Show customer</Button>
+        <Button type="button" variant="outline" className="flex-1" onClick={onSwitch}>Switch car</Button>
       </div>
     </article>
   );
 }
 
 function WhatIfPanel({ dealId, onApplied }: { dealId: string; onApplied: () => void }) {
+  const [open, setOpen] = React.useState(false);
   const [downPayment, setDownPayment] = React.useState('');
   const [targetPayment, setTargetPayment] = React.useState('');
   const [coSigner, setCoSigner] = React.useState(false);
@@ -431,42 +437,53 @@ function WhatIfPanel({ dealId, onApplied }: { dealId: string; onApplied: () => v
     }
   };
 
+  const diff = result?.diff;
+
   return (
-    <Card className="p-4 sm:p-5" data-testid="what-if-panel">
-      <Kicker>What if</Kicker>
-      <h3 className="text-sm font-semibold">Try a different down payment, payment, co-signer, or trade</h3>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Down payment">
-          <Input prefix="$" inputMode="decimal" value={downPayment} onChange={(e) => setDownPayment(e.target.value)} />
-        </Field>
-        <Field label="Target payment">
-          <Input prefix="$" inputMode="decimal" value={targetPayment} onChange={(e) => setTargetPayment(e.target.value)} />
-        </Field>
-        <Field label="Co-signer income">
-          <Input prefix="$" inputMode="decimal" value={coIncome} onChange={(e) => { setCoIncome(e.target.value); setCoSigner(true); }} />
-        </Field>
-        <Field label="Co-signer score">
-          <Input inputMode="numeric" value={coScore} onChange={(e) => { setCoScore(e.target.value); setCoSigner(true); }} />
-        </Field>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <Checkbox checked={coSigner} onChange={setCoSigner} label="Add a co-signer" />
-        <Checkbox checked={trade} onChange={setTrade} label="Include a trade" />
-        {trade && (
-          <>
-            <Input className="h-8 w-28" prefix="$" placeholder="Allowance" value={allowance} onChange={(e) => setAllowance(e.target.value)} />
-            <Input className="h-8 w-28" prefix="$" placeholder="Payoff" value={payoff} onChange={(e) => setPayoff(e.target.value)} />
-          </>
-        )}
-      </div>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button type="button" variant="outline" loading={busy === 'preview'} onClick={() => void run(true)}>Preview</Button>
-        <Button type="button" loading={busy === 'apply'} disabled={!result?.preview} onClick={() => void run(false)}>Apply</Button>
-      </div>
-      {result?.diff && (
-        <p data-testid="what-if-diff" className="mt-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-medium">
-          {result.diff.summary}
-        </p>
+    <Card data-testid="what-if-panel">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left sm:px-5">
+        <div>
+          <Kicker>What if</Kicker>
+          <div className="text-sm font-semibold">Try a different deal</div>
+        </div>
+        <ChevronDown className={cn('size-4 text-muted-foreground transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="border-t border-border/70 px-4 py-3 sm:px-5">
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            <Input prefix="$" inputMode="decimal" placeholder="Down payment" value={downPayment} onChange={(e) => setDownPayment(e.target.value)} />
+            <Input prefix="$" inputMode="decimal" placeholder="Target payment" value={targetPayment} onChange={(e) => setTargetPayment(e.target.value)} />
+            <Input prefix="$" inputMode="decimal" placeholder="Co-signer income" value={coIncome} onChange={(e) => { setCoIncome(e.target.value); setCoSigner(true); }} />
+            <Input inputMode="numeric" placeholder="Co-signer score" value={coScore} onChange={(e) => { setCoScore(e.target.value); setCoSigner(true); }} />
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <Checkbox checked={coSigner} onChange={setCoSigner} label="Co-signer" />
+            <Checkbox checked={trade} onChange={setTrade} label="Trade" />
+            {trade && (
+              <>
+                <Input className="h-8 w-28" prefix="$" placeholder="Allowance" value={allowance} onChange={(e) => setAllowance(e.target.value)} />
+                <Input className="h-8 w-28" prefix="$" placeholder="Payoff" value={payoff} onChange={(e) => setPayoff(e.target.value)} />
+              </>
+            )}
+            <div className="ml-auto flex gap-2">
+              <Button type="button" size="sm" variant="outline" loading={busy === 'preview'} onClick={() => void run(true)}>Preview</Button>
+              <Button type="button" size="sm" variant={result?.preview ? 'primary' : 'outline'} loading={busy === 'apply'} disabled={!result?.preview} onClick={() => void run(false)}>Apply</Button>
+            </div>
+          </div>
+          {diff && (
+            <p data-testid="what-if-diff" className="mt-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+              <span className="font-semibold">{diff.afterCount} cars</span>
+              <span className="text-muted-foreground"> (was {diff.beforeCount})</span>
+              {diff.lowestPaymentAfter != null && (
+                <>
+                  {' · '}
+                  <span className="font-semibold tabular-nums">{money(diff.lowestPaymentAfter)}/mo</span>
+                  {diff.lowestPaymentBefore != null && <span className="text-muted-foreground"> (was {money(diff.lowestPaymentBefore)}/mo)</span>}
+                </>
+              )}
+            </p>
+          )}
+        </div>
       )}
     </Card>
   );
@@ -482,7 +499,6 @@ function ShareTurnCarsSheet({
   deal: DealDetail;
   open: boolean;
   canCredit: boolean;
-  dealershipName?: string;
   onClose: () => void;
   onDeal: (d?: DealDetail) => void;
 }) {
@@ -512,13 +528,7 @@ function ShareTurnCarsSheet({
     setBusy('text');
     try {
       const current = url ? { url } : await ensureLink();
-      setConfirmText(
-        turnCarsTextPreview({
-          firstName: deal.customer?.firstName,
-          dealershipName: undefined,
-          url: current.url,
-        }),
-      );
+      setConfirmText(turnCarsTextPreview({ firstName: deal.customer?.firstName, dealershipName: undefined, url: current.url }));
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Couldn’t prepare the text');
     } finally {
@@ -592,12 +602,7 @@ function ShareTurnCarsSheet({
 
   return (
     <>
-      <Modal
-        open={open && !inPerson}
-        onClose={onClose}
-        title="Share with customer"
-        description="Text, copy, or show the pre-qualified cars page. Nothing is sent until you confirm."
-      >
+      <Modal open={open && !inPerson} onClose={onClose} title="Share with customer" description="Text, copy, or show the pre-qualified cars page. Nothing is sent until you confirm.">
         <div className="space-y-4" data-testid="share-turn-cars">
           {canCredit && (
             <div className="space-y-3 rounded-lg border border-border p-3">
@@ -613,19 +618,11 @@ function ShareTurnCarsSheet({
             </p>
           )}
           <div className="flex flex-col gap-2">
-            <Button type="button" onClick={() => void textCustomer()} loading={busy === 'text'} icon={<MessageSquareText className="size-4" />}>
-              Text it
-            </Button>
-            <Button type="button" variant="outline" onClick={() => void copyLink()} loading={busy === 'copy'} icon={<Copy className="size-4" />}>
-              Copy link
-            </Button>
-            <Button type="button" variant="outline" onClick={() => void showInPerson()} loading={busy === 'in_person'} icon={<MonitorSmartphone className="size-4" />}>
-              Show in person
-            </Button>
+            <Button type="button" onClick={() => void textCustomer()} loading={busy === 'text'} icon={<MessageSquareText className="size-4" />}>Text it</Button>
+            <Button type="button" variant="outline" onClick={() => void copyLink()} loading={busy === 'copy'} icon={<Copy className="size-4" />}>Copy link</Button>
+            <Button type="button" variant="outline" onClick={() => void showInPerson()} loading={busy === 'in_person'} icon={<MonitorSmartphone className="size-4" />}>Show in person</Button>
             {(link?.active || url) && (
-              <Button type="button" variant="warn" onClick={() => void revoke()} loading={busy === 'revoke'} icon={<Link2 className="size-4" />}>
-                Revoke
-              </Button>
+              <Button type="button" variant="ghost" onClick={() => void revoke()} loading={busy === 'revoke'} icon={<Link2 className="size-4" />}>Revoke</Button>
             )}
           </div>
         </div>
