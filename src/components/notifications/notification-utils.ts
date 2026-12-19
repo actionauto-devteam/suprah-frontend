@@ -3,11 +3,12 @@ import {
   CheckCircle2, XCircle, DollarSign, Calendar, Car, MapPin,
   CreditCard, Users, Megaphone, MessageSquare, Clock, Tag,
   TrendingUp, AlertTriangle, Shield, Award, Send, LogIn, Video,
-  BarChart3, Boxes, Fingerprint, Timer, Bot, StickyNote, PhoneMissed, type LucideIcon,
+  BarChart3, Boxes, Fingerprint, Timer, Bot, StickyNote, PhoneMissed, AtSign, type LucideIcon,
 } from 'lucide-react';
 import { Notification, NotificationCategory } from '@/types/notification';
 import { shipmentNotificationRoute } from '@/lib/customer-shipment-tracking';
 import { leadNotificationRoute } from '@/lib/notification-lead-route';
+import { dealDeskMentionRoute } from '@/lib/deal-desk/mentions';
 import {
   notificationPreferenceCategories,
   adminNotificationPreferenceCategories,
@@ -51,6 +52,7 @@ const TYPE_MAP: Record<string, IconColorMap> = {
   ai_agent_handoff_needed: { icon: Bot, gradient: 'from-fuchsia-500 to-purple-500', bg: 'bg-fuchsia-500' },
   ai_technical_failures_alert: { icon: Bot, gradient: 'from-zinc-500 to-slate-600', bg: 'bg-zinc-500' },
   lead_note_mention: { icon: StickyNote, gradient: 'from-amber-500 to-orange-500', bg: 'bg-amber-500' },
+  deal_desk_mention: { icon: AtSign, gradient: 'from-emerald-500 to-teal-500', bg: 'bg-emerald-500' },
   one_room_mention: { icon: MessageSquare, gradient: 'from-emerald-500 to-teal-500', bg: 'bg-emerald-500' },
   one_room_prep: { icon: Car, gradient: 'from-amber-500 to-orange-500', bg: 'bg-amber-500' },
   one_room_ready: { icon: CheckCircle2, gradient: 'from-green-500 to-emerald-500', bg: 'bg-green-500' },
@@ -211,6 +213,7 @@ const TYPE_LABELS: Record<string, string> = {
   ai_agent_handoff_needed: 'AI Agent Needs Help',
   ai_technical_failures_alert: 'AI Safety Check Failures',
   lead_note_mention: 'Mentioned in a Note',
+  deal_desk_mention: 'Mentioned on a Deal',
   one_room_mention: 'Mentioned in One Room',
   one_room_prep: 'Vehicle Needs Prep',
   one_room_ready: 'Vehicle Ready',
@@ -429,6 +432,10 @@ const ROUTE_MAP: Record<string, string> = {
   ai_agent_handoff_needed: '/crm/leads',
   ai_technical_failures_alert: '/crm/ai-tasks',
   lead_note_mention: '/crm/leads',
+  deal_desk_mention: '/crm/deal-desk',
+  deal_mention: '/crm/deal-desk',
+  deal_thread_mention: '/crm/deal-desk',
+  deal_desk_message: '/crm/deal-desk',
   one_room_mention: '/crm/one-room', one_room_prep: '/crm/one-room', one_room_ready: '/crm/one-room', one_room_payment: '/crm/one-room',
   missed_call: '/crm/leads',
   lead_message: '/crm/leads', lead_rep_replied: '/crm/leads', lead_split_deal: '/crm/leads',
@@ -651,6 +658,9 @@ export function getNotificationRoute(notification: Notification, pathname?: stri
 
   const leadRoute = leadNotificationRoute(notification.type, notification.metadata);
   if (leadRoute) return leadRoute;
+
+  const dealRoute = dealDeskMentionRoute(notification.type, notification.metadata);
+  if (dealRoute) return dealRoute;
 
   // Prefer the contextual route embedded in metadata for all other types.
   if (metadataRoute) return metadataRoute;

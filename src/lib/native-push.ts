@@ -1,6 +1,8 @@
 // Pure native-iOS APNs registration and tap routing. No Capacitor, DOM, or
 // network imports — the hook and the API client apply this plan.
 
+import { dealDeskNotificationPath } from "./deal-desk/mentions";
+
 export const MAIN_NATIVE_PUSH_REGISTER_PATH = "/api/push/native/register";
 export const CRM_NATIVE_PUSH_REGISTER_PATH = "/api/crm/push/native/register";
 export const NATIVE_IOS_BUNDLE_ID = "com.suprah.app";
@@ -290,7 +292,7 @@ export function summarizeForegroundPush(
   return { title, body };
 }
 
-function payloadFields(data: unknown): { url?: unknown; conversationId?: unknown; messageId?: unknown } {
+function payloadFields(data: unknown): { url?: unknown; conversationId?: unknown; messageId?: unknown; dealId?: unknown } {
   if (!data || typeof data !== "object") return {};
   const record = data as Record<string, unknown>;
   const nested = record.data && typeof record.data === "object"
@@ -300,6 +302,7 @@ function payloadFields(data: unknown): { url?: unknown; conversationId?: unknown
     url: record.url ?? nested?.url,
     conversationId: record.conversationId ?? nested?.conversationId,
     messageId: record.messageId ?? nested?.messageId,
+    dealId: record.dealId ?? nested?.dealId,
   };
 }
 
@@ -321,6 +324,8 @@ export function resolveNativePushNavigation(data: unknown, currentUrl: string): 
   if (current.protocol !== "http:" && current.protocol !== "https:") return { action: "ignore" };
 
   const fields = payloadFields(data);
+  const dealPath = dealDeskNotificationPath({ url: fields.url, dealId: fields.dealId });
+  if (dealPath) return { action: "route", path: dealPath };
   const rawUrl = typeof fields.url === "string" ? fields.url.trim() : "";
   if (rawUrl && hasUnsafeScheme(rawUrl)) return { action: "ignore" };
 

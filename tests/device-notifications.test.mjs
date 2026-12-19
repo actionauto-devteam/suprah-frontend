@@ -7,6 +7,18 @@ const compiled = ts.transpileModule(fs.readFileSync(new URL('../src/sw.ts', impo
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
+function loadMentions() {
+  const source = ts.transpileModule(fs.readFileSync(new URL('../src/lib/deal-desk/mentions.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const loaded = { exports: {} };
+  new Function('module', 'exports', 'require', source)(loaded, loaded.exports, () => {
+    throw new Error('mentions helper must stay dependency-free');
+  });
+  return loaded.exports;
+}
+const mentions = loadMentions();
+
 function setup({ active = false, notifications = new Map(), clock = { now: 1_000_000 }, failFirst = false, failHistory = false, origin = 'https://suprah.example' } = {}) {
   const handlers = new Map(), shown = [], opened = [];
   let closed = 0;
@@ -34,6 +46,7 @@ function setup({ active = false, notifications = new Map(), clock = { now: 1_000
   class Strategy {}
   const require = name => name === '@serwist/next/worker' ? { defaultCache: [] }
     : name === 'serwist' ? { NetworkFirst: Strategy, NetworkOnly: Strategy, Serwist: class { addEventListeners() {} }, setCacheNameDetails() {} }
+      : name === './lib/deal-desk/mentions' ? mentions
       : { isRecordingApiUrl: () => false };
   class ClockDate extends Date { static now() { return clock.now; } }
   const loaded = { exports: {} };

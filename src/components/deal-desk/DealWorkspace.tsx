@@ -32,6 +32,7 @@ import { stageGateFailure } from '@/lib/deal-desk/missing';
 import { doesntQualifyList, eligibilityStatus, lenderReasonLine } from '@/lib/deal-desk/lenderRules';
 import { LenderEligibilityBlock, UnknownChip } from './LenderEligibility';
 import { readFeatures, summaryTradeLines, type TradeLine, type TradeTotals } from '@/lib/deal-desk/trades';
+import { participantPeople } from '@/lib/deal-desk/mentions';
 import type { DealDetail, DealEvent, DealPermissions, DealStage, LenderMatch, Person } from '@/lib/deal-desk/types';
 
 type Tab = 'overview' | 'numbers' | 'documents' | 'timeline' | 'log' | 'thread';
@@ -67,6 +68,7 @@ export function DealWorkspace({ id }: { id: string }) {
     );
 
   const { deal, permissions, messages, events } = bundle;
+  const threadPeople = participantPeople(deal);
   const sla = boot?.settings.sla;
   const openAssign = (role: AssignRole) => {
     setAssignRole(role);
@@ -121,13 +123,13 @@ export function DealWorkspace({ id }: { id: string }) {
           {tab === 'log' && <ChangeLog events={events} />}
           {tab === 'thread' && (
             <Card className="h-[70dvh] overflow-hidden lg:hidden">
-              <ThreadPanel dealId={deal.id} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} className="h-full" />
+              <ThreadPanel dealId={deal.id} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="h-full" />
             </Card>
           )}
         </div>
         <Card className="hidden h-[calc(100dvh-8rem)] min-h-[520px] flex-col overflow-hidden lg:sticky lg:top-4 lg:flex">
           <CardHeader icon={<MessagesSquare className="size-4" />} kicker="Deal thread" title="Live conversation" actions={<LiveDot className="text-emerald-500" />} />
-          <ThreadPanel dealId={deal.id} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} className="min-h-0 flex-1" />
+          <ThreadPanel dealId={deal.id} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="min-h-0 flex-1" />
         </Card>
       </div>
 

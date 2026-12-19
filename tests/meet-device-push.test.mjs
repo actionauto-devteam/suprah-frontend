@@ -6,6 +6,13 @@ import ts from 'typescript';
 const compiled = ts.transpileModule(fs.readFileSync(new URL('../src/sw.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
+const mentionsCompiled = ts.transpileModule(fs.readFileSync(new URL('../src/lib/deal-desk/mentions.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
+const mentions = { exports: {} };
+new Function('module', 'exports', 'require', mentionsCompiled)(mentions, mentions.exports, () => {
+  throw new Error('mentions helper must stay dependency-free');
+});
 for (const userAgent of ['Desktop Chrome', 'Android Mobile']) {
   test(`Meet push displays a system notification and opens its room with zero Suprah windows (${userAgent})`, async () => {
     const handlers = new Map(), shown = [], opened = [];
@@ -20,6 +27,7 @@ for (const userAgent of ['Desktop Chrome', 'Android Mobile']) {
     const require = (name) => name === '@serwist/next/worker' ? { defaultCache: [] }
       : name === 'serwist' ? { NetworkFirst: Strategy, NetworkOnly: Strategy,
         Serwist: class { addEventListeners() {} }, setCacheNameDetails() {} }
+      : name === './lib/deal-desk/mentions' ? mentions.exports
       : { isRecordingApiUrl: () => false };
     const module = { exports: {} };
     new Function('require', 'module', 'exports', 'self', 'indexedDB', 'process', compiled)(require, module, module.exports,
