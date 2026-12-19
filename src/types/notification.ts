@@ -33,6 +33,7 @@ export type NotificationType =
   | 'ai_agent_handoff_needed'
   | 'ai_technical_failures_alert'
   | 'lead_note_mention'
+  | 'deal_desk_mention'
   | 'one_room_mention'
   | 'one_room_prep'
   | 'one_room_ready'

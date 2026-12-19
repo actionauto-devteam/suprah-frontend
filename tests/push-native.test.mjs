@@ -3,17 +3,22 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
 
-function loadTs(relativePath) {
+function loadTs(relativePath, dependencies = {}) {
   const source = fs.readFileSync(new URL(relativePath, import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const module = { exports: {} };
-  new Function('module', 'exports', compiled)(module, module.exports);
+  const require = (id) => {
+    if (Object.prototype.hasOwnProperty.call(dependencies, id)) return dependencies[id];
+    throw new Error(`Unexpected import ${id} from ${relativePath}`);
+  };
+  new Function('module', 'exports', 'require', compiled)(module, module.exports, require);
   return module.exports;
 }
 
-const api = loadTs('../src/lib/native-push.ts');
+const mentions = loadTs('../src/lib/deal-desk/mentions.ts');
+const api = loadTs('../src/lib/native-push.ts', { './deal-desk/mentions': mentions });
 const reminder = loadTs('../src/lib/push-reminder.ts');
 const read = (relativePath) => fs.readFileSync(new URL(relativePath, import.meta.url), 'utf8');
 

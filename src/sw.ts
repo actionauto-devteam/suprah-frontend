@@ -2,6 +2,7 @@ import { defaultCache } from "@serwist/next/worker";
 import type { PrecacheEntry, RuntimeCaching, SerwistGlobalConfig } from "serwist";
 import { NetworkFirst, NetworkOnly, Serwist, setCacheNameDetails } from "serwist";
 import { isRecordingApiUrl } from './lib/recording-network';
+import { dealDeskNotificationHref } from './lib/deal-desk/mentions';
 
 declare global {
   interface ServiceWorkerGlobalScope extends SerwistGlobalConfig {
@@ -467,6 +468,13 @@ async function isAppActive(): Promise<boolean> {
  * next burst because clicking (or dismissing) closes it, so the next push
  * finds nothing under this tag and starts back at 1.
  */
+/** Deal mention pushes: data.url and/or data.dealId open that exact deal. */
+function dealDeskPushHref(payload: any): string | null {
+  const inner = payload?.data && typeof payload.data === "object" ? payload.data : payload;
+  if (!inner || typeof inner !== "object") return null;
+  return dealDeskNotificationHref({ url: inner.url, dealId: inner.dealId }, self.location.origin);
+}
+
 async function showBurstSummary(data: any): Promise<void> {
   return queueDeviceNotification(SUMMARY_NOTIFICATION_TAG, async () => {
     const existing = await (self as any).registration.getNotifications({
@@ -492,7 +500,8 @@ async function showBurstSummary(data: any): Promise<void> {
         // notificationclick's URL-resolution logic (below) can use them same
         // as it would for a non-collapsed push.
         data: {
-          url: data.data?.url || "/notifications",
+          url: dealDeskPushHref(data) || data.data?.url || "/notifications",
+          dealId: data.data?.dealId,
           conversationId: data.data?.conversationId,
           messageId: data.data?.messageId,
           count,
@@ -730,7 +739,10 @@ self.addEventListener("push", (event: any) => {
       // conversationId is the one thing every SupraSpace push always carries
       // that nothing else does.
       const leadLinkId = getLeadLinkId(data.data?.url);
-      const isSupraSpaceMessage = !!data.data?.conversationId && !leadLinkId;
+      const dealHref = dealDeskPushHref(data);
+      // A deal mention can carry a conversation id; the deal link still wins,
+      // and the push stays its own notification so the click opens that deal.
+      const isSupraSpaceMessage = !!data.data?.conversationId && !leadLinkId && !dealHref;
       const isDirectDispatchMessage =
         data.data?.pushPresentation === "direct_message";
       const appActive = await isAppActive();
@@ -753,6 +765,7 @@ self.addEventListener("push", (event: any) => {
         !isDirectDispatchMessage &&
         !isIncomingCall &&
         !leadLinkId &&
+        !dealHref &&
         !appActive
       ) {
         await showBurstSummary(data);
@@ -782,7 +795,8 @@ self.addEventListener("push", (event: any) => {
         badge: DEFAULT_NOTIFICATION_ICON,
         tag: notificationTag,
         data: {
-          url: data.data?.url || "/",
+          url: dealHref || data.data?.url || "/",
+          dealId: data.data?.dealId,
           conversationId: data.data?.conversationId,
           messageId: data.data?.messageId,
           threadId: data.data?.threadId,
@@ -889,7 +903,10 @@ function openOrFocusNotificationTarget(notificationData: any) {
   const isLeadLink = /^[a-f0-9]{24}$/i.test(getLeadLinkId(fallbackUrl.href));
   const conversationId = isLeadLink ? null : notificationData.conversationId || fallbackUrl.searchParams.get("conversationId") || fallbackUrl.searchParams.get("convId");
   const messageId = notificationData.messageId || fallbackUrl.searchParams.get("messageId");
-  if (conversationId) {
+  const dealHref = dealDeskPushHref(notificationData);
+  if (dealHref) {
+    urlToOpen = new URL(dealHref);
+  } else if (conversationId) {
     const isSupraSpaceSubdomain = self.location.origin === "https://space.suprah-app.com";
     const params = new URLSearchParams({ conversationId });
     if (messageId) params.set("messageId", messageId);

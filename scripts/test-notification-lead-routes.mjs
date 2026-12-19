@@ -47,10 +47,12 @@ function loadServiceWorkerLeadLinkHelper() {
 const iconStub = new Proxy({}, { get: () => function Icon() {} });
 const leadRoute = loadTypeScriptModule('../src/lib/notification-lead-route.ts');
 const shipmentTracking = loadTypeScriptModule('../src/lib/customer-shipment-tracking.ts');
+const mentions = loadTypeScriptModule('../src/lib/deal-desk/mentions.ts');
 const utils = loadTypeScriptModule('../src/components/notifications/notification-utils.ts', {
   'lucide-react': iconStub,
   '@/lib/customer-shipment-tracking': shipmentTracking,
   '@/lib/notification-lead-route': leadRoute,
+  '@/lib/deal-desk/mentions': mentions,
   './notification-preference-categories': {
     notificationPreferenceCategories: [],
     adminNotificationPreferenceCategories: [],

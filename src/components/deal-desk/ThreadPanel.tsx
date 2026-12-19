@@ -3,7 +3,8 @@
 import * as React from 'react';
 import { Send, Bot, Info } from 'lucide-react';
 import { Avatar, Spinner } from './ui';
-import { Linkify } from './Linkify';
+import { MentionText } from './MentionText';
+import { DealThreadComposer } from './DealThreadComposer';
 
 /** Older automatic messages were saved with a leading emoji (🤖, ✅, 👋…); show them without it. */
 const cleanSystem = (body: string) => body.replace(/^(?:\p{Extended_Pictographic}|[\u2190-\u21FF\u2600-\u27BF])\uFE0F?\s*/u, '');
@@ -11,15 +12,40 @@ import { dealDeskApi } from '@/lib/deal-desk/api';
 import { retainDealDeskSocket, releaseDealDeskSocket } from '@/lib/deal-desk/socket';
 import { useNow, toast } from '@/lib/deal-desk/hooks';
 import { shortTime, cn } from '@/lib/deal-desk/format';
+import { mergeMentionPeople, messageMentionPayload, peopleFromDirectory, type MentionPerson } from '@/lib/deal-desk/mentions';
 import type { DealMessage } from '@/lib/deal-desk/types';
 
-export function ThreadPanel({ dealId, messages, meId, onSent, typing, className }: { dealId: string; messages: DealMessage[]; meId?: string; onSent: (m: DealMessage) => void; typing?: { name: string; at: number } | null; className?: string }) {
+export function ThreadPanel({ dealId, messages, meId, onSent, typing, className, participants = [] }: { dealId: string; messages: DealMessage[]; meId?: string; onSent: (m: DealMessage) => void; typing?: { name: string; at: number } | null; className?: string; participants?: MentionPerson[] }) {
   const [text, setText] = React.useState('');
   const [sending, setSending] = React.useState(false);
   const listRef = React.useRef<HTMLDivElement>(null);
   const lastTyping = React.useRef(0);
   const now = useNow();
   const stick = React.useRef(true);
+  const [directory, setDirectory] = React.useState<MentionPerson[]>([]);
+
+  React.useEffect(() => {
+    let alive = true;
+    dealDeskApi.people()
+      .then((result) => {
+        if (alive) setDirectory(peopleFromDirectory(result.people));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const people = React.useMemo(
+    () => mergeMentionPeople([participants, directory]).filter((person) => person.id !== meId),
+    [participants, directory, meId],
+  );
+  const highlightNames = React.useMemo(() => {
+    const names = new Set<string>();
+    for (const person of people) names.add(person.name);
+    for (const message of messages) if (message.authorName) names.add(message.authorName);
+    return [...names];
+  }, [people, messages]);
 
   React.useEffect(() => {
     const el = listRef.current;
@@ -31,7 +57,8 @@ export function ThreadPanel({ dealId, messages, meId, onSent, typing, className 
     if (!body) return;
     setSending(true);
     try {
-      const res = await dealDeskApi.postMessage(dealId, body);
+      const payload = messageMentionPayload(body, people);
+      const res = await dealDeskApi.postMessage(dealId, payload.body, payload.mentions);
       onSent(res.message);
       setText('');
       stick.current = true;
@@ -74,7 +101,7 @@ export function ThreadPanel({ dealId, messages, meId, onSent, typing, className 
                   {m.kind === 'ai' ? <Bot className="size-3" /> : <Info className="size-3" />}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <Linkify text={cleanSystem(m.body)} className="text-muted-foreground" />
+                  <MentionText text={cleanSystem(m.body)} names={highlightNames} className="text-muted-foreground" />
                   <span className="ml-2 font-mono text-[10px] text-muted-foreground/70">{shortTime(m.createdAt)}</span>
                 </div>
               </div>
@@ -90,7 +117,7 @@ export function ThreadPanel({ dealId, messages, meId, onSent, typing, className 
                     <span className="font-mono text-[10px] text-muted-foreground">{shortTime(m.createdAt)}</span>
                   </div>
                 )}
-                <div className={cn('inline-block whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-left text-sm', mine ? 'rounded-tr-md bg-primary text-primary-foreground' : 'rounded-tl-md bg-muted')}><Linkify text={m.body} /></div>
+                <div className={cn('inline-block whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-left text-sm', mine ? 'rounded-tr-md bg-primary text-primary-foreground' : 'rounded-tl-md bg-muted')}><MentionText text={m.body} names={highlightNames} tone={mine ? 'own' : 'other'} /></div>
               </div>
             </div>
           );
@@ -98,22 +125,7 @@ export function ThreadPanel({ dealId, messages, meId, onSent, typing, className 
       </div>
       <div className="h-5 px-4 text-[11px] text-muted-foreground">{showTyping && `${typing!.name} is typing…`}</div>
       <div className="flex items-end gap-2 border-t border-border p-3">
-        <textarea
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            emitTyping();
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              send();
-            }
-          }}
-          rows={1}
-          placeholder="Message the deal team…"
-          className="max-h-32 min-h-10 flex-1 resize-none rounded-xl border border-input bg-background/70 px-3 py-2.5 text-sm focus-visible:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
-        />
+        <DealThreadComposer text={text} onText={setText} onSend={send} onTyping={emitTyping} sending={sending} people={people} highlightNames={highlightNames} />
         <button onClick={send} disabled={sending || !text.trim()} className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm shadow-primary/30 transition-all hover:bg-primary/90 disabled:opacity-40" aria-label="Send">
           {sending ? <Spinner className="text-primary-foreground" /> : <Send className="size-4" />}
         </button>

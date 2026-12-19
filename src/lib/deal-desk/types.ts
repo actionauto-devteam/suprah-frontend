@@ -553,6 +553,8 @@ export interface DealMessage {
   authorId?: string;
   authorName?: string;
   body: string;
+  /** User ids @mentioned in `body`. The body itself still reads "@Name". */
+  mentions?: string[];
   createdAt: string;
 }
 

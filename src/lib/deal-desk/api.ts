@@ -119,7 +119,9 @@ export const dealDeskApi = {
   deleteDocument: (id: string, docId: string) => request<{ deal: DealDetail }>(`/deals/${id}/documents/${docId}`, { method: 'DELETE' }),
 
   listMessages: (id: string, before?: string) => request<{ messages: DealMessage[] }>(`/deals/${id}/messages${qs({ before })}`),
-  postMessage: (id: string, body: string) => request<{ message: DealMessage }>(`/deals/${id}/messages`, { body: { body } }),
+  /** `mentions` are user ids. `body` still contains the visible "@Name" text. */
+  postMessage: (id: string, body: string, mentions: string[] = []) =>
+    request<{ message: DealMessage }>(`/deals/${id}/messages`, { body: { body, mentions } }),
 
   metrics: (range: string) => request<QueueMetrics>(`/metrics${qs({ range, tzOffset: -new Date().getTimezoneOffset() })}`),
   presence: () => request<{ presence: FmPresence[] }>('/fm'),
