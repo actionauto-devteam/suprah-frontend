@@ -29,7 +29,7 @@ export interface SSEvent {
 export interface SSMessage {
   _id: string;
   conversationId: string;
-  sender: { _id: string; fullName: string; username: string; avatar?: string };
+  sender: { _id: string; fullName: string; username: string; avatar?: string | null; isBot?: boolean };
   content: string;
   type: 'text' | 'image' | 'file' | 'system' | 'voice' | 'gif' | 'poll' | 'event';
   attachments: SSAttachment[];
@@ -91,6 +91,8 @@ export interface SSConversation {
   viewerQuickReactions?: string[];
   createdBy: string;
   spaceId?: string | null;
+  grokEnabled?: boolean;
+  canToggleGrok?: boolean;
 }
 
 export type SSOnlineStatus = 'online' | 'idle' | 'away' | 'busy' | 'offline' | 'do_not_disturb';

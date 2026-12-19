@@ -18,6 +18,8 @@ import {
   useSupraSpaceMessenger,
   SSConv,
 } from '@/context/SupraSpaceMessengerContext';
+import { GrokChannelBadge } from '@/components/supraspace/GrokChannelBadge';
+import { isGrokEnabled } from '@/lib/supraspace-grok';
 
 
 interface CrmUser { _id: string; fullName: string; username: string; avatar?: string }
@@ -529,7 +531,10 @@ export function MessengerDropdown({ open: controlledOpen, onOpenChange }: { open
                       {selectionMode && <span className={cn('h-4.5 w-4.5 shrink-0 rounded border flex items-center justify-center', selected ? 'border-green-500 bg-green-500 text-white' : 'border-border/70')} aria-hidden="true">{selected && <Check className="size-3" strokeWidth={3} />}</span>}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className={cn('text-[13px] truncate', isUnread ? 'font-semibold text-foreground' : 'font-medium text-foreground/80')}>{name}</span>
+                          <span className="flex min-w-0 items-center gap-1">
+                            <span className={cn('truncate', isUnread ? 'text-[13px] font-semibold text-foreground' : 'text-[13px] font-medium text-foreground/80')}>{name}</span>
+                            {isGrokEnabled(conv) && <GrokChannelBadge />}
+                          </span>
                           {conv.lastMessageAt && <span className="text-[10px] text-muted-foreground shrink-0">{relativeTime(conv.lastMessageAt, relativeTimeNow)}</span>}
                         </div>
                         <p className={cn('text-[11px] truncate mt-0.5', isUnread ? 'text-foreground font-semibold' : 'text-muted-foreground')}>{previewText(conv, crmUserId)}</p>
@@ -606,7 +611,10 @@ export function MessengerDropdown({ open: controlledOpen, onOpenChange }: { open
                   {selectionMode && !leftChannel && <span className={cn('h-4.5 w-4.5 shrink-0 rounded border flex items-center justify-center', selected ? 'border-green-500 bg-green-500 text-white' : 'border-border/70')} aria-hidden="true">{selected && <Check className="size-3" strokeWidth={3} />}</span>}
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center justify-between gap-2">
-                      <span className="truncate text-[13px] font-medium text-foreground/80">{name}</span>
+                      <span className="flex min-w-0 items-center gap-1">
+                        <span className="truncate text-[13px] font-medium text-foreground/80">{name}</span>
+                        {isGrokEnabled(conv) && <GrokChannelBadge />}
+                      </span>
                       {conv.lastMessageAt && <span className="shrink-0 text-[10px] text-muted-foreground">{relativeTime(conv.lastMessageAt, relativeTimeNow)}</span>}
                     </span>
                     <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{previewText(conv, crmUserId)}</span>

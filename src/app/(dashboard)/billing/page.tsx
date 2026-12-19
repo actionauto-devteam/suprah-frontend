@@ -20,7 +20,7 @@ import {
 } from "@/components/billing/ui";
 import {
   Activity, ArrowRight, CreditCard, Users, AlertCircle, Wallet,
-  TrendingUp, Clock, Receipt, Banknote,
+  TrendingUp, Clock, Receipt, Banknote, Sparkles,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/suprahpay-money";
 import { payoutDayLabel } from "@/lib/payout-schedule";
@@ -334,6 +334,14 @@ function BillingDashboardInner() {
               <React.Suspense fallback={null}>
                 <SuprahBillsCard canPay={!!settings.canManagePayments} />
               </React.Suspense>
+            </section>
+          )}
+
+          {settings?.canManagePayments && (
+            <section style={{ marginBottom: 18 }}>
+              <SectionLabel>Grok access</SectionLabel>
+              <NavCard href="/billing/grok" icon={Sparkles} title="Grok"
+                desc="Choose who can turn Grok on in a channel, and set the webhook." color={T.violet} bg={T.violetBg} />
             </section>
           )}
 

@@ -71,6 +71,10 @@ import { MDT_TZ, fmtTimeMDT, isTodayMDT, isYesterdayMDT, todayStrMDT } from '@/l
 import { MountainTimeClock } from '@/components/layout/MountainTimeClock';
 import { SupraSpaceLogo } from '@/components/supraspace/SupraSpaceLogo';
 import { SupraSpaceDayRail } from '@/components/supraspace/SupraSpaceDayRail';
+import { GrokChannelBadge } from '@/components/supraspace/GrokChannelBadge';
+import { BotAuthorTag } from '@/components/supraspace/BotAuthorTag';
+import { GrokChannelControl } from '@/components/supraspace/GrokChannelControl';
+import { grokToggleErrorMessage, isBotMessageAuthor, isGrokEnabled, mergeConversationUpdate } from '@/lib/supraspace-grok';
 import { getOperationalMessageKind, OperationalMessageCard, type OperationalMessageKind } from '@/components/supraspace/OperationalMessageCard';
 import { InstallSupraSpaceButton, isRunningAsSupraSpaceStandalone } from '@/components/supraspace/InstallSupraSpaceButton';
 import { AutrixHeaderButton } from '@/components/supra-leo-ai/AutrixHeaderButton';
@@ -6277,6 +6281,7 @@ const Bubble = React.memo(function Bubble({
         {showAvatar && !isOwn && (
           <div className="flex items-center gap-1.5 px-1">
             <span className="ss4-msg-sender font-semibold" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{senderDisplayName || 'Deleted User'}</span>
+            {isBotMessageAuthor(message.sender) && <BotAuthorTag />}
             {isPinned && <span className="px-1.5 py-0.5 rounded-full font-semibold" style={{ fontSize: 9, background: 'var(--accent-muted)', color: 'var(--accent-text)' }}>Pinned</span>}
           </div>
         )}
@@ -9341,6 +9346,7 @@ const ConvRow = React.memo(function ConvRow({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1">
           <p className={cn('ss4-conv-name font-semibold truncate flex-1', isUnread && 'font-bold', isMuted && 'italic')} style={{ fontSize: 17 }}>{cName}</p>
+          {isGrokEnabled(conv) && <GrokChannelBadge />}
           <span
             className={cn(
               'ss4-conv-time shrink-0 group-hover:hidden',
@@ -9981,6 +9987,7 @@ export default function SupraSpacePage() {
   const autrixRef = React.useRef<HTMLDivElement>(null);
 
   const [showInfo, setShowInfo] = React.useState(false);
+  const [grokSaving, setGrokSaving] = React.useState(false);
   const [infoTab, setInfoTab] = React.useState<'members' | 'media' | 'files' | 'pinned' | 'search'>('members');
   const [convSearchQuery, setConvSearchQuery] = React.useState('');
   const { results: convSearchResults, searching: convSearching, hasMore: convSearchHasMore, error: convSearchError, loadMore: loadMoreConvSearch } = useMessageSearch<SSMessageSearchResult>(token, convSearchQuery, activeId, showInfo && infoTab === 'search');
@@ -10405,7 +10412,7 @@ export default function SupraSpacePage() {
     const freshName: Record<string, string | undefined> = {};
     activeMsgs.forEach(m => {
       if (m.sender?._id && !freshAvatar[m.sender._id]) {
-        freshAvatar[m.sender._id] = m.sender.avatar;
+        freshAvatar[m.sender._id] = m.sender.avatar || undefined;
         freshName[m.sender._id] = m.sender.fullName;
       }
     });
@@ -10837,6 +10844,8 @@ export default function SupraSpacePage() {
           lastMessage: shared.lastMessage === undefined ? conversation.lastMessage : shared.lastMessage,
           lastMessageAt: shared.lastMessageAt === undefined ? conversation.lastMessageAt : shared.lastMessageAt,
           lastReaction: shared.lastReaction === undefined ? conversation.lastReaction : shared.lastReaction,
+          grokEnabled: shared.grokEnabled === undefined ? conversation.grokEnabled : shared.grokEnabled,
+          canToggleGrok: shared.canToggleGrok === undefined ? conversation.canToggleGrok : shared.canToggleGrok,
             notificationPreference: shared.notificationPreference === undefined
               ? conversation.notificationPreference
               : shared.notificationPreference,
@@ -11282,10 +11291,7 @@ export default function SupraSpacePage() {
     const onConvUpdated = (c: Partial<SSConversation> & Pick<SSConversation, '_id'>) => {
       if (!c?._id) return;
       if (c.lastMessageAt || c.lastMessage || c.lastReaction !== undefined) markConversationActivity(c._id);
-      setConvos(p => sortSupraSpaceConversations(
-        p.map(x => x._id === c._id ? { ...x, ...c } : x),
-        uid,
-      ));
+      setConvos(p => sortSupraSpaceConversations(mergeConversationUpdate(p, c), uid));
     };
     const onConvDeleted = ({ conversationId }: { conversationId: string }) => {
       setConvos(p => p.filter(x => x._id !== conversationId));
@@ -13000,6 +13006,25 @@ export default function SupraSpacePage() {
       }
       else if (r.data?.data) patchConv(activeConv._id, r.data.data);
     } catch (e) { showUploadNotice('error', getErrorMessage(e, 'Failed to remove member.')); }
+  };
+  const setChannelGrok = async (enabled: boolean) => {
+    if (!activeConv || !token || grokSaving || activeConv.canToggleGrok !== true) return;
+    const previous = activeConv.grokEnabled;
+    setGrokSaving(true);
+    patchConv(activeConv._id, { grokEnabled: enabled });
+    ctxPatchConversation({ _id: activeConv._id, grokEnabled: enabled });
+    try {
+      await apiClient.patch(`/api/supraspace/conversations/${activeConv._id}/grok`, { enabled }, {
+        headers: { Authorization: `Bearer ${token}` },
+        _skipAuthRefresh: true,
+      } as AxiosRequestConfig & { _skipAuthRefresh?: boolean });
+    } catch (error) {
+      patchConv(activeConv._id, { grokEnabled: previous });
+      ctxPatchConversation({ _id: activeConv._id, grokEnabled: previous });
+      showUploadNotice('error', grokToggleErrorMessage(error));
+    } finally {
+      setGrokSaving(false);
+    }
   };
   const updateChannelDetails = async (name: string, emoji: string) => {
     if (!activeConv || !name.trim()) return;
@@ -15390,7 +15415,10 @@ export default function SupraSpacePage() {
                         </div>
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="ss4-display font-bold leading-tight truncate text-[17px] lg:text-sm" style={{ color: 'var(--text-primary)' }}>{getConvName(activeConv, uid)}</p>
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <p className="ss4-display font-bold leading-tight truncate text-[17px] lg:text-sm" style={{ color: 'var(--text-primary)' }}>{getConvName(activeConv, uid)}</p>
+                          {isGrokEnabled(activeConv) && <GrokChannelBadge />}
+                        </div>
                         <p className="mt-0.5 leading-tight text-[13px] lg:mt-1 lg:text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
                           {activeConv.type === 'group' ? `${safeMembers(activeConv).length} members` : (() => {
                             const o = safeMembers(activeConv).find(m => m._id !== uid);
@@ -16440,6 +16468,7 @@ export default function SupraSpacePage() {
                       ) : (
                         <div className="flex items-center gap-1.5 max-w-full">
                           <p className="ss4-display font-bold text-center truncate min-w-0" style={{ fontSize: 18, color: 'var(--text-primary)' }}>{activeConv.type === 'group' && activeConv.emoji ? `${activeConv.emoji} ` : ''}{cName}</p>
+                          {isGrokEnabled(activeConv) && <GrokChannelBadge />}
                          
                           {activeConv.type === 'group' && !isArchivedActiveConv && !hasLeftChannel && <button onClick={() => { setGcNameInput(cName); setGcEmojiInput(activeConv.emoji || ''); setEditingGcName(true); }} className="ss4-icon-btn h-6 w-6 shrink-0"><Pencil className="h-3 w-3" /></button>}
                         </div>
@@ -16458,6 +16487,14 @@ export default function SupraSpacePage() {
                       <button onClick={() => setThreadReportOpen(true)} className="ss4-pill-btn h-10 px-3 flex items-center gap-1.5 mt-1" style={{ fontSize: 12 }}>
                         <FileText className="h-3.5 w-3.5" /> Thread report
                       </button>
+                      <div className="w-full max-w-sm pt-2">
+                        <GrokChannelControl
+                          grokEnabled={activeConv.grokEnabled}
+                          canToggleGrok={activeConv.canToggleGrok}
+                          disabled={grokSaving}
+                          onToggle={(enabled) => { void setChannelGrok(enabled); }}
+                        />
+                      </div>
                     </div>
 
                     { }
