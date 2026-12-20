@@ -22,6 +22,7 @@ import { TrainingRulesPanel } from "@/components/crm/aiHub/TrainingRulesPanel"
 import { TestingLabPanel } from "@/components/crm/aiHub/TestingLabPanel"
 import { KnowledgeBasePanel } from "@/components/crm/knowledgeBase/KnowledgeBasePanel"
 import { AgentSettingsPanel, normalizeFollowUpHours } from "@/components/crm/aiHub/AgentSettingsPanel"
+import { OnlineSalesRepPanel } from "@/components/crm/aiHub/OnlineSalesRepPanel"
 import { cleanTopicTeams, type AiHandoffTopicTeams } from "@/lib/aiHandoffTopics"
 import { AutomationPanel } from "@/components/crm/aiHub/automation/AutomationPanel"
 import { useTrainingStatus } from "@/hooks/useAiTraining"
@@ -277,6 +278,7 @@ function AiAgentHubContent() {
                       setTopicTeams(next.topicTeams)
                     }}
                   />
+                  <OnlineSalesRepPanel getToken={getHubToken} />
                 </TabsContent>
                 </>
                 )}

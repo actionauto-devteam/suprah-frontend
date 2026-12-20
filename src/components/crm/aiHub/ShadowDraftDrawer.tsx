@@ -2,8 +2,12 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { ExternalLink } from "lucide-react"
+import { ExternalLink, Loader2 } from "lucide-react"
+import { toast } from "sonner"
+import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Textarea } from "@/components/ui/textarea"
+import { apiClient } from "@/lib/api-client"
 import { useShadowDraft } from "@/hooks/useAiShadowDrafts"
 import { cn } from "@/lib/utils"
 import {
@@ -12,6 +16,11 @@ import {
   formatTokens,
   type ShadowInquiryMessage,
 } from "@/lib/aiShadowDrafts"
+import {
+  SALES_REP_CORRECTION_MAX_LENGTH,
+  buildShadowDraftCorrectionBody,
+  salesRepErrorMessage,
+} from "@/lib/aiSalesRep"
 import { HubState, ShadowStatusBadge, formatHubDate } from "./ShadowStatusBadge"
 import { DraftEvaluationSection } from "./DraftEvaluationSection"
 
@@ -58,6 +67,34 @@ export function ShadowDraftDrawer({ draftId, getToken, onClose, canEvaluate = fa
   canEvaluate?: boolean
 }) {
   const { data, loading, error, reload } = useShadowDraft(getToken, draftId)
+  const [correctedText, setCorrectedText] = React.useState("")
+  const [savingCorrection, setSavingCorrection] = React.useState(false)
+
+  React.useEffect(() => {
+    setCorrectedText(data?.correctedText || data?.draftText || "")
+  }, [data?.id, data?.correctedText, data?.draftText])
+
+  const saveCorrection = async () => {
+    if (!draftId) return
+    const built = buildShadowDraftCorrectionBody(correctedText)
+    if (!built.ok) {
+      toast.error("Could not save the correction", { description: built.message })
+      return
+    }
+    setSavingCorrection(true)
+    try {
+      const token = await getToken()
+      await apiClient.post(`/api/crm/ai-shadow-drafts/${encodeURIComponent(draftId)}/correct`, built.body, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      toast.success("Correction saved as a coaching rule")
+      reload()
+    } catch (err) {
+      toast.error("Could not save the correction", { description: salesRepErrorMessage(err, "Please try again.") })
+    } finally {
+      setSavingCorrection(false)
+    }
+  }
 
   return (
     <Sheet open={Boolean(draftId)} onOpenChange={(open) => !open && onClose()}>
@@ -120,6 +157,32 @@ export function ShadowDraftDrawer({ draftId, getToken, onClose, canEvaluate = fa
                   )}
                   {data.wouldHaveBeenCapped && (
                     <p className="text-[11px] text-amber-700 dark:text-amber-300">In Live mode, the AI Agent would have hit its reply limits on this conversation.</p>
+                  )}
+                  {data.correctedText && (
+                    <p className="whitespace-pre-wrap break-words rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm">{data.correctedText}</p>
+                  )}
+                  {data.draftText && (
+                    <div className="space-y-2">
+                      <label htmlFor="shadow-draft-correction" className="text-xs font-semibold">Correct this draft</label>
+                      <p className="text-[11px] text-muted-foreground/70">Saving turns the correction into a coaching rule for later replies. Nothing is sent to the customer.</p>
+                      <Textarea
+                        id="shadow-draft-correction"
+                        value={correctedText}
+                        onChange={(event) => setCorrectedText(event.target.value)}
+                        maxLength={SALES_REP_CORRECTION_MAX_LENGTH}
+                        rows={4}
+                        className="resize-none text-sm"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-9"
+                        disabled={savingCorrection || !correctedText.trim() || correctedText.trim() === (data.draftText || "").trim()}
+                        onClick={() => void saveCorrection()}
+                      >
+                        {savingCorrection ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save correction"}
+                      </Button>
+                    </div>
                   )}
                 </section>
 
