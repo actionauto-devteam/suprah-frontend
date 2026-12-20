@@ -79,6 +79,7 @@ export interface ShadowInquiryMessage {
 
 export interface ShadowDraftDetail extends Omit<ShadowDraftSummary, "lead"> {
   draftText?: string
+  correctedText?: string
   deterministicReasons: string[]
   coachingRuleIds: string[]
   vehicleResolution?: string
