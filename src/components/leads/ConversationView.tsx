@@ -37,6 +37,7 @@ import { CopyConversationLinkButton } from "./CopyConversationLinkButton";
 import { EmailAttachmentButton, TextMessageMedia, type MessageMediaItem } from "./MessageMedia";
 import type { LeadConversationMeta } from "@/lib/api/leadConversation";
 import { NO_CONTACT_HINT, NO_CONTACT_LABEL, leadHasNoContact } from "@/lib/leadContact";
+import { LeadPhoneWithConsent } from "./LeadPhoneWithConsent";
 import { MDT_TZ, isTodayMDT, isYesterdayMDT, mdtDateKey } from "@/lib/timezone";
 
 interface ConversationViewProps {
@@ -82,7 +83,7 @@ const channelOf = (
 
 interface InquiryField {
   label: string;
-  value: string;
+  value: React.ReactNode;
 }
 
 interface InquirySection {
@@ -270,7 +271,14 @@ const buildInquirySections = (
   const contactFields: InquiryField[] = [
     { label: "Name", value: name || "Unknown" },
     { label: "Email", value: email },
-    { label: "Phone", value: phone },
+    {
+      label: "Phone",
+      value: phone ? (
+        <LeadPhoneWithConsent leadId={lead?._id} phone={phone} consent={lead?.smsConsent} />
+      ) : (
+        phone
+      ),
+    },
     { label: "Address", value: address },
   ].filter((field) => field.value);
 

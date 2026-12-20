@@ -14,6 +14,7 @@ import type { Lead } from "@/hooks/useLeads";
 import { resolveCustomerEmail } from "../customer-email";
 import { formatSmsRecipient } from "@/lib/api/leadComposer";
 import { AssigneePicker } from "@/components/leads/atomic/AssigneePicker";
+import { LeadPhoneWithConsent } from "@/components/leads/LeadPhoneWithConsent";
 import { customerAreaDetailRow } from "./customer-area-row";
 import type {
   WorkspaceActivityItem,
@@ -88,7 +89,21 @@ export function leadDetailSections(
       title: "Contact information",
       rows: [
         { id: "name", label: "Name", value: leadName, icon: <UserRound size={15} />, copyText: leadName },
-        { id: "phone", label: "Phone", value: lead.phone ? formatSmsRecipient(lead.phone) : "Not provided", icon: <Phone size={15} />, copyText: lead.phone || "" },
+        {
+          id: "phone",
+          label: "Phone",
+          value: lead.phone ? (
+            <LeadPhoneWithConsent
+              leadId={lead._id}
+              phone={formatSmsRecipient(lead.phone)}
+              consent={lead.smsConsent}
+            />
+          ) : (
+            "Not provided"
+          ),
+          icon: <Phone size={15} />,
+          copyText: lead.phone || "",
+        },
         { id: "email", label: "Email", value: customerEmail || "Not provided", icon: <Mail size={15} />, copyText: customerEmail },
         { id: "address", label: "Address", value: address, icon: <MapPin size={15} />, copyText: lead.address || "" },
         customerAreaDetailRow(lead.customerArea),

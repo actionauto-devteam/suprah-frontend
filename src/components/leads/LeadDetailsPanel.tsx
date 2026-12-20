@@ -23,7 +23,6 @@ import { CustomerRecordLink } from "./CustomerRecordLink";
 import { LeadHandlersCard } from "./LeadHandlersCard";
 import { StartDealButton } from "./StartDealButton";
 import { LeadShippingCard } from "@/components/transportation/LeadShippingCard";
-import { SmsConsentBadge } from "@/components/sms-consent-badge";
 import { toast } from "@/lib/readable-toast";
 import { userErrorMessage } from "@/lib/user-error";
 
@@ -448,11 +447,6 @@ export function LeadDetailsPanel({
         lead?._id ? (
           <div className="space-y-2">
             <CustomerRecordLink lead={lead} />
-            {lead?.smsConsent ? (
-              <div className="flex items-center gap-2 px-0.5">
-                <SmsConsentBadge consent={lead.smsConsent} />
-              </div>
-            ) : null}
             <LeadHandlersCard
               key={`handlers-${lead._id}`}
               leadId={String(lead._id)}

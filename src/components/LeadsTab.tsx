@@ -161,6 +161,7 @@ import { InboundCallsTab } from "@/components/inbound-calls/InboundCallsTab";
 import { WorkspaceEmptyState } from "@/components/conversation-workspace/WorkspaceEmptyState";
 import { resolveCustomerEmail, resolveReplyRecipientEmail } from "@/components/conversation-workspace/customer-email";
 import { smsPhoneProblem } from "@/lib/smsPhone";
+import { readSmsConsentBadge } from "@/lib/sms-consent";
 import { prepareTextFiles } from "@/lib/textAttachments";
 import { announceLeadShipmentsChanged } from "@/lib/lead-shipping";
 
@@ -198,7 +199,10 @@ function rememberLeadDetails(kept: Map<string, LeadDetails>, leadId: string, det
 }
 
 function withLeadDetails(lead: Lead, details: LeadDetails | undefined, savedNotes: LeadNote[] = []) {
-  const base = details ? { ...lead, ...details.fields } : lead;
+  const fields = details
+    ? { ...details.fields, smsConsent: details.fields.smsConsent ?? lead.smsConsent }
+    : undefined;
+  const base = fields ? { ...lead, ...fields } : lead;
   const notes = Array.isArray(base.notes) ? base.notes : [];
   const pendingNotes = savedNotes.filter((note) => !notes.some((item) => String(item?._id) === String(note?._id)));
   return { lead: pendingNotes.length ? { ...base, notes: [...notes, ...pendingNotes] } : base, pendingNotes };
@@ -1456,11 +1460,15 @@ export function LeadsTab({
       return;
     }
     listedSelectedIdRef.current = listed._id;
-    const { lead: updated, pendingNotes } = withLeadDetails(
+    const { lead: merged, pendingNotes } = withLeadDetails(
       listed,
       leadDetailsRef.current.get(listed._id),
       savedNotesRef.current.get(listed._id),
     );
+    const updated =
+      merged.smsConsent == null && selectedLead.smsConsent
+        ? { ...merged, smsConsent: selectedLead.smsConsent }
+        : merged;
     if (pendingNotes.length) savedNotesRef.current.set(listed._id, pendingNotes);
     else savedNotesRef.current.delete(listed._id);
     if (JSON.stringify(updated) !== JSON.stringify(selectedLead)) {
@@ -1474,7 +1482,14 @@ export function LeadsTab({
   React.useEffect(() => {
     if (!selectedLeadId) return;
     const kept = leadDetailsRef.current.get(selectedLeadId);
-    if (kept && new Date(kept.updatedAt || 0).getTime() >= new Date(selectedLeadUpdatedAt || 0).getTime()) return;
+    const hasConsent = Boolean(
+      readSmsConsentBadge(selectedLead?.smsConsent) || readSmsConsentBadge(kept?.fields.smsConsent),
+    );
+    if (
+      hasConsent &&
+      kept &&
+      new Date(kept.updatedAt || 0).getTime() >= new Date(selectedLeadUpdatedAt || 0).getTime()
+    ) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -1496,7 +1511,7 @@ export function LeadsTab({
     return () => {
       cancelled = true;
     };
-  }, [selectedLeadId, selectedLeadUpdatedAt, getToken]);
+  }, [selectedLeadId, selectedLeadUpdatedAt, selectedLead?.smsConsent, getToken]);
 
   // 1b-ii. Auto-select if email search produces exactly one result
   React.useEffect(() => {
@@ -3108,7 +3123,10 @@ export function LeadsTab({
         response.data;
 
       if (updatedLead?._id) {
-        _setSelectedLead(updatedLead);
+        const smsConsent = updatedLead.smsConsent ?? selectedLead.smsConsent;
+        const nextLead = { ...updatedLead, smsConsent };
+        rememberLeadDetails(leadDetailsRef.current, updatedLead._id, leadDetails(nextLead));
+        _setSelectedLead(nextLead);
       }
 
       await refetch();

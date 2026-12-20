@@ -106,6 +106,23 @@ test('deal workspace and lead detail show the consent badge', () => {
   const workspace = readSrc('src/components/deal-desk/DealWorkspace.tsx');
   assert.match(workspace, /SmsConsentBadge/);
   assert.match(workspace, /max-sm:hidden/);
-  const lead = readSrc('src/components/leads/LeadDetailsPanel.tsx');
-  assert.match(lead, /SmsConsentBadge/);
+  const phone = readSrc('src/components/leads/LeadPhoneWithConsent.tsx');
+  assert.match(phone, /SmsConsentBadge/);
+  assert.match(phone, /useLeadSmsConsent/);
+  const inquiry = readSrc('src/components/leads/ConversationView.tsx');
+  assert.match(inquiry, /LeadPhoneWithConsent/);
+  const inbox = readSrc('src/components/conversation-workspace/adapters/lead-inbox-adapter.tsx');
+  assert.match(inbox, /LeadPhoneWithConsent/);
+  const hub = readSrc('src/components/conversation-workspace/adapters/communication-hub-adapter.tsx');
+  assert.match(hub, /LeadPhoneWithConsent/);
+  const leadsTab = readSrc('src/components/LeadsTab.tsx');
+  assert.match(leadsTab, /smsConsent: details\.fields\.smsConsent \?\? lead\.smsConsent/);
+  assert.match(leadsTab, /readSmsConsentBadge\(selectedLead\?\.smsConsent\)/);
+});
+
+test('webchat keeps the optional consent checkbox and drops implied consent-by-sending copy', () => {
+  const widget = readSrc('src/components/webchat/WebChatWidget.tsx');
+  assert.match(widget, /SmsConsentCheckbox/);
+  assert.doesNotMatch(widget, /By sending, you agree to get text messages/);
+  assert.doesNotMatch(widget, /webchat-text-consent/);
 });
