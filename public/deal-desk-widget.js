@@ -39,7 +39,7 @@
       fin: { downPayment: '', creditBand: 'good', desiredTerm: 72, trade: false, tradeYear: '', tradeMake: '', tradeModel: '', tradeMileage: '', tradeValue: '', tradePayoff: '' },
       cust: { firstName: '', lastName: '', email: '', phone: '', street: '', city: '', state: '', zip: '' },
       credit: { employer: '', jobTitle: '', employmentYears: '', grossMonthlyIncome: '', housingStatus: 'rent', housingPayment: '', residenceYears: '', dob: '', ssn: '' },
-      consent: false, wantsDeposit: false, website: '',
+      consent: false, smsConsent: false, wantsDeposit: false, website: '',
       estimate: null, busy: false, error: '', result: null,
     };
   }
@@ -92,6 +92,7 @@
       '.pay b{display:block;font-size:17px}.pay span{font-size:11.5px;color:#64748b}' +
       '.note{font-size:11.5px;color:#64748b;margin-top:8px;line-height:1.45}' +
       '.chk{display:flex;gap:10px;align-items:flex-start;font-size:12.5px;color:#334155;line-height:1.45;padding:12px;border:1px solid #e2e8f0;border-radius:12px}.chk input{width:18px;height:18px;margin-top:1px;accent-color:var(--a);flex:none}' +
+      '.chk-sms{display:flex;gap:10px;align-items:flex-start;font-size:12px;color:#475569;line-height:1.45;padding:10px 12px;border:1px solid #e2e8f0;border-radius:12px}.chk-sms input{width:18px;height:18px;margin-top:1px;accent-color:var(--a);flex:none}' +
       '.tog{display:flex;justify-content:space-between;align-items:center;padding:12px;border:1px solid #e2e8f0;border-radius:12px;font-size:14px;font-weight:600}' +
       '.sw{width:42px;height:24px;border-radius:99px;background:#cbd5e1;position:relative;border:0;cursor:pointer;flex:none}.sw.on{background:var(--a)}.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}.sw.on::after{transform:translateX(18px)}' +
       '.sum{border:1px solid #e2e8f0;border-radius:14px;padding:4px 14px}.row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px dashed #e2e8f0;font-size:13.5px}.row:last-child{border:0}.row span{color:#64748b}' +
@@ -112,6 +113,9 @@
   var STEPS = ['Payments', 'Your info', 'Credit application', 'Review'];
 
   function vehicleName(v) { return [v.year, v.make, v.model, v.trim].filter(Boolean).join(' ') || 'This vehicle'; }
+  var SMS_CONSENT_FALLBACK = 'By checking this box, I agree to receive automated text messages from Action Auto Utah about my application, documents and vehicle purchase at the number I provided. Consent is not a condition of purchase. Message frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help.';
+  function smsConsentText() { return (config && config.smsConsentText) || SMS_CONSENT_FALLBACK; }
+  function smsConsentVersion() { return (config && config.smsConsentTextVersion) || '2026.12.1'; }
 
   function render() {
     var active = root.activeElement || document.activeElement;
@@ -150,6 +154,7 @@
     } else if (s.step === 1) {
       body = '<div class="g"><div class="g2">' + field('First name', 'cust.firstName', s.cust.firstName, { ac: 'given-name' }) + field('Last name', 'cust.lastName', s.cust.lastName, { ac: 'family-name' }) + '</div>' +
         field('Email', 'cust.email', s.cust.email, { type: 'email', ac: 'email' }) + field('Mobile phone', 'cust.phone', s.cust.phone, { type: 'tel', ac: 'tel' }) +
+        '<label class="chk-sms"><input type="checkbox" name="smsConsent"' + (s.smsConsent ? ' checked' : '') + '><span>' + esc(smsConsentText()) + '</span></label>' +
         field('Street address', 'cust.street', s.cust.street, { ac: 'street-address' }) + '<div class="g3">' + field('City', 'cust.city', s.cust.city, { ac: 'address-level2' }) + field('State', 'cust.state', s.cust.state, { ac: 'address-level1' }) + field('ZIP', 'cust.zip', s.cust.zip, { mode: 'numeric', ac: 'postal-code' }) + '</div>' +
         '<div class="hp"><input name="website" tabindex="-1" autocomplete="off" value=""></div></div>';
       foot = '<button class="btn sec" data-a="back">Back</button><button class="btn pri" data-a="next">Continue</button>';
@@ -220,7 +225,7 @@
         employer: s.credit.employer, jobTitle: s.credit.jobTitle, employmentMonths: yrs(s.credit.employmentYears), grossMonthlyIncome: num(s.credit.grossMonthlyIncome),
         housingStatus: s.credit.housingStatus, housingPayment: num(s.credit.housingPayment), residenceMonths: yrs(s.credit.residenceYears), ssn: s.credit.ssn || undefined, dob: s.credit.dob || undefined,
       },
-      consent: true, wantsDeposit: !!s.wantsDeposit, website: s.website || undefined,
+      consent: true, smsConsent: !!s.smsConsent, consentTextVersion: smsConsentVersion(), wantsDeposit: !!s.wantsDeposit, website: s.website || undefined,
     }).then(function (res) {
       s.busy = false; s.result = res; s.credit.ssn = ''; render();
     }).catch(function (err) { s.busy = false; s.error = err.message; render(); });

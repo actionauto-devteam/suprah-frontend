@@ -31,6 +31,9 @@ import { apiClient } from "@/lib/api-client";
 import { toast } from "sonner";
 import { LogIn } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { SmsConsentCheckbox } from "@/components/sms-consent-checkbox";
+import { useSmsConsentCopy } from "@/hooks/useSmsConsentCopy";
+import { smsConsentPayload } from "@/lib/sms-consent";
 
 interface FinanceApplicationModalProps {
   vehicle: Vehicle | null;
@@ -49,6 +52,8 @@ export function FinanceApplicationModal({
   const [step, setStep] = React.useState<Step>(1);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [isSuccess, setIsSuccess] = React.useState(false);
+  const [smsConsent, setSmsConsent] = React.useState(false);
+  const consentCopy = useSmsConsentCopy({ vehicleId: vehicle?.id, enabled: isOpen });
 
   // Form State
   const [formData, setFormData] = React.useState({
@@ -119,6 +124,7 @@ export function FinanceApplicationModal({
           address: formData.address,
         },
         employmentInfo: formData.employmentInfo,
+        ...smsConsentPayload(smsConsent, consentCopy.version),
       });
 
       setIsSuccess(true);
@@ -447,6 +453,12 @@ export function FinanceApplicationModal({
                             />
                           </div>
                         </div>
+                        <SmsConsentCheckbox
+                          id="finance-modal-sms-consent"
+                          checked={smsConsent}
+                          onCheckedChange={setSmsConsent}
+                          text={consentCopy.text}
+                        />
                         <div className="space-y-2">
                           <Label>Social Security Number</Label>
                           <Input

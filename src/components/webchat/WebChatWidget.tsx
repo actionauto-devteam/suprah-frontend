@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
+import { SmsConsentCheckbox } from "@/components/sms-consent-checkbox"
+import { resolveSmsConsentCopy, smsConsentPayload } from "@/lib/sms-consent"
 import {
   getWebchatConfig,
   sendWebChatMessage,
@@ -203,6 +205,8 @@ export function WebChatWidget({ vehicleId, orgKey, contextLabel, embedMode, pref
   const [notice, setNotice] = React.useState("")
   const [email, setEmail] = React.useState("")
   const [location, setLocation] = React.useState("")
+  const [smsConsent, setSmsConsent] = React.useState(false)
+  const consentCopy = resolveSmsConsentCopy(config)
   const textMode = Boolean(config?.textMode) && !knownVisitor
   const textUsForm = Boolean(textUs) && !knownVisitor
   const locationOptions = React.useMemo(() => (textUsForm ? config?.locations ?? [] : []), [textUsForm, config])
@@ -439,6 +443,9 @@ export function WebChatWidget({ vehicleId, orgKey, contextLabel, embedMode, pref
         pageUrl: window.location.href,
         clientRequestId: clientRequestIdRef.current,
         ...(textMode ? { continueByText: true } : {}),
+        ...(!knownVisitor && (textUsForm || textMode || !trimmedContact.includes("@"))
+          ? smsConsentPayload(smsConsent, consentCopy.version)
+          : {}),
       }, () => setNotice("Still sending your message…"))
 
       const stored: StoredSession = {
@@ -786,6 +793,12 @@ export function WebChatWidget({ vehicleId, orgKey, contextLabel, embedMode, pref
               autoComplete="tel"
               maxLength={30}
             />
+            <SmsConsentCheckbox
+              id="webchat-sms-consent"
+              checked={smsConsent}
+              onCheckedChange={setSmsConsent}
+              text={consentCopy.text}
+            />
             <TextUsField
               id="webchat-email"
               label="Email"
@@ -892,6 +905,14 @@ export function WebChatWidget({ vehicleId, orgKey, contextLabel, embedMode, pref
               {...(textMode ? { type: "tel", inputMode: "tel" as const, autoComplete: "tel" } : {})}
             />
           </div>
+          {(textMode || !contact.includes("@")) && (
+            <SmsConsentCheckbox
+              id="webchat-sms-consent"
+              checked={smsConsent}
+              onCheckedChange={setSmsConsent}
+              text={consentCopy.text}
+            />
+          )}
           </>
           )}
 

@@ -20,6 +20,9 @@ import { submitTestDriveBooking } from "@/lib/api/publicBooking"
 import { Calendar, Clock, CheckCircle2, Loader2 } from "lucide-react"
 import type { Vehicle } from "@/types/inventory"
 import { userErrorMessage } from "@/lib/user-error";
+import { SmsConsentCheckbox } from "@/components/sms-consent-checkbox"
+import { useSmsConsentCopy } from "@/hooks/useSmsConsentCopy"
+import { smsConsentPayload } from "@/lib/sms-consent"
 
 interface BookTestDriveModalProps {
   vehicle: Vehicle | null
@@ -45,9 +48,11 @@ export function BookTestDriveModal({
   const [date, setDate] = React.useState(getTomorrowISO())
   const [time, setTime] = React.useState("10:00")
   const [notes, setNotes] = React.useState("")
+  const [smsConsent, setSmsConsent] = React.useState(false)
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const [submitted, setSubmitted] = React.useState(false)
   const clientRequestIdRef = React.useRef<string>("")
+  const consentCopy = useSmsConsentCopy({ vehicleId: vehicle?.id, enabled: isOpen })
 
   React.useEffect(() => {
     if (isOpen) {
@@ -76,6 +81,7 @@ export function BookTestDriveModal({
         setDate(getTomorrowISO())
         setTime("10:00")
         setNotes("")
+        setSmsConsent(false)
         setIsSubmitting(false)
         setSubmitted(false)
       }, 300)
@@ -108,6 +114,7 @@ export function BookTestDriveModal({
         startTime: startTime.toISOString(),
         notes: notes.trim() || undefined,
         clientRequestId: clientRequestIdRef.current,
+        ...smsConsentPayload(smsConsent, consentCopy.version),
       })
       setSubmitted(true)
     } catch (err: any) {
@@ -175,6 +182,13 @@ export function BookTestDriveModal({
                 className="h-11"
               />
             </div>
+
+            <SmsConsentCheckbox
+              id="test-drive-sms-consent"
+              checked={smsConsent}
+              onCheckedChange={setSmsConsent}
+              text={consentCopy.text}
+            />
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">

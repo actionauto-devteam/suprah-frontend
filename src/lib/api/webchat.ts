@@ -22,6 +22,8 @@ export interface StartWebChatPayload {
   pageUrl?: string;
   clientRequestId?: string;
   continueByText?: boolean;
+  smsConsent?: boolean;
+  consentTextVersion?: string;
 }
 
 export interface StartWebChatResult {
@@ -89,6 +91,8 @@ export interface WebChatConfig {
   color?: string;
   dealershipName?: string;
   locations?: string[];
+  smsConsentText?: string;
+  smsConsentTextVersion?: string;
 }
 
 export const getWebchatConfig = async (
@@ -109,5 +113,7 @@ export const getWebchatConfig = async (
     locations: Array.isArray(data?.locations)
       ? data.locations.filter((item: unknown): item is string => typeof item === "string" && item.trim().length > 0)
       : [],
+    smsConsentText: typeof data?.smsConsentText === "string" ? data.smsConsentText : "",
+    smsConsentTextVersion: typeof data?.smsConsentTextVersion === "string" ? data.smsConsentTextVersion : "",
   };
 };
