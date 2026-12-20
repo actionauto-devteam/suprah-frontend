@@ -13,6 +13,7 @@ import {
 import type { Lead } from "@/hooks/useLeads";
 import { resolveCustomerEmail } from "../customer-email";
 import { customerAreaDetailRow } from "./customer-area-row";
+import { LeadPhoneWithConsent } from "@/components/leads/LeadPhoneWithConsent";
 import type {
   WorkspaceActivityItem,
   WorkspaceContact,
@@ -70,7 +71,17 @@ export function communicationDetailSections(lead: Lead, eventCount: number): Wor
           icon: <UserRound size={15} />,
           copyText: [lead.firstName, lead.lastName].filter(Boolean).join(" ") || "Unknown Lead",
         },
-        { id: "phone", label: "Phone", value: lead.phone, icon: <Phone size={15} />, copyText: lead.phone || "" },
+        {
+          id: "phone",
+          label: "Phone",
+          value: lead.phone ? (
+            <LeadPhoneWithConsent leadId={lead._id} phone={lead.phone} consent={lead.smsConsent} />
+          ) : (
+            lead.phone
+          ),
+          icon: <Phone size={15} />,
+          copyText: lead.phone || "",
+        },
         { id: "email", label: "Email", value: customerEmail || "No customer email", icon: <Mail size={15} />, copyText: customerEmail },
         customerAreaDetailRow(lead.customerArea),
       ],

@@ -576,7 +576,9 @@ export function CommunicationHub() {
     const refreshed = leads.find((lead) => lead._id === selectedLead._id);
     if (refreshed) {
       setSelectedLead((current) =>
-        current?._id === refreshed._id ? { ...current, ...refreshed } : current,
+        current?._id === refreshed._id
+          ? { ...current, ...refreshed, smsConsent: refreshed.smsConsent ?? current.smsConsent }
+          : current,
       );
     }
   }, [leads, selectedLead?._id]);

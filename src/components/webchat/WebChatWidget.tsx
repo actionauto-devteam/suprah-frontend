@@ -851,11 +851,6 @@ export function WebChatWidget({ vehicleId, orgKey, contextLabel, embedMode, pref
             </div>
           </div>
 
-          {textMode && (
-            <p className="px-1 text-[11px] leading-snug text-muted-foreground" data-testid="webchat-text-consent">
-              By sending, you agree to get text messages from {config?.dealershipName || "us"} at this number. Message and data rates may apply. Reply STOP to opt out.
-            </p>
-          )}
           <PoweredBySuprah className="mt-auto" />
         </form>
       ) : (
@@ -944,11 +939,6 @@ export function WebChatWidget({ vehicleId, orgKey, contextLabel, embedMode, pref
             {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
             {textMode ? "Text me" : "Start chat"}
           </Button>
-          {textMode && (
-            <p className="text-[11px] leading-snug text-muted-foreground" data-testid="webchat-text-consent">
-              By sending, you agree to get text messages from {config?.dealershipName || "us"} at this number. Message and data rates may apply. Reply STOP to opt out.
-            </p>
-          )}
           <PoweredBySuprah />
         </form>
       )}
