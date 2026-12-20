@@ -49,6 +49,8 @@ import {
 } from "@/components/ui/select";
 import { apiClient } from "@/lib/api-client";
 import { financeApplicationPayload } from "@/lib/finance-application-payload";
+import { SmsConsentCheckbox } from "@/components/sms-consent-checkbox";
+import { useSmsConsentCopy } from "@/hooks/useSmsConsentCopy";
 import { userErrorMessage } from "@/lib/user-error";
 import { useAuth } from "@/providers/AuthProvider";
 import type { Vehicle } from "@/types/inventory";
@@ -83,6 +85,8 @@ export function FinanceApplicationFlow({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [isSuccess, setIsSuccess] = React.useState(false);
   const [isConfirmed, setIsConfirmed] = React.useState(false);
+  const [smsConsent, setSmsConsent] = React.useState(false);
+  const consentCopy = useSmsConsentCopy({ vehicleId });
 
   const form = useForm<FinanceApplicationData>({
     resolver: zodResolver(FinanceApplicationSchema),
@@ -234,7 +238,7 @@ export function FinanceApplicationFlow({
       // Sent to the car's dealership, the same way the finance pop-up sends it
       // (it used to only pretend to send). The saved draft stays if it fails.
       const token = await getToken();
-      await apiClient.submitFinanceApplication(financeApplicationPayload(vehicleId, data), {
+      await apiClient.submitFinanceApplication(financeApplicationPayload(vehicleId, data, { checked: smsConsent, version: consentCopy.version }), {
         headers: { Authorization: `Bearer ${token}` },
       });
 
@@ -382,6 +386,9 @@ export function FinanceApplicationFlow({
                   <ContactSection
                     form={form}
                     handlePhoneChange={handlePhoneChange}
+                    smsConsent={smsConsent}
+                    onSmsConsentChange={setSmsConsent}
+                    consentText={consentCopy.text}
                   />
                 )}
                 {step === 2 && <ResidenceSection form={form} />}
@@ -642,9 +649,15 @@ function PersonalInfoSection({
 function ContactSection({
   form,
   handlePhoneChange,
+  smsConsent,
+  onSmsConsentChange,
+  consentText,
 }: {
   form: any;
   handlePhoneChange: any;
+  smsConsent: boolean;
+  onSmsConsentChange: (checked: boolean) => void;
+  consentText: string;
 }) {
   const {
     register,
@@ -670,6 +683,14 @@ function ContactSection({
           maxLength={14}
         />
         <ErrorMsg message={errors.contact?.phone?.message} />
+      </div>
+      <div className="sm:col-span-2">
+        <SmsConsentCheckbox
+          id="finance-sms-consent"
+          checked={smsConsent}
+          onCheckedChange={onSmsConsentChange}
+          text={consentText}
+        />
       </div>
     </div>
   );

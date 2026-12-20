@@ -173,7 +173,7 @@ const THREAD_POLL_INTERVAL_MS = 15_000;
 type LeadNote = NonNullable<Lead["notes"]>[number];
 type LeadDetails = {
   updatedAt?: string;
-  fields: Pick<Lead, "parsedContent" | "comments" | "notes" | "statusHistory" | "aiSummary">;
+  fields: Pick<Lead, "parsedContent" | "comments" | "notes" | "statusHistory" | "aiSummary" | "smsConsent">;
 };
 const LEAD_DETAILS_KEPT = 20;
 
@@ -186,6 +186,7 @@ function leadDetails(lead: Lead): LeadDetails {
       notes: lead.notes,
       statusHistory: lead.statusHistory,
       aiSummary: lead.aiSummary,
+      smsConsent: lead.smsConsent,
     },
   };
 }

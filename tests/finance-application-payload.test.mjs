@@ -11,7 +11,11 @@ function loadLib(name) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const cjs = { exports: {} };
-  new Function('exports', 'require', 'module', outputText)(cjs.exports, () => ({}), cjs);
+  const requireLib = (specifier) => {
+    if (specifier === '@/lib/sms-consent' || specifier === './sms-consent') return loadLib('sms-consent');
+    return {};
+  };
+  new Function('exports', 'require', 'module', outputText)(cjs.exports, requireLib, cjs);
   return cjs.exports;
 }
 
@@ -54,6 +58,8 @@ test('the full-page form sends every answer to the dealership', () => {
     residence: { housingStatus: 'rent', monthlyPayment: 1200, yearsAtAddress: 2, monthsAtAddress: 3 },
     reference: { name: 'Sam', relationship: 'Friend', phone: '8015550101' },
     tradeIn: { hasTradeIn: false },
+    smsConsent: false,
+    consentTextVersion: '2026.12.1',
   });
 });
 

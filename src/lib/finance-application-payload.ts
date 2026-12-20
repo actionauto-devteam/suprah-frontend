@@ -1,4 +1,5 @@
 import type { FinanceApplicationData } from "@/lib/schemas/finance-schema";
+import { smsConsentPayload, type SmsConsentPayload } from "@/lib/sms-consent";
 
 /*
  * The full-page finance application sends every answer to the car's
@@ -40,7 +41,7 @@ export type FinanceApplicationPayload = {
   };
   reference: { name: string; relationship: string; phone: string };
   tradeIn: { hasTradeIn: boolean; year?: string; make?: string; model?: string; mileage?: string };
-};
+} & SmsConsentPayload;
 
 /** "2 years 3 months", "8 months", "1 year" or "Less than a month". */
 export function timeAtJob(years: unknown, months: unknown): string {
@@ -63,7 +64,11 @@ const optionalText = (value: unknown): string | undefined => {
   return text || undefined;
 };
 
-export function financeApplicationPayload(vehicleId: string, data: FinanceApplicationData): FinanceApplicationPayload {
+export function financeApplicationPayload(
+  vehicleId: string,
+  data: FinanceApplicationData,
+  consent?: { checked?: boolean; version?: string | null },
+): FinanceApplicationPayload {
   const { personal, contact, residence, employment, reference, tradeIn } = data;
   const income = Number(employment.annualIncome);
   const hasTradeIn = tradeIn.hasTradeIn === true;
@@ -116,5 +121,6 @@ export function financeApplicationPayload(vehicleId: string, data: FinanceApplic
           mileage: optionalText(tradeIn.tradeMileage),
         }
       : { hasTradeIn: false },
+    ...smsConsentPayload(consent?.checked === true, consent?.version),
   };
 }

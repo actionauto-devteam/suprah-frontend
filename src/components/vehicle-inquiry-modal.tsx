@@ -32,6 +32,9 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { sanitizeInput } from "@/lib/utils";
+import { SmsConsentCheckbox } from "@/components/sms-consent-checkbox";
+import { useSmsConsentCopy } from "@/hooks/useSmsConsentCopy";
+import { smsConsentPayload } from "@/lib/sms-consent";
 
 const InquirySchema = z.object({
   firstName: z
@@ -77,6 +80,8 @@ export function VehicleInquiryModal({
   const { user } = useUser();
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [isSuccess, setIsSuccess] = React.useState(false);
+  const [smsConsent, setSmsConsent] = React.useState(false);
+  const consentCopy = useSmsConsentCopy({ vehicleId: vehicle?.id, enabled: isOpen });
 
   const {
     register,
@@ -136,6 +141,7 @@ export function VehicleInquiryModal({
         lastName: sanitizeInput(data.lastName),
         email: sanitizeInput(data.email),
         phone: sanitizeInput(data.phone),
+        ...smsConsentPayload(smsConsent, consentCopy.version),
       });
 
       setIsSuccess(true);
@@ -393,6 +399,13 @@ export function VehicleInquiryModal({
                     <ErrorMsg message={errors.phone?.message} />
                   </div>
                 </div>
+
+                <SmsConsentCheckbox
+                  id="inquiry-sms-consent"
+                  checked={smsConsent}
+                  onCheckedChange={setSmsConsent}
+                  text={consentCopy.text}
+                />
 
                 <div className="space-y-1.5">
                   <Label

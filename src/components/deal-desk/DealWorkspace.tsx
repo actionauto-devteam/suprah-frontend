@@ -23,7 +23,7 @@ import { DcHandoffPanel } from './DcHandoffPanel';
 import { OutcomeCard } from './OutcomeCard';
 import { CustomerStatusPanel } from './CustomerStatusPanel';
 import { Linkify } from './Linkify';
-import { StageBadge, SourceBadge, CreditAppReceivedBadge, MissingChecklist, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
+import { StageBadge, SourceBadge, CreditAppReceivedBadge, SmsConsentBadge, MissingChecklist, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
 import { DuplicateStockWarning } from './DuplicateStockWarning';
 import { VehicleSoldBanner } from './VehicleSoldBanner';
 import { TurnCarsPanel } from './TurnCarsPanel';
@@ -219,6 +219,7 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
             <span className="font-mono text-sm font-semibold text-muted-foreground">#{deal.dealNumber}</span>
             <SourceBadge source={deal.source} />
             <CreditAppReceivedBadge deal={deal} />
+            <SmsConsentBadge consent={deal.smsConsent} className="max-sm:hidden" />
             {deal.dead && <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><Archive className="size-3" />Dead</span>}
             <StageBadge stage={deal.stage} />
             {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : !deal.dead && !['signed', 'funded', 'cancelled', 'draft'].includes(deal.stage) && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} showTarget />}
@@ -1048,7 +1049,7 @@ function Overview({ deal, perms, openAssign }: { deal: DealDetail; perms: DealPe
           <CardHeader icon={<User className="size-4" />} title="Buyer" />
           <dl className="px-4 py-2 sm:px-5">
             <KV k="Name" v={deal.customerName} />
-            <KV k="Phone" v={c.phone ? <a className="text-primary hover:underline" href={`tel:${c.phone}`}>{c.phone}</a> : '—'} />
+            <KV k="Phone" v={c.phone ? <span className="inline-flex flex-wrap items-center gap-2"><a className="text-primary hover:underline" href={`tel:${c.phone}`}>{c.phone}</a><SmsConsentBadge consent={deal.smsConsent} /></span> : '—'} />
             <KV k="Email" v={c.email ? <a className="text-primary hover:underline" href={`mailto:${c.email}`}>{c.email}</a> : '—'} />
             <KV k="Address" v={[c.address?.street, c.address?.city, c.address?.state, c.address?.zip].filter(Boolean).join(', ') || '—'} />
             <KV k="Co-signer" v={deal.coBuyer.present ? `${deal.coBuyer.firstName || ''} ${deal.coBuyer.lastName || ''}${deal.coBuyer.relationship ? ` (${deal.coBuyer.relationship})` : ''}` : 'None'} />

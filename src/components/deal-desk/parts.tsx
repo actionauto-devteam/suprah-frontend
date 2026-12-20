@@ -13,6 +13,7 @@ import { dcStatusLabel } from '@/lib/deal-desk/dcHandoff';
 import { trackRecordLine } from '@/lib/deal-desk/approvalAccuracy';
 import type { LenderTrackRecord } from '@/lib/deal-desk/types';
 import type { DealStage, DealSummary } from '@/lib/deal-desk/types';
+import { readSmsConsentBadge, smsConsentBadgeLabel, smsConsentBadgeTone } from '@/lib/sms-consent';
 
 const DC_TONE: Record<string, string> = {
   requested: 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200',
@@ -87,6 +88,23 @@ export function TrackRecordNote({ record }: { record?: LenderTrackRecord | null 
   if (!line) return null;
   const thin = line === 'Not enough history yet';
   return <p className={cn('mt-1 text-[11px]', thin ? 'text-muted-foreground' : 'text-foreground/80')}>{line}</p>;
+}
+
+const SMS_CONSENT_TONE: Record<'ok' | 'out' | 'none', string> = {
+  ok: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+  out: 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300',
+  none: 'border-border bg-muted text-muted-foreground',
+};
+
+/** Automated-text consent. Hidden on older payloads that omit the field. */
+export function SmsConsentBadge({ consent, className }: { consent?: DealSummary['smsConsent']; className?: string }) {
+  const badge = readSmsConsentBadge(consent);
+  if (!badge) return null;
+  return (
+    <Pill className={cn(SMS_CONSENT_TONE[smsConsentBadgeTone(badge.status)], className)} title={smsConsentBadgeLabel(badge.status)}>
+      {smsConsentBadgeLabel(badge.status)}
+    </Pill>
+  );
 }
 
 /** Shown when a credit application already arrived with the deal. */

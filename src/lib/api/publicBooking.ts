@@ -9,6 +9,8 @@ export interface TestDriveBookingPayload {
   startTime: string;
   notes?: string;
   clientRequestId?: string;
+  smsConsent?: boolean;
+  consentTextVersion?: string;
 }
 
 export interface TestDriveBookingResult {

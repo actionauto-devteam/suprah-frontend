@@ -302,6 +302,8 @@ export interface DealSummary {
   createdAt: string;
   updatedAt: string;
   lastActivityAt?: string;
+  /** Automated-text consent for this customer's phone. */
+  smsConsent?: { status?: string | null; at?: string | null; source?: string | null } | null;
   /**
    * Set when this deal’s stock/VIN sold on another deal or left inventory.
    * Null when the flag is off or the unit is still available.
@@ -776,6 +778,8 @@ export interface Bootstrap {
     purchaseContractDocuments?: string[];
   };
   consentText: string;
+  smsConsentText?: string;
+  smsConsentTextVersion?: string;
   requiredDocuments: string[];
   requiredDocumentsCash?: string[];
   documentKinds: string[];

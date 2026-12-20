@@ -14,6 +14,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { SmsConsentCheckbox } from "@/components/sms-consent-checkbox";
+import { useSmsConsentCopy } from "@/hooks/useSmsConsentCopy";
+import { smsConsentPayload } from "@/lib/sms-consent";
 
 type Step = "loading" | "invalid" | "form" | "success" | "duplicate";
 type CallType = "voice" | "video";
@@ -38,6 +41,8 @@ export default function ReferralLandingPage() {
   const [submitted, setSubmitted] = React.useState(false);
   const [error, setError] = React.useState("");
   const [emailError, setEmailError] = React.useState("");
+  const [smsConsent, setSmsConsent] = React.useState(false);
+  const consentCopy = useSmsConsentCopy({ enabled: step === "form" });
 
   // Validate referral code on mount
   React.useEffect(() => {
@@ -75,6 +80,7 @@ export default function ReferralLandingPage() {
           email:        email.trim(),
           requestType:  callType,
           referralCode: code,
+          ...smsConsentPayload(smsConsent, consentCopy.version),
         }),
       });
 
@@ -220,6 +226,13 @@ export default function ReferralLandingPage() {
                 {!phone.trim() && submitted && (
                   <p className="text-[11px] text-red-400">Phone number is required.</p>
                 )}
+                <SmsConsentCheckbox
+                  id="referral-sms-consent"
+                  checked={smsConsent}
+                  onCheckedChange={setSmsConsent}
+                  text={consentCopy.text}
+                  textClassName="text-zinc-400"
+                />
               </div>
 
               {/* Email */}

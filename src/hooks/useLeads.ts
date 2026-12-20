@@ -23,6 +23,7 @@ export interface Lead {
   lastName: string;
   email: string;
   phone: string;
+  smsConsent?: { status?: string | null; at?: string | null; source?: string | null } | null;
   senderEmail?: string;
   senderName?: string;
 

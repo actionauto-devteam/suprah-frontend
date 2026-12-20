@@ -1246,6 +1246,8 @@ class ApiClient {
       lastName?: string;
       email?: string;
       phone?: string;
+      smsConsent?: boolean;
+      consentTextVersion?: string;
     },
     config?: AxiosRequestConfig
   ) {
@@ -1257,6 +1259,8 @@ class ApiClient {
       vehicleId: string;
       personalInfo: any;
       employmentInfo: any;
+      smsConsent?: boolean;
+      consentTextVersion?: string;
     },
     config?: AxiosRequestConfig
   ) {
