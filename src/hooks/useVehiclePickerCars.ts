@@ -34,8 +34,9 @@ const withoutSearch = (filters: ReturnType<typeof createVehicleFilters>): Server
  * and searches (2026-12-22). Kept for 15 minutes, so opening the picker again
  * shows the cars at once while it checks for changes.
  */
-const pickerCars = (filters: ServerFilters, getToken: () => Promise<string | null>) => queryOptions({
-  queryKey: ["vehicle-picker", filters],
+const pickerCars = (filters: ServerFilters, { orgId, getToken }: Pick<ReturnType<typeof useAuth>, "orgId" | "getToken">) => queryOptions({
+  // Per dealership, so signing in to another one never shows this one's cars.
+  queryKey: ["vehicle-picker", orgId, filters],
   queryFn: async ({ signal }): Promise<Vehicle[]> => {
     const token = await getToken()
     const params = Object.fromEntries(
@@ -55,15 +56,15 @@ const pickerCars = (filters: ServerFilters, getToken: () => Promise<string | nul
 })
 
 export function useVehiclePickerCars(filters: ReturnType<typeof createVehicleFilters>, open: boolean) {
-  const { getToken } = useAuth()
-  return useQuery({ ...pickerCars(withoutSearch(filters), getToken), enabled: open, placeholderData: keepPreviousData })
+  const { orgId, getToken } = useAuth()
+  return useQuery({ ...pickerCars(withoutSearch(filters), { orgId, getToken }), enabled: open, placeholderData: keepPreviousData })
 }
 
 /** Loads the cars while the form around the picker is open, so they are there when it's opened. */
 export function usePrepareVehiclePicker(active: boolean) {
-  const { getToken } = useAuth()
+  const { orgId, getToken } = useAuth()
   const queryClient = useQueryClient()
   React.useEffect(() => {
-    if (active) void queryClient.prefetchQuery(pickerCars(withoutSearch(createVehicleFilters()), getToken))
-  }, [active, getToken, queryClient])
+    if (active) void queryClient.prefetchQuery(pickerCars(withoutSearch(createVehicleFilters()), { orgId, getToken }))
+  }, [active, orgId, getToken, queryClient])
 }
