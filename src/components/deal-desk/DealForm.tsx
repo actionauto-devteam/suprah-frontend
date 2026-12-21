@@ -429,6 +429,16 @@ export function DealForm({ dealId }: { dealId?: string }) {
     }
   };
 
+  const backToLead = async () => {
+    const leadId = form?.customer.leadId;
+    if (!leadId || saving || submitting) return;
+    if (deal && dirty.current) {
+      const saved = await save();
+      if (!saved || dirty.current) return;
+    }
+    router.push(`/crm/leads?leadId=${encodeURIComponent(leadId)}`);
+  };
+
   /* live numbers (hooks must run before any early return) */
   const f = form;
   const price = f ? toNum(f.fourSquare.salePrice) ?? toNum(f.vehicle.price) : undefined;
@@ -558,9 +568,16 @@ export function DealForm({ dealId }: { dealId?: string }) {
     <div className="mx-auto w-full max-w-6xl px-3 pb-32 sm:px-6">
       <PageHeader
         back={
-          <Link href={deal ? `/crm/deal-desk/${deal.id}` : '/crm/deal-desk'} className="mb-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-3.5" /> {deal ? `Deal #${deal.dealNumber}` : 'Deal Queue'}
-          </Link>
+          <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            {form.customer.leadId && (
+              <button type="button" onClick={backToLead} disabled={saving || submitting} data-testid="deal-form-back-to-crm" className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 px-4 text-sm font-semibold text-emerald-700 shadow-sm transition hover:bg-emerald-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 focus-visible:ring-offset-background dark:border-emerald-500 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25 max-sm:w-full disabled:pointer-events-none disabled:opacity-50">
+                <ArrowLeft className="size-4" /> Back to the lead
+              </button>
+            )}
+            <Link href={deal ? `/crm/deal-desk/${deal.id}` : '/crm/deal-desk'} className="inline-flex items-center gap-1 py-1 text-xs text-muted-foreground hover:text-foreground">
+              <ArrowLeft className="size-3.5" /> {deal ? `Deal #${deal.dealNumber}` : 'Deal Queue'}
+            </Link>
+          </div>
         }
         kicker="Supra // New Deal"
         title={deal ? (editingSubmitted ? `Edit deal #${deal.dealNumber}` : `Deal #${deal.dealNumber}`) : 'New deal'}

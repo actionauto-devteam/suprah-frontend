@@ -46,6 +46,7 @@ import { CustomerFeedbackTab } from "./CustomerFeedbackTab";
 import { CustomerSupportTab } from "./CustomerSupportTab";
 import { CustomerOwnedVehicles, CustomerPurchasesTab } from "./CustomerPurchasesTab";
 import { OneRoomLink } from "@/components/one-room/OneRoomLink";
+import { LeadQuickViewPanel, LeadQuickViewSheet } from "@/components/leads/LeadQuickView";
 import { cn } from "@/lib/utils";
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -159,6 +160,94 @@ function LeadRow({ lead }: { lead: CustomerRelatedLead }) {
         <ExternalLink className="h-3.5 w-3.5" />
       </Link>
     </li>
+  );
+}
+
+const WIDE_LAYOUT_QUERY = "(min-width: 1024px)";
+
+const subscribeWideLayout = (onChange: () => void) => {
+  const media = window.matchMedia(WIDE_LAYOUT_QUERY);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+};
+
+const readWideLayout = () => (window.matchMedia(WIDE_LAYOUT_QUERY).matches ? "wide" : "narrow");
+
+const leadActivityTime = (lead: CustomerRelatedLead) => {
+  const time = new Date(lead.lastActivity || lead.createdAt || 0).getTime();
+  return Number.isFinite(time) ? time : 0;
+};
+
+const conversationLeadLabel = (lead: CustomerRelatedLead) =>
+  [lead.vehicle || "No vehicle listed", getLeadStatusStyle(lead.status).label || lead.status].join(" · ");
+
+const conversationLeadLabels = (leads: CustomerRelatedLead[]) => {
+  const base = leads.map(conversationLeadLabel);
+  return leads.map((lead, index) =>
+    base.indexOf(base[index]) === base.lastIndexOf(base[index]) ? base[index] : `${base[index]} · ${dateOrDash(lead.createdAt)}`,
+  );
+};
+
+function CustomerConversationCard({ leads }: { leads: CustomerRelatedLead[] }) {
+  const layout = React.useSyncExternalStore<"wide" | "narrow" | "unknown">(subscribeWideLayout, readWideLayout, () => "unknown");
+  const ordered = React.useMemo(
+    () => [...leads].sort((a, b) => Number(a.closed) - Number(b.closed) || leadActivityTime(b) - leadActivityTime(a)),
+    [leads],
+  );
+  const labels = React.useMemo(() => conversationLeadLabels(ordered), [ordered]);
+  const [chosenId, setChosenId] = React.useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = React.useState(false);
+  const selected = ordered.find((lead) => lead.id === chosenId) || ordered[0];
+  if (!selected) return null;
+  const activity = relativeTime(selected.lastActivity);
+
+  return (
+    <section className="order-first flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card md:order-none md:self-start" data-testid="customer-conversation">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <MessageSquare className="h-4 w-4 text-muted-foreground" />
+          Conversation
+        </h2>
+        {ordered.length > 1 && (
+          <select
+            aria-label="Choose a lead"
+            value={selected.id}
+            onChange={(event) => setChosenId(event.target.value)}
+            className="h-10 w-full min-w-0 rounded-lg border bg-background px-2 text-base outline-none transition focus:border-emerald-500/60 focus:ring-2 focus:ring-emerald-500/15 sm:h-9 sm:text-sm md:w-auto md:max-w-[18rem]"
+            data-testid="customer-conversation-picker"
+          >
+            {ordered.map((lead, index) => (
+              <option key={lead.id} value={lead.id}>
+                {labels[index]}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {layout === "wide" ? (
+        <LeadQuickViewPanel leadId={selected.id} className="h-[600px] rounded-none border-0" />
+      ) : layout === "narrow" ? (
+        <div className="space-y-3 p-4">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <LeadStatusPill status={selected.status} />
+              {activity && <span className="text-xs text-muted-foreground">Active {activity}</span>}
+            </div>
+            <p className="wrap-break-word text-sm font-medium">{selected.vehicle || "No vehicle listed"}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSheetOpen(true)}
+            className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"
+            data-testid="customer-view-conversation"
+          >
+            <MessageSquare className="h-4 w-4" />
+            View conversation
+          </button>
+        </div>
+      ) : null}
+      <LeadQuickViewSheet leadId={selected.id} open={sheetOpen && layout === "narrow"} onOpenChange={setSheetOpen} />
+    </section>
   );
 }
 
@@ -543,34 +632,37 @@ export function CustomerProfile({ customerId }: { customerId: string }) {
         </TabsList>
 
         <TabsContent value="overview" className="grid gap-3 md:grid-cols-2">
-          <SectionCard title="Contact details" icon={<Users className="h-4 w-4 text-muted-foreground" />}>
-            <InfoRow icon={<Mail className="h-3.5 w-3.5" />} label="Email" value={customer.email || <span className="text-muted-foreground">Not on file</span>} />
-            <InfoRow icon={<Phone className="h-3.5 w-3.5" />} label="Phone" value={phone || <span className="text-muted-foreground">Not on file</span>} />
-            {altPhone && <InfoRow icon={<Phone className="h-3.5 w-3.5" />} label="Other phone" value={altPhone} />}
-            <InfoRow icon={<MapPin className="h-3.5 w-3.5" />} label="Address" value={customer.addressText || <span className="text-muted-foreground">Not on file</span>} />
-            <InfoRow
-              icon={<MessageSquare className="h-3.5 w-3.5" />}
-              label="Preferred contact"
-              value={customer.preferredContactMethod ? CONTACT_METHOD_LABELS[customer.preferredContactMethod] : <span className="text-muted-foreground">Not set</span>}
-            />
-          </SectionCard>
-          <SectionCard title="Record" icon={<Info className="h-4 w-4 text-muted-foreground" />}>
-            <InfoRow icon={<Users className="h-3.5 w-3.5" />} label="Origin" value={SOURCE_LABELS[customer.source] || "Customer record"} />
-            <InfoRow icon={<CalendarDays className="h-3.5 w-3.5" />} label="Record created" value={dateOrDash(customer.createdAt)} />
-            <InfoRow icon={<CalendarDays className="h-3.5 w-3.5" />} label="Last updated" value={dateOrDash(customer.updatedAt)} />
-            {customer.sourceLeadId && (
+          <div className={cn("grid min-w-0 content-start gap-3", !profile.relatedLeads.length && "md:col-span-2 md:grid-cols-2")}>
+            <SectionCard title="Contact details" icon={<Users className="h-4 w-4 text-muted-foreground" />}>
+              <InfoRow icon={<Mail className="h-3.5 w-3.5" />} label="Email" value={customer.email || <span className="text-muted-foreground">Not on file</span>} />
+              <InfoRow icon={<Phone className="h-3.5 w-3.5" />} label="Phone" value={phone || <span className="text-muted-foreground">Not on file</span>} />
+              {altPhone && <InfoRow icon={<Phone className="h-3.5 w-3.5" />} label="Other phone" value={altPhone} />}
+              <InfoRow icon={<MapPin className="h-3.5 w-3.5" />} label="Address" value={customer.addressText || <span className="text-muted-foreground">Not on file</span>} />
               <InfoRow
-                icon={<ExternalLink className="h-3.5 w-3.5" />}
-                label="First lead"
-                value={
-                  <Link href={`/crm/leads?leadId=${customer.sourceLeadId}`} className="text-emerald-700 hover:underline dark:text-emerald-400">
-                    Open the lead this record came from
-                  </Link>
-                }
+                icon={<MessageSquare className="h-3.5 w-3.5" />}
+                label="Preferred contact"
+                value={customer.preferredContactMethod ? CONTACT_METHOD_LABELS[customer.preferredContactMethod] : <span className="text-muted-foreground">Not set</span>}
               />
-            )}
-            <InfoRow icon={<StickyNote className="h-3.5 w-3.5" />} label="Notes" value={customer.notes || <span className="text-muted-foreground">No notes</span>} />
-          </SectionCard>
+            </SectionCard>
+            <SectionCard title="Record" icon={<Info className="h-4 w-4 text-muted-foreground" />}>
+              <InfoRow icon={<Users className="h-3.5 w-3.5" />} label="Origin" value={SOURCE_LABELS[customer.source] || "Customer record"} />
+              <InfoRow icon={<CalendarDays className="h-3.5 w-3.5" />} label="Record created" value={dateOrDash(customer.createdAt)} />
+              <InfoRow icon={<CalendarDays className="h-3.5 w-3.5" />} label="Last updated" value={dateOrDash(customer.updatedAt)} />
+              {customer.sourceLeadId && (
+                <InfoRow
+                  icon={<ExternalLink className="h-3.5 w-3.5" />}
+                  label="First lead"
+                  value={
+                    <Link href={`/crm/leads?leadId=${customer.sourceLeadId}`} className="text-emerald-700 hover:underline dark:text-emerald-400">
+                      Open the lead this record came from
+                    </Link>
+                  }
+                />
+              )}
+              <InfoRow icon={<StickyNote className="h-3.5 w-3.5" />} label="Notes" value={customer.notes || <span className="text-muted-foreground">No notes</span>} />
+            </SectionCard>
+          </div>
+          {profile.relatedLeads.length > 0 && <CustomerConversationCard leads={profile.relatedLeads} />}
         </TabsContent>
 
         <TabsContent value="leads" className="space-y-3">

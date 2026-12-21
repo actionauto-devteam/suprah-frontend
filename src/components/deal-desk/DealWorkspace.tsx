@@ -210,9 +210,16 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
   return (
     <div className="relative isolate pt-4 sm:pt-5">
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-48 bg-[radial-gradient(ellipse_at_top_right,color-mix(in_oklab,var(--primary)_14%,transparent),transparent_60%)]" />
-      <Link href="/crm/deal-desk" className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-3.5" /> Deal Queue
-      </Link>
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {deal.customer.leadId && (
+          <Link href={`/crm/leads?leadId=${encodeURIComponent(deal.customer.leadId)}`} data-testid="deal-back-to-crm" className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 px-4 text-sm font-semibold text-emerald-700 shadow-sm transition hover:bg-emerald-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 focus-visible:ring-offset-background dark:border-emerald-500 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25 max-sm:w-full">
+            <ArrowLeft className="size-4" /> Back to the lead
+          </Link>
+        )}
+        <Link href="/crm/deal-desk" className="inline-flex items-center gap-1 py-1 text-xs text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="size-3.5" /> Deal Queue
+        </Link>
+      </div>
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
