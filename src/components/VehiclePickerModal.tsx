@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AlertCircle, Check, Car, Info } from "lucide-react";
 
 import { InventoryFilters } from "@/components/inventory-filters";
@@ -11,10 +10,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import type { Vehicle } from "@/types/inventory";
-import { apiClient } from "@/lib/api-client";
 import { matchesInventorySearch } from "@/lib/inventory-search";
 import { userErrorMessage } from "@/lib/user-error";
-import { useAuth } from "@/providers/AuthProvider";
+import { createVehicleFilters, useVehiclePickerCars } from "@/hooks/useVehiclePickerCars";
 
 const CARS_PER_PAGE = 12;
 
@@ -24,22 +22,6 @@ interface VehiclePickerModalProps {
   initialSelectedVehicles: Vehicle[];
   onConfirmSelection: (vehicles: Vehicle[]) => void;
 }
-
-const createVehicleFilters = () => ({
-  search: "",
-  make: undefined as string | undefined,
-  model: undefined as string | undefined,
-  status: "all",
-  year: undefined as number | undefined,
-  minPrice: undefined as number | undefined,
-  maxPrice: undefined as number | undefined,
-  minMileage: undefined as number | undefined,
-  maxMileage: undefined as number | undefined,
-  bodyStyle: undefined as string | undefined,
-  location: undefined as string | undefined,
-  sortBy: "make",
-  sortOrder: "asc",
-});
 
 // ---
 const STYLES = `
@@ -257,8 +239,6 @@ export function VehiclePickerModal({
   initialSelectedVehicles,
   onConfirmSelection,
 }: VehiclePickerModalProps) {
-  const { getToken } = useAuth();
-
   const [vehicleFilters, setVehicleFilters] = React.useState(createVehicleFilters);
   const [vehiclePage, setVehiclePage] = React.useState(1);
   const [selectedVehicles, setSelectedVehicles] = React.useState<Vehicle[]>([]);
@@ -284,7 +264,7 @@ export function VehiclePickerModal({
   // The server applies the filters and sends every matching car once, like the
   // Inventory page. Typing then searches those cars here, so part of a name,
   // VIN or stock number is enough and nothing reloads while typing (2026-12-15).
-  const { search, ...serverFilters } = vehicleFilters;
+  const { search } = vehicleFilters;
   const {
     data: cars = [],
     isLoading,
@@ -292,26 +272,7 @@ export function VehiclePickerModal({
     isPlaceholderData,
     error,
     refetch,
-  } = useQuery({
-    queryKey: ["vehicle-picker", serverFilters],
-    queryFn: async ({ signal }): Promise<Vehicle[]> => {
-      const token = await getToken();
-      const params = Object.fromEntries(
-        Object.entries(serverFilters).filter(([, value]) => value !== undefined && value !== "" && value !== "all"),
-      );
-      const response = await apiClient.get("/api/vehicles", {
-        headers: { Authorization: `Bearer ${token}` },
-        params: { ...params, all: "true" },
-        signal,
-      });
-      const data = response.data?.data || response.data;
-      return Array.isArray(data?.vehicles) ? data.vehicles : [];
-    },
-    enabled: open,
-    staleTime: 60_000,
-    placeholderData: keepPreviousData,
-    retry: 1,
-  });
+  } = useVehiclePickerCars(vehicleFilters, open);
 
   const deferredSearch = React.useDeferredValue(search);
   const matches = React.useMemo(() => cars.filter((car) => matchesInventorySearch(car, deferredSearch)), [cars, deferredSearch]);
@@ -426,7 +387,7 @@ export function VehiclePickerModal({
                       {/* Thumbnail Image frame */}
                       <div className="vpm-thumb-wrapper-frame">
                         {vehicle.image ? (
-                          <img src={vehicle.image} alt="" />
+                          <img src={vehicle.image} alt="" loading="lazy" decoding="async" />
                         ) : (
                           <div className="flex h-full w-full items-center justify-center text-gray-300 bg-gray-100 dark:bg-gray-900">
                             <Car className="h-4 w-4 stroke-[1.5]" />
