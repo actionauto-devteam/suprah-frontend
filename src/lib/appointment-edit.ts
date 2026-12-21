@@ -65,6 +65,12 @@ export function readEditClashes(error: unknown): EditClash[] {
   }))
 }
 
+/** Said when the appointment was deleted while this person was editing it. */
+export const deletedText = (error: unknown): string | null =>
+  (error as { response?: { status?: number } } | null | undefined)?.response?.status === 404
+    ? "Someone deleted this appointment, so your change can't be saved."
+    : null
+
 const DETAIL_NAMES: Record<string, string> = {
   title: "the title",
   type: "the type",

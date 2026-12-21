@@ -14,7 +14,7 @@ import {
   staffChoiceLabel,
   staffParams,
 } from '../src/lib/appointment-staff-filter.ts';
-import { changedDetails, clashLine, keptEdits, lastSeenChange, mergedList, readEditClashes } from '../src/lib/appointment-edit.ts';
+import { changedDetails, clashLine, keptEdits, lastSeenChange, mergedList, deletedText, readEditClashes } from '../src/lib/appointment-edit.ts';
 import { appointmentEnd, doubleBookingText, isDoubleBooking, isStartOnly } from '../src/lib/appointment-times.ts';
 import { lanesThatFit, placeSideBySide } from '../src/lib/calendar-lanes.ts';
 import { matchesInventorySearch } from '../src/lib/inventory-search.ts';
@@ -32,7 +32,7 @@ import {
   pickedCars,
   readAppointmentCars,
 } from '../src/lib/appointment-cars.ts';
-import { editPlacePayload, newAddressNote, placeChanged, savedPlace } from '../src/lib/appointment-place.ts';
+import { editPlacePayload, backOnNote, newAddressNote, placeChanged, savedPlace } from '../src/lib/appointment-place.ts';
 import { appointmentCustomer, customerHeadline } from '../src/lib/appointment-customer.ts';
 import { bookingFields, editMessageFields, isVisitOver } from '../src/lib/appointment-messages.ts';
 
@@ -416,6 +416,7 @@ test('a saved appointment opens on its own place, and only a new place is sent',
   assert.match(newAddressNote({ phone: '801' }), /by text, unless/);
   assert.match(newAddressNote({ email: 'a@b.c' }), /by email\./);
   assert.equal(newAddressNote({}), null);
+  assert.equal(backOnNote({ phone: '801' }), "When you save, the customer is told by text that it's back on, unless they turned texts off.");
 });
 
 test('the search is on the four appointment tabs and in full screen, and the counts follow it', () => {
@@ -497,7 +498,7 @@ test('an edit sends the messages switch only when it changed, and can be kept qu
 
   const details = read('components/AppointmentDetailsModal.tsx');
   assert.match(details, /isCustomerAppointment \? editMessageFields\(/);
-  assert.match(details, /const customerNote = mayBeTold && tellCustomer && hasNewAddress/);
+  assert.match(details, /const customerNote = !reopening && mayBeTold && tellCustomer && hasNewAddress/);
   assert.match(details, /setTextOnCancel\(canTextOnCancel && !quietCustomer\)/);
 });
 
@@ -580,6 +581,18 @@ test('picking Cancelled asks what the Cancel button asks', () => {
   assert.match(details, /const mayBeTold = [^\n]*editData\.status !== "cancelled"/);
 });
 
+test('putting a cancelled appointment back on says the customer is told, only when they are', () => {
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.match(details, /const reopening = isEditing && appointment\.status === "cancelled" && \["scheduled", "confirmed"\]/);
+  assert.match(details, /const reopenNote = reopening && mayBeTold && tellCustomer \?/);
+});
+
+test('an empty title and a deleted appointment are explained in plain words', () => {
+  assert.match(read('components/AppointmentDetailsModal.tsx'), /if \(!editData\.title\.trim\(\)\) \{ setError\("Add a title\."\); return \}/);
+  assert.match(deletedText({ response: { status: 404 } }), /^Someone deleted this appointment/);
+  for (const other of [null, new Error('Network Error'), { response: { status: 409 } }]) assert.equal(deletedText(other), null);
+});
+
 test('the date picker takes the first click, closes, and opens on the picked month', () => {
   const calendar = read('components/ui/calendar.tsx');
   // Pieces written inside Calendar were new on every redraw: the month was rebuilt and clicks were lost.
@@ -594,4 +607,5 @@ test('the vehicle list is loaded while the form is open', () => {
   assert.match(read('components/CreateAppointmentModal.tsx'), /usePrepareVehiclePicker\(open\)/);
   assert.match(read('components/appointments/AppointmentCarsSection.tsx'), /usePrepareVehiclePicker\(editing\)/);
   assert.match(read('components/VehiclePickerModal.tsx'), /loading="lazy"/);
+  assert.match(read('hooks/useVehiclePickerCars.ts'), /queryKey: \["vehicle-picker", orgId, filters\]/, 'kept per dealership');
 });

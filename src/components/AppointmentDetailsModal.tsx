@@ -49,17 +49,17 @@ import { useAlert } from "@/components/AlertDialog"
 import { AppointmentActivitySection } from "@/components/appointments/AppointmentActivitySection"
 import { AppointmentCarsSection } from "@/components/appointments/AppointmentCarsSection"
 import { EditClashNotice } from "@/components/appointments/EditClashNotice"
-import { AppointmentPlaceField } from "@/components/appointments/AppointmentPlaceField"
+import { AppointmentPlaceField, CustomerNote } from "@/components/appointments/AppointmentPlaceField"
 import { CustomerMessagesField } from "@/components/appointments/CustomerMessagesField"
 import { carChanges, type AppointmentCarDetail } from "@/lib/appointment-cars"
 import {
   MEET_ROOM, NO_LOCATION, OTHER_LOCATION,
-  editPlacePayload, newAddressNote, placeChanged, savedPlace, storeAddressText, storeCodeOf,
+  backOnNote, editPlacePayload, newAddressNote, placeChanged, savedPlace, storeAddressText, storeCodeOf,
   type AppointmentPlace,
 } from "@/lib/appointment-place"
 import { appointmentLeadLink } from "@/lib/appointment-lead-link"
 import { editMessageFields } from "@/lib/appointment-messages"
-import { changedDetails, keptEdits, lastSeenChange, readEditClashes, type EditClash } from "@/lib/appointment-edit"
+import { changedDetails, deletedText, keptEdits, lastSeenChange, readEditClashes, type EditClash } from "@/lib/appointment-edit"
 import {
   getAppointmentStatusStyle,
   getEntryTypeStyle,
@@ -439,7 +439,10 @@ export function AppointmentDetailsModal({
   // The customer hears about an edit only while the messages are on and the visit is still to come.
   // A cancellation asks about the customer on its own.
   const mayBeTold = isEditing && isCustomerAppointment && messagesOn && editData.status !== "cancelled" && editedStart().getTime() > Date.now()
-  const customerNote = mayBeTold && tellCustomer && hasNewAddress
+  // Putting a cancelled one back on sends the booked message, which has the address too (2026-12-22).
+  const reopening = isEditing && appointment.status === "cancelled" && ["scheduled", "confirmed"].includes(editData.status)
+  const reopenNote = reopening && mayBeTold && tellCustomer ? backOnNote(appointment.customerBooking) : null
+  const customerNote = !reopening && mayBeTold && tellCustomer && hasNewAddress
     && !["video", "phone"].includes(editData.type)
     && ["scheduled", "confirmed"].includes(editData.status)
     ? newAddressNote(appointment.customerBooking)
@@ -447,6 +450,7 @@ export function AppointmentDetailsModal({
 
   const handleSave = async (options: SaveOptions = {}) => {
     if (!onUpdate) return
+    if (!editData.title.trim()) { setError("Add a title."); return }
     if (placeChanged(placeBefore, place) && place.choice === OTHER_LOCATION && !place.typed.trim()) {
       setError("Type the address, or pick another location.")
       return
@@ -559,7 +563,7 @@ export function AppointmentDetailsModal({
     } catch (err: any) {
       const items = readEditClashes(err)
       if (items.length) setClash({ items, retry: options })
-      else setError(err?.response?.data?.message || err.message || "Failed to update")
+      else setError(deletedText(err) || err?.response?.data?.message || err.message || "Failed to update")
     } finally {
       setIsSubmitting(false)
       // Closes once it was answered, not right after it was asked.
@@ -590,9 +594,9 @@ export function AppointmentDetailsModal({
       }
       setAppointment(latest)
       void queryClient.invalidateQueries({ queryKey: ["appointment-cars", appointment._id] })
-    } catch {
+    } catch (err) {
       setClash(null)
-      setError("The latest details couldn't load. Check your connection and save again.")
+      setError(deletedText(err) || "The latest details couldn't load. Check your connection and save again.")
     } finally {
       setIsSubmitting(false)
     }
@@ -927,6 +931,7 @@ export function AppointmentDetailsModal({
                 )}
               </div>
             </div>
+            {reopenNote && <CustomerNote testId="appointment-reopen-notice">{reopenNote}</CustomerNote>}
 
             {/* senior dev: custom type details field */}
             {isEditing && editData.type === "other" && (
