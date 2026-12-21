@@ -897,6 +897,9 @@ function openOrFocusNotificationTarget(notificationData: any) {
   let fallbackUrl: URL;
   try {
     fallbackUrl = new URL(notificationData.url || "/", self.location.origin);
+    if (fallbackUrl.protocol === "blob:" || fallbackUrl.protocol === "javascript:" || fallbackUrl.protocol === "data:") {
+      fallbackUrl = new URL("/", self.location.origin);
+    }
   } catch {
     fallbackUrl = new URL("/", self.location.origin);
   }
@@ -1018,6 +1021,7 @@ function crmWindows(): Promise<CallWindow[]> {
 function callNotificationUrl(notificationData: Record<string, unknown>, answer: boolean): string {
   try {
     const url = new URL(String(notificationData.url || "/crm/leads"), self.location.origin);
+    if (url.protocol === "blob:" || url.protocol === "javascript:" || url.protocol === "data:") return "/crm/leads";
     if (answer) url.searchParams.set("answer", "1");
     return `${url.pathname}${url.search}`;
   } catch {

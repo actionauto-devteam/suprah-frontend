@@ -56,7 +56,7 @@ export default function SuprahMeetGuestPage() {
 }
 
 function SuprahMeetGuestRoom({ code }: { code: string }) {
-  const meet = useSuprahMeet();
+  const meet = useSuprahMeet({ probeBackgrounds: true });
   const joinMeeting = meet.join;
 
   const [gate, setGate] = React.useState<Gate>("form");

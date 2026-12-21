@@ -518,11 +518,22 @@ const LEGACY_PROJECT_MANAGEMENT_PATHS = new Set([
 ]);
 
 function parseInternalRoute(route: string): URL | null {
+  if (/^(?:blob|javascript|data):/i.test(route.trim())) return null;
   try {
-    return new URL(route, 'http://suprah.local');
+    const parsed = new URL(route, 'http://suprah.local');
+    if (parsed.protocol === 'blob:' || parsed.protocol === 'javascript:' || parsed.protocol === 'data:') return null;
+    return parsed;
   } catch {
     return null;
   }
+}
+
+function safeMetadataRoute(route: string): string | null {
+  const trimmed = route.trim();
+  if (!trimmed || /^(?:blob|javascript|data):/i.test(trimmed)) return null;
+  if (trimmed.includes('://') || trimmed.startsWith('//')) return null;
+  if (!trimmed.startsWith('/')) return null;
+  return trimmed;
 }
 
 function getProjectManagementNotificationRoute(notification: Notification): string {
@@ -643,7 +654,7 @@ export function getNotificationRoute(notification: Notification, pathname?: stri
       return getProjectManagementNotificationRoute(notification);
     }
 
-    return metadataRoute;
+    return safeMetadataRoute(metadataRoute) || getProjectManagementNotificationRoute(notification);
   }
 
   // Driver load notifications created before exact routes were stored point
@@ -655,6 +666,8 @@ export function getNotificationRoute(notification: Notification, pathname?: stri
   // A customer's shipment step opens that shipment, not just the list.
   const shipmentRoute = shipmentNotificationRoute(notification);
   if (shipmentRoute) return shipmentRoute;
+  // Prefer the contextual route embedded in metadata for all other types.
+  // Blob, javascript, and data targets are dropped — router.push would load them in this tab.
 
   const leadRoute = leadNotificationRoute(notification.type, notification.metadata);
   if (leadRoute) return leadRoute;
@@ -662,8 +675,8 @@ export function getNotificationRoute(notification: Notification, pathname?: stri
   const dealRoute = dealDeskMentionRoute(notification.type, notification.metadata);
   if (dealRoute) return dealRoute;
 
-  // Prefer the contextual route embedded in metadata for all other types.
-  if (metadataRoute) return metadataRoute;
+  const safeRoute = safeMetadataRoute(metadataRoute);
+  if (safeRoute) return safeRoute;
 
   if (!pathname) return ROUTE_MAP[notification.type] || '/notifications';
 

@@ -240,9 +240,13 @@ export async function requestNotifPermission(): Promise<void> {
 }
 
 function normalizeNotificationTargetUrl(url: string): string {
+  if (/^(?:blob|javascript|data):/i.test(url.trim())) return '/';
   if (typeof window === 'undefined') return url;
   try {
     const target = new URL(url, window.location.origin);
+    if (target.protocol === 'blob:' || target.protocol === 'javascript:' || target.protocol === 'data:') {
+      return '/';
+    }
     if (
       window.location.hostname === SUPRASPACE_NOTIFICATION_HOST
       && target.origin === window.location.origin

@@ -46,9 +46,13 @@ export function useMeetSession(): MeetSessionCtx {
 }
 
 export function MeetSessionProvider({ children }: { children: React.ReactNode }) {
-  const meet = useSuprahMeet();
   const pathname = usePathname();
   const [activeCode, setActiveCode] = React.useState<string | null>(null);
+  // The provider stays mounted on every dashboard page so a live call survives
+  // navigation. The Chime background probe is expensive and creates blob URLs,
+  // so it waits until the user is in a meeting or on a Meet screen.
+  const probeBackgrounds = Boolean(activeCode) || /\/(?:meet|suprah-meet)(?:\/|$)/.test(pathname || "");
+  const meet = useSuprahMeet({ probeBackgrounds });
 
   const { join, reset, phase, bindAudio } = meet;
   // Reserve a pending start before asynchronous cleanup finishes.
