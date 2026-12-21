@@ -12,7 +12,6 @@ import {
   AlertCircle, MapPin, Link as LinkIcon, Loader2,
   Calendar, Clock, Users, Car, StickyNote, CalendarPlus, X, Video,
 } from "lucide-react"
-import { useQuery } from "@tanstack/react-query"
 import { Conversation, EntryType } from "@/types/appointment"
 import { UserSearch } from "@/components/UserSearch"
 import { GuestEmailInput } from "@/components/GuestEmailInput"
@@ -22,16 +21,21 @@ import { TimePicker } from "@/components/ui/time-picker"
 import { VehiclePickerModal } from "@/components/VehiclePickerModal"
 import type { Vehicle } from "@/types/inventory"
 import { cn } from "@/lib/utils"
-import { useAuth, useUser } from "@/providers/AuthProvider"
-import { apiClient } from "@/lib/api-client"
+import { useUser } from "@/providers/AuthProvider"
+import { useAppointmentLocations } from "@/hooks/useAppointmentLocations"
 import {
   MEET_ROOM, NO_LOCATION, OTHER_LOCATION,
-  draftLocationChoice, placePayload, readAppointmentLocations, storeAddressText, storeChoice, storeCodeOf,
+  draftLocationChoice, placePayload, storeAddressText, storeChoice, storeCodeOf,
 } from "@/lib/appointment-place"
 import { appointmentEnd, isDoubleBooking } from "@/lib/appointment-times"
-import { isTodayMDT, mdtWallTimeToUtc } from "@/lib/timezone"
+import { isTodayMDT, mdtCalendarDate, mdtWallTimeToUtc } from "@/lib/timezone"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useTeamMembers } from "@/hooks/useTeamPulse"
+import { CustomerMessagesField } from "@/components/appointments/CustomerMessagesField"
+import { RemoveVehicleDialog, type RemovedVehicle, type VehicleRemoval } from "@/components/appointments/RemoveVehicleDialog"
+import { VisitResultField } from "@/components/appointments/VisitResultField"
+import { FOLLOW_UP_DAYS } from "@/lib/appointment-follow-up"
+import { bookingFields, isVisitOver, type VisitResult } from "@/lib/appointment-messages"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -56,6 +60,16 @@ interface CreateAppointmentModalProps {
 }
 
 const NO_SALESPERSON = "none"
+
+/** Today in Utah, not the computer's own date (2026-12-19). */
+const todayInUtah = () => mdtCalendarDate(new Date())
+
+/** What the "Remove this vehicle?" question shows. */
+const asRemoved = (vehicle: Vehicle): RemovedVehicle => ({
+  id: vehicle.id,
+  name: [vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(" ") || "Vehicle",
+  stockNumber: vehicle.stockNumber,
+})
 
 // ─── Draft persistence ────────────────────────────────────────────────────────
 
@@ -187,14 +201,6 @@ function getAppointmentErrorPresentation(error: string): AppointmentErrorPresent
     }
   }
 
-  if (/cannot schedule.*past|schedule.*past/i.test(message)) {
-    return {
-      title: "Invalid schedule",
-      message,
-      hint: "Pick today or a later date. An earlier time today is OK.",
-    }
-  }
-
   return {
     title: "Unable to create appointment",
     message,
@@ -225,6 +231,16 @@ export function CreateAppointmentModal({
   }, [open, initialSalespersonId])
   const [isSubmitting,    setIsSubmitting]    = React.useState(false)
   const [textCustomer,    setTextCustomer]    = React.useState(true)
+  // Every automatic message about this appointment, and how a past visit went (2026-12-19).
+  const [messagesOn,      setMessagesOn]      = React.useState(true)
+  const [visitResult,     setVisitResult]     = React.useState<VisitResult>("")
+  const [visitNotes,      setVisitNotes]      = React.useState("")
+  const resetVisitChoices = () => {
+    setTextCustomer(true)
+    setMessagesOn(true)
+    setVisitResult("")
+    setVisitNotes("")
+  }
   const bookAnywayRef = React.useRef(false)
   const errorBoxRef = React.useRef<HTMLDivElement>(null)
   const [error,           setError]           = React.useState<string | null>(null)
@@ -233,29 +249,15 @@ export function CreateAppointmentModal({
   }, [error])
   const [pickerModalOpen, setPickerModalOpen] = React.useState(false)  // senior dev: inline vehicle picker
   const { user: currentUser } = useUser()
-  const { getToken, isLoaded: authLoaded, isSignedIn } = useAuth()
-  // The stores (with their Online booking address) and whether Suprah Meet rooms can be made (2026-12-11).
-  const locationsQuery = useQuery({
-    queryKey: ["appointment-locations"],
-    queryFn: async () => {
-      const token = await getToken()
-      const response = await apiClient.get("/api/crm/calendar/appointment-locations", {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      return readAppointmentLocations(response.data)
-    },
-    enabled: open && authLoaded && isSignedIn,
-    staleTime: 60_000,
-    retry: 1,
-  })
+  const locationsQuery = useAppointmentLocations(open)
   const locationStores = locationsQuery.data?.stores ?? []
 
   const [formData, setFormData] = React.useState({
     title:            "",
     description:      "",
-    startDate:        preselectedDate || new Date(),
+    startDate:        preselectedDate || todayInUtah(),
     startTime:        "",
-    endDate:          preselectedDate || new Date(),
+    endDate:          preselectedDate || todayInUtah(),
     endTime:          "",
     location:         "",
     locationChoice:   NO_LOCATION,
@@ -277,6 +279,7 @@ export function CreateAppointmentModal({
 
   // senior dev: multiple vehicles (replaces single selectedVehicle)
   const [selectedVehicles, setSelectedVehicles] = React.useState<Vehicle[]>([])
+  const [vehicleRemoval,   setVehicleRemoval]   = React.useState<VehicleRemoval | null>(null)
   const [draftMeta,         setDraftMeta]         = React.useState<AppointmentDraft["meta"] | null>(null)
   const draftLoadedRef = React.useRef(false)
 
@@ -284,7 +287,9 @@ export function CreateAppointmentModal({
 
   React.useEffect(() => {
     if (!open || draftLoadedRef.current) return
-    if (preselectedDate) setFormData((prev) => ({ ...prev, startDate: preselectedDate, endDate: preselectedDate }))
+    // Today is read each time it opens: past dates can be saved now, so a page left open overnight must not keep yesterday's.
+    const date = preselectedDate || todayInUtah()
+    setFormData((prev) => ({ ...prev, startDate: date, endDate: date }))
   }, [open, preselectedDate])
 
   React.useEffect(() => {
@@ -372,6 +377,7 @@ export function CreateAppointmentModal({
     setCustomerErrors({})
     setIsSubmitting(false)
     setPickerModalOpen(false)
+    setVehicleRemoval(null)
   }, [open])
 
   // senior dev: auto-populate the current user as a default internal participant
@@ -412,9 +418,24 @@ export function CreateAppointmentModal({
     }))
   }
 
-  // senior dev: remove a vehicle from the selection
-  const handleRemoveVehicle = (id: string) => {
-    setSelectedVehicles((prev) => prev.filter((v) => v.id !== id))
+  // Taking a vehicle off asks first, with the X or in the vehicle window (2026-12-19).
+  const handleRemoveVehicle = (vehicle: Vehicle) => setVehicleRemoval({
+    removed: [asRemoved(vehicle)],
+    added: [],
+    onKeep: () => undefined,
+    onRemove: () => setSelectedVehicles((prev) => prev.filter((v) => v.id !== vehicle.id)),
+  })
+
+  const handlePickedVehicles = (vehicles: Vehicle[]) => {
+    const dropped = selectedVehicles.filter((vehicle) => !vehicles.some((picked) => picked.id === vehicle.id))
+    if (dropped.length === 0) { setSelectedVehicles(vehicles); return }
+    const added = vehicles.filter((vehicle) => !selectedVehicles.some((current) => current.id === vehicle.id))
+    setVehicleRemoval({
+      removed: dropped.map(asRemoved),
+      added: added.map(asRemoved),
+      onKeep: () => setSelectedVehicles([...selectedVehicles, ...added]),
+      onRemove: () => setSelectedVehicles(vehicles),
+    })
   }
 
   // A new time or salesperson is checked again, so an earlier conflict (and its
@@ -479,9 +500,10 @@ export function CreateAppointmentModal({
       if (new Date(endDateTime) <= new Date(startDateTime)) {
         setError("End time must be after start time"); setIsSubmitting(false); return
       }
-      const startHasPassed = new Date(startDateTime) < new Date()
-      if (startHasPassed && !isTodayMDT(startDateTime)) {
-        setError("Cannot schedule in the past"); setIsSubmitting(false); return
+      // A visit that already happened can be saved too, with how it went (2026-12-19).
+      const visitTime = { passed: new Date(startDateTime) < new Date(), today: isTodayMDT(startDateTime) }
+      if (formData.isCustomerBooking && visitTime.passed && visitResult && !visitNotes.trim()) {
+        setError(`Outcome notes are required when marking as ${visitResult}.`); setIsSubmitting(false); return
       }
       if (!formData.isCustomerBooking && formData.participants.length === 0 && formData.guestEmails.length === 0) {
         setError("Please add at least one participant or guest"); setIsSubmitting(false); return
@@ -521,20 +543,22 @@ export function CreateAppointmentModal({
           isCustomerBooking: true,
         }
         if (salespersonId) appointmentData.salespersonUserId = salespersonId
-        appointmentData.textCustomer = textCustomer && !startHasPassed
+        Object.assign(appointmentData, bookingFields({
+          time: visitTime, result: visitResult, notes: visitNotes, messagesOn, textBooked: textCustomer,
+        }))
       }
 
       await onCreateAppointment(appointmentData)
       onOpenChange(false)
 
       setFormData({
-        title: "", description: "", startDate: new Date(), startTime: "", endDate: new Date(), endTime: "",
+        title: "", description: "", startDate: todayInUtah(), startTime: "", endDate: todayInUtah(), endTime: "",
         location: "", locationChoice: NO_LOCATION, type: "in-person", customTypeDetails: "", entryType: entryTypeLock || "appointment",
         conversationId: "", participants: [], guestEmails: [], meetingLink: "", notes: "",
         isCustomerBooking: false, customerBooking: { firstName: "", lastName: "", email: "", phone: "" },
       })
       setSelectedVehicles([])
-      setTextCustomer(true)
+      resetVisitChoices()
       clearDraft()
       setError(null)
       setCustomerErrors({})
@@ -561,10 +585,10 @@ export function CreateAppointmentModal({
       setIsSubmitting(false)
       setPickerModalOpen(false)
       setSelectedVehicles([])
-      setTextCustomer(true)
+      resetVisitChoices()
       setDraftMeta(null)
       setFormData({
-        title: "", description: "", startDate: new Date(), startTime: "", endDate: new Date(), endTime: "",
+        title: "", description: "", startDate: todayInUtah(), startTime: "", endDate: todayInUtah(), endTime: "",
         location: "", locationChoice: NO_LOCATION, type: "in-person", customTypeDetails: "", entryType: entryTypeLock || "appointment",
         conversationId: "", participants: [], guestEmails: [], meetingLink: "", notes: "",
         isCustomerBooking: false, customerBooking: { firstName: "", lastName: "", email: "", phone: "" },
@@ -577,7 +601,11 @@ export function CreateAppointmentModal({
     (entryTypeLock || formData.entryType).slice(1)
   const errorPresentation = error ? getAppointmentErrorPresentation(error) : null
   const pickedStart = formData.startTime ? new Date(combineDateTime(formData.startDate, formData.startTime)) : null
-  const pickedStartPassed = Boolean(pickedStart && pickedStart < new Date() && isTodayMDT(pickedStart))
+  const pickedStartPassed = Boolean(pickedStart && pickedStart < new Date())
+  const visitOver = Boolean(pickedStart) && isVisitOver({ passed: pickedStartPassed, today: isTodayMDT(pickedStart!) }, visitResult)
+
+  // The customer hears nothing about this one, so the notes under Location don't promise an email or text.
+  const quiet = formData.isCustomerBooking && (visitOver || !messagesOn)
 
   return (
     <>
@@ -739,9 +767,9 @@ export function CreateAppointmentModal({
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleRemoveVehicle(vehicle.id)}
-                        className="ml-2 shrink-0 h-9 w-9 sm:h-6 sm:w-6 flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                        aria-label="Remove vehicle"
+                        onClick={() => handleRemoveVehicle(vehicle)}
+                        className="ml-2 shrink-0 h-11 w-11 sm:h-8 sm:w-8 flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                        aria-label={`Remove ${asRemoved(vehicle).name}`}
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -775,7 +803,7 @@ export function CreateAppointmentModal({
                     <DatePicker
                       value={formData.startDate}
                       onChange={(date) => { if (date) { setFormData({ ...formData, startDate: date }); clearConflict() } }}
-                      disablePastDates
+                      disablePastDates={false}
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -794,7 +822,7 @@ export function CreateAppointmentModal({
                         <DatePicker
                           value={formData.endDate}
                           onChange={(date) => date && setFormData({ ...formData, endDate: date })}
-                          disablePastDates
+                          disablePastDates={false}
                         />
                       </div>
                       <div className="space-y-1.5">
@@ -808,28 +836,45 @@ export function CreateAppointmentModal({
                     </>
                   )}
                 </div>
-                {formData.isCustomerBooking && (
-                  <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/30 p-3" data-testid="appointment-text-customer">
-                    <Checkbox
-                      id="appointment-text-customer"
-                      checked={textCustomer && !pickedStartPassed}
-                      disabled={pickedStartPassed}
-                      onCheckedChange={(checked) => setTextCustomer(checked === true)}
-                      className="mt-0.5"
-                    />
-                    <div className="space-y-0.5">
-                      <Label htmlFor="appointment-text-customer" className="text-sm font-normal leading-snug cursor-pointer">
-                        Text the customer that they&apos;re booked
-                      </Label>
-                      <p className="text-[11px] text-muted-foreground" data-testid="appointment-text-customer-hint">
-                        {pickedStartPassed
-                          ? "This time already passed, so no text or reminder goes out."
-                          : textCustomer
-                            ? "Sends the booked text with the time and place."
-                            : "No booked text. Reminder texts before the visit still go out."}
-                      </p>
-                    </div>
-                  </div>
+                {formData.isCustomerBooking && pickedStartPassed && (
+                  <VisitResultField
+                    value={visitResult}
+                    onChange={setVisitResult}
+                    notes={visitNotes}
+                    onNotesChange={setVisitNotes}
+                    over={visitOver}
+                    old={Boolean(pickedStart) && Date.now() - pickedStart!.getTime() > FOLLOW_UP_DAYS * 24 * 60 * 60 * 1000}
+                  />
+                )}
+                {!formData.isCustomerBooking && pickedStartPassed && (
+                  <p className="text-xs text-muted-foreground" data-testid="appointment-past-note">This time already passed. You can still save it.</p>
+                )}
+                {formData.isCustomerBooking && !visitOver && (
+                  <CustomerMessagesField on={messagesOn} onChange={setMessagesOn}>
+                    {messagesOn && (
+                      <div className="flex items-start gap-3 border-t border-border pt-3" data-testid="appointment-text-customer">
+                        <Checkbox
+                          id="appointment-text-customer"
+                          checked={textCustomer && !pickedStartPassed}
+                          disabled={pickedStartPassed}
+                          onCheckedChange={(checked) => setTextCustomer(checked === true)}
+                          className="mt-0.5"
+                        />
+                        <div className="space-y-0.5">
+                          <Label htmlFor="appointment-text-customer" className="text-sm font-normal leading-snug cursor-pointer">
+                            Text the customer that they&apos;re booked
+                          </Label>
+                          <p className="text-[11px] text-muted-foreground" data-testid="appointment-text-customer-hint">
+                            {pickedStartPassed
+                              ? "This time already passed, so no booked text or reminder goes out."
+                              : textCustomer
+                                ? "Sends the booked text with the time and place."
+                                : "No booked text. Reminder texts before the visit still go out."}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </CustomerMessagesField>
                 )}
               </FormSection>
 
@@ -891,12 +936,16 @@ export function CreateAppointmentModal({
                     {/* senior dev: customer bookings get extra types (test-drive, meeting) */}
                     <Select
                       value={formData.type}
-                      onValueChange={(value) => setFormData({
-                        ...formData,
-                        type: value,
-                        customTypeDetails: "",
-                        ...(formData.locationChoice === MEET_ROOM && value !== "video" ? { locationChoice: NO_LOCATION } : {}),
-                      })}
+                      onValueChange={(value) => {
+                        // The dropdown answers with an empty choice while its list changes; that blanked the type (2026-12-19).
+                        if (!value) return
+                        setFormData({
+                          ...formData,
+                          type: value,
+                          customTypeDetails: "",
+                          ...(formData.locationChoice === MEET_ROOM && value !== "video" ? { locationChoice: NO_LOCATION } : {}),
+                        })
+                      }}
                     >
                       <SelectTrigger id="type" className={FIELD_SELECT_FIT}><SelectValue /></SelectTrigger>
                       <SelectContent className="z-300">
@@ -965,7 +1014,7 @@ export function CreateAppointmentModal({
                   return store.address ? (
                     <p className="rounded-lg border bg-muted/30 px-3 py-2 text-xs leading-5 text-muted-foreground break-words" data-testid="appointment-store-address">
                       <MapPin className="mr-1 inline size-3.5 align-[-2px] text-primary" />
-                      The customer&apos;s email and texts will show:{" "}
+                      {quiet ? "Address:" : <>The customer&apos;s email and texts will show:</>}{" "}
                       <span className="font-medium text-foreground">{storeAddressText(store)}</span>
                     </p>
                   ) : (
@@ -991,7 +1040,7 @@ export function CreateAppointmentModal({
                       />
                     </div>
                     <p id="location-hint" className="text-[11px] text-muted-foreground">
-                      The customer&apos;s email and texts will show this address.
+                      {quiet ? "Saved on the appointment for your team." : <>The customer&apos;s email and texts will show this address.</>}
                     </p>
                   </div>
                 )}
@@ -999,8 +1048,14 @@ export function CreateAppointmentModal({
                 {formData.locationChoice === MEET_ROOM && (
                   <p className="rounded-lg border bg-muted/30 px-3 py-2 text-xs leading-5 text-muted-foreground break-words" data-testid="appointment-meet-note">
                     <Video className="mr-1 inline size-3.5 align-[-2px] text-primary" />
-                    A private Suprah Meet room is made when you save, and its link is added to the customer&apos;s email and texts.
-                    The customer waits in the lobby until {salespersonId ? "the salesperson lets" : "you let"} them in.
+                    {pickedStartPassed ? (
+                      "This time already passed, so no Suprah Meet room is made. The appointment only shows that it was a video call."
+                    ) : (
+                      <>
+                        A private Suprah Meet room is made when you save, and its link is added to the customer&apos;s email and texts.
+                        The customer waits in the lobby until {salespersonId ? "the salesperson lets" : "you let"} them in.
+                      </>
+                    )}
                   </p>
                 )}
 
@@ -1110,8 +1165,9 @@ export function CreateAppointmentModal({
         open={pickerModalOpen}
         onOpenChange={setPickerModalOpen}
         initialSelectedVehicles={selectedVehicles}
-        onConfirmSelection={(vehicles) => setSelectedVehicles(vehicles)}
+        onConfirmSelection={handlePickedVehicles}
       />
+      <RemoveVehicleDialog request={vehicleRemoval} onClose={() => setVehicleRemoval(null)} />
     </>
   )
 }

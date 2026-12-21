@@ -149,7 +149,7 @@ test('the calendar asks for the whole grid in Utah days, and Month view still sh
   assert.match(page, /startDate: mdtDayRangeUtc\(first\)\.start, endDate: mdtDayRangeUtc\(last\)\.end/);
   assert.match(page, /queryKey: \["appointments", "calendar", calendarRange\.first, calendarRange\.last, checkedChoice\]/);
   assert.doesNotMatch(page, /limit: 200/);
-  assert.match(page, /if \(calendarViewMode !== "month"\) return calendarAppointments;/);
+  assert.match(page, /const found = calendarAppointments\.filter\(\(apt\) => matchesCarSearch\(apt\.cars, listSearch\)\);\n\s*if \(calendarViewMode !== "month"\) return found;/);
   assert.match(page, /mdtMonthKey\(String\(apt\.startTime\)\) === monthKey/);
   // One shared calendar, used by the normal and full-screen views.
   assert.equal((page.match(/appointments=\{calendarItems\}/g) || []).length, 1);
@@ -343,12 +343,11 @@ test('a calendar too narrow for the week grid shows the day list instead of scro
   assert.match(calendar, /<div ref=\{rootRef\} className="overflow-hidden rounded-xl border bg-card shadow-sm">/);
   assert.match(calendar, /isMobile=\{isMobile \|\| isNarrow\}/);
   // Lists and the title wrap; only the fixed-size boxes in the grids keep short names (with a tooltip).
-  assert.equal((calendar.match(/line-clamp-2/g) || []).length, 1, 'only the small side-by-side blocks');
+  assert.equal((calendar.match(/line-clamp-2/g) || []).length, 2, "only the small side-by-side blocks: the customer's name and the title");
   assert.match(calendar, /className=\{narrow \? "line-clamp-2 /);
   assert.doesNotMatch(calendar, /flex-1 truncate text-sm font-medium/);
   assert.doesNotMatch(calendar, /tracking-tight truncate/);
-  assert.equal((calendar.match(/title=\{apt\.title\}/g) || []).length, 1, 'month view');
-  assert.match(calendar, /title=\{full\}\n\s*aria-label=\{full\}/, 'week and day views');
+  assert.equal((calendar.match(/title=\{full\}\n\s*aria-label=\{full\}/g) || []).length, 2, 'month, and week and day views');
 });
 
 test('appointment windows keep their buttons in view and cut nothing off', () => {

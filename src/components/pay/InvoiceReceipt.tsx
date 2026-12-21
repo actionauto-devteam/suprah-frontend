@@ -1,19 +1,16 @@
 "use client";
 
 import * as React from "react";
-import { Download, Loader2, Printer } from "lucide-react";
+import { Printer } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { invoiceMoney, isDiscountLine, savedLineDetail, type SavedInvoiceLine } from "@/lib/invoice-lines";
 import {
-  receiptFileName,
   receiptPaidAt,
   receiptPaidWith,
   receiptTitle,
   receiptTotals,
-  saveReceiptPdf,
   type PaidAmounts,
   type ReceiptCard,
-  type ReceiptText,
 } from "@/lib/pay-receipt";
 
 /** The items on an invoice, the same before and after paying. */
@@ -37,12 +34,9 @@ export function InvoiceItems({ lines }: { lines: SavedInvoiceLine[] }) {
   );
 }
 
-const BUTTON =
-  "inline-flex min-h-12 flex-1 basis-40 items-center justify-center gap-2 rounded-xl border bg-background px-4 py-2 text-base font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60";
-
 /**
- * A paid invoice's receipt (2026-12-15), with buttons to save it as a PDF or
- * print it. No customer name: anyone with the link can open it.
+ * A paid invoice's receipt (2026-12-15), with a link to print it. No customer
+ * name: anyone with the link can open it. `children` shows between the two.
  */
 export function InvoiceReceipt({
   dealer,
@@ -51,6 +45,7 @@ export function InvoiceReceipt({
   lineItems,
   paidAt,
   card,
+  children,
   ...amounts
 }: {
   dealer: string;
@@ -59,9 +54,8 @@ export function InvoiceReceipt({
   lineItems?: SavedInvoiceLine[];
   paidAt?: string;
   card?: ReceiptCard;
+  children?: React.ReactNode;
 } & PaidAmounts) {
-  const [saving, setSaving] = React.useState(false);
-  const [problem, setProblem] = React.useState("");
   const lines = lineItems ?? [];
   const facts = [
     { label: "Invoice", value: invoiceNumber ?? "" },
@@ -90,25 +84,6 @@ export function InvoiceReceipt({
       afterPrint();
     };
   }, [title]);
-
-  const save = async () => {
-    setSaving(true);
-    setProblem("");
-    const receipt: ReceiptText = {
-      dealer,
-      facts,
-      description,
-      lines: lines.map((line) => ({ label: line.label, detail: savedLineDetail(line), amount: invoiceMoney(line.lineTotal) })),
-      totals: totals.map((total) => ({ ...total, amount: invoiceMoney(total.amount) })),
-    };
-    try {
-      await saveReceiptPdf(receipt, receiptFileName(invoiceNumber));
-    } catch {
-      setProblem("The receipt couldn't be saved. Try again, or use Print receipt and choose to save it as a PDF.");
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <div className="space-y-4">
@@ -153,21 +128,18 @@ export function InvoiceReceipt({
         </dl>
       </article>
 
-      <div className="flex flex-wrap gap-2 print:hidden">
-        <button type="button" onClick={() => void save()} disabled={saving} className={BUTTON}>
-          {saving ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Download className="h-5 w-5" aria-hidden="true" />}
-          {saving ? "Saving…" : "Save receipt"}
-        </button>
-        <button type="button" onClick={() => window.print()} className={BUTTON}>
-          <Printer className="h-5 w-5" aria-hidden="true" />
+      {children}
+
+      <div className="text-center print:hidden">
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600"
+        >
+          <Printer className="h-4 w-4" aria-hidden="true" />
           Print receipt
         </button>
       </div>
-      {problem && (
-        <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-700 dark:text-red-400 print:hidden">
-          {problem}
-        </p>
-      )}
     </div>
   );
 }

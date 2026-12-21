@@ -3,7 +3,7 @@
 /**
  * SuprahPay pay link (2026-12-09): a customer opens the link from the invoice
  * email or text and pays by card on Stripe's page, without a Suprah account.
- * Once it's paid, the same link shows the receipt, to save or print (2026-12-15).
+ * Once it's paid, the same link shows the receipt, to email or print (2026-12-16).
  *
  * The link's secret sits after "#" in the address, so browsers never send it
  * to any server or put it in a web address that gets logged. This page reads
@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/suprahpay-money";
 import type { SavedInvoiceLine } from "@/lib/invoice-lines";
 import type { ReceiptCard } from "@/lib/pay-receipt";
+import { EmailReceipt } from "@/components/pay/EmailReceipt";
 import { InvoiceItems, InvoiceReceipt } from "@/components/pay/InvoiceReceipt";
 
 type PayLinkState = "due" | "paid" | "cancelled" | "refunded" | "expired";
@@ -42,6 +43,8 @@ interface PayLinkView {
   paidAt?: string;
   card?: ReceiptCard;
   refundedAmount?: number;
+  /** Stripe already has an email for the receipt; which one is never sent here. */
+  receiptEmailed?: boolean;
   linkExpiresAt?: string;
 }
 
@@ -69,6 +72,7 @@ const NOT_WORKING =
 const NO_CONNECTION = "We couldn't reach SuprahPay. Check your internet connection and try again.";
 const SERVER_TROUBLE = "We couldn't load your invoice right now. Please try again in a moment.";
 const PAGE_NOT_OPENED = "The payment page couldn't be opened. Please try again in a moment.";
+const RECEIPT_NOT_SENT = "We couldn't send your receipt just now. Please try again in a moment, or print it instead.";
 
 // ─── The link ───────────────────────────────────────────────────────────────
 
@@ -120,7 +124,7 @@ function safePaymentPage(value: unknown): string | null {
 
 type Reply<T> = { ok: true; data: T } | { ok: false; status: number; message: string };
 
-async function askServer<T>(action: "view" | "checkout", body: Record<string, unknown>): Promise<Reply<T>> {
+async function askServer<T>(action: "view" | "checkout" | "email-receipt", body: Record<string, unknown>): Promise<Reply<T>> {
   try {
     const response = await fetch(`${API_URL}/api/payments/pay-link/${action}`, {
       method: "POST",
@@ -268,6 +272,15 @@ export default function PayInvoicePage() {
     if (!reply.ok && reply.status >= 400 && reply.status < 500 && reply.status !== 429) void showInvoice(secret);
   };
 
+  /** Null once the receipt went out; otherwise the plain reason it didn't. */
+  const emailReceipt = async (email: string): Promise<string | null> => {
+    if (!secret) return RECEIPT_NOT_SENT;
+    const reply = await askServer<{ sent?: boolean }>("email-receipt", { secret, email });
+    if (reply.ok) return null;
+    if (reply.status === 0) return NO_CONNECTION;
+    return reply.message || RECEIPT_NOT_SENT;
+  };
+
   return (
     // On paper: just the receipt, dark on white in either theme, on as many pages as it needs.
     <div className="flex h-dvh overflow-y-auto bg-zinc-100 px-4 py-8 dark:bg-zinc-950 print:block print:h-auto print:overflow-visible print:bg-white print:p-0 print:text-black print:[--border:#d4d4d8] print:[--card:#fff] print:[--foreground:#18181b] print:[--muted-foreground:#52525b]">
@@ -331,7 +344,7 @@ export default function PayInvoicePage() {
             />
           )}
 
-          {screen.kind === "invoice" && screen.view.state === "paid" && <PaidInvoice view={screen.view} />}
+          {screen.kind === "invoice" && screen.view.state === "paid" && <PaidInvoice view={screen.view} onEmailReceipt={emailReceipt} />}
 
           {screen.kind === "invoice" && screen.view.state === "cancelled" && (
             <Message icon={XCircle} tone="muted" title="This invoice was cancelled">
@@ -520,7 +533,7 @@ function DueInvoice({
   );
 }
 
-function PaidInvoice({ view }: { view: PayLinkView }) {
+function PaidInvoice({ view, onEmailReceipt }: { view: PayLinkView; onEmailReceipt: (email: string) => Promise<string | null> }) {
   return (
     <div className="space-y-4">
       <div className="print:hidden">
@@ -540,7 +553,9 @@ function PaidInvoice({ view }: { view: PayLinkView }) {
         refundedAmount={view.refundedAmount}
         paidAt={view.paidAt}
         card={view.card}
-      />
+      >
+        <EmailReceipt dealer={dealerOf(view)} emailed={view.receiptEmailed === true} onSend={onEmailReceipt} />
+      </InvoiceReceipt>
       <p className="text-center text-xs text-muted-foreground print:hidden">
         To see this receipt again, open the same link from your email or text message.
       </p>

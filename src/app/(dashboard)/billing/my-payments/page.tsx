@@ -954,7 +954,7 @@ export default function MyPaymentsPage() {
                           overflowWrap: "anywhere",
                         }}
                       >
-                        {payment.customerEmail}
+                        {payment.customerEmail || payment.customerPhone}
                       </p>
                     </div>
 

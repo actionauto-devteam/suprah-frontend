@@ -17,6 +17,23 @@ import {
 import { appointmentEnd, doubleBookingText, isDoubleBooking, isStartOnly } from '../src/lib/appointment-times.ts';
 import { lanesThatFit, placeSideBySide } from '../src/lib/calendar-lanes.ts';
 import { matchesInventorySearch } from '../src/lib/inventory-search.ts';
+import {
+  NO_CAR_SEARCH,
+  carChanges,
+  carChoices,
+  carLine,
+  carSearchResult,
+  cardCars,
+  isCarSearchOn,
+  isOnCalendar,
+  matchesCarSearch,
+  nearestAppointment,
+  pickedCars,
+  readAppointmentCars,
+} from '../src/lib/appointment-cars.ts';
+import { editPlacePayload, newAddressNote, placeChanged, savedPlace } from '../src/lib/appointment-place.ts';
+import { appointmentCustomer, customerHeadline } from '../src/lib/appointment-customer.ts';
+import { bookingFields, editMessageFields, isVisitOver } from '../src/lib/appointment-messages.ts';
 
 const read = (rel) =>
   fs.readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
@@ -128,13 +145,14 @@ test('only people allowed to change an appointment get the buttons', () => {
   assert.match(modal, /const canDelete = !!onDelete && mayDelete/);
   // No buttons until the server answers; the earlier rule only when it can't.
   assert.match(modal, /access \? access\.canChange : accessFailed && /);
-  assert.equal((modal.match(/access \? access\.canRemove : accessFailed && /g) || []).length, 2);
+  assert.match(modal, /const mayCancel = access \? access\.canCancel : accessFailed && /);
+  assert.match(modal, /const mayDelete = access \? access\.canRemove : accessFailed && isCreator/);
   // The space is written out: the compiler drops it when the text wraps onto a second line.
-  assert.match(modal, /View only\.<\/span>\{" "\}The person/);
+  assert.match(modal, /View only\.<\/span>\{" "\}Only the people on it/);
   assert.match(modal, /invalidateQueries\(\{ queryKey: \["appointment-access", appointment\._id\] \}\)/);
 
-  const panel = read('components/appointments/FollowUpPanel.tsx');
-  assert.match(panel, /appointment\.canChange === false \? \(/);
+  // Everyone on the team can mark a customer's visit in Follow up (2026-12-19).
+  assert.doesNotMatch(read('components/appointments/FollowUpPanel.tsx'), /canChange|View only/);
 });
 
 test('a new appointment lasts one hour, and an existing one keeps its length', () => {
@@ -269,4 +287,229 @@ test('the number side by side follows the space there is', () => {
   assert.equal(lanesThatFit(219, 48, 6), 4);
   assert.equal(lanesThatFit(20, 72, 10), 2, 'always at least two');
   assert.equal(lanesThatFit(3000, 72, 10), 10);
+});
+
+// Batch 2 (2026-12-15): find an appointment by its car, and change its cars or
+// address when editing it.
+
+const car = (over = {}) => ({
+  key: 'v1', vehicleId: 'v1', name: '2022 Honda Civic EX', year: '2022', make: 'Honda', model: 'Civic', trim: 'EX',
+  stockNumber: 'M21704', vin: '2HGFE2F59NH123456', inventoryLocation: 'Lehi', location: 'Lehi', source: 'appointment', ...over,
+});
+const F150 = car({ key: 'v2', vehicleId: 'v2', name: '2021 Ford F-150', year: '2021', make: 'Ford', model: 'F-150', trim: '', stockNumber: 'T900', vin: '1FTFW1E50MFA98765' });
+const typed = (text) => ({ ...NO_CAR_SEARCH, text });
+
+test('a car is found by its name, stock number or the last 6 of its VIN', () => {
+  for (const text of ['civic', 'HONDA civic', 'civic 2022', 'M21704', '#m21704', 'stk # M21704', 'stock m217', '123456', 'vin 123456', '3456', '2HGFE2F59NH123456', 'honda 123456', '   ']) {
+    assert.equal(matchesCarSearch([car()], typed(text)), true, text);
+  }
+  for (const text of ['accord', 'civic 2021', '999999', 'M21705', '345', 'fe2f', 'ford civic']) {
+    assert.equal(matchesCarSearch([car()], typed(text)), false, text);
+  }
+  for (const text of ['f150', 'F-150', 'f 150']) assert.equal(matchesCarSearch([F150], typed(text)), true, text);
+  assert.equal(matchesCarSearch([car({ stockNumber: 'VIN77' })], typed('vin')), true, 'a label on its own is still searched for');
+});
+
+test('Year, Make and Model narrow it further, and one car has to match everything', () => {
+  const both = [car(), F150];
+  assert.equal(matchesCarSearch(both, { ...NO_CAR_SEARCH, make: 'honda', year: '2022' }), true);
+  assert.equal(matchesCarSearch(both, { ...NO_CAR_SEARCH, make: 'Honda', year: '2021' }), false, 'two different cars');
+  assert.equal(matchesCarSearch(both, { ...typed('T900'), model: 'F-150' }), true);
+  assert.equal(matchesCarSearch(both, { ...typed('T900'), model: 'Civic' }), false);
+  for (const none of [undefined, []]) {
+    assert.equal(matchesCarSearch(none, NO_CAR_SEARCH), true, 'no search shows everything');
+    assert.equal(matchesCarSearch(none, typed('civic')), false);
+  }
+  assert.equal(isCarSearchOn(NO_CAR_SEARCH), false);
+  assert.equal(isCarSearchOn(typed(' # ')), false);
+  assert.equal(isCarSearchOn({ ...NO_CAR_SEARCH, year: '2022' }), true);
+});
+
+test('the choices come from the appointments, follow each other and keep the current one', () => {
+  const list = [{ cars: [car()] }, { cars: [F150, car({ vehicleId: null, make: 'HONDA', model: 'Accord', year: '2019' })] }, {}];
+  assert.deepEqual(carChoices(list, NO_CAR_SEARCH), { years: ['2022', '2021', '2019'], makes: ['Ford', 'Honda'], models: ['Accord', 'Civic', 'F-150'] });
+  assert.deepEqual(carChoices(list, { ...NO_CAR_SEARCH, make: 'Honda' }), { years: ['2022', '2019'], makes: ['Ford', 'Honda'], models: ['Accord', 'Civic'] });
+  // The choice keeps its spelling, even when only "HONDA" from a lead is left.
+  assert.deepEqual(carChoices(list, { ...NO_CAR_SEARCH, make: 'Honda', year: '2019' }).makes, ['Honda']);
+  assert.deepEqual(carChoices([], { ...NO_CAR_SEARCH, model: 'Civic' }), { years: [], makes: [], models: ['Civic'] });
+});
+
+test('the result says how many match, or where the matches are', () => {
+  const counts = { upcoming: 0, followUp: 0, history: 0, older: 0 };
+  const result = (over) => carSearchResult({ tab: 'upcoming', shown: 0, counts, canSearchTeam: false, ...over });
+  assert.equal(result({ shown: 1, counts: { ...counts, upcoming: 1 } }), '1 appointment matches.');
+  assert.equal(result({ shown: 3, counts: { ...counts, upcoming: 3 } }), '3 appointments match.');
+  assert.equal(result({ tab: 'calendar', shown: 2 }), '2 appointments match on these dates.');
+  assert.equal(result({ counts: { ...counts, upcoming: 2 } }), 'No matches with this status. 2 under All.');
+  assert.equal(result({ counts: { ...counts, followUp: 1, history: 2 } }), 'No matches here. 1 in Follow up, 2 in History.');
+  assert.equal(result({ counts: { ...counts, older: 1 } }), 'No matches here. 1 on the Calendar.');
+  assert.equal(result({ tab: 'calendar', counts: { ...counts, history: 2 } }), 'No matches on these dates. 2 in History.');
+  assert.equal(result({ tab: 'calendar', counts: { ...counts, older: 2 } }), 'No matches on these dates.');
+  assert.equal(result({ tab: null, counts: { ...counts, upcoming: 1, history: 2 } }), '1 in Upcoming, 2 in History.', 'full screen');
+  assert.equal(result(), 'No appointments match.');
+  assert.match(result({ canSearchTeam: true }), /^No appointments match\. .*All staff/);
+  assert.equal(result({ canSearchTeam: true, incomplete: true }), "No matches so far. Some appointments couldn't load.");
+});
+
+test('a card shows the searched car first, and how many more there are', () => {
+  const many = ['a', 'b', 'c', 'd', 'e'].map((key) => car({ key, vehicleId: key, stockNumber: `S-${key}` }));
+  const shown = cardCars([...many, F150], typed('f150'));
+  assert.deepEqual([shown.shown.map((item) => item.key), shown.more], [['v2', 'a', 'b'], 3]);
+  assert.deepEqual(cardCars(many.slice(0, 2), NO_CAR_SEARCH).shown.map((item) => item.key), ['a', 'b']);
+  assert.deepEqual(cardCars(undefined, typed('x')), { shown: [], more: 0 });
+  assert.equal(carLine(car()), '2022 Honda Civic EX · Stock #M21704 · VIN ending 123456');
+  assert.equal(carLine(car({ stockNumber: '', vin: '' })), '2022 Honda Civic EX');
+});
+
+test('the calendar knows which matches are on its dates, and the closest one that is not', () => {
+  const now = Date.parse('2026-12-15T12:00:00Z');
+  const apt = (startTime) => ({ startTime });
+  assert.equal(nearestAppointment([apt('2026-12-30T17:00:00Z'), apt('2026-12-20T17:00:00Z'), apt('2026-12-01T17:00:00Z')], now).startTime, '2026-12-20T17:00:00Z');
+  assert.equal(nearestAppointment([apt('2026-10-01T17:00:00Z'), apt('2026-12-01T17:00:00Z')], now).startTime, '2026-12-01T17:00:00Z');
+  assert.equal(nearestAppointment([apt('not a date')], now), null);
+  const day = (y, m, d) => new Date(y, m - 1, d);
+  assert.equal(isOnCalendar(day(2026, 12, 31), 'month', day(2026, 12, 1)), true);
+  assert.equal(isOnCalendar(day(2027, 1, 1), 'month', day(2026, 12, 1)), false);
+  for (const view of ['week', 'agenda']) {
+    assert.equal(isOnCalendar(day(2027, 1, 2), view, day(2026, 12, 27)), true, `${view}: Sunday to Saturday`);
+    assert.equal(isOnCalendar(day(2027, 1, 3), view, day(2026, 12, 27)), false, view);
+  }
+  assert.equal(isOnCalendar(day(2026, 12, 15), 'day', day(2026, 12, 15)), true);
+  assert.equal(isOnCalendar(day(2026, 12, 16), 'day', day(2026, 12, 15)), false);
+});
+
+test('saving sends the cars and their places only when they changed', () => {
+  const saved = readAppointmentCars({ data: [{ ...car(), price: 100 }, null, { name: 'No key' }] });
+  assert.equal(saved.length, 1);
+  assert.deepEqual(carChanges(saved, saved), {});
+  // Added from Inventory; the one already there keeps its place for this visit.
+  const moved = [{ ...saved[0], location: 'Orem' }];
+  const picked = pickedCars(moved, [{ id: 'v1' }, { id: 'v2', year: 2021, make: 'Ford', model: 'F-150', trim: 'N/A', vin: 'Unknown', location: 'Lehi' }]);
+  assert.deepEqual(picked.map((item) => [item.key, item.location, item.name]), [['v1', 'Orem', '2022 Honda Civic EX'], ['v2', 'Lehi', '2021 Ford F-150']]);
+  assert.deepEqual(carChanges(saved, picked), { vehicleIds: ['v1', 'v2'], carLocations: [{ car: 'v1', location: 'Orem' }] });
+  assert.deepEqual(carChanges(saved, []), { vehicleIds: [] }, 'the last car can be removed');
+  // Back to Inventory's place, or empty, clears it.
+  for (const location of ['lehi', '  ']) assert.deepEqual(carChanges(moved, [{ ...saved[0], location }]), { carLocations: [] });
+  // The car on the lead isn't copied to the appointment, but its place can be written.
+  const onLead = [{ ...saved[0], source: 'lead' }];
+  assert.deepEqual(carChanges(onLead, [{ ...onLead[0], location: 'Orem' }]), { carLocations: [{ car: 'v1', location: 'Orem' }] });
+});
+
+test('a saved appointment opens on its own place, and only a new place is sent', () => {
+  const stores = [{ code: 'lehi', name: 'Lehi', address: '1 Main St, Lehi, UT' }];
+  assert.deepEqual(savedPlace({ storeCode: 'lehi', location: 'x' }, stores), { choice: 'store:lehi', typed: '' });
+  assert.deepEqual(savedPlace({ location: 'Lehi, 1 Main St, Lehi, UT' }, stores), { choice: 'store:lehi', typed: '' });
+  assert.deepEqual(savedPlace({ location: '5 Elm St' }, stores), { choice: 'other', typed: '5 Elm St' });
+  assert.deepEqual(savedPlace({ meetingRoomCode: 'r1', location: 'x' }, stores), { choice: 'meet', typed: '' });
+  assert.deepEqual(savedPlace({}, stores), { choice: 'none', typed: '' });
+
+  const other = (typedAddress) => ({ choice: 'other', typed: typedAddress });
+  assert.equal(placeChanged(other('5 Elm St'), other(' 5 Elm St ')), false);
+  assert.deepEqual(editPlacePayload(other('5 Elm St'), other('5 Elm St')), {});
+  assert.deepEqual(editPlacePayload(other('5 Elm St'), other('9 Oak St')), { location: '9 Oak St', locationTyped: true });
+  assert.deepEqual(editPlacePayload(other('5 Elm St'), { choice: 'store:lehi', typed: '' }), { storeCode: 'lehi' });
+  assert.deepEqual(editPlacePayload(other('5 Elm St'), { choice: 'none', typed: '' }), { location: '' });
+  assert.deepEqual(editPlacePayload({ choice: 'none', typed: '' }, { choice: 'meet', typed: '' }), {});
+
+  assert.match(newAddressNote({ phone: '801', email: 'a@b.c' }), /by text and email/);
+  assert.match(newAddressNote({ phone: '801' }), /by text, unless/);
+  assert.match(newAddressNote({ email: 'a@b.c' }), /by email\./);
+  assert.equal(newAddressNote({}), null);
+});
+
+test('the search is on the four appointment tabs and in full screen, and the counts follow it', () => {
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  assert.match(page, /\["calendar", "upcoming", "follow-up", "history"\] satisfies CarSearchTab\[\]/);
+  assert.equal((page.match(/\{(searchTab && )?carSearchBar\}/g) || []).length, 2);
+  assert.equal((page.match(/matchesCarSearch\(apt\.cars, listSearch\)/g) || []).length, 5, 'upcoming, history, follow up, calendar and the closest date');
+  assert.match(page, /upcomingCount=\{upcomingAppointments\.length\}/);
+  // The cards at the top still count everything.
+  assert.match(page, /label="Upcoming"\n\s*value=\{stats\.upcoming\}/);
+  assert.equal((page.match(/<NoCarMatches \/>/g) || []).length, 3);
+  assert.equal((page.match(/\{renderCarDateLink\(\)\}/g) || []).length, 2);
+
+  for (const file of ['AppointmentCarSearch', 'AppointmentCarsSection', 'AppointmentPlaceField']) {
+    assert.doesNotMatch(read(`components/appointments/${file}.tsx`), /\btruncate\b|overflow-x-(auto|scroll)/, file);
+  }
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.match(details, /\.\.\.placeFields,\n\s*\.\.\.carFields,/);
+  assert.match(details, /const placeFields = editPlacePayload\(placeBefore, place\)/);
+});
+
+test('the calendar and cards name the customer, and only what is known', () => {
+  const visit = (customerBooking) => ({ title: 'Test drive', customerBooking });
+  assert.equal(appointmentCustomer(visit({ firstName: ' Alex ', lastName: 'Lee', phone: '(801) 555-0100' })), 'Alex Lee');
+  assert.equal(appointmentCustomer(visit({ firstName: 'Alex', lastName: '' })), 'Alex');
+  assert.equal(appointmentCustomer(visit({ firstName: '', phone: '(801) 555-0100', email: 'a@b.c' })), '(801) 555-0100');
+  assert.equal(appointmentCustomer(visit({ email: 'a@b.c' })), 'a@b.c');
+  for (const none of [visit(undefined), visit(null), visit({}), {}, null, undefined]) assert.equal(appointmentCustomer(none), '');
+
+  const alex = visit({ firstName: 'Alex', lastName: 'Lee' });
+  assert.equal(customerHeadline(alex, { name: '2023 Toyota Highlander XLE', stockNumber: 'L22877' }), 'Alex Lee – 2023 Toyota Highlander XLE – Stock #L22877');
+  assert.equal(customerHeadline(alex, { name: '2023 Toyota Highlander XLE', stockNumber: '' }), 'Alex Lee – 2023 Toyota Highlander XLE');
+  assert.equal(customerHeadline(alex), 'Alex Lee');
+  // A team meeting keeps its own title on top.
+  assert.equal(customerHeadline(visit(undefined), { name: '2023 Toyota Highlander XLE', stockNumber: 'L22877' }), '');
+
+  const calendar = read('components/AppointmentCalendar.tsx');
+  assert.equal((calendar.match(/data-testid="calendar-customer"/g) || []).length, 4, 'day box, pop-up list, week and day, agenda');
+  assert.match(calendar, /\{!customer && apt\.location && \(/);
+  assert.match(read('app/(dashboard)/crm/appointments/page.tsx'), /\{headline \|\| appointment\.title\}/);
+});
+
+test('a past visit is saved with how it went, and only a finished one goes quiet', () => {
+  const coming = { passed: false, today: true };
+  const earlierToday = { passed: true, today: true };
+  const lastWeek = { passed: true, today: false };
+  assert.deepEqual([isVisitOver(coming, 'completed'), isVisitOver(earlierToday, ''), isVisitOver(earlierToday, 'no-show'), isVisitOver(lastWeek, '')], [false, false, true, true]);
+
+  const fields = (time, over = {}) => bookingFields({ time, result: '', notes: '', messagesOn: true, textBooked: true, ...over });
+  assert.deepEqual(fields(coming), { textCustomer: true });
+  assert.deepEqual(fields(coming, { textBooked: false }), { textCustomer: false });
+  assert.deepEqual(fields(coming, { messagesOn: false }), { textCustomer: false, customerMessagesOff: true });
+  // A result picked before the time was moved forward isn't sent.
+  assert.deepEqual(fields(coming, { result: 'completed', notes: 'x' }), { textCustomer: true });
+  assert.deepEqual(fields(earlierToday), { textCustomer: false });
+  assert.deepEqual(fields(earlierToday, { messagesOn: false }), { textCustomer: false, customerMessagesOff: true });
+  assert.deepEqual(fields(lastWeek), { textCustomer: false });
+  assert.deepEqual(fields(lastWeek, { result: 'no-show', notes: ' Never came ' }), { textCustomer: false, visitResult: 'no-show', outcomeNotes: 'Never came' });
+
+  const create = read('components/CreateAppointmentModal.tsx');
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.doesNotMatch(create, /Cannot schedule in the past/);
+  assert.match(create, /if \(!value\) return\n\s*setFormData\(\{\n\s*\.\.\.formData,\n\s*type: value,/, 'ticking the customer box keeps its meeting type');
+  assert.equal((create.match(/disablePastDates=\{false\}/g) || []).length, 2, 'start and end');
+  assert.equal((details.match(/disablePastDates=\{false\}/g) || []).length, 2);
+  // It opens on today in Utah, so nobody saves a past visit by accident.
+  assert.match(create, /const date = preselectedDate \|\| todayInUtah\(\)/);
+  assert.doesNotMatch(create, /(start|end)Date: +(preselectedDate \|\| )?new Date\(\)/);
+  assert.equal((create.match(/resetVisitChoices\(\)/g) || []).length, 2, 'after saving and after closing');
+});
+
+test('an edit sends the messages switch only when it changed, and can be kept quiet', () => {
+  const fields = (over) => editMessageFields({ wasOff: false, messagesOn: true, mayBeTold: true, tellCustomer: true, ...over });
+  assert.deepEqual(fields({}), {});
+  assert.deepEqual(fields({ tellCustomer: false }), { notifyCustomer: false });
+  assert.deepEqual(fields({ messagesOn: false, mayBeTold: false }), { customerMessagesOff: true });
+  assert.deepEqual(fields({ wasOff: true }), { customerMessagesOff: false });
+  assert.deepEqual(fields({ wasOff: true, messagesOn: false, mayBeTold: false, tellCustomer: false }), {});
+
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.match(details, /isCustomerAppointment \? editMessageFields\(/);
+  assert.match(details, /const customerNote = mayBeTold && tellCustomer && hasNewAddress/);
+  assert.match(details, /setTextOnCancel\(canTextOnCancel && !messagesOff\)/);
+});
+
+test('taking a vehicle off asks first, in the Schedule form and in the appointment', () => {
+  const layer = (source, pattern) => Number(source.match(pattern)[1]);
+  const dialog = read('components/appointments/RemoveVehicleDialog.tsx');
+  assert.ok(layer(dialog, /overlayClassName="z-(\d+)"/) > layer(read('components/VehiclePickerModal.tsx'), /className="vpm-container [^"]*\bz-(\d+)/), 'above the vehicle window');
+  for (const file of ['components/CreateAppointmentModal.tsx', 'components/appointments/AppointmentCarsSection.tsx']) {
+    const source = read(file);
+    assert.match(source, /<RemoveVehicleDialog request=/, file);
+    assert.match(source, /onConfirmSelection=\{(handlePickedVehicles|choose)\}/, file);
+  }
+  for (const file of ['RemoveVehicleDialog', 'VisitResultField', 'CustomerMessagesField']) {
+    assert.doesNotMatch(read(`components/appointments/${file}.tsx`), /\btruncate\b|overflow-x-(auto|scroll)/, file);
+  }
 });

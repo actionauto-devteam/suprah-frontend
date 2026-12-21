@@ -41,6 +41,7 @@ import { toast } from "sonner"
 import { useSuprahPaySettings } from "@/hooks/useSuprahPay"
 import { formatCurrency } from "@/lib/suprahpay-money"
 import { PAYMENT_PURPOSES } from "@/lib/payment-purpose"
+import { PHONE_FORMAT_HELP, paymentContactProblem, paymentLinkGoesTo, paymentPhoneProblem, tidyPaymentPhone } from "@/lib/payment-request"
 import { useAiOperatingModes } from "@/hooks/useAiOperatingModes"
 import { useAiAgentIdentity } from "@/hooks/useAiAgentIdentity"
 import { useTeamMembers } from "@/hooks/useTeamPulse"
@@ -2790,7 +2791,7 @@ export function LeadsTab({
         headers: { Authorization: `Bearer ${token}` },
       });
 
-      addToast("success", "Appointment scheduled");
+      addToast("success", new Date(String(appointmentData.startTime)) < new Date() ? "Past visit saved" : "Appointment scheduled");
       await refetch();
     } catch (err: any) {
       const status = err?.response?.status;
@@ -2887,13 +2888,10 @@ export function LeadsTab({
       selectedLead.senderName ||
       "";
 
-    const customerEmail =
-      selectedLead.email || selectedLead.senderEmail || "";
-
-    if (!customerEmail) {
-      addToast("error", "This lead does not have an email address");
-      return;
-    }
+    // The customer's own email. A marketplace lead can hold the address of the
+    // service that sent it instead: that one is left out, so the private link
+    // to pay never goes there (2026-12-16).
+    const customerEmail = selectedLead.identityEmailExcluded ? "" : resolveCustomerEmail(selectedLead);
 
     const vehicleDescription = [
       selectedLead.vehicle?.year,
@@ -2906,7 +2904,7 @@ export function LeadsTab({
     setPaymentForm({
       customerName,
       customerEmail,
-      customerPhone: selectedLead.phone || "",
+      customerPhone: tidyPaymentPhone(selectedLead.phone),
       amount: 0,
       description: vehicleDescription
         ? `Payment for ${vehicleDescription}`
@@ -2932,8 +2930,18 @@ export function LeadsTab({
     const description = paymentForm.description.trim();
     const amount = Number(paymentForm.amount);
 
-    if (!customerName || !customerEmail || !description || amount <= 0) {
-      setPaymentError("Add the customer's name and email, an amount and a description, then try again.");
+    if (!customerName || !description || amount <= 0) {
+      setPaymentError("Add the customer's name, an amount and a description, then try again.");
+      return;
+    }
+    const customerPhone = tidyPaymentPhone(paymentForm.customerPhone);
+    const contactProblem = paymentContactProblem({
+      email: customerEmail,
+      phone: customerPhone,
+      textsOn: suprahPay?.invoiceTexts === true,
+    });
+    if (contactProblem) {
+      setPaymentError(contactProblem);
       return;
     }
     const tax = leadPaymentTax(paymentForm);
@@ -2952,8 +2960,8 @@ export function LeadsTab({
         "/api/payments",
         {
           customerName,
-          customerEmail,
-          customerPhone: paymentForm.customerPhone?.trim() || undefined,
+          customerEmail: customerEmail || undefined,
+          customerPhone: customerPhone || undefined,
           // One item for the amount, so the request shows its tax like an
           // invoice: the server adds the tax and works out the total.
           lineItems: [{ label: description.slice(0, 200), kind: "product", quantity: 1, unitPrice: amount }],
@@ -4722,6 +4730,7 @@ export function LeadsTab({
         onFormChange={setPaymentForm}
         onSubmit={() => void handleCreateAndRequestPayment()}
         error={paymentError}
+        textsOn={suprahPay?.invoiceTexts === true}
       />
 
       <ShippingQuoteModal
@@ -4771,6 +4780,7 @@ function LeadPaymentDialog({
   onFormChange,
   onSubmit,
   error,
+  textsOn,
 }: {
   open: boolean;
   form: LeadPaymentForm;
@@ -4780,7 +4790,11 @@ function LeadPaymentDialog({
   onSubmit: () => void;
   /** Why the last try failed, in plain English. */
   error?: string | null;
+  /** Invoice texts are on, so a phone number is enough (2026-12-16). */
+  textsOn: boolean;
 }) {
+  const contact = { email: form.customerEmail, phone: form.customerPhone ?? "", textsOn };
+  const contactProblem = paymentContactProblem(contact);
   // What the customer pays with the tax typed (null when the tax isn't 0–100).
   const taxPreview = leadPaymentTax(form);
   const fieldClass =
@@ -4822,9 +4836,10 @@ function LeadPaymentDialog({
                 />
               </PaymentField>
 
-              <PaymentField label="Email" required>
+              <PaymentField label="Email" required={!textsOn}>
                 <input
                   type="email"
+                  aria-describedby="lead-payment-contact"
                   value={form.customerEmail}
                   onChange={(event) =>
                     onFormChange({ ...form, customerEmail: event.target.value })
@@ -4836,18 +4851,17 @@ function LeadPaymentDialog({
               </PaymentField>
             </div>
 
-            <PaymentField label="Phone">
-              <input
-                type="tel"
-                value={form.customerPhone || ""}
-                onChange={(event) =>
-                  onFormChange({ ...form, customerPhone: event.target.value })
-                }
-                className={fieldClass}
-                placeholder="Phone number"
-                disabled={isCreating}
-              />
-            </PaymentField>
+            <PaymentPhoneField
+              value={form.customerPhone ?? ""}
+              onChange={(customerPhone) => onFormChange({ ...form, customerPhone })}
+              required={textsOn && !form.customerEmail.trim()}
+              disabled={isCreating}
+              className={fieldClass}
+            />
+
+            <p id="lead-payment-contact" className="text-xs text-muted-foreground break-words">
+              {contactProblem ?? paymentLinkGoesTo(contact)}
+            </p>
           </section>
 
           <section className="space-y-4">
@@ -4967,7 +4981,7 @@ function LeadPaymentDialog({
             disabled={
               isCreating ||
               !form.customerName.trim() ||
-              !form.customerEmail.trim() ||
+              contactProblem !== null ||
               Number(form.amount) <= 0 ||
               !form.description.trim()
             }
@@ -5008,5 +5022,72 @@ function PaymentField({
       </span>
       {children}
     </label>
+  );
+}
+
+/**
+ * The phone number for a payment request (2026-12-16). Leaving the box puts it
+ * in the format texts need; when that can't be done, it says what to fix.
+ */
+function PaymentPhoneField({
+  value,
+  onChange,
+  required,
+  disabled,
+  className,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  required: boolean;
+  disabled: boolean;
+  className: string;
+}) {
+  const input = React.useRef<HTMLInputElement>(null);
+  // Nothing is called wrong while it's still being typed.
+  const [typing, setTyping] = React.useState(false);
+  const problem = typing ? null : paymentPhoneProblem(value);
+  const suggestion = problem?.suggestion;
+
+  return (
+    <div className="space-y-2">
+      <PaymentField label="Phone" required={required}>
+        <input
+          ref={input}
+          type="tel"
+          aria-describedby="lead-payment-phone lead-payment-contact"
+          aria-invalid={problem ? true : undefined}
+          value={value}
+          onFocus={() => setTyping(true)}
+          onBlur={() => {
+            setTyping(false);
+            onChange(tidyPaymentPhone(value));
+          }}
+          onChange={(event) => onChange(event.target.value)}
+          className={cn(className, problem && "border-destructive")}
+          placeholder="(801) 555-0100"
+          disabled={disabled}
+        />
+      </PaymentField>
+      <p
+        id="lead-payment-phone"
+        aria-live="polite"
+        className={cn("text-xs break-words", problem ? "text-destructive" : "text-muted-foreground")}
+      >
+        {problem?.message ?? PHONE_FORMAT_HELP}
+      </p>
+      {suggestion && (
+        <button
+          type="button"
+          onClick={() => {
+            onChange(suggestion);
+            input.current?.focus();
+          }}
+          disabled={disabled}
+          className="inline-flex min-h-11 items-center rounded-md border border-primary px-3 py-2 text-left text-sm font-medium text-primary transition hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+        >
+          {`Use ${suggestion} (Philippines)`}
+        </button>
+      )}
+    </div>
   );
 }

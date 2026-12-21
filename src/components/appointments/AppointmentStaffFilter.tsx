@@ -100,7 +100,7 @@ export function AppointmentStaffFilter({
       {value !== MY_APPOINTMENTS && (
         <p className="min-w-0 text-xs text-muted-foreground sm:basis-full" data-testid="appointment-staff-note">
           {value === ALL_STAFF ? "Your own calendar, plus every customer appointment on your team." : "Customer appointments only."}{" "}
-          You can open any of them. Only the person who booked it, the person it&apos;s assigned to, or a manager can change it.
+          You can open, change and cancel any of them. Only the person who booked it, the person it&apos;s assigned to, or a manager can delete it.
         </p>
       )}
     </div>
