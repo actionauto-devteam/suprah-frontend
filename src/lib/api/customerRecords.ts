@@ -26,6 +26,7 @@ export interface CustomerRecordListItem {
   leads: CustomerLeadCounts;
   vehiclesOfInterest: number;
   lastActivity: string | null;
+  lastEngagementAt?: string | null;
 }
 
 export interface CustomerRecordList {

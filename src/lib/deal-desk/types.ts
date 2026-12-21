@@ -505,6 +505,7 @@ export interface DealDetail extends DealSummary {
     email?: string;
     phone?: string;
     dob?: string;
+    leadId?: string;
     address?: { street?: string; city?: string; state?: string; zip?: string };
   };
   coBuyer: {

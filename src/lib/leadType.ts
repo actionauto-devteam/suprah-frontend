@@ -63,3 +63,22 @@ export function leadTypeLabel(value: string | null | undefined): string {
 export function isCampaignLeadType(value: string | null | undefined): boolean {
   return typeof value === "string" && value.startsWith("campaign");
 }
+
+export interface LeadTypeSource {
+  firstContactBy?: string | null;
+  firstContactVia?: string | null;
+  source?: string | null;
+  campaign?: { kind?: string | null } | null;
+}
+
+export function leadTypeOf(lead: LeadTypeSource | null | undefined): string {
+  const by = lead?.firstContactBy;
+  const via = lead?.firstContactVia;
+  const addedByHand = by !== "customer" && by !== "team" && lead?.source === "Manual Entry";
+  let base = "Inbound";
+  if (by === "team" && via === "team_text") base = "We texted";
+  else if (by === "team" && via === "team_call") base = "We called";
+  else if ((by === "team" && via === "added_by_team") || addedByHand) base = "Added by hand";
+  else if (by === "team") base = "We reached out";
+  return lead?.campaign ? `${base} · ${campaignKindLabel(lead.campaign.kind)}` : base;
+}
