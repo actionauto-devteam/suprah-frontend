@@ -33,6 +33,9 @@ export function sanitizeRedirectUrl(url: string | null | undefined): string | nu
   try {
     decoded = decodeURIComponent(decoded);
   } catch {}
+  // blob:, javascript:, and data: URLs are never a post-login destination.
+  // A blob URL in particular replaces the app with a blank document.
+  if (/^(?:blob|javascript|data):/i.test(decoded)) return null;
   if (decoded === SUPRASPACE_ORIGIN || decoded.startsWith(`${SUPRASPACE_ORIGIN}/`)) {
     return decoded;
   }

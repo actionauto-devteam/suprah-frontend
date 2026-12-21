@@ -137,7 +137,12 @@ async function sceneBlob(key: MeetSceneKey): Promise<Blob> {
 /** ExternalUserId is "crmUserId#session" (see joinMeeting on the backend). */
 const crmIdFrom = (externalUserId?: string) => (externalUserId || "").split("#")[0];
 
-export function useSuprahMeet() {
+export function useSuprahMeet(options: { probeBackgrounds?: boolean } = {}) {
+  // Background blur/replacement support creates blob: worker and image URLs.
+  // Only probe when a meeting surface is actually open — doing it from the
+  // dashboard shell runs on every post-login page and can hand the main tab
+  // a blob URL.
+  const probeBackgrounds = options.probeBackgrounds === true;
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [endedReason, setEndedReason] = useState<string | null>(null);
@@ -935,6 +940,7 @@ export function useSuprahMeet() {
 
   // Backgrounds need WebGL2 + WASM — probe once, hide the UI when unsupported.
   useEffect(() => {
+    if (!probeBackgrounds) return;
     let on = true;
     void (async () => {
       try {
@@ -946,7 +952,7 @@ export function useSuprahMeet() {
       } catch { if (on) setBackgroundsSupported(false); }
     })();
     return () => { on = false; };
-  }, []);
+  }, [probeBackgrounds]);
 
   /** Together Mode overrides the personal background while it is active. */
   const effectiveBackground = () => togetherRef.current ?? backgroundRef.current;

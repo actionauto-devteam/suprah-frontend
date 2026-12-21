@@ -51,6 +51,7 @@ import { NativePushManager } from "@/components/pwa/NativePushManager";
 import { PushPrompt } from "@/components/pwa/PushPrompt";
 import { IOSInstallHint } from "@/components/pwa/IOSInstallHint";
 import { ServiceWorkerRegistration } from "@/components/pwa/ServiceWorkerRegistration";
+import { BlobNavigationGuard } from "@/components/pwa/BlobNavigationGuard";
 import { TrayAutoConnect } from "@/components/pwa/TrayAutoConnect";
 
 import { Toaster } from "@/components/ui/sonner";
@@ -121,6 +122,7 @@ export default function RootLayout({
             </HideOnEmbed>
             <HideOnEmbed>
               {process.env.NEXT_PUBLIC_ENABLE_DEV_TOOLS === "true" && <DevRoleSwitcher />}
+              <BlobNavigationGuard />
               <ServiceWorkerRegistration />
               <TrayAutoConnect />
               {/* Browser install and web-push prompts stay off in the native
