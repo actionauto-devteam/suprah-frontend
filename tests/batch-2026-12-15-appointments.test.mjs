@@ -14,6 +14,7 @@ import {
   staffChoiceLabel,
   staffParams,
 } from '../src/lib/appointment-staff-filter.ts';
+import { changedDetails, clashLine, keptEdits, lastSeenChange, mergedList, readEditClashes } from '../src/lib/appointment-edit.ts';
 import { appointmentEnd, doubleBookingText, isDoubleBooking, isStartOnly } from '../src/lib/appointment-times.ts';
 import { lanesThatFit, placeSideBySide } from '../src/lib/calendar-lanes.ts';
 import { matchesInventorySearch } from '../src/lib/inventory-search.ts';
@@ -186,8 +187,8 @@ test('a same-time answer from the server offers Book anyway and Save anyway', ()
   for (const other of [null, undefined, '', 'Failed to update', 'About a double-booking conflict: no']) assert.equal(isDoubleBooking(other), false);
 
   const details = read('components/AppointmentDetailsModal.tsx');
-  assert.match(details, /\.\.\.\(allowDoubleBooking \? \{ allowDoubleBooking: true \} : \{\}\)/);
-  assert.match(details, /onClick=\{\(\) => void handleSave\(true\)\}/);
+  assert.match(details, /\.\.\.\(options\.allowDoubleBooking \? \{ allowDoubleBooking: true \} : \{\}\)/);
+  assert.match(details, /onClick=\{\(\) => void handleSave\(\{ \.\.\.lastTryRef\.current, allowDoubleBooking: true \}\)\}/);
   // A click must not pass its event as "yes, save anyway".
   assert.match(details, /onClick=\{\(\) => void handleSave\(\)\}/);
   // Changing the time or salesperson asks the server again.
@@ -206,7 +207,7 @@ test('the vehicle picker finds cars like the Inventory page: part of any word, i
   assert.match(read('app/(dashboard)/inventory/page.tsx'), /if \(!matchesInventorySearch\(vehicle, debouncedSearch\)\) return false;/);
   const picker = read('components/VehiclePickerModal.tsx');
   assert.match(picker, /matchesInventorySearch\(car, deferredSearch\)/);
-  assert.match(picker, /\{ \.\.\.params, all: "true" \}/);
+  assert.match(read('hooks/useVehiclePickerCars.ts'), /\{ \.\.\.params, all: "true", view: "picker" \}/);
   assert.match(picker, /sm:max-w-450/, 'wide on computers');
   assert.doesNotMatch(picker, /overflow-x-auto/);
   assert.doesNotMatch(picker, /\btruncate\b/, 'long car names wrap');
@@ -497,7 +498,7 @@ test('an edit sends the messages switch only when it changed, and can be kept qu
   const details = read('components/AppointmentDetailsModal.tsx');
   assert.match(details, /isCustomerAppointment \? editMessageFields\(/);
   assert.match(details, /const customerNote = mayBeTold && tellCustomer && hasNewAddress/);
-  assert.match(details, /setTextOnCancel\(canTextOnCancel && !messagesOff\)/);
+  assert.match(details, /setTextOnCancel\(canTextOnCancel && !quietCustomer\)/);
 });
 
 test('taking a vehicle off asks first, in the Schedule form and in the appointment', () => {
@@ -512,4 +513,85 @@ test('taking a vehicle off asks first, in the Schedule form and in the appointme
   for (const file of ['RemoveVehicleDialog', 'VisitResultField', 'CustomerMessagesField']) {
     assert.doesNotMatch(read(`components/appointments/${file}.tsx`), /\btruncate\b|overflow-x-(auto|scroll)/, file);
   }
+});
+
+// ─── Safer edits, 2026-12-22 ────────────────────────────────────────────────
+
+const savedDetails = {
+  title: 'Test drive', description: 'From the website', startTime: '2026-12-22T17:00:20.000Z', endTime: '2026-12-22T18:00:20.000Z', type: 'test-drive',
+  customTypeDetails: '', meetingLink: '', notes: 'Bring keys', status: 'scheduled', outcomeNotes: '',
+};
+
+test('saving an appointment sends only what this person changed, cleared words included', () => {
+  const changed = (over) => changedDetails(savedDetails, { ...savedDetails, startTime: '2026-12-22T17:00:00.000Z', endTime: '2026-12-22T18:00:00.000Z', ...over });
+  assert.deepEqual(changed({}), {}, 'seconds are not a change');
+  assert.deepEqual(changed({ notes: '', description: '' }), { notes: '', description: '' });
+  assert.deepEqual(changed({ startTime: '2026-12-22T19:00:00.000Z', endTime: '2026-12-22T20:00:00.000Z' }), { startTime: '2026-12-22T19:00:00.000Z', endTime: '2026-12-22T20:00:00.000Z' });
+  assert.deepEqual(changed({ endTime: '2026-12-22T18:30:00.000Z' }), { startTime: '2026-12-22T17:00:00.000Z', endTime: '2026-12-22T18:30:00.000Z' }, 'both ends travel together');
+  assert.deepEqual(changed({ type: 'other', customTypeDetails: 'Pick up title' }), { type: 'other', customTypeDetails: 'Pick up title' });
+  assert.deepEqual(changed({ customTypeDetails: 'left over' }), {}, 'only the Other type has its own words');
+
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.match(details, /if \(Object\.keys\(update\)\.every\(\(field\) => field === "notifyCustomer"\)\) \{\n\s*setIsEditing\(false\); return/, 'nothing changed: nothing is sent, so the customer gets no update');
+  assert.match(details, /seenParticipants: saved\.participants/);
+  assert.match(details, /seenGuests: saved\.guestEmails/);
+});
+
+test('when someone else changed the same detail first, it says who and what, and saves nothing until one is picked', () => {
+  assert.equal(lastSeenChange(undefined), undefined, 'no history, no check');
+  assert.equal(lastSeenChange([]), '');
+  assert.equal(lastSeenChange([{ _id: 'a' }, { _id: 'b' }]), 'b');
+
+  const row = (over) => ({ code: 'APPOINTMENT_CHANGED', field: 'startTime', label: 'Start', by: 'Maria', now: 'Tue, Dec 22, 3:00 PM MST', same: true, historyId: 'h3', ...over });
+  const answer = (errors) => ({ response: { status: 409, data: { message: 'x', errors } } });
+  assert.deepEqual(readEditClashes(new Error('offline')), []);
+  assert.deepEqual(readEditClashes(answer([{ field: 'title', message: 'Too long' }])), [], 'another kind of error');
+  const [time] = readEditClashes(answer([row()]));
+  assert.equal(time.historyId, 'h3');
+  assert.equal(clashLine(time), 'Maria changed the start to Tue, Dec 22, 3:00 PM MST.');
+  assert.equal(clashLine(readEditClashes(answer([row({ field: 'notes', now: 'none' })]))[0]), 'Maria cleared the notes.');
+  assert.equal(clashLine(readEditClashes(answer([row({ field: 'status', now: 'Cancelled', same: false })]))[0]), 'Maria cancelled this appointment.');
+
+  const notice = read('components/appointments/EditClashNotice.tsx');
+  assert.match(notice, /role="alert"/);
+  assert.match(notice, /\{canSaveMine && \(/, 'a cancelled appointment is shown first');
+  assert.equal((notice.match(/className="h-11 sm:h-9"/g) || []).length, 2, 'easy to tap on phones');
+  assert.doesNotMatch(notice, /\btruncate\b|overflow-x-(auto|scroll)/);
+});
+
+test('keeping their change keeps my other changes in the form', () => {
+  const before = { title: 'Test drive', notes: '', startDate: 1, startTime: 'a', endDate: 1, endTime: 'b', participants: ['me', 'sam'], guestEmails: [] };
+  const clashes = [{ field: 'startTime', by: 'Maria', now: 'Tue', same: true, historyId: 'h3' }];
+  const mine = { ...before, notes: 'Bring keys', startDate: 2, endDate: 2, participants: ['me', 'sam', 'alex'] };
+  const latest = { ...before, title: 'Renamed by Maria', startDate: 5, endDate: 5, participants: ['me', 'maria'] };
+  assert.deepEqual(keptEdits({ before, mine, latest, clashes }), {
+    form: { ...latest, notes: 'Bring keys', participants: ['me', 'alex', 'maria'] }, changed: true,
+  });
+  assert.equal(keptEdits({ before, mine: { ...before, startDate: 2 }, latest, clashes }).changed, false, 'nothing of mine is left to save');
+  assert.deepEqual(mergedList(['a', 'c'], ['a', 'b', 'd'], ['a', 'b']), ['a', 'd', 'c'], 'removed stays removed, added stays added');
+});
+
+test('picking Cancelled asks what the Cancel button asks', () => {
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.match(details, /if \(cancelsByStatus && options\.textCustomer === undefined\) \{\n\s*askAboutCancel\(\); return/);
+  assert.match(details, /if \(cancelsByStatus\) \{ await handleSave\(\{ textCustomer \}\); return \}/);
+  assert.match(details, /if \(options\.textCustomer !== undefined\) setCancelAsk\(false\)/, 'the question stays open until it is answered');
+  assert.match(details, /\(mayCancel \|\| appointment\.status === "cancelled"\) && <SelectItem value="cancelled">/);
+  assert.match(details, /const mayBeTold = [^\n]*editData\.status !== "cancelled"/);
+});
+
+test('the date picker takes the first click, closes, and opens on the picked month', () => {
+  const calendar = read('components/ui/calendar.tsx');
+  // Pieces written inside Calendar were new on every redraw: the month was rebuilt and clicks were lost.
+  for (const piece of ['Root', 'Chevron', 'WeekNumber']) assert.match(calendar, new RegExp(`\\n        ${piece}: Calendar${piece},`), piece);
+  assert.doesNotMatch(calendar, /components=\{\{[^}]*=>/);
+  const picker = read('components/ui/date-picker.tsx');
+  assert.match(picker, /defaultMonth=\{value\}/);
+  assert.match(picker, /setOpen\(false\);\n[^\n]*\n\s*if \(date\) onChange\(date\);/);
+});
+
+test('the vehicle list is loaded while the form is open', () => {
+  assert.match(read('components/CreateAppointmentModal.tsx'), /usePrepareVehiclePicker\(open\)/);
+  assert.match(read('components/appointments/AppointmentCarsSection.tsx'), /usePrepareVehiclePicker\(editing\)/);
+  assert.match(read('components/VehiclePickerModal.tsx'), /loading="lazy"/);
 });
