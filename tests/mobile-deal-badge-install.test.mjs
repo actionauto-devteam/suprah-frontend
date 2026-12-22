@@ -27,6 +27,8 @@ test('the install prompt docks above the mobile nav, stays dismissed, and does n
   assert.match(css, /html\[data-install-prompt-open\] \[data-app-scroll\]:not\(:has\(\[data-app-scroll\]\)\)/);
   assert.match(css, /--pwa-install-prompt-height/);
   assert.match(css, /margin-bottom: calc/);
+  assert.match(css, /data-deal-workspace/);
+  assert.match(read('components/deal-desk/DealWorkspace.tsx'), /data-deal-workspace/);
   assert.doesNotMatch(css, /deal-thread-mobile/);
 
   for (const rel of [

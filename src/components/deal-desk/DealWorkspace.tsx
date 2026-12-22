@@ -121,7 +121,7 @@ export function DealWorkspace({ id }: { id: string }) {
 
   return (
     <AutoAdvanceScope deal={deal} onDeal={refresh}>
-    <div className="mx-auto w-full max-w-[1500px] px-3 pb-24 sm:px-6">
+    <div data-deal-workspace="" className="mx-auto w-full max-w-[1500px] px-3 pb-24 sm:px-6">
       <Header deal={deal} sla={sla} perms={permissions} />
       <NextStep
         deal={deal}
