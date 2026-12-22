@@ -13,6 +13,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { StripeConnectStatus, payoutAccountReady } from "@/types/driver-payout";
 import { userErrorMessage } from "@/lib/user-error";
 import { DriverPhoneTrackingCard } from "@/components/driver/DriverPhoneTrackingCard";
+import { PasskeySettingsCard } from "@/components/auth/PasskeySettingsCard";
 
 export default function DriverSettingsPage() {
   const { getToken } = useAuth();
@@ -246,6 +247,8 @@ export default function DriverSettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      <PasskeySettingsCard />
     </div>
   );
 }

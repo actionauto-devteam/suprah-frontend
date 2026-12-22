@@ -1,6 +1,24 @@
 import axios, { AxiosInstance, AxiosResponse, AxiosRequestConfig } from "axios";
+import {
+  AUTH_SYNC_STORAGE_KEY,
+  createSingleFlight,
+  extractAccessToken,
+  extractRefreshToken,
+  isCrmAccessToken,
+  isJwtExpired,
+  persistRefreshToken,
+  readBearerToken,
+  readPersistedAccessToken,
+  readPersistedRefreshToken,
+  readWindowAccessToken,
+  shouldClearSessionOnRefreshError,
+  shouldSkipMainAuthRefresh,
+  writeWindowAccessToken,
+} from "@/lib/auth-session";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+
+const refreshFlight = createSingleFlight<AxiosResponse>();
 
 let isRefreshing = false;
 let failedQueue: Array<{
@@ -19,6 +37,14 @@ function processQueue(error: any, token: string | null = null) {
   failedQueue = [];
 }
 
+function currentAccessToken(): string | null {
+  return readWindowAccessToken();
+}
+
+function adoptAccessToken(token: string | null) {
+  writeWindowAccessToken(token);
+}
+
 // ── Cross-tab auth coordination ───────────────────────────────────────────
 // The access token lives only in window.__AUTH_TOKEN__ (in-memory), so each
 // tab used to refresh independently. With refresh-token rotation on the
@@ -34,12 +60,21 @@ const authChannel: BroadcastChannel | null =
 
 authChannel?.addEventListener("message", (event: MessageEvent) => {
   if (event.data?.type === "token" && typeof window !== "undefined") {
-    (window as any).__AUTH_TOKEN__ = event.data.token;
+    adoptAccessToken(event.data.token);
   }
   if (event.data?.type === "logout" && typeof window !== "undefined") {
-    (window as any).__AUTH_TOKEN__ = null;
+    adoptAccessToken(null);
   }
 });
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === AUTH_SYNC_STORAGE_KEY || event.key === "suprah_access_token") {
+      const latest = readPersistedAccessToken();
+      (window as any).__AUTH_TOKEN__ = latest;
+    }
+  });
+}
 
 function broadcastToken(token: string) {
   try {
@@ -366,11 +401,14 @@ class ApiClient {
           delete (config.headers as any)["Content-Type"];
         }
 
-        if (typeof window !== "undefined" && !config.headers.Authorization) {
+        if (typeof window !== "undefined") {
           try {
-            const token = (window as any).__AUTH_TOKEN__;
-            if (token) {
-              config.headers.Authorization = `Bearer ${token}`;
+            const existing = readBearerToken(config.headers.Authorization);
+            if (!existing) {
+              const token = currentAccessToken();
+              if (token && !isCrmAccessToken(token)) {
+                config.headers.Authorization = `Bearer ${token}`;
+              }
             }
           } catch (e) {
             // Ignore
@@ -414,36 +452,43 @@ class ApiClient {
         const originalRequest = error.config;
         const requestUrl = String(originalRequest?.url || "");
 
-        const skipAuthRefresh = Boolean(
-          (originalRequest as any)?._skipAuthRefresh
-        );
+        const skipAuthRefresh = shouldSkipMainAuthRefresh({
+          skipAuthRefresh: Boolean((originalRequest as any)?._skipAuthRefresh),
+          requestUrl,
+          authorizationHeader: originalRequest?.headers?.Authorization,
+        });
 
         const isRefreshEndpoint = requestUrl.includes(
           "/api/auth/refresh-tokens"
         );
-        const isPublicAuthEndpoint =
-          /\/api\/auth\/(login|register|register-dealership|verify-email|resend-otp|forgot-password|reset-password)/.test(
-            requestUrl
-          );
 
         if (error.response?.status === 401 && typeof window !== "undefined") {
-          if (skipAuthRefresh || isPublicAuthEndpoint || isRefreshEndpoint) {
-            if (isRefreshEndpoint) {
-              (window as any).__AUTH_TOKEN__ = null;
-            }
+          if (skipAuthRefresh || isRefreshEndpoint) {
+            // CRM bearer failures and public auth endpoints must never tear
+            // down the main-app session. A CRM 401 used to refresh the main
+            // token, retry with the wrong credential, then force-logout.
             return Promise.reject(error);
           }
 
           if (originalRequest._retry) {
-            (window as any).__AUTH_TOKEN__ = null;
-            broadcastLogout();
-            if (this.onAuthFailure) {
-              this.onAuthFailure();
-            }
+            // Refresh already succeeded. A remaining 401 is an endpoint or
+            // permission problem, not proof that the login is dead.
             return Promise.reject(error);
           }
 
           originalRequest._retry = true;
+
+          const latestToken = currentAccessToken();
+          const requestToken = readBearerToken(originalRequest?.headers?.Authorization);
+          if (
+            latestToken &&
+            latestToken !== requestToken &&
+            !isJwtExpired(latestToken) &&
+            !isCrmAccessToken(latestToken)
+          ) {
+            originalRequest.headers.Authorization = `Bearer ${latestToken}`;
+            return this.client(originalRequest);
+          }
 
           if (isRefreshing) {
             return new Promise((resolve, reject) => {
@@ -461,9 +506,7 @@ class ApiClient {
           try {
             const refreshResponse = await this.refreshTokens();
 
-            const newToken =
-              refreshResponse.data?.data?.accessToken ||
-              refreshResponse.data?.accessToken;
+            const newToken = extractAccessToken(refreshResponse.data);
 
             if (!newToken) throw new Error("No token in refresh response");
 
@@ -473,12 +516,15 @@ class ApiClient {
             return this.client(originalRequest);
           } catch (refreshError) {
             processQueue(refreshError, null);
-            const refreshStatus = (refreshError as any)?.response?.status;
-            if (refreshStatus === 401 || refreshStatus === 403) {
-              // Definitive rejection of the refresh token by the server.
-              // With the backend reuse grace window in place, this now
-              // only fires for genuinely expired/revoked sessions.
-              (window as any).__AUTH_TOKEN__ = null;
+            if (shouldClearSessionOnRefreshError(refreshError)) {
+              // Another tab may have rotated the cookie and stored a newer
+              // access token while this refresh was in flight.
+              const recovered = currentAccessToken();
+              if (recovered && !isJwtExpired(recovered) && recovered !== requestToken) {
+                originalRequest.headers.Authorization = `Bearer ${recovered}`;
+                return this.client(originalRequest);
+              }
+              adoptAccessToken(null);
               broadcastLogout();
               console.error(
                 "[apiClient] Refresh token rejected. User needs to re-login."
@@ -622,22 +668,26 @@ class ApiClient {
   // Bootstrap and 401 recovery share one in-flight request. Use bare axios so
   // a rejected refresh cannot recursively enter this client's interceptor.
   refreshTokens(): Promise<AxiosResponse> {
-    if (this.refreshRequest) return this.refreshRequest;
-    this.refreshRequest = axios.post(
-      `${API_URL}/api/auth/refresh-tokens`,
-      {},
-      { withCredentials: true, timeout: 15000 },
-    ).then((response) => {
-      const token = response.data?.data?.accessToken || response.data?.accessToken;
-      if (token && typeof window !== "undefined") {
-        (window as any).__AUTH_TOKEN__ = token;
-        broadcastToken(token);
-      }
-      return response;
-    }).finally(() => {
-      this.refreshRequest = null;
+    return refreshFlight.run(() => {
+      const storedRefreshToken = readPersistedRefreshToken();
+      this.refreshRequest = axios.post(
+        `${API_URL}/api/auth/refresh-tokens`,
+        storedRefreshToken ? { refreshToken: storedRefreshToken } : {},
+        { withCredentials: true, timeout: 15000 },
+      ).then((response) => {
+        const token = extractAccessToken(response.data);
+        const nextRefresh = extractRefreshToken(response.data);
+        if (token && typeof window !== "undefined") {
+          adoptAccessToken(token);
+          broadcastToken(token);
+        }
+        if (nextRefresh) persistRefreshToken(nextRefresh);
+        return response;
+      }).finally(() => {
+        this.refreshRequest = null;
+      });
+      return this.refreshRequest;
     });
-    return this.refreshRequest;
   }
 
   async get<T = any>(
