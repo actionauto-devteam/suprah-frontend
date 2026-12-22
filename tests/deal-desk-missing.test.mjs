@@ -118,7 +118,8 @@ test('Start Deal posts the lead id to from-lead, then submits and opens the deal
   assert.match(api, /startFromLead: \(leadId: string\) => request<[^>]+>\(`\/deals\/from-lead\/\$\{encodeURIComponent\(leadId\)\}`, \{ body: \{\} \}\)/);
   assert.match(button, /dealDeskApi\.startFromLead\(id\)/);
   assert.match(button, /dealDeskApi\.submit\(deal\.id\)/);
-  assert.match(button, /router\.push\(`\/crm\/deal-desk\/\$\{deal\.id\}`\)/);
+  assert.match(button, /startedDealHref\(deal\)/);
+  assert.match(button, /router\.push\(startedDealHref\(deal\) \|\| href\)/);
 });
 
 test('submit stays enabled without income, a credit app, or a license', () => {

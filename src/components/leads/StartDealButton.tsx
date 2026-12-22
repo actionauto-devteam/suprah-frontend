@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { dealDeskApi } from "@/lib/deal-desk/api";
 import { DealDeskError } from "@/lib/deal-desk/http";
 import { parseVehicleUnavailable } from "@/lib/deal-desk/vehicleSold";
+import { dealIdFromStartError, shouldSubmitStartedDeal, startedDealHref } from "@/lib/deal-desk/salespersonClaim";
 
 /**
  * One click creates the deal from this lead and sends it to the desk.
@@ -30,13 +31,19 @@ export function StartDealButton({ leadId }: { leadId: string }) {
     try {
       const started = await dealDeskApi.startFromLead(id);
       let deal = started.deal;
-      if (deal.stage === "draft" || deal.stage === "needs_info") {
+      const href = startedDealHref(deal);
+      if (!href) {
+        toast.error("The desk didn't return a deal to open.");
+        setBusy(false);
+        return;
+      }
+      if (shouldSubmitStartedDeal(deal)) {
         try {
           deal = (await dealDeskApi.submit(deal.id)).deal;
         } catch (submitError) {
           const message = submitError instanceof Error && submitError.message ? submitError.message : "Couldn't submit the deal.";
           toast.error(message);
-          router.push(started.permissions?.edit ? `/crm/deal-desk/new?edit=${deal.id}` : `/crm/deal-desk/${deal.id}`);
+          router.push(started.permissions?.edit ? `/crm/deal-desk/new?edit=${deal.id}` : href);
           return;
         }
         toast.success(`Deal #${deal.dealNumber} is on the desk`);
@@ -45,8 +52,14 @@ export function StartDealButton({ leadId }: { leadId: string }) {
       } else {
         toast.success(`Deal #${deal.dealNumber} is on the desk`);
       }
-      router.push(`/crm/deal-desk/${deal.id}`);
+      router.push(startedDealHref(deal) || href);
     } catch (error) {
+      const existingId = error instanceof DealDeskError ? dealIdFromStartError(error) : null;
+      if (existingId) {
+        toast.info("Opening the deal already on the desk for this lead");
+        router.push(`/crm/deal-desk/${existingId}`);
+        return;
+      }
       const missingRoute = error instanceof DealDeskError && error.status === 404 && /^request failed \(404\)$/i.test(error.message);
       const sold = parseVehicleUnavailable(error);
       const alt = sold?.alternatives[0];

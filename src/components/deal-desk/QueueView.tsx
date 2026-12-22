@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui';
 import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing, DcStatusChip, NeedsDcResultBadge, UnclaimedBadge } from './parts';
+import { ClaimSalespersonButton, UnassignedBadge } from './ClaimSalesperson';
+import { canShowSalespersonClaim, isUnassignedDeal } from '@/lib/deal-desk/salespersonClaim';
 import { AccuracyWeekLink } from './AccuracyView';
 import { DupStockBadge } from './DuplicateStockWarning';
 import { VehicleSoldBadge } from './VehicleSoldBanner';
@@ -411,9 +413,9 @@ export function QueueView() {
             ) : scope === 'dead' ? (
               <DeadList deals={shownDeals} onRestored={() => reload()} />
             ) : showBoard ? (
-              <ManagerCtx.Provider value={!!roles?.isManager}><Board deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} update={updatePrefs} /></ManagerCtx.Provider>
+              <ManagerCtx.Provider value={!!roles?.isManager}><Board deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} update={updatePrefs} onClaimed={() => reload()} /></ManagerCtx.Provider>
             ) : (
-              <ManagerCtx.Provider value={!!roles?.isManager}><DealList deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} /></ManagerCtx.Provider>
+              <ManagerCtx.Provider value={!!roles?.isManager}><DealList deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} onClaimed={() => reload()} /></ManagerCtx.Provider>
             )}
           </div>
         </>
@@ -850,9 +852,10 @@ interface BoardProps {
   isFm?: boolean;
   prefs: BoardPrefs;
   update: ReturnType<typeof useBoardPrefs>[1];
+  onClaimed?: () => void;
 }
 
-function Board({ deals, sla, flash, meId, isReviewer, isFm, prefs, update }: BoardProps) {
+function Board({ deals, sla, flash, meId, isReviewer, isFm, prefs, update, onClaimed }: BoardProps) {
   const now = useNow();
   const scroller = React.useRef<HTMLDivElement>(null);
   const byStage = React.useMemo(() => {
@@ -892,7 +895,7 @@ function Board({ deals, sla, flash, meId, isReviewer, isFm, prefs, update }: Boa
 
       {/* phones: one column at a time */}
       <div className="mt-3 md:hidden">
-        <Column stage={activeMobile} {...info(activeMobile)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} mobile />
+        <Column stage={activeMobile} {...info(activeMobile)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} mobile onClaimed={onClaimed} />
       </div>
 
       {/* tablet & desktop: full board */}
@@ -901,7 +904,7 @@ function Board({ deals, sla, flash, meId, isReviewer, isFm, prefs, update }: Boa
           prefs.collapsed.includes(stage) ? (
             <CollapsedColumn key={stage} stage={stage} {...info(stage)} onExpand={() => toggleCollapse(stage)} />
           ) : (
-            <Column key={stage} stage={stage} {...info(stage)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} onCollapse={() => toggleCollapse(stage)} />
+            <Column key={stage} stage={stage} {...info(stage)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} onCollapse={() => toggleCollapse(stage)} onClaimed={onClaimed} />
           ),
         )}
       </div>
@@ -977,9 +980,9 @@ function CollapsedColumn({ stage, list, late, onExpand }: { stage: DealStage; li
 }
 
 function Column({
-  stage, list, late, sla, flash, meId, isReviewer, isFm, prefs, mobile, onCollapse,
+  stage, list, late, sla, flash, meId, isReviewer, isFm, prefs, mobile, onCollapse, onClaimed,
 }: {
-  stage: DealStage; list: DealSummary[]; late: number; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs: BoardPrefs; mobile?: boolean; onCollapse?: () => void;
+  stage: DealStage; list: DealSummary[]; late: number; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs: BoardPrefs; mobile?: boolean; onCollapse?: () => void; onClaimed?: () => void;
 }) {
   const m = STAGE_META[stage];
   const [limit, setLimit] = React.useState(25);
@@ -1016,7 +1019,7 @@ function Column({
       <div className={cn('flex min-h-28 flex-col overflow-y-auto p-3 [scrollbar-width:thin]', prefs.density === 'compact' ? 'gap-1.5' : 'gap-2.5', !mobile && 'max-h-[calc(100dvh-17rem)]')}>
         {shown.length ? (
           <>
-            {shown.map((d) => <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} />)}
+            {shown.map((d) => <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} onClaimed={onClaimed} />)}
             {list.length > limit && (
               <button type="button" onClick={() => setLimit((n) => n + 25)} className="rounded-xl border border-dashed border-black/10 py-2 text-xs font-medium text-muted-foreground hover:border-primary/40 hover:text-foreground dark:border-white/10">
                 Show {Math.min(25, list.length - limit)} more · {list.length - limit} hidden
@@ -1044,7 +1047,7 @@ const ACCENT: Record<string, string> = {
   none: 'before:bg-foreground/15',
 };
 
-function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT_PREFS }: { deal: DealSummary; sla?: Record<string, number>; flashAt?: number; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs?: BoardPrefs }) {
+function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT_PREFS, onClaimed }: { deal: DealSummary; sla?: Record<string, number>; flashAt?: number; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs?: BoardPrefs; onClaimed?: () => void }) {
   const { boot } = useBootstrap();
   const purchaseContract = readFeatures(boot).purchaseContract;
   const tradeLabel = queueTradeLabel(deal);
@@ -1135,6 +1138,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               <DcStatusChip status={deal.dcHandoff?.status} />
               <NeedsDcResultBadge pending={deal.outcomePending} />
               <UnclaimedBadge show={isUnclaimedDeal(deal, { botReviewerIds: configuredBotReviewerIds() })} />
+              <UnassignedBadge show={isUnassignedDeal(deal)} />
               {deal.stockNumber && <span className="rounded bg-foreground/[0.06] px-1 font-mono text-[10px] text-muted-foreground">{deal.stockNumber}</span>}
               {deal.purchaseType === 'cash' && <span className="rounded bg-sky-500/15 px-1.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">CASH</span>}
               {purchaseContract && deal.purchaseType === 'purchase_contract' && <span className="rounded bg-violet-500/15 px-1.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">CONTRACT</span>}
@@ -1178,7 +1182,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
         )}
       </div>
 
-      {(prefs.show.next || prefs.show.people || quick || canDelete) && (
+      {(prefs.show.next || prefs.show.people || quick || canDelete || canShowSalespersonClaim(deal)) && (
         <div className={cn('relative flex items-center justify-between gap-2', compact ? 'mt-1.5' : 'mt-3 border-t border-dashed border-black/10 pt-2.5 dark:border-white/10')}>
           <div className="pointer-events-none flex min-w-0 items-center gap-2">
             {prefs.show.people && !compact && (
@@ -1193,6 +1197,15 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               </span>
             )}
           </div>
+          {canShowSalespersonClaim(deal) ? (
+            <ClaimSalespersonButton
+              deal={deal}
+              size="sm"
+              className="relative z-10 h-7 px-2.5 text-xs"
+              onClaimed={() => onClaimed?.()}
+              onConflict={() => onClaimed?.()}
+            />
+          ) : null}
           {quick ? (
             <button
               type="button"
@@ -1299,12 +1312,12 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
   );
 }
 
-function DealList({ deals, sla, flash, meId, isReviewer, isFm, prefs }: { deals: DealSummary[]; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs: BoardPrefs }) {
+function DealList({ deals, sla, flash, meId, isReviewer, isFm, prefs, onClaimed }: { deals: DealSummary[]; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs: BoardPrefs; onClaimed?: () => void }) {
   return (
     <>
       <div className="grid gap-2.5 sm:grid-cols-2 md:hidden">
         {deals.map((d) => (
-          <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} />
+          <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} onClaimed={onClaimed} />
         ))}
       </div>
       <div className={cn(glass, 'hidden overflow-hidden md:block')}>
@@ -1324,7 +1337,7 @@ function DealList({ deals, sla, flash, meId, isReviewer, isFm, prefs }: { deals:
             </thead>
             <tbody>
               {deals.map((d) => (
-                <ListRow key={d.id} d={d} sla={sla} flashAt={flash[d.id]} />
+                <ListRow key={d.id} d={d} sla={sla} flashAt={flash[d.id]} onClaimed={onClaimed} />
               ))}
             </tbody>
           </table>
@@ -1334,7 +1347,7 @@ function DealList({ deals, sla, flash, meId, isReviewer, isFm, prefs }: { deals:
   );
 }
 
-function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, number>; flashAt?: number }) {
+function ListRow({ d, sla, flashAt, onClaimed }: { d: DealSummary; sla?: Record<string, number>; flashAt?: number; onClaimed?: () => void }) {
   const router = useRouter();
   const now = useNow();
   const flashing = !!flashAt && now - flashAt < 2500;
@@ -1357,6 +1370,7 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
           <DcStatusChip status={d.dcHandoff?.status} />
           <NeedsDcResultBadge pending={d.outcomePending} />
           <UnclaimedBadge show={isUnclaimedDeal(d, { botReviewerIds: configuredBotReviewerIds() })} />
+          <UnassignedBadge show={isUnassignedDeal(d)} />
         </div>
       </td>
       <td className="max-w-[18rem] px-3 py-3">
@@ -1393,7 +1407,16 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
       </td>
       <td className="px-3 py-3 text-right font-semibold tabular-nums">{money(d.amountFinanced)}</td>
       <td className="px-5 py-3">
-        <div className="flex justify-end">
+        <div className="flex items-center justify-end gap-2">
+          {canShowSalespersonClaim(d) && (
+            <ClaimSalespersonButton
+              deal={d}
+              size="sm"
+              className="h-7 px-2.5 text-xs"
+              onClaimed={() => onClaimed?.()}
+              onConflict={() => onClaimed?.()}
+            />
+          )}
           <ReadinessRing value={d.readiness} size={32} />
         </div>
       </td>
