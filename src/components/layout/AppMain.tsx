@@ -33,7 +33,7 @@ export function AppMain({ children }: { children: React.ReactNode }) {
   }, [isEmbed])
 
   return (
-    <main className={cn("flex-1 overflow-hidden", isEmbed ? "bg-transparent" : "bg-background")}>
+    <main data-app-scroll="" className={cn("flex-1 overflow-hidden", isEmbed ? "bg-transparent" : "bg-background")}>
       {children}
     </main>
   )

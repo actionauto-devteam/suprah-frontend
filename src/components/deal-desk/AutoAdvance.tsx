@@ -193,10 +193,11 @@ export function AutoAdvanceHoldBadge({ hold, className }: { hold?: HoldInput | n
         tabIndex={0}
         title={view.tooltip}
         aria-label={view.label}
-        className="inline-flex max-w-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium leading-5 text-amber-800 outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40 dark:text-amber-200"
+        className="inline-flex max-w-full min-w-0 items-start gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium leading-5 text-amber-800 outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40 sm:items-center sm:overflow-hidden dark:text-amber-200"
       >
-        <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
-        <span className="min-w-0 truncate">{view.label}</span>
+        <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-amber-500 sm:mt-0" />
+        {/* Full hold reason on phones; desktop keeps the single-line chip. */}
+        <span className="min-w-0 whitespace-normal break-words sm:truncate">{view.label}</span>
       </span>
       <span
         role="tooltip"

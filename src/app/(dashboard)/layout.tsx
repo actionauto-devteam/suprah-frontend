@@ -430,6 +430,7 @@ function DashboardLayoutContent({
           </header>
         )}
         <main
+          data-app-scroll=""
           className={cn(
             // min-w-0 + overflow-x-hidden keep wide children (grids, charts)
             // contained to the content column instead of pushing the page

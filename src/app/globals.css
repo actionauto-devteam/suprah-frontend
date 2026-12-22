@@ -1842,3 +1842,26 @@ body.theme-switching *::after {
     break-inside: avoid;
   }
 }
+
+/* Phone install dock sits above the bottom nav and takes its own band.
+   The page scroller ends at the top of that band, so content is never
+   hidden under the card. Desktop keeps the floating prompt. */
+@media (max-width: 767px) {
+  html[data-install-prompt-open] [data-app-scroll]:not(:has([data-app-scroll])) {
+    margin-bottom: calc(
+      var(--mobile-bottom-nav-offset, 0px) + var(--pwa-install-prompt-height, 0px) + 0.5rem
+    ) !important;
+    padding-bottom: 0.75rem !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+  }
+
+  /* The deal workspace Next step card is tall. End the deal scroller above
+     the dock with enough room that the header does not leave a sliced card
+     sitting on the dock edge. The rest of the deal still scrolls into view. */
+  html[data-install-prompt-open] [data-app-scroll]:has([data-deal-workspace]) {
+    margin-bottom: calc(
+      var(--mobile-bottom-nav-offset, 0px) + var(--pwa-install-prompt-height, 0px) + 2.75rem
+    ) !important;
+  }
+}
