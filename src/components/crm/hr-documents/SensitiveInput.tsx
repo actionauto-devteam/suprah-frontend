@@ -9,11 +9,13 @@ export function SensitiveInput({
   value,
   onChange,
   placeholder,
+  className,
 }: {
   id?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  className?: string;
 }) {
   const [visible, setVisible] = React.useState(false);
   return (
@@ -25,7 +27,7 @@ export function SensitiveInput({
         placeholder={placeholder}
         autoComplete="off"
         onChange={(event) => onChange(event.target.value)}
-        className="pr-9"
+        className={`pr-9 ${className || ""}`}
       />
       <button
         type="button"

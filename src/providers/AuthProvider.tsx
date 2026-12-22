@@ -94,6 +94,9 @@ const PUBLIC_ROUTES = [
   "/referral",
   "/feedback/",
   "/book/",
+  // New-hire onboarding links (/sign-document/<token>) are opened from a text
+  // and must work with no account and no sign-in redirect.
+  "/sign-document/",
   // SuprahPay invoice links (2026-12-09): customers pay without an account.
   // This only stops the sign-in redirect; the server checks the link's secret
   // on every request, and the page shows nothing from the signed-in account.
@@ -109,6 +112,8 @@ const isPublicRoute = (path: string) => {
   if (path === "/status" || path.startsWith("/status/")) return true;
   // Customer pre-qualified cars links (/cars/<token>) are opened from a text.
   if (path === "/cars" || path.startsWith("/cars/")) return true;
+  // New-hire onboarding links (/sign-document/<token>) are opened from a text.
+  if (path === "/sign-document" || path.startsWith("/sign-document/")) return true;
   return PUBLIC_ROUTES.some((r) => path.startsWith(r));
 };
 

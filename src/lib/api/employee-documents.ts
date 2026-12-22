@@ -5,12 +5,20 @@ import {
   assignmentPdfPath,
   buildAssignmentsQuery,
   buildDraftPayload,
+  buildPublicDraftPayload,
+  buildPublicSubmitPayload,
   buildSubmitPayload,
   documentsAuthConfig,
+  publicDocumentErrorCode,
+  publicEmployeeDocumentPath,
   templatePdfPath,
   unwrapAssignment,
   unwrapAssignmentDetail,
   unwrapAssignments,
+  unwrapPublicAssignmentDetail,
+  unwrapSiblingAssignments,
+  unwrapSigningUrl,
+  unwrapSmsResult,
   unwrapStats,
   unwrapTemplate,
   unwrapTemplates,
@@ -18,6 +26,10 @@ import {
   type DocumentAssignment,
   type DocumentStats,
   type DocumentTemplate,
+  type PublicAssignmentDetail,
+  type PublicDocumentErrorCode,
+  type SiblingAssignment,
+  type SmsSendResult,
 } from "@/lib/employee-documents";
 
 type CrmConfig = AxiosRequestConfig & { _skipAuthRefresh?: boolean };
@@ -75,21 +87,75 @@ export async function listDocumentAssignments(
   return { assignments, stats: unwrapStats(res.data, assignments) };
 }
 
+export type CreateEmployeeAssignmentsBody = {
+  templateId: string;
+  employeeIds?: string[];
+  department?: string;
+  payrollLocation?: string;
+  dueDate?: string;
+  note?: string;
+  sendSms?: boolean;
+  recipientPhone?: string;
+  customSmsMessage?: string;
+};
+
+export type CreateNewHireAssignmentsBody = {
+  recipientType: "external_new_hire";
+  recipientName: string;
+  recipientPhone: string;
+  recipientEmail?: string;
+  templateIds: string[];
+  dueDate?: string;
+  requireCountersign?: boolean;
+  sendSms: boolean;
+  customSmsMessage?: string;
+  expiresInDays?: number;
+};
+
 export async function createDocumentAssignments(
   token: string,
-  body: {
-    templateId: string;
-    employeeIds?: string[];
-    department?: string;
-    payrollLocation?: string;
-    dueDate?: string;
-    note?: string;
-  },
-): Promise<{ assignments: DocumentAssignment[]; createdCount: number }> {
+  body: CreateEmployeeAssignmentsBody | CreateNewHireAssignmentsBody,
+): Promise<{
+  assignment: DocumentAssignment | null;
+  assignments: DocumentAssignment[];
+  createdCount: number;
+  signingUrl?: string;
+  smsResult: SmsSendResult;
+}> {
   const res = await apiClient.post(`${DOCUMENTS_API_BASE}/assignments`, body, auth(token));
   const data = res.data?.data || res.data || {};
   const assignments = unwrapAssignments(res.data);
-  return { assignments, createdCount: Number(data.createdCount ?? assignments.length) };
+  const assignment = unwrapAssignment(res.data) || assignments[0] || null;
+  const signing = unwrapSigningUrl(res.data);
+  return {
+    assignment,
+    assignments,
+    createdCount: Number(data.createdCount ?? assignments.length),
+    signingUrl: signing.signingUrl || undefined,
+    smsResult: unwrapSmsResult(res.data),
+  };
+}
+
+export async function sendAssignmentSms(
+  token: string,
+  id: string,
+  body: { phone?: string; customMessage?: string; regenerateToken?: boolean } = {},
+): Promise<{ assignment: DocumentAssignment | null; signingUrl?: string; smsResult: SmsSendResult }> {
+  const res = await apiClient.post(`${DOCUMENTS_API_BASE}/assignments/${id}/send-sms`, body, auth(token));
+  const signing = unwrapSigningUrl(res.data);
+  return {
+    assignment: unwrapAssignment(res.data),
+    signingUrl: signing.signingUrl || undefined,
+    smsResult: unwrapSmsResult(res.data),
+  };
+}
+
+export async function getAssignmentSigningLink(
+  token: string,
+  id: string,
+): Promise<{ signingUrl: string; expiresAt?: string }> {
+  const res = await apiClient.get(`${DOCUMENTS_API_BASE}/assignments/${id}/signing-link`, auth(token));
+  return unwrapSigningUrl(res.data);
 }
 
 export async function countersignDocumentAssignment(
@@ -170,6 +236,89 @@ export async function fetchAssignmentPdf(token: string, id: string, kind: "templ
 
 export async function fetchTemplatePdf(token: string, id: string) {
   return fetchDocumentPdfBlob(token, templatePdfPath(id));
+}
+
+export class PublicDocumentError extends Error {
+  code: PublicDocumentErrorCode;
+  status: number;
+  constructor(code: PublicDocumentErrorCode, message: string, status: number) {
+    super(message);
+    this.name = "PublicDocumentError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+async function readPublicError(response: Response): Promise<PublicDocumentError> {
+  const payload = await response.json().catch(() => ({}));
+  const code = publicDocumentErrorCode(response.status, payload);
+  const record = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+  const nested = record.data && typeof record.data === "object" ? (record.data as Record<string, unknown>) : {};
+  const message =
+    (typeof record.error === "string" && record.error) ||
+    (typeof record.message === "string" && record.message) ||
+    (typeof nested.error === "string" && nested.error) ||
+    (code === "EXPIRED"
+      ? "This signing link has expired."
+      : code === "VOIDED"
+        ? "This document packet was voided."
+        : "This signing link is invalid.");
+  return new PublicDocumentError(code, message, response.status);
+}
+
+export async function getPublicEmployeeDocument(token: string): Promise<PublicAssignmentDetail> {
+  const response = await fetch(publicEmployeeDocumentPath(token), { cache: "no-store" });
+  if (!response.ok) throw await readPublicError(response);
+  const payload = await response.json().catch(() => null);
+  const detail = unwrapPublicAssignmentDetail(payload);
+  if (!detail) throw new PublicDocumentError("INVALID", "This signing link is invalid.", response.status);
+  return detail;
+}
+
+export async function savePublicDocumentDraft(
+  token: string,
+  values: Record<string, string>,
+  canonicalValues: Record<string, string>,
+  extras: Record<string, unknown> = {},
+): Promise<void> {
+  const response = await fetch(publicEmployeeDocumentPath(token, "/draft"), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(buildPublicDraftPayload(values, canonicalValues, extras)),
+  });
+  if (!response.ok) throw await readPublicError(response);
+}
+
+export async function submitPublicDocument(
+  token: string,
+  input: {
+    values: Record<string, string>;
+    canonicalValues: Record<string, string>;
+    signatureDataUrl: string;
+    signerName: string;
+    consentAccepted: boolean;
+    policiesAcknowledged?: boolean;
+  },
+): Promise<{ assignment: DocumentAssignment | null; completed: boolean; siblingAssignments: SiblingAssignment[] }> {
+  const response = await fetch(publicEmployeeDocumentPath(token, "/submit"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(buildPublicSubmitPayload(input)),
+  });
+  if (!response.ok) throw await readPublicError(response);
+  const payload = await response.json().catch(() => null);
+  const data = payload?.data || payload || {};
+  return {
+    assignment: unwrapAssignment(payload),
+    completed: Boolean(data.completed ?? true),
+    siblingAssignments: unwrapSiblingAssignments(payload),
+  };
+}
+
+export async function fetchPublicDocumentPdf(token: string): Promise<Blob> {
+  const response = await fetch(publicEmployeeDocumentPath(token, "/pdf"), { cache: "no-store" });
+  if (!response.ok) throw await readPublicError(response);
+  return response.blob();
 }
 
 export function downloadBlob(blob: Blob, filename: string) {
