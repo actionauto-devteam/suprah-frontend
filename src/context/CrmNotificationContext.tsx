@@ -8,6 +8,7 @@ import type { Socket } from 'socket.io-client';
 import { initializeSocket, onSocketChange } from '@/lib/socket.client';
 import { dismissDeviceNotifications } from '@/lib/web-push-subscription';
 import { createNotificationRefreshController, rememberNotificationId } from '@/lib/notification-refresh';
+import { recoverCrmToken, redirectToSignInIfNeeded } from '@/lib/crm-token';
 
 interface FetchNotificationsOptions {
     limit?: number;
@@ -106,12 +107,26 @@ export function CrmNotificationProvider({ children }: { children: React.ReactNod
                 ? `${API_URL}/api/crm/notifications?${params.toString()}`
                 : `${API_URL}/api/crm/notifications`;
 
-            const res = await fetch(endpoint, {
+            let res = await fetch(endpoint, {
                 headers: {
                     'Content-Type': 'application/json',
                     Authorization: `Bearer ${crmToken}`,
                 },
             });
+
+            if (res.status === 401) {
+                const recovered = await recoverCrmToken(crmToken);
+                if (recovered && recovered !== crmToken) {
+                    res = await fetch(endpoint, {
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${recovered}`,
+                        },
+                    });
+                } else {
+                    redirectToSignInIfNeeded();
+                }
+            }
 
             if (seq !== fetchSeqRef.current) return;
             if (res.ok) {

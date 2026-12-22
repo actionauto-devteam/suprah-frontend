@@ -166,7 +166,7 @@ function matchesScope(d: DealSummary, f: DealFilters, boot: Bootstrap | null): b
 }
 
 export function useDeals(filters: DealFilters) {
-  const { boot } = useBootstrap();
+  const { boot, error: bootError, reload: reloadBoot } = useBootstrap();
   const [deals, setDeals] = useState<DealSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -230,7 +230,18 @@ export function useDeals(filters: DealFilters) {
     connect: () => load(),
   });
 
-  return { deals, total, loading, error, reload: load, flash, boot };
+  return {
+    deals,
+    total,
+    loading,
+    error: error || bootError,
+    reload: () => {
+      void reloadBoot();
+      return load();
+    },
+    flash,
+    boot,
+  };
 }
 
 /* ───────────────────────── single deal workspace ───────────────────────── */

@@ -47,6 +47,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
 import { apiClient } from '@/lib/api-client';
+import { recoverCrmToken } from '@/lib/crm-token';
 import { showShortStatusNotice } from '@/components/layout/SystemStatusBanner';
 import { useAuth } from '@/providers/AuthProvider';
 import { SSConversation, SSMessage, SSAttachment, SSLastReaction, PresenceMap, SSOnlineStatus } from '@/hooks/useSupraSpaceSocket';
@@ -9561,6 +9562,7 @@ export default function SupraSpacePage() {
   const [uid, setUid] = React.useState('');
   const [loading, setLoading] = React.useState(true);
   const [initSlow, setInitSlow] = React.useState(false);
+  const [initFailed, setInitFailed] = React.useState(false);
   const [initialConversationsLoading, setInitialConversationsLoading] = React.useState(true);
   const [initialConversationsReady, setInitialConversationsReady] = React.useState(false);
   React.useEffect(() => {
@@ -10922,7 +10924,12 @@ export default function SupraSpacePage() {
         router.replace(`/sign-in?redirect_url=${encodeURIComponent(returnTo)}`);
         return;
       }
-      if (!sharedCrmToken) return;
+      if (!sharedCrmToken) {
+        // Token recovery can briefly clear the shared holder. The timeout
+        // effect below releases the loader if no token arrives.
+        return;
+      }
+      setInitFailed(false);
       const t = sharedCrmToken;
       tokenRef.current = t;
       setToken(t);
@@ -11042,8 +11049,10 @@ export default function SupraSpacePage() {
       } catch (err: unknown) {
         if (isAxiosError(err) && err.response?.status === 401) {
           // This is a Space-token problem, not proof that the main login is
-          // gone. Ask the shared owner to renew it and stay in the PWA.
-          window.dispatchEvent(new Event('supraspace:refresh-crm-token'));
+          // gone. Recover once through the shared CRM token store.
+          const recovered = await recoverCrmToken(t);
+          if (recovered && recovered !== t) return;
+          setInitFailed(true);
         }
       }
       finally {
@@ -11054,6 +11063,15 @@ export default function SupraSpacePage() {
       }
     })();
   }, [authIndeterminate, authLoaded, authSignedIn, router, sharedCrmToken]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  React.useEffect(() => {
+    if (!authLoaded || authIndeterminate || !authSignedIn || sharedCrmToken) return;
+    const timer = window.setTimeout(() => {
+      setInitFailed(true);
+      setLoading(false);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [authIndeterminate, authLoaded, authSignedIn, sharedCrmToken]);
 
   React.useEffect(() => {
     if (loading) return;
@@ -14532,7 +14550,7 @@ export default function SupraSpacePage() {
     isStandaloneApp,
   };
 
-  if (loading) return (
+  if (loading || initFailed) return (
     <>
       <div className={cn('ss4 flex items-center justify-center h-full min-h-screen')} data-theme={theme}>
         <div className="flex flex-col items-center gap-4">
@@ -14540,8 +14558,22 @@ export default function SupraSpacePage() {
           <div className="flex flex-col items-center gap-2">
             <p className="ss4-display font-bold" style={{ fontSize: 16, color: 'var(--text-primary)' }}>Suprah <span style={{ color: 'var(--accent-text)' }}>Space</span></p>
             <p style={{ fontSize: 11, color: 'var(--text-tertiary)', letterSpacing: '0.01em' }}>The Communication Hub That Drives Every Deal</p>
-            <div className="flex gap-1.5">{[0, 1, 2].map(i => <span key={i} className="ss4-typing-dot h-1.5 w-1.5 rounded-full" style={{ background: 'var(--accent)', animationDelay: `${i * 0.2}s` }} />)}</div>
-            {initSlow && (
+            {!initFailed && (
+              <div className="flex gap-1.5">{[0, 1, 2].map(i => <span key={i} className="ss4-typing-dot h-1.5 w-1.5 rounded-full" style={{ background: 'var(--accent)', animationDelay: `${i * 0.2}s` }} />)}</div>
+            )}
+            {initFailed ? (
+              <div className="flex flex-col items-center gap-2 mt-2">
+                <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Could not restore your Space session.</p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="h-9 px-4 rounded-xl font-semibold"
+                  style={{ fontSize: 13, background: 'var(--accent)', color: '#04140c' }}
+                >
+                  Try again
+                </button>
+              </div>
+            ) : initSlow && (
               <div className="flex flex-col items-center gap-2 mt-2">
                 <p style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>This is taking longer than usual.</p>
               </div>

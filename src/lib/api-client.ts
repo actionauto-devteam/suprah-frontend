@@ -15,6 +15,12 @@ import {
   shouldSkipMainAuthRefresh,
   writeWindowAccessToken,
 } from "@/lib/auth-session";
+import {
+  isCrmAuthEndpoint,
+  recoverCrmToken,
+  redirectToSignInIfNeeded,
+  readStoredCrmToken,
+} from "@/lib/crm-token";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
@@ -463,6 +469,33 @@ class ApiClient {
         );
 
         if (error.response?.status === 401 && typeof window !== "undefined") {
+          const requestToken = readBearerToken(originalRequest?.headers?.Authorization);
+          if (isCrmAccessToken(requestToken) && !isCrmAuthEndpoint(requestUrl)) {
+            // CRM renewal rotates the backend session hash. Recover once from
+            // the latest stored token or a fresh session-token exchange, then
+            // retry. Never refresh the main-app session for a CRM 401.
+            if ((originalRequest as { _crmRetry?: boolean })._crmRetry) {
+              redirectToSignInIfNeeded();
+              return Promise.reject(error);
+            }
+            (originalRequest as { _crmRetry?: boolean })._crmRetry = true;
+            try {
+              const latest = readStoredCrmToken();
+              const recovered =
+                latest && latest !== requestToken
+                  ? latest
+                  : await recoverCrmToken(requestToken);
+              if (recovered && recovered !== requestToken) {
+                originalRequest.headers.Authorization = `Bearer ${recovered}`;
+                return this.client(originalRequest);
+              }
+            } catch {
+              // Fall through to the original 401.
+            }
+            redirectToSignInIfNeeded();
+            return Promise.reject(error);
+          }
+
           if (skipAuthRefresh || isRefreshEndpoint) {
             // CRM bearer failures and public auth endpoints must never tear
             // down the main-app session. A CRM 401 used to refresh the main
@@ -479,7 +512,6 @@ class ApiClient {
           originalRequest._retry = true;
 
           const latestToken = currentAccessToken();
-          const requestToken = readBearerToken(originalRequest?.headers?.Authorization);
           if (
             latestToken &&
             latestToken !== requestToken &&

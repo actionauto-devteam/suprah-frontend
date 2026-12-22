@@ -66,6 +66,7 @@ import { SupraLeoAI } from "@/components/supra-leo-ai/SupraLeoAI";
 import { DebugConsole } from "@/components/pwa/DebugConsole";
 import { useCrmWebPush } from "@/hooks/useCrmWebPush";
 import { apiClient } from "@/lib/api-client";
+import { startCrmTokenRefreshLoop } from "@/lib/crm-token";
 import { ExtensionAutoSignIn } from "@/components/crm/ExtensionAutoSignIn";
 import { useEmbedMode } from "@/components/layout/useEmbedMode";
 import { EmbedServiceWorkerBridge } from "@/components/layout/EmbedServiceWorkerBridge";
@@ -200,36 +201,14 @@ function DashboardLayoutContent({
     router.prefetch("/settings");
   }, [router]);
 
-  // Proactively renews the CRM JWT (12h expiry — see crmAuth.middleware.ts)
-  // before it can expire. The tray-app already does this for its own,
-  // separate token copy every 10h, but the BROWSER's copy in localStorage
-  // was never refreshed anywhere — a tab left open past 12h (completely
-  // normal for a TimeProof Clock page kept open all shift) silently started
-  // getting 401s on every poll, with all those calls caught and swallowed,
-  // so the displayed Work Time/screenshots/etc. just froze at whatever they
-  // last were — while the tray's own, still-valid session kept the real
-  // TimeLog data correct underneath. Mirrors the tray's own 10h cadence.
+  // Renew the CRM JWT only when it is near expiry, including on the existing
+  // 10h cadence. Backend renewal rotates the session hash, so an eager
+  // refresh on every dashboard load invalidates tokens other holders still
+  // have in memory. startCrmTokenRefreshLoop writes the new token through
+  // the shared store so every tab and component adopts it together.
   React.useEffect(() => {
     if (!isCrmRoute) return;
-    const TOKEN_REFRESH_INTERVAL_MS = 10 * 60 * 60 * 1000; // 10 hours
-    const refresh = async () => {
-      const t = localStorage.getItem("crm_token");
-      if (!t) return;
-      try {
-        const res = await apiClient.post("/api/crm/token-refresh", {}, {
-          headers: { Authorization: `Bearer ${t}` },
-          _skipAuthRefresh: true,
-        } as any);
-        const newToken = res.data?.data?.token;
-        if (newToken) localStorage.setItem("crm_token", newToken);
-      } catch {
-        // Best-effort — if this fails, the existing token just carries on
-        // until it actually expires, same as before this fix existed.
-      }
-    };
-    void refresh();
-    const id = setInterval(refresh, TOKEN_REFRESH_INTERVAL_MS);
-    return () => clearInterval(id);
+    return startCrmTokenRefreshLoop();
   }, [isCrmRoute]);
 
   React.useEffect(() => {
