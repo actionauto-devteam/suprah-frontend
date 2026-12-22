@@ -84,7 +84,7 @@ test('the app Toaster draws the one-card deck; screens keep calling toast()', ()
   assert.match(deck, /count > 1 \? \(/);
   assert.match(deck, /aria-label=\{deckSwitchLabel\(index, count\)\}/);
   // Pointing at the card pauses the countdown; which toasts count down comes from countingDownIds.
-  assert.match(deck, /if \(interacting \|\| pageHidden\) return/);
+  assert.match(deck, /if \(interacting \|\| pageHidden \|\| notificationDrawerOpen\) return/);
   assert.match(deck, /countingDownIds\(toasts, index, duration\)/);
 });
 

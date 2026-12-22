@@ -39,6 +39,13 @@ body.app-fullscreen nav[aria-label="main"] {
   display: none !important;
 }
 
+/* The Notifications panel already lists these messages. Hide the floating
+   toast stack as soon as the panel is marked open, before React unmounts it. */
+html[data-notification-drawer="open"] [data-toast-deck] {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 body.app-fullscreen {
   overflow: hidden;
 }
