@@ -32,6 +32,7 @@ import { parseTurnCarsList, shouldOpenTurnCarsTab, turnCarsTabCount } from '@/li
 import { AutoAdvanceHeaderControls, AutoAdvanceScope, DealAutoSections } from './AutoAdvance';
 import { DocumentsPanel } from './DocumentsPanel';
 import { ThreadPanel } from './ThreadPanel';
+import { CustomerConversationLink } from './CustomerConversationLink';
 import { useSearchParams } from 'next/navigation';
 import { useDeal, useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
@@ -168,13 +169,36 @@ export function DealWorkspace({ id }: { id: string }) {
           {tab === 'timeline' && <Timeline deal={deal} events={events} sla={sla} />}
           {tab === 'log' && <ChangeLog events={events} />}
           {tab === 'thread' && (
-            <Card className="h-[70dvh] overflow-hidden lg:hidden">
-              <ThreadPanel dealId={deal.id} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="h-full" />
+            <Card className="flex h-[70dvh] flex-col overflow-hidden lg:hidden">
+              <CardHeader
+                className="flex-wrap"
+                icon={<MessagesSquare className="size-4" />}
+                kicker="Deal thread"
+                title="Live conversation"
+                actions={
+                  <>
+                    <CustomerConversationLink customer={deal.customer} />
+                    <LiveDot className="text-emerald-500" />
+                  </>
+                }
+              />
+              <ThreadPanel dealId={deal.id} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="min-h-0 flex-1" />
             </Card>
           )}
         </div>
         <Card className="hidden h-[calc(100dvh-8rem)] min-h-[520px] flex-col overflow-hidden lg:sticky lg:top-4 lg:flex">
-          <CardHeader icon={<MessagesSquare className="size-4" />} kicker="Deal thread" title="Live conversation" actions={<LiveDot className="text-emerald-500" />} />
+          <CardHeader
+            className="flex-wrap"
+            icon={<MessagesSquare className="size-4" />}
+            kicker="Deal thread"
+            title="Live conversation"
+            actions={
+              <>
+                <CustomerConversationLink customer={deal.customer} />
+                <LiveDot className="text-emerald-500" />
+              </>
+            }
+          />
           <ThreadPanel dealId={deal.id} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="min-h-0 flex-1" />
         </Card>
       </div>
