@@ -9,6 +9,7 @@ import {
   CalendarClock,
   ChevronRight,
   HeartHandshake,
+  CalendarOff,
   Lock,
   MapPin,
   PhoneCall,
@@ -38,6 +39,7 @@ export const CRM_SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
   { href: "/crm/settings/ai-agent", label: "AI Agent & Automation", icon: Bot },
   { href: "/crm/settings/notification-health", label: "Notification Health", icon: BellRing, roles: ["admin", "manager"] },
   { href: "/crm/hr", label: "Team Engagement", icon: HeartHandshake },
+  { href: "/crm/time-off", label: "Time Off", icon: CalendarOff },
 ]
 
 export function visibleSettingsNavItems(role: CrmRole | undefined): SettingsNavItem[] {

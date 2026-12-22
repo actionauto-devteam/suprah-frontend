@@ -147,7 +147,9 @@ function DashboardLayoutContent({
     pathname === "/crm/dashboard" ||
     pathname === "/crm/conversations" ||
     pathname === "/crm/feeds" ||
-    pathname === "/crm/hr";
+    pathname === "/crm/hr" ||
+    pathname === "/crm/time-off" ||
+    pathname === "/crm/my-documents";
   const showCrmPushPrompt =
     isCrmRoute &&
     !isSupraSpaceRoute &&
