@@ -20,7 +20,10 @@ import {
   RotateCcw,
   Search,
   X,
+  FileText,
 } from "lucide-react";
+import { DocumentsTab } from "@/components/crm/hr-documents/DocumentsTab";
+import { canManageDocuments } from "@/lib/employee-documents";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -86,7 +89,7 @@ interface OffboardedEmployee {
   offboardedAt?: string;
 }
 
-type Tab = "milestones" | "onboarding" | "offboarding";
+type Tab = "milestones" | "onboarding" | "offboarding" | "documents";
 
 
 function ini(n: string) {
@@ -659,7 +662,7 @@ function OffboardingTab({
 
 
 function readTab(value: string | null): Tab {
-  return value === "onboarding" || value === "offboarding" ? value : "milestones";
+  return value === "onboarding" || value === "offboarding" || value === "documents" ? value : "milestones";
 }
 
 export default function TeamEngagementPage() {
@@ -712,6 +715,7 @@ function TeamEngagementView() {
   }, [router, token]);
 
   const isAdmin = user?.role === "admin";
+  const canManageDocs = canManageDocuments(user?.role);
 
   if (!token) {
     return (
@@ -733,6 +737,7 @@ function TeamEngagementView() {
     { id: "milestones", label: "Milestones", icon: Gift },
     { id: "onboarding", label: "Onboarding", icon: CalendarDays },
     { id: "offboarding", label: "Offboarding", icon: UserMinus },
+    ...(canManageDocs ? [{ id: "documents" as const, label: "Documents", icon: FileText }] : []),
   ];
 
   return (
@@ -753,7 +758,7 @@ function TeamEngagementView() {
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">Team Engagement</h1>
             <p className="text-xs text-muted-foreground/70 mt-0.5 truncate">
-              Milestones, onboarding &amp; offboarding for your team
+              Milestones, onboarding, offboarding &amp; documents for your team
             </p>
           </div>
           {user && (
@@ -836,7 +841,7 @@ function TeamEngagementView() {
                 <div>
                   <p className="text-sm font-bold">Team Engagement</p>
                   <p className="text-[11px] text-muted-foreground/70 mt-0.5">
-                    Milestones, onboarding, and offboarding for your team.
+                    Milestones, onboarding, offboarding, and employee documents.
                   </p>
                 </div>
               </div>
@@ -866,6 +871,12 @@ function TeamEngagementView() {
               {activeTab === "onboarding" && <OnboardingTab token={token} />}
               {activeTab === "offboarding" && (
                 <OffboardingTab token={token} isAdmin={isAdmin} authChecked={authChecked} />
+              )}
+              {activeTab === "documents" && canManageDocs && <DocumentsTab token={token} />}
+              {activeTab === "documents" && !canManageDocs && authChecked && (
+                <div className="px-5 py-10 text-center text-xs text-muted-foreground">
+                  Document management is available to managers and admins.
+                </div>
               )}
             </div>
 

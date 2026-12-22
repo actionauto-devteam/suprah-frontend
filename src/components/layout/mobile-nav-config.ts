@@ -12,6 +12,7 @@ import {
     FolderKanban,
     GitCommitHorizontal,
     Heart,
+    FileText,
     HeartHandshake,
     LayoutDashboard,
     Mail,
@@ -55,6 +56,7 @@ export const dealershipMobileModules: BottomNavItem[] = [
     { label: "Timeproof Clock", href: "/crm/timeproof-clock", icon: Clock },
     { label: "Team Pulse", href: "/team-pulse", icon: Activity },
     { label: "Team Engagement", href: "/crm/hr", icon: HeartHandshake },
+    { label: "My Documents", href: "/crm/my-documents", icon: FileText },
     { label: "Dashboard", href: "/", icon: LayoutDashboard },
 
     // Apps
