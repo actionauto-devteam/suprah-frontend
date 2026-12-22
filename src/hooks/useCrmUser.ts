@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { apiClient } from '@/lib/api-client';
+import { readStoredCrmToken, subscribeCrmToken } from '@/lib/crm-token';
 import { resolveImageUrl } from '@/lib/utils';
 
 export interface CrmHeaderUser {
@@ -34,8 +35,8 @@ export function useCrmUser() {
   React.useEffect(() => {
     let active = true;
 
-    (async () => {
-      const t = typeof window !== 'undefined' ? localStorage.getItem('crm_token') : null;
+    const load = async () => {
+      const t = readStoredCrmToken();
       if (!t) {
         if (active) setIsLoading(false);
         return;
@@ -71,10 +72,16 @@ export function useCrmUser() {
       } finally {
         if (active) setIsLoading(false);
       }
-    })();
+    };
+
+    void load();
+    const unsubscribe = subscribeCrmToken(() => {
+      void load();
+    });
 
     return () => {
       active = false;
+      unsubscribe();
     };
   }, []);
 

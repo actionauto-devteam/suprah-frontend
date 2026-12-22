@@ -9,6 +9,7 @@ import { useSupraSpaceSocket } from '@/hooks/useSupraSpaceSocket';
 import { toast } from 'sonner';
 import { apiClient } from '@/lib/api-client';
 import { useCrmToken } from '@/hooks/useCrmToken';
+import { recoverCrmToken } from '@/lib/crm-token';
 import { resolveImageUrl } from '@/lib/utils';
 import { stripSupraSpaceFormattingForPreview } from '@/lib/supra-space-message-formatting';
 import { createNotificationAvatarFallback, playMessageSound, requestNotifPermission, showNotificationViaSW, unlockAudio } from '@/lib/notification-sound';
@@ -526,14 +527,14 @@ export function SupraSpaceMessengerProvider({ children }: { children: React.Reac
         if (next.length > 0) tokenRecoveryAttemptedRef.current = false;
         if (next.length === 0 && !tokenRecoveryAttemptedRef.current && typeof window !== 'undefined') {
           tokenRecoveryAttemptedRef.current = true;
-          window.dispatchEvent(new Event('supraspace:refresh-crm-token'));
+          void recoverCrmToken(crmToken);
         }
       })
       .catch(() => {
         setConversationError(true);
         if (!tokenRecoveryAttemptedRef.current && typeof window !== 'undefined') {
           tokenRecoveryAttemptedRef.current = true;
-          window.dispatchEvent(new Event('supraspace:refresh-crm-token'));
+          void recoverCrmToken(crmToken);
         }
       })
       .finally(() => {
