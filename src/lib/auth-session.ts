@@ -1,0 +1,208 @@
+/**
+ * Shared session helpers for persistent login.
+ *
+ * Access tokens live 15 minutes and refresh tokens rotate. These helpers keep
+ * refresh single-flight, decide when a failure is a real sign-out, and stop
+ * CRM bearer tokens from being treated as a dead main-app session.
+ */
+
+export const ACCESS_TOKEN_STORAGE_KEY = "suprah_access_token";
+export const REFRESH_TOKEN_STORAGE_KEY = "suprah_refresh_token";
+export const AUTH_SYNC_STORAGE_KEY = "suprah_auth_sync";
+
+const ACCESS_TOKEN_EXPIRY_BUFFER_MS = 30_000;
+
+type JwtPayload = {
+  exp?: number;
+  type?: string;
+  [key: string]: unknown;
+};
+
+function canUseStorage(): boolean {
+  return typeof window !== "undefined" && typeof localStorage !== "undefined";
+}
+
+export function decodeJwtPayload(token: string | null | undefined): JwtPayload | null {
+  if (!token || typeof token !== "string") return null;
+  const payload = token.split(".")[1];
+  if (!payload) return null;
+  try {
+    const padded = payload.replace(/-/g, "+").replace(/_/g, "/").padEnd(
+      Math.ceil(payload.length / 4) * 4,
+      "=",
+    );
+    const decode =
+      typeof atob === "function"
+        ? atob(padded)
+        : Buffer.from(padded, "base64").toString("utf8");
+    const parsed = JSON.parse(decode) as JwtPayload;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isJwtExpired(
+  token: string | null | undefined,
+  bufferMs = ACCESS_TOKEN_EXPIRY_BUFFER_MS,
+): boolean {
+  const payload = decodeJwtPayload(token);
+  if (!payload || typeof payload.exp !== "number") return true;
+  return Date.now() >= payload.exp * 1000 - bufferMs;
+}
+
+export function isCrmAccessToken(token: string | null | undefined): boolean {
+  return decodeJwtPayload(token)?.type === "crm";
+}
+
+export function readBearerToken(header: unknown): string | null {
+  if (typeof header !== "string") return null;
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim();
+  if (!token || token === "null" || token === "undefined") return null;
+  return token;
+}
+
+export function isDefinitiveAuthRejection(err: unknown): boolean {
+  const status = (err as { response?: { status?: number } } | null)?.response?.status;
+  if (status === 401 || status === 403) return true;
+
+  const message = String(
+    (err as { response?: { data?: { message?: string } }; message?: string } | null)
+      ?.response?.data?.message ||
+      (err as { message?: string } | null)?.message ||
+      "",
+  );
+  return /(refresh token missing|no refresh token|missing refresh token)/i.test(message);
+}
+
+export function shouldClearSessionOnRefreshError(err: unknown): boolean {
+  return isDefinitiveAuthRejection(err);
+}
+
+export function isPublicAuthEndpoint(requestUrl: string): boolean {
+  return /\/api\/auth\/(login|register|register-dealership|verify-email|resend-otp|forgot-password|reset-password|passkey\/login)/.test(
+    requestUrl,
+  );
+}
+
+export function shouldSkipMainAuthRefresh(options: {
+  skipAuthRefresh?: boolean;
+  requestUrl: string;
+  authorizationHeader?: unknown;
+}): boolean {
+  if (options.skipAuthRefresh) return true;
+  if (options.requestUrl.includes("/api/auth/refresh-tokens")) return true;
+  if (isPublicAuthEndpoint(options.requestUrl)) return true;
+  const bearer = readBearerToken(options.authorizationHeader);
+  return isCrmAccessToken(bearer);
+}
+
+/**
+ * A 401 after a successful refresh is an endpoint/permission problem, not a
+ * dead login. Only a 401/403 from the refresh call itself ends the session.
+ */
+export function shouldForceLogoutAfterUnauthorizedRetry(options: {
+  refreshRejected: boolean;
+}): boolean {
+  return options.refreshRejected;
+}
+
+export function createSingleFlight<T>() {
+  let inflight: Promise<T> | null = null;
+
+  return {
+    run(factory: () => Promise<T>): Promise<T> {
+      if (inflight) return inflight;
+      inflight = factory().finally(() => {
+        inflight = null;
+      });
+      return inflight;
+    },
+    isRunning(): boolean {
+      return inflight != null;
+    },
+  };
+}
+
+export function persistAccessToken(token: string | null): void {
+  if (!canUseStorage()) return;
+  try {
+    if (token) localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
+    else localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+    localStorage.setItem(AUTH_SYNC_STORAGE_KEY, String(Date.now()));
+  } catch {
+    // Private mode / quota must never break sign-in.
+  }
+}
+
+export function readPersistedAccessToken(): string | null {
+  if (!canUseStorage()) return null;
+  try {
+    return localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function persistRefreshToken(token: string | null): void {
+  if (!canUseStorage()) return;
+  try {
+    if (token) localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, token);
+    else localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+export function readPersistedRefreshToken(): string | null {
+  if (!canUseStorage()) return null;
+  try {
+    return localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function clearPersistedSession(): void {
+  persistAccessToken(null);
+  persistRefreshToken(null);
+}
+
+export function extractAccessToken(payload: unknown): string | null {
+  const data = payload as {
+    data?: { accessToken?: string };
+    accessToken?: string;
+  } | null;
+  return data?.data?.accessToken || data?.accessToken || null;
+}
+
+export function extractRefreshToken(payload: unknown): string | null {
+  const data = payload as {
+    data?: { refreshToken?: string };
+    refreshToken?: string;
+  } | null;
+  return data?.data?.refreshToken || data?.refreshToken || null;
+}
+
+export function signInRedirectUrl(path: string, search = ""): string {
+  const target = `${path || "/"}${search || ""}`;
+  if (!path || path.startsWith("/sign-in") || path.startsWith("/sign-up")) {
+    return "/sign-in";
+  }
+  return `/sign-in?redirect_url=${encodeURIComponent(target)}`;
+}
+
+export function readWindowAccessToken(): string | null {
+  if (typeof window === "undefined") return null;
+  const memory = (window as unknown as { __AUTH_TOKEN__?: string | null }).__AUTH_TOKEN__;
+  if (memory) return memory;
+  return readPersistedAccessToken();
+}
+
+export function writeWindowAccessToken(token: string | null): void {
+  if (typeof window !== "undefined") {
+    (window as unknown as { __AUTH_TOKEN__?: string | null }).__AUTH_TOKEN__ = token;
+  }
+  persistAccessToken(token);
+}

@@ -45,6 +45,7 @@ export const viewport: Viewport = {
 };
 
 import { AuthProvider } from "@/providers/AuthProvider";
+import { PasskeyEnrollPrompt } from "@/components/auth/PasskeyEnrollPrompt";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { PushReminder } from "@/components/pwa/PushReminder";
 import { NativePushManager } from "@/components/pwa/NativePushManager";
@@ -113,6 +114,7 @@ export default function RootLayout({
                 {children}
               </QueryProvider>
             </AppMain>
+            <PasskeyEnrollPrompt />
             <Toaster position="top-right" />
             <HideOnEmbed>
               <SystemStatusBanner />

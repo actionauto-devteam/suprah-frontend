@@ -216,7 +216,10 @@ function DashboardLayoutContent({
       const t = localStorage.getItem("crm_token");
       if (!t) return;
       try {
-        const res = await apiClient.post("/api/crm/token-refresh", {}, { headers: { Authorization: `Bearer ${t}` } });
+        const res = await apiClient.post("/api/crm/token-refresh", {}, {
+          headers: { Authorization: `Bearer ${t}` },
+          _skipAuthRefresh: true,
+        } as any);
         const newToken = res.data?.data?.token;
         if (newToken) localStorage.setItem("crm_token", newToken);
       } catch {
@@ -224,6 +227,7 @@ function DashboardLayoutContent({
         // until it actually expires, same as before this fix existed.
       }
     };
+    void refresh();
     const id = setInterval(refresh, TOKEN_REFRESH_INTERVAL_MS);
     return () => clearInterval(id);
   }, [isCrmRoute]);

@@ -18,6 +18,19 @@ import { sanitizeRedirectUrl } from "@/lib/navigation";
 import { userErrorMessage } from "@/lib/user-error";
 import { setNativePushSyncPaused, unregisterStoredNativePush } from "@/lib/native-push-client";
 import { NATIVE_PUSH_RESYNC_EVENT } from "@/lib/native-push";
+import {
+  AUTH_SYNC_STORAGE_KEY,
+  clearPersistedSession,
+  extractAccessToken,
+  extractRefreshToken,
+  isJwtExpired,
+  persistRefreshToken,
+  readPersistedAccessToken,
+  readWindowAccessToken,
+  shouldClearSessionOnRefreshError,
+  signInRedirectUrl,
+  writeWindowAccessToken,
+} from "@/lib/auth-session";
 
 // --- TYPES & INTERFACES (Action Auto Security) ---
 export interface AuthUser {
@@ -176,7 +189,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const setAccessToken = useCallback((token: string | null) => {
     if (typeof window !== 'undefined') {
-      (window as any).__AUTH_TOKEN__ = token;
+      writeWindowAccessToken(token);
 
       // Sync to IndexedDB for Service Worker access
       try {
@@ -209,7 +222,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // ── Step 1: ensure we have an access token ──────────────────────────
     let currentToken: string | null = null;
     if (typeof window !== "undefined") {
-      currentToken = (window as any).__AUTH_TOKEN__ || null;
+      currentToken = readWindowAccessToken();
+      if (currentToken && isJwtExpired(currentToken, 120_000)) {
+        currentToken = null;
+      }
     }
 
     if (!currentToken) {
@@ -220,11 +236,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         globalRefreshPromise = (async () => {
           try {
             const tokenRes = await apiClient.refreshTokens();
-            const token =
-              tokenRes.data?.data?.accessToken || tokenRes.data?.accessToken;
+            const token = extractAccessToken(tokenRes.data);
+            const nextRefresh = extractRefreshToken(tokenRes.data);
+            if (nextRefresh) persistRefreshToken(nextRefresh);
             return token || null;
           } catch (err) {
-            if (isDefinitiveAuthRejection(err)) {
+            if (shouldClearSessionOnRefreshError(err) || isDefinitiveAuthRejection(err)) {
               // Genuinely no session (no cookie / expired / revoked).
               return null;
             }
@@ -261,6 +278,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Definitive: no session exists. Signed out for real.
         setUser(null);
         setAccessToken(null);
+        clearPersistedSession();
         setAuthIndeterminate(false);
         setIsLoaded(true);
         return;
@@ -284,8 +302,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setBootstrapProfile({ user: userData, updatedAt: Date.now() });
           setAuthIndeterminate(false);
 
-          const token =
-            response.data?.data?.accessToken || response.data?.accessToken;
+          const token = extractAccessToken(response.data);
           if (token) {
             setAccessToken(token);
           }
@@ -293,6 +310,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Server answered but with no user payload — treat as signed out.
           setUser(null);
           setAccessToken(null);
+          clearPersistedSession();
           setAuthIndeterminate(false);
         }
         setIsLoaded(true);
@@ -303,6 +321,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // and it was rejected — the session is genuinely dead.
           setUser(null);
           setAccessToken(null);
+          clearPersistedSession();
           setAuthIndeterminate(false);
           setIsLoaded(true);
           return;
@@ -352,12 +371,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // running and will resolve the state shortly. Redirecting here is
       // exactly the "forced logout on refresh spam" bug.
       if (!isPublic && !authIndeterminate) {
-        const keepsLink = /^\/crm\/(leads|conversations)\/?$/.test(path) && search.length > 1;
-        router.push(
-          keepsLink
-            ? `/sign-in?redirect_url=${encodeURIComponent(path + search)}`
-            : "/sign-in" + search,
-        );
+        router.push(signInRedirectUrl(path, search));
       }
       return;
     }
@@ -444,17 +458,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     // Synchronization: Check if background refresh (via api-client interceptor)
     // has updated the global window variable.
-    if (typeof window !== "undefined" && (window as any).__AUTH_TOKEN__) {
-      const globalToken = (window as any).__AUTH_TOKEN__;
+    if (typeof window !== "undefined") {
+      const globalToken = readWindowAccessToken();
       // Only use it if it's still valid
-      if (!isExpired(globalToken)) {
+      if (globalToken && !isExpired(globalToken)) {
         if (globalToken !== accessToken) {
           setAccessTokenState(globalToken);
         }
         return globalToken;
       }
-      // Token is expired — clear it and fall through to refresh
-      (window as any).__AUTH_TOKEN__ = null;
     }
 
     // If in-memory token is still valid, use it
@@ -469,8 +481,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       globalRefreshPromise = (async () => {
         try {
           const response = await apiClient.refreshTokens();
-          const token =
-            response.data?.data?.accessToken || response.data?.accessToken;
+          const token = extractAccessToken(response.data);
+          const nextRefresh = extractRefreshToken(response.data);
+          if (nextRefresh) persistRefreshToken(nextRefresh);
           if (token) {
             setAccessToken(token);
             return token;
@@ -480,7 +493,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (!isMissingRefreshTokenError(e)) {
             console.warn("[AuthProvider] Token refresh request failed");
           }
-          return null;
+          if (shouldClearSessionOnRefreshError(e)) return null;
+          // Transient failure: keep any still-present token for the next retry.
+          return readWindowAccessToken();
         } finally {
           globalRefreshPromise = null;
         }
@@ -604,6 +619,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setUser(null);
       setAccessToken(null);
+      clearPersistedSession();
       setAuthIndeterminate(false);
       setNativePushSyncPaused(false);
       router.push(options?.redirectUrl || "/sign-in");
@@ -654,12 +670,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     apiClient.setOnAuthFailure(() => {
       setUser(null);
       setAccessToken(null);
+      clearPersistedSession();
       setAuthIndeterminate(false);
       const path = window.location.pathname;
       if (!isPublicRoute(path)) {
-        router.push("/sign-in");
+        router.push(signInRedirectUrl(path, window.location.search));
       }
     });
+
+    const refreshIfNeeded = () => {
+      const token = readWindowAccessToken();
+      if (!token || isJwtExpired(token, 120_000)) {
+        void refreshUser();
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshIfNeeded();
+    };
+    const onOnline = () => refreshIfNeeded();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === AUTH_SYNC_STORAGE_KEY) {
+        const latest = readPersistedAccessToken();
+        if (latest) setAccessToken(latest);
+      }
+    };
+    window.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("storage", onStorage);
+    const intervalId = window.setInterval(refreshIfNeeded, 10 * 60 * 1000);
+
+    return () => {
+      window.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("storage", onStorage);
+      window.clearInterval(intervalId);
+    };
   }, [refreshUser, setAccessToken, router]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -767,9 +812,10 @@ export function useSignUp() {
           dealershipSlug: data.dealershipSlug,
         });
 
-        const token =
-          response.data?.data?.accessToken || response.data?.accessToken;
+        const token = extractAccessToken(response.data);
+        const nextRefresh = extractRefreshToken(response.data);
         const userObj = response.data?.data?.user || response.data?.user;
+        if (nextRefresh) persistRefreshToken(nextRefresh);
 
         if (token) {
           context?.setAccessToken(token);
@@ -827,9 +873,10 @@ export function useSignUp() {
           otp: params.code,
         });
 
-        const token =
-          response.data?.data?.accessToken || response.data?.accessToken;
+        const token = extractAccessToken(response.data);
+        const nextRefresh = extractRefreshToken(response.data);
         const userObj = response.data?.data?.user || response.data?.user;
+        if (nextRefresh) persistRefreshToken(nextRefresh);
 
         if (token) {
           context?.setAccessToken(token);
@@ -877,9 +924,10 @@ export function useSignIn() {
           { _skipAuthRefresh: true } as any,
         );
 
-        const token =
-          response.data?.data?.accessToken || response.data?.accessToken;
+        const token = extractAccessToken(response.data);
+        const nextRefresh = extractRefreshToken(response.data);
         const userObj = response.data?.data?.user || response.data?.user;
+        if (nextRefresh) persistRefreshToken(nextRefresh);
 
         if (token) {
           context?.setAccessToken(token);

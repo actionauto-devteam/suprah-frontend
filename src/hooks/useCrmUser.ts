@@ -44,7 +44,8 @@ export function useCrmUser() {
       try {
         const res = await apiClient.get('/api/crm/me', {
           headers: { Authorization: `Bearer ${t}` },
-        });
+          _skipAuthRefresh: true,
+        } as any);
         const data = res.data?.data || res.data;
 
         const profileRes = await apiClient.get('/api/profile').catch(() => null);
