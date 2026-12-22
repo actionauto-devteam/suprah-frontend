@@ -9,8 +9,10 @@ import { Avatar } from "@/components/leads/atomic/Avatar";
 import { StatusPill } from "@/components/leads/atomic/StatusPill";
 import { leadVehicle, relativeActivity, shortStoreName } from "@/components/leads/atomic/leadRowParts";
 import { LeadQuickViewSheet } from "@/components/leads/LeadQuickView";
+import { LimitedInboxHint } from "@/components/leads/LimitedInboxHint";
 import { DialPadDialog } from "@/components/communications/DialPadDialog";
-import { useLeadLocationCounts, useLeads, type Lead } from "@/hooks/useLeads";
+import { LEAD_INBOX_SCOPE, useLeadLocationCounts, useLeads, type Lead } from "@/hooks/useLeads";
+import { useRepSlots } from "@/hooks/useRepSlots";
 import { useTeamMembers } from "@/hooks/useTeamPulse";
 import { formatSmsRecipient } from "@/lib/api/leadComposer";
 import { REPORTABLE_LEAD_SOURCE_VALUES, UNMAPPED_LEAD_SOURCE_LABEL } from "@/lib/leadSource";
@@ -29,6 +31,7 @@ type LeadRow = Lead & {
 type TeamMemberOption = { _id: string; name: string };
 
 const UNASSIGNED_VALUE = "unassigned";
+const ASSIGNED_VALUE = "assigned";
 const UNKNOWN_LOCATION = "Unknown Location";
 const LIVE_REFRESH_MS = 30_000;
 const PAGE_SIZES = [25, 50, 100];
@@ -73,8 +76,10 @@ const readLeadStatus = (value: string | null): string => {
   return "open";
 };
 
-const readAssigned = (value: string | null) =>
-  value === UNASSIGNED_VALUE || (value && /^[a-f\d]{24}$/i.test(value)) ? value : null;
+const isMemberId = (value: string | null | undefined): value is string => Boolean(value && /^[a-f\d]{24}$/i.test(value));
+
+const readRep = (value: string | null) =>
+  value === ASSIGNED_VALUE || value === UNASSIGNED_VALUE || isMemberId(value) ? value : null;
 
 const readSource = (value: string | null) => (value && SOURCE_OPTIONS.includes(value) ? value : null);
 
@@ -107,9 +112,9 @@ const leadAge = (createdAt: string | null | undefined) => {
   return text === "just now" ? "Just now" : text.replace(/ ago$/, " old");
 };
 
-const assigneeLabel = (assignedTo: string | null | undefined, members: TeamMemberOption[], membersLoaded: boolean) => {
-  if (!assignedTo) return { text: "Unassigned", known: false };
-  const member = members.find((candidate) => candidate._id === String(assignedTo));
+const repLabel = (repId: string | null | undefined, members: TeamMemberOption[], membersLoaded: boolean) => {
+  if (!repId) return null;
+  const member = members.find((candidate) => candidate._id === String(repId));
   if (member) return { text: member.name, known: true };
   return { text: membersLoaded ? "Former team member" : "Team member", known: false };
 };
@@ -133,7 +138,14 @@ function LeadTableRow({
   const vehicle = leadVehicle(lead);
   const phone = lead.phone ? formatSmsRecipient(lead.phone) || lead.phone : "";
   const sourceLine = [lead.sourceProvider || lead.source, leadTypeOf(lead)].filter(Boolean).join(" · ");
-  const assignee = assigneeLabel(lead.assignedTo, members, membersLoaded);
+  const salesRep = repLabel(lead.assignedTo, members, membersLoaded);
+  const splitId =
+    lead.assignedTo && lead.splitRep?.userId && String(lead.splitRep.userId) !== String(lead.assignedTo)
+      ? String(lead.splitRep.userId)
+      : null;
+  const splitRep = repLabel(splitId, members, membersLoaded);
+  const splitName = splitRep && !splitRep.known && lead.splitRep?.name ? lead.splitRep.name : splitRep?.text;
+  const onlineRep = repLabel(lead.onlineRep, members, membersLoaded);
   const store = shortStoreName(lead.storeName);
   const age = leadAge(lead.createdAt);
   const createdFull = denverTime(lead.createdAt);
@@ -191,12 +203,30 @@ function LeadTableRow({
 
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 whitespace-nowrap @max-4xl:pl-12 @4xl:flex-col @4xl:flex-nowrap @4xl:items-start">
           <span
-            className={cn("max-w-full truncate text-xs", assignee.known ? "font-medium text-foreground" : "text-muted-foreground")}
-            title={assignee.known ? `Assigned to ${assignee.text}` : assignee.text}
+            className={cn("max-w-full truncate text-xs", salesRep?.known ? "font-medium text-foreground" : "text-muted-foreground")}
+            title={salesRep ? `Sales rep: ${salesRep.text}` : "No sales rep"}
             data-testid="leads-table-assignee"
           >
-            {assignee.text}
+            {salesRep ? salesRep.text : "No sales rep"}
           </span>
+          {splitRep && (
+            <span
+              className="max-w-full truncate text-xs text-muted-foreground"
+              title={`Split deal: ${salesRep?.text || "The sales rep"} and ${splitName} each get half a sale`}
+              data-testid="leads-table-split-rep"
+            >
+              Split: {splitName}
+            </span>
+          )}
+          {onlineRep && (
+            <span
+              className="max-w-full truncate text-xs text-muted-foreground"
+              title={`Online rep: ${onlineRep.text}`}
+              data-testid="leads-table-online-rep"
+            >
+              Online: {onlineRep.text}
+            </span>
+          )}
           {lead.status && <StatusPill status={lead.status} />}
         </div>
 
@@ -282,7 +312,8 @@ export function LeadsTableView() {
   const searchParams = useSearchParams();
   const urlSearch = searchParams.get("q") || "";
   const leadStatus = readLeadStatus(searchParams.get("leadStatus"));
-  const assigned = readAssigned(searchParams.get("assigned"));
+  const salesRepFilter = readRep(searchParams.get("salesRep"));
+  const onlineRepFilter = readRep(searchParams.get("onlineRep"));
   const store = readText(searchParams.get("store"));
   const source = readSource(searchParams.get("source"));
   const size = readSize(searchParams.get("size"));
@@ -325,8 +356,19 @@ export function LeadsTableView() {
         .sort((a, b) => a.name.localeCompare(b.name)),
     [teamMemberData],
   );
+  const { hasOnlineTeam, isOnlineRep } = useRepSlots();
+  const salesMembers = React.useMemo(() => members.filter((member) => !isOnlineRep(member._id)), [members, isOnlineRep]);
+  const onlineMembers = React.useMemo(() => members.filter((member) => isOnlineRep(member._id)), [members, isOnlineRep]);
+  const showOnlineFilter = hasOnlineTeam || Boolean(onlineRepFilter);
+  const extraRepOption = (value: string | null, spotMembers: TeamMemberOption[]) => {
+    if (!isMemberId(value) || spotMembers.some((member) => member._id === value)) return null;
+    const name = members.find((member) => member._id === value)?.name;
+    return { value, label: name || (membersLoaded ? "Former team member" : "Team member") };
+  };
+  const extraSalesOption = extraRepOption(salesRepFilter, salesMembers);
+  const extraOnlineOption = extraRepOption(onlineRepFilter, onlineMembers);
 
-  const { counts: locationCounts } = useLeadLocationCounts();
+  const { counts: locationCounts } = useLeadLocationCounts(0, LEAD_INBOX_SCOPE);
   const storeOptions = React.useMemo(() => {
     const known = Object.keys(locationCounts)
       .filter((key) => key !== UNKNOWN_LOCATION)
@@ -342,10 +384,12 @@ export function LeadsTableView() {
     search: urlSearch,
     ...statusQuery(leadStatus),
     sortBy: "newest",
-    assignedTo: assigned,
+    salesRep: salesRepFilter,
+    onlineRep: onlineRepFilter,
     location: store,
     source,
     liveRefreshMs: LIVE_REFRESH_MS,
+    listScope: LEAD_INBOX_SCOPE,
   });
   const rows = leads as LeadRow[];
   const lastPage = Math.max(1, pages);
@@ -355,7 +399,7 @@ export function LeadsTableView() {
     if (page > lastPage) updateParams({ page: lastPage });
   }, [isError, isLoading, isPlaceholderData, lastPage, page, updateParams]);
 
-  const filtersActive = leadStatus !== "open" || Boolean(assigned || store || source);
+  const filtersActive = leadStatus !== "open" || Boolean(salesRepFilter || onlineRepFilter || store || source);
   const firstItem = total && rows.length ? (shownPage - 1) * size + 1 : 0;
   const lastItem = total && rows.length ? Math.min(total, firstItem + rows.length - 1) : 0;
 
@@ -369,7 +413,8 @@ export function LeadsTableView() {
     setDialTarget({ phone: lead.phone, name: leadDisplayName(lead), leadId: lead._id });
   }, []);
 
-  const clearFilters = () => updateParams({ leadStatus: null, assigned: null, store: null, source: null, page: 1 });
+  const clearFilters = () =>
+    updateParams({ leadStatus: null, salesRep: null, onlineRep: null, store: null, source: null, page: 1 });
 
   return (
     <div className="@container space-y-4 pb-14 md:pb-0" data-testid="leads-table">
@@ -397,7 +442,7 @@ export function LeadsTableView() {
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 @2xl:grid-cols-4">
+        <div className={cn("grid grid-cols-2 gap-2", showOnlineFilter ? "@2xl:grid-cols-3 @4xl:grid-cols-5" : "@2xl:grid-cols-4")}>
           <label className="flex min-w-0 flex-col gap-1 text-[11px] font-medium text-muted-foreground">
             Status
             <select
@@ -423,25 +468,45 @@ export function LeadsTableView() {
             </select>
           </label>
           <label className="flex min-w-0 flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-            Assigned
+            Sales rep
             <select
-              value={assigned ?? ""}
-              onChange={(event) => updateParams({ assigned: event.target.value || null, page: 1 })}
+              value={salesRepFilter ?? ""}
+              onChange={(event) => updateParams({ salesRep: event.target.value || null, page: 1 })}
               className={fieldClass}
-              data-testid="leads-table-assigned"
+              data-testid="leads-table-sales-rep"
             >
-              <option value="">Anyone</option>
-              <option value={UNASSIGNED_VALUE}>Unassigned</option>
-              {members.map((member) => (
+              <option value="">All</option>
+              <option value={ASSIGNED_VALUE}>Assigned</option>
+              <option value={UNASSIGNED_VALUE}>Not assigned</option>
+              {salesMembers.map((member) => (
                 <option key={member._id} value={member._id}>
                   {member.name}
                 </option>
               ))}
-              {assigned && assigned !== UNASSIGNED_VALUE && membersLoaded && !members.some((member) => member._id === assigned) && (
-                <option value={assigned}>Former team member</option>
-              )}
+              {extraSalesOption && <option value={extraSalesOption.value}>{extraSalesOption.label}</option>}
             </select>
           </label>
+          {showOnlineFilter && (
+            <label className="flex min-w-0 flex-col gap-1 text-[11px] font-medium text-muted-foreground">
+              Online rep
+              <select
+                value={onlineRepFilter ?? ""}
+                onChange={(event) => updateParams({ onlineRep: event.target.value || null, page: 1 })}
+                className={fieldClass}
+                data-testid="leads-table-online-rep-filter"
+              >
+                <option value="">All</option>
+                <option value={ASSIGNED_VALUE}>Assigned</option>
+                <option value={UNASSIGNED_VALUE}>Not assigned</option>
+                {onlineMembers.map((member) => (
+                  <option key={member._id} value={member._id}>
+                    {member.name}
+                  </option>
+                ))}
+                {extraOnlineOption && <option value={extraOnlineOption.value}>{extraOnlineOption.label}</option>}
+              </select>
+            </label>
+          )}
           <label className="flex min-w-0 flex-col gap-1 text-[11px] font-medium text-muted-foreground">
             Store
             <select
@@ -490,12 +555,13 @@ export function LeadsTableView() {
             </button>
           )}
         </div>
+        <LimitedInboxHint searching={Boolean(urlSearch.trim())} className="text-xs" testId="leads-table-scope-hint" />
       </div>
 
       <div className={cn("hidden gap-x-3 px-4 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground @4xl:grid", GRID)} aria-hidden="true">
         <span>Customer</span>
         <span>Contact</span>
-        <span>Assigned</span>
+        <span>Reps</span>
         <span>Store</span>
         <span>Lead age</span>
         <span>Last engagement</span>

@@ -672,7 +672,12 @@ export const LeadsList = React.memo(
                             </span>
                           )}
                           <StatusDot status={lead?.status} />
-                          <AssigneeChip assignedTo={lead?.assignedTo} splitRep={lead?.splitRep} members={teamMembers} />
+                          <AssigneeChip
+                            assignedTo={lead?.assignedTo}
+                            splitRep={lead?.splitRep}
+                            onlineRep={lead?.onlineRep ?? null}
+                            members={teamMembers}
+                          />
                           {activityAt > 0 && (
                             <span className="text-[10px] text-slate-400 dark:text-slate-500" title={new Date(activityAt).toLocaleString()}>
                               Active {relativeActivity(activityAt)}

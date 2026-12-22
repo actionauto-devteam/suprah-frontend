@@ -129,6 +129,61 @@ export function ClosedLeadComposer({ leadId, status, onOpenLead, onReopen, onNot
   const activeLead = lookup && lookup.leadClosed && lookup.status === "single" ? lookup.lead : null;
   const candidates = lookup && lookup.leadClosed && lookup.status === "multiple" ? lookup.candidates : [];
 
+  const noteButton =
+    onAddNote && !noteOpen ? (
+      <button
+        type="button"
+        onClick={() => setNoteOpen(true)}
+        className="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/50 px-3 text-xs font-semibold text-amber-700 transition hover:bg-amber-500/10 dark:text-amber-300"
+        data-testid="locked-lead-add-note"
+      >
+        <StickyNote className="h-3.5 w-3.5" />
+        Add note
+      </button>
+    ) : null;
+
+  const noteBox =
+    onAddNote && noteOpen ? (
+      <div className="mt-3 space-y-2 pl-6" data-testid="closed-lead-note-box">
+        {linkedLeadId && (
+          <p className="text-[12px] text-slate-500 dark:text-slate-400" data-testid="locked-lead-note-older-card">
+            This note is saved on this older card.
+          </p>
+        )}
+        <LeadNoteComposer
+          value={noteText}
+          onChange={setNoteText}
+          mentionedUserIds={noteUserIds}
+          onMentionedUserIdsChange={setNoteUserIds}
+          mentionedGroupIds={noteGroupIds}
+          onMentionedGroupIdsChange={setNoteGroupIds}
+          onSubmit={() => void saveNote()}
+          placeholder="Write a note for the team. Type @ to mention someone. The customer never sees it."
+          disabled={isSavingNote}
+        />
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={closeNote}
+            disabled={isSavingNote}
+            className="flex h-8 items-center rounded-lg px-3 text-xs font-semibold text-slate-500 transition hover:bg-slate-500/10 disabled:opacity-60 dark:text-slate-300"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => void saveNote()}
+            disabled={isSavingNote || !noteText.trim()}
+            className="flex h-8 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-white transition hover:bg-amber-600 disabled:opacity-60"
+            data-testid="closed-lead-save-note"
+          >
+            {isSavingNote ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <StickyNote className="h-3.5 w-3.5" />}
+            Save note
+          </button>
+        </div>
+      </div>
+    ) : null;
+
   if (linkedLeadId) {
     const target = linkedTo?.name || "the customer's lead";
     return (
@@ -153,7 +208,9 @@ export function ClosedLeadComposer({ leadId, status, onOpenLead, onReopen, onNot
             <span className="truncate">Open {target}</span>
             <ArrowRight className="h-3.5 w-3.5 shrink-0" />
           </button>
+          {noteButton}
         </div>
+        {noteBox}
       </div>
     );
   }
@@ -191,7 +248,9 @@ export function ClosedLeadComposer({ leadId, status, onOpenLead, onReopen, onNot
               <Undo2 className="h-3.5 w-3.5" />
               Move back to leads
             </button>
+            {noteButton}
           </div>
+          {noteBox}
         </div>
 
         <StatusReasonModal
@@ -234,80 +293,40 @@ export function ClosedLeadComposer({ leadId, status, onOpenLead, onReopen, onNot
           {loading && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-slate-400" />}
         </div>
 
-        {!loading && (
+        {(!loading || noteButton) && (
           <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-6">
-            {activeLead && <LeadButton lead={activeLead} onOpen={onOpenLead} />}
-            {candidates.map((candidate) => (
-              <LeadButton key={candidate._id} lead={candidate} onOpen={onOpenLead} />
-            ))}
-            {lookup && lookup.leadClosed && lookup.status === "none" && (
-              <button
-                type="button"
-                onClick={() => void handleFreshLead()}
-                disabled={starting}
-                className="flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-60"
-              >
-                {starting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-                Start a new lead
-              </button>
+            {!loading && (
+              <>
+                {activeLead && <LeadButton lead={activeLead} onOpen={onOpenLead} />}
+                {candidates.map((candidate) => (
+                  <LeadButton key={candidate._id} lead={candidate} onOpen={onOpenLead} />
+                ))}
+                {lookup && lookup.leadClosed && lookup.status === "none" && (
+                  <button
+                    type="button"
+                    onClick={() => void handleFreshLead()}
+                    disabled={starting}
+                    className="flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-60"
+                  >
+                    {starting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                    Start a new lead
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setReopenOpen(true)}
+                  className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/40 px-3 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-500/10 dark:text-emerald-400"
+                >
+                  <LockOpen className="h-3.5 w-3.5" />
+                  Reopen this lead
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              onClick={() => setReopenOpen(true)}
-              className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/40 px-3 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-500/10 dark:text-emerald-400"
-            >
-              <LockOpen className="h-3.5 w-3.5" />
-              Reopen this lead
-            </button>
-            {onAddNote && !noteOpen && (
-              <button
-                type="button"
-                onClick={() => setNoteOpen(true)}
-                className="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/50 px-3 text-xs font-semibold text-amber-700 transition hover:bg-amber-500/10 dark:text-amber-300"
-                data-testid="closed-lead-add-note"
-              >
-                <StickyNote className="h-3.5 w-3.5" />
-                Add note
-              </button>
-            )}
+            {noteButton}
           </div>
         )}
 
-        {onAddNote && noteOpen && (
-          <div className="mt-3 space-y-2 pl-6" data-testid="closed-lead-note-box">
-            <LeadNoteComposer
-              value={noteText}
-              onChange={setNoteText}
-              mentionedUserIds={noteUserIds}
-              onMentionedUserIdsChange={setNoteUserIds}
-              mentionedGroupIds={noteGroupIds}
-              onMentionedGroupIdsChange={setNoteGroupIds}
-              onSubmit={() => void saveNote()}
-              placeholder="Write a note for the team. Type @ to mention someone. The customer never sees it."
-              disabled={isSavingNote}
-            />
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={closeNote}
-                disabled={isSavingNote}
-                className="flex h-8 items-center rounded-lg px-3 text-xs font-semibold text-slate-500 transition hover:bg-slate-500/10 disabled:opacity-60 dark:text-slate-300"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void saveNote()}
-                disabled={isSavingNote || !noteText.trim()}
-                className="flex h-8 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-white transition hover:bg-amber-600 disabled:opacity-60"
-                data-testid="closed-lead-save-note"
-              >
-                {isSavingNote ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <StickyNote className="h-3.5 w-3.5" />}
-                Save note
-              </button>
-            </div>
-          </div>
-        )}
+        {noteBox}
       </div>
 
       <StatusReasonModal

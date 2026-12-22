@@ -6,6 +6,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import {
   AlertTriangle,
   ExternalLink,
+  Globe,
   Loader2,
   Lock,
   Mail,
@@ -177,13 +178,15 @@ function FooterNotice({
 function QuickViewHeader({
   lead,
   leadId,
-  assigneeName,
+  salesRepName,
+  onlineRepName,
   variant,
   onNavigate,
 }: {
   lead: Lead;
   leadId: string;
-  assigneeName: string;
+  salesRepName: string;
+  onlineRepName: string;
   variant: "sheet" | "panel";
   onNavigate?: () => void;
 }) {
@@ -203,10 +206,16 @@ function QuickViewHeader({
             {lead.status && <StatusPill status={String(lead.status)} />}
           </div>
           <div className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-            <span className="inline-flex min-w-0 items-center gap-1" title="Assigned to">
+            <span className="inline-flex min-w-0 items-center gap-1" title="Sales rep" data-testid="quick-view-sales-rep">
               <UserRound className="h-3 w-3 shrink-0" />
-              <span className="truncate">{assigneeName}</span>
+              <span className="truncate">{salesRepName ? `Sales rep: ${salesRepName}` : "No sales rep"}</span>
             </span>
+            {onlineRepName && (
+              <span className="inline-flex min-w-0 items-center gap-1" title="Online rep" data-testid="quick-view-online-rep">
+                <Globe className="h-3 w-3 shrink-0" />
+                <span className="truncate">Online rep: {onlineRepName}</span>
+              </span>
+            )}
             {store && (
               <span className="inline-flex min-w-0 items-center gap-1" title="Store">
                 <MapPin className="h-3 w-3 shrink-0" />
@@ -329,12 +338,22 @@ function QuickComposer({
 
   const showAutoAssignment = (
     leadId: string,
-    assignment: { assignedTo?: unknown; assignedAt?: unknown } | null | undefined,
+    assignment: { assignedTo?: unknown; assignedAt?: unknown; onlineRep?: unknown } | null | undefined,
   ) => {
     const assignedTo = assignment?.assignedTo ? String(assignment.assignedTo) : "";
-    if (!assignedTo) return;
+    const onlineRep = assignment?.onlineRep ? String(assignment.onlineRep) : "";
+    if (!assignedTo && !onlineRep) return;
     const assignedAt = assignment?.assignedAt ? String(assignment.assignedAt) : new Date().toISOString();
-    const change = (item: Lead): Lead => (item.assignedTo ? item : { ...item, assignedTo, assignedAt });
+    const change = (item: Lead): Lead => {
+      const fillSales = Boolean(assignedTo) && !item.assignedTo;
+      const fillOnline = Boolean(onlineRep) && !item.onlineRep;
+      if (!fillSales && !fillOnline) return item;
+      return {
+        ...item,
+        ...(fillSales ? { assignedTo, assignedAt } : {}),
+        ...(fillOnline ? { onlineRep } : {}),
+      };
+    };
     queryClient.setQueriesData({ queryKey: ["leads"] }, (data: unknown) => {
       const listed = data as LeadsListData | null | undefined;
       if (!listed || !Array.isArray(listed.leads)) return data;
@@ -745,7 +764,7 @@ function QuickViewBody({
 }) {
   const { getToken } = useAuth();
   const { theme } = useTheme();
-  const { data: teamMembers = [] } = useTeamMembers();
+  const { data: teamMembers = [], isSuccess: teamLoaded } = useTeamMembers();
 
   React.useEffect(() => {
     injectSS4Styles();
@@ -813,10 +832,16 @@ function QuickViewBody({
       ? "error"
       : "loading";
 
-  const assigneeId = lead?.assignedTo ? String(lead.assignedTo) : "";
-  const assigneeName = assigneeId
-    ? (Array.isArray(teamMembers) ? teamMembers.find((member) => String(member._id) === assigneeId)?.name : "") || "Assigned"
-    : "Unassigned";
+  const repName = (repId: unknown) => {
+    const id = repId ? String(repId) : "";
+    if (!id) return "";
+    return (
+      (Array.isArray(teamMembers) ? teamMembers.find((member) => String(member._id) === id)?.name : "") ||
+      (teamLoaded ? "Former team member" : "Team member")
+    );
+  };
+  const salesRepName = repName(lead?.assignedTo);
+  const onlineRepName = repName(lead?.onlineRep);
 
   const status = errorStatus(leadQuery.error);
 
@@ -859,7 +884,14 @@ function QuickViewBody({
         </div>
       ) : (
         <>
-          <QuickViewHeader lead={lead} leadId={leadId} assigneeName={assigneeName} variant={variant} onNavigate={onNavigate} />
+          <QuickViewHeader
+            lead={lead}
+            leadId={leadId}
+            salesRepName={salesRepName}
+            onlineRepName={onlineRepName}
+            variant={variant}
+            onNavigate={onNavigate}
+          />
           <div className="relative flex min-h-0 flex-1 flex-col [&_.suprah-conversation-shell>header]:hidden">
             <ConversationView
               lead={lead}

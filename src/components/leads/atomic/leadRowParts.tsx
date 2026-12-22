@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { STATUS_CONFIG } from "./StatusPill";
 
@@ -40,50 +41,83 @@ export const leadVehicle = (lead: LeadListIdentity) =>
     .filter(Boolean)
     .join(" ");
 
+const FORMER_MEMBER = "Former team member";
+
+const firstNameOf = (name: string) => name.split(" ")[0] || name;
+
 export function AssigneeChip({
   assignedTo,
   splitRep,
+  onlineRep,
   members,
 }: {
   assignedTo?: string | null;
   splitRep?: { userId: string; name?: string } | null;
+  onlineRep?: string | null;
   members: Array<{ _id: string; name: string }>;
 }) {
-  if (!assignedTo) return null;
-  const member = members.find((candidate) => candidate._id === assignedTo);
-  if (!member) return null;
+  if ((!assignedTo && !onlineRep) || members.length === 0) return null;
+  const salesMember = assignedTo ? members.find((candidate) => candidate._id === assignedTo) : undefined;
+  const onlineMember = onlineRep ? members.find((candidate) => candidate._id === onlineRep) : undefined;
+  const salesName = assignedTo ? salesMember?.name || FORMER_MEMBER : "";
+  const onlineName = onlineRep ? onlineMember?.name || FORMER_MEMBER : "";
+  const salesShort = salesMember ? firstNameOf(salesMember.name) : salesName;
+  const onlineShort = onlineMember ? firstNameOf(onlineMember.name) : onlineName;
 
-  const initials =
-    member.name
+  const initials = salesMember
+    ? salesMember.name
       .split(" ")
       .map((part) => part[0])
       .filter(Boolean)
       .slice(0, 2)
       .join("")
-      .toUpperCase() || "?";
-  const firstName = member.name.split(" ")[0] || member.name;
-  const partnerName = splitRep?.userId && splitRep.userId !== assignedTo
+      .toUpperCase() || "?"
+    : "?";
+  const partnerName = assignedTo && splitRep?.userId && splitRep.userId !== assignedTo
     ? members.find((candidate) => candidate._id === splitRep.userId)?.name || splitRep.name || "Team member"
     : "";
-  const partnerFirstName = partnerName ? partnerName.split(" ")[0] || partnerName : "";
+  const partnerFirstName = partnerName ? firstNameOf(partnerName) : "";
+  const title = [
+    salesName
+      ? partnerName
+        ? `Sales rep: ${salesName}. Split deal: ${salesName} and ${partnerName} each get half a sale`
+        : `Sales rep: ${salesName}`
+      : "",
+    onlineName ? `Online rep: ${onlineName}` : "",
+  ].filter(Boolean).join(". ");
 
   return (
-    <span
-      className={cn(
-        "inline-flex min-w-0 shrink items-center gap-1 rounded-full bg-emerald-500/10 py-px pl-px pr-1.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300",
-        partnerName ? "max-w-[12rem]" : "max-w-[8rem]",
-      )}
-      title={partnerName ? `Split deal: ${member.name} and ${partnerName} each get half a sale` : `Assigned to ${member.name}`}
-      data-testid={partnerName ? "lead-card-split" : undefined}
-    >
-      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-[8px] font-bold dark:bg-emerald-400/20">
-        {initials}
-      </span>
-      <span className="truncate">
-        <span className="sr-only">Assigned to </span>
-        {firstName}
-        {partnerFirstName ? ` + ${partnerFirstName} · Split` : ""}
-      </span>
+    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1" title={title}>
+      {salesName ? (
+        <span
+          className={cn(
+            "inline-flex min-w-0 shrink items-center gap-1 rounded-full bg-emerald-500/10 py-px pl-px pr-1.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300",
+            partnerName ? "max-w-[12rem]" : "max-w-[8rem]",
+          )}
+          data-testid="lead-card-sales-rep"
+        >
+          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-[8px] font-bold dark:bg-emerald-400/20">
+            {initials}
+          </span>
+          <span className="truncate">
+            <span className="sr-only">Sales rep: </span>
+            {salesShort}
+            {partnerFirstName ? <span data-testid="lead-card-split">{` + ${partnerFirstName} · Split`}</span> : null}
+          </span>
+        </span>
+      ) : null}
+      {onlineName ? (
+        <span
+          className="inline-flex min-h-[18px] min-w-0 max-w-[7rem] shrink items-center gap-1 rounded-full bg-violet-500/10 py-px pl-1 pr-1.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-400/10 dark:text-violet-300"
+          data-testid="lead-card-online-rep"
+        >
+          <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="truncate">
+            <span className="sr-only">Online rep: </span>
+            {onlineShort}
+          </span>
+        </span>
+      ) : null}
     </span>
   );
 }

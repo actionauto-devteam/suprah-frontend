@@ -239,7 +239,7 @@ function duplicateNote(status: DuplicateLeadStatus | null): string | null {
   if (run?.state === "done") {
     const when = run.finishedAt ? new Date(run.finishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
     if (!run.leadsCombined) return `Checked for duplicate leads${when ? ` on ${when}` : ""}. None needed combining.${skipped(run.skippedGroups)}`;
-    return `Duplicate leads were combined${when ? ` on ${when}` : ""}: ${plural(run.leadsCombined, "extra lead", "extra leads")} for ${plural(run.customers, "customer", "customers")}. They are under Earlier conversations in each customer's lead.${skipped(run.skippedGroups)}`;
+    return `Duplicate leads were combined${when ? ` on ${when}` : ""}: ${plural(run.leadsCombined, "extra lead", "extra leads")} for ${plural(run.customers, "customer", "customers")}. Their messages now show in each customer's lead.${skipped(run.skippedGroups)}`;
   }
   if (run?.state === "running") return "Combining duplicate leads now…";
   if (run?.state === "failed") return "Some duplicate leads couldn't be combined yet. It will try again in a few minutes.";

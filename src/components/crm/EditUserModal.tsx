@@ -3,6 +3,7 @@
 import * as React from "react"
 import { UserCog, Loader2 } from "lucide-react"
 import { toast } from "sonner"
+import { useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -25,6 +26,7 @@ import {
 import { apiClient } from "@/lib/api-client"
 import { DEPARTMENTS } from "@/lib/departments"
 import { useCrmUser } from "@/hooks/useCrmUser"
+import { refreshAssistantSenders } from "@/hooks/useAssistantSenders"
 
 
 interface EditUserForm {
@@ -47,6 +49,7 @@ interface EditUserForm {
   hourlyTrackingExempt: boolean
   otWarningExempt: boolean
   payrollAccess: boolean
+  isAssistant: boolean
 }
 
 interface FormErrors {
@@ -81,6 +84,7 @@ interface EditUserModalProps {
     hourlyTrackingExempt?: boolean
     otWarningExempt?: boolean
     payrollAccess?: boolean
+    isAssistant?: boolean
   } | null
   onUpdated?: () => void
 }
@@ -105,6 +109,7 @@ function validate(form: EditUserForm): FormErrors {
 export function EditUserModal({ open, onClose, token, user, onUpdated }: EditUserModalProps) {
   const [submitting, setSubmitting] = React.useState(false)
   const { user: actor } = useCrmUser()
+  const queryClient = useQueryClient()
   const isSelf = !!actor?.email && !!user?.email && actor.email.toLowerCase() === user.email.toLowerCase()
   const canGrantPayroll = !!actor?.payrollAccess && !isSelf
   const [errors, setErrors] = React.useState<FormErrors>({})
@@ -128,6 +133,7 @@ export function EditUserModal({ open, onClose, token, user, onUpdated }: EditUse
     hourlyTrackingExempt: false,
     otWarningExempt: false,
     payrollAccess: false,
+    isAssistant: false,
   })
 
   React.useEffect(() => {
@@ -152,6 +158,7 @@ export function EditUserModal({ open, onClose, token, user, onUpdated }: EditUse
         hourlyTrackingExempt: !!user.hourlyTrackingExempt,
         otWarningExempt: !!user.otWarningExempt,
         payrollAccess: !!user.payrollAccess,
+        isAssistant: !!user.isAssistant,
       })
       setErrors({})
     }
@@ -207,11 +214,13 @@ export function EditUserModal({ open, onClose, token, user, onUpdated }: EditUse
           hourlyTrackingExempt: form.hourlyTrackingExempt,
           otWarningExempt: form.otWarningExempt,
           ...(canGrantPayroll && { payrollAccess: form.payrollAccess }),
+          isAssistant: form.isAssistant,
         },
         { headers: { Authorization: `Bearer ${token}` } }
       )
 
       toast.success("User updated successfully")
+      if (form.isAssistant !== !!user.isAssistant) void refreshAssistantSenders(queryClient)
       onUpdated?.()
       handleClose()
     } catch (err: any) {
@@ -380,6 +389,19 @@ export function EditUserModal({ open, onClose, token, user, onUpdated }: EditUse
                 <p className="text-[11px] text-red-500">{errors.department}</p>
               )}
             </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/50 p-3">
+            <div>
+              <Label htmlFor="edit-user-assistant" className="text-xs font-semibold text-foreground">Assistant / BDC Account</Label>
+              <p className="text-[11px] text-muted-foreground/60 mt-0.5">Messages from this account show an Assistant tag. Their texts, calls and emails don&apos;t count as rep credit on the Leaderboard or By Salesperson, and leads they answer first are not assigned to them.</p>
+            </div>
+            <Switch
+              id="edit-user-assistant"
+              data-testid="edit-user-assistant-switch"
+              checked={form.isAssistant}
+              onCheckedChange={(checked) => setForm((p) => ({ ...p, isAssistant: checked }))}
+            />
           </div>
 
           {/* Screenshot Exemption */}
