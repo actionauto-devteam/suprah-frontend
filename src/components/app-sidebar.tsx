@@ -37,6 +37,7 @@ import {
   Snowflake,
   Handshake, // ➕ DEAL DESK
   CarFront, // ➕ VEHICLE TRANSFERS
+  FileText,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -88,6 +89,7 @@ import { useMeetTodayCount } from "@/hooks/useMeetTodayCount";
 import { useNotifications } from "@/context/NotificationContext";
 // ➕ DEAL DESK — live "needs me" count + the global 5-minute offer popup/toasts.
 import { useDealDeskBadge } from "@/lib/deal-desk/hooks";
+import { useMyDocumentsBadge } from "@/hooks/useMyDocumentsBadge";
 import { useOneRoomAccess } from "@/lib/one-room";
 import { DealDeskLive } from "@/components/deal-desk/DealDeskLive";
 // 🎄 Holiday layer — ornaments + holly on the header, sparkles + sleigh in the
@@ -171,6 +173,11 @@ const data = {
       title: "Team Engagement",
       url: "/crm/hr",
       icon: HeartHandshake,
+    },
+    {
+      title: "My Documents",
+      url: "/crm/my-documents",
+      icon: FileText,
     },
     {
       title: "Dashboard",
@@ -390,6 +397,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   // ➕ DEAL DESK — deals that need this user right now (offers, pickups, needs-info).
   const dealDeskNeedsMe = useDealDeskBadge(!isCustomer);
+  const myDocumentsPending = useMyDocumentsBadge(!isCustomer);
 
   const locatorUnread = React.useMemo(
     () => allNotifications.filter((n) => !n.isRead && isLocatorNotification(n)).length,
@@ -597,6 +605,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                         className="ml-auto text-[9px] h-4 min-w-4 px-1 leading-none bg-orange-500 text-white border-none animate-pulse group-data-[collapsible=icon]:hidden"
                       >
                         {dealDeskNeedsMe > 99 ? "99+" : dealDeskNeedsMe}
+                      </Badge>
+                    )}
+                    {item.title === "My Documents" && myDocumentsPending > 0 && (
+                      <Badge
+                        variant="secondary"
+                        className="ml-auto text-[9px] h-4 min-w-4 px-1 leading-none bg-emerald-600 text-white border-none group-data-[collapsible=icon]:hidden"
+                      >
+                        {myDocumentsPending > 99 ? "99+" : myDocumentsPending}
                       </Badge>
                     )}
                     {item.title === "Deal Desk" && dealDeskNeedsMe === 0 && item.isNew && (
