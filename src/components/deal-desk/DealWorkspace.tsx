@@ -23,7 +23,8 @@ import { DcHandoffPanel } from './DcHandoffPanel';
 import { OutcomeCard } from './OutcomeCard';
 import { CustomerStatusPanel } from './CustomerStatusPanel';
 import { Linkify } from './Linkify';
-import { StageBadge, SourceBadge, CreditAppReceivedBadge, SmsConsentBadge, MissingChecklist, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
+import { StageBadge, SourceBadge, CreditAppReceivedBadge, SmsConsentBadge, MissingChecklist, CompletenessChecklist, IncompleteBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
+import { isEditableIncompleteStage } from '@/lib/deal-desk/completeness';
 import { DuplicateStockWarning } from './DuplicateStockWarning';
 import { VehicleSoldBanner } from './VehicleSoldBanner';
 import { TurnCarsPanel } from './TurnCarsPanel';
@@ -229,6 +230,7 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
             <SmsConsentBadge consent={deal.smsConsent} className="max-sm:hidden" />
             {deal.dead && <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><Archive className="size-3" />Dead</span>}
             <StageBadge stage={deal.stage} />
+            <IncompleteBadge deal={deal} />
             {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : !deal.dead && !['signed', 'funded', 'cancelled', 'draft'].includes(deal.stage) && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} showTarget />}
             {deal.escalated && <Pill className="border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"><ShieldAlert className="size-3" />Escalated</Pill>}
             {deal.depositRequested && <Pill className="border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"><BadgeDollarSign className="size-3" />Wants deposit</Pill>}
@@ -244,6 +246,9 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
             {deal.vehicle.color && ` · ${deal.vehicle.color}`}
             {deal.vehicle.vin && <span className="ml-2 font-mono text-xs">{deal.vehicle.vin}</span>}
           </p>
+          {isEditableIncompleteStage(deal.stage) && (
+            <CompletenessChecklist deal={deal} dealId={deal.id} className="mt-2 max-w-3xl" />
+          )}
           <MissingChecklist deal={deal} className="mt-2" />
           <DuplicateStockWarning className="mt-2 max-w-3xl" stockNumber={deal.vehicle?.stockNumber || deal.stockNumber} hits={deal.duplicateStock} excludeDealId={deal.id} />
         </div>

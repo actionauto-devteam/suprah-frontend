@@ -9,6 +9,17 @@ import { AutoAdvanceChip } from './AutoAdvance';
 import { useNow } from '@/lib/deal-desk/hooks';
 import { STAGE_META, SLA_TONE, slaState, clock, money, cn } from '@/lib/deal-desk/format';
 import { creditAppReceivedVisible, missingDealItems, type DealGapInput, type GapItem } from '@/lib/deal-desk/missing';
+import {
+  editDealHref,
+  missingLine,
+  readMissingItems,
+  remainingMissing,
+  showIncompleteBadge,
+  snapshotFromDeal,
+  filledKeys,
+  type CompletenessDeal,
+  type MissingItem,
+} from '@/lib/deal-desk/completeness';
 import { dcStatusLabel } from '@/lib/deal-desk/dcHandoff';
 import { trackRecordLine } from '@/lib/deal-desk/approvalAccuracy';
 import type { LenderTrackRecord } from '@/lib/deal-desk/types';
@@ -126,6 +137,75 @@ function GapChips({ items }: { items: GapItem[] }) {
         </span>
       ))}
     </>
+  );
+}
+
+/** Small Incomplete chip for deals already past Submitted that still carry the flag. */
+export function IncompleteBadge({ deal, className }: { deal: CompletenessDeal; className?: string }) {
+  if (!showIncompleteBadge(deal)) return null;
+  return (
+    <span
+      data-testid="incomplete-badge"
+      title="This deal is on the desk but still missing required items"
+      className={cn(
+        'inline-flex max-w-full min-w-0 items-start rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold leading-4 text-amber-800 dark:text-amber-200',
+        'whitespace-normal break-words sm:items-center',
+        className,
+      )}
+    >
+      Incomplete
+    </span>
+  );
+}
+
+/** Submit-gate checklist. Hidden when the server list is absent or empty. */
+export function CompletenessChecklist({
+  deal,
+  items,
+  dealId,
+  onJump,
+  className,
+}: {
+  deal?: CompletenessDeal | null;
+  items?: MissingItem[] | null;
+  dealId?: string;
+  onJump?: (key: string) => void;
+  className?: string;
+}) {
+  const source = items ?? (deal ? readMissingItems(deal) : null);
+  const live = source && deal
+    ? remainingMissing(source, filledKeys(snapshotFromDeal(deal as Parameters<typeof snapshotFromDeal>[0])))
+    : source;
+  if (!live?.length) return null;
+  const line = missingLine(live);
+  return (
+    <div
+      data-testid="completeness-checklist"
+      className={cn('rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2', className)}
+      role="status"
+    >
+      <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">{line}</p>
+      <ul className="mt-1.5 flex flex-wrap gap-1.5">
+        {live.map((item) => {
+          const jump = onJump
+            ? () => onJump(item.key)
+            : undefined;
+          const href = !onJump && dealId ? editDealHref(dealId, item.key) : undefined;
+          const cls = 'rounded-full bg-background/70 px-2 py-0.5 text-xs font-medium text-amber-900 hover:underline dark:text-amber-100';
+          return (
+            <li key={item.key}>
+              {href ? (
+                <Link href={href} className={cls}>{item.label}</Link>
+              ) : jump ? (
+                <button type="button" onClick={jump} className={cls}>{item.label}</button>
+              ) : (
+                <span className={cls}>{item.label}</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -284,12 +364,13 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
       {state === 'late' && <span aria-hidden className="absolute -inset-px -z-10 rounded-xl bg-rose-500/10 blur-sm" />}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
             <SourceBadge source={deal.source} compact />
             <CreditAppReceivedBadge deal={deal} />
             <DupStockBadge show={deal.hasDuplicateStock} />
             <DcStatusChip status={deal.dcHandoff?.status} />
+            <IncompleteBadge deal={deal} />
             {deal.escalated && <ShieldAlert className="size-3.5 text-rose-500" aria-label="Escalated" />}
           </div>
           <div className="mt-0.5 truncate text-sm font-semibold group-hover:text-primary">{deal.customerName}</div>

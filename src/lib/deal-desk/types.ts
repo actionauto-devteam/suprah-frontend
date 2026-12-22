@@ -296,8 +296,13 @@ export interface DealSummary {
    * `blocksFi` items are still required before Structured / Ready for F&I / In F&I.
    */
   missingItems?: { code: string; label: string; blocksSubmit: boolean; blocksFi: boolean }[];
-  /** Older name for the same list, if a payload still sends it. */
-  missing?: unknown;
+  /**
+   * Submit completeness gaps. Assumed `{ key, label }[]`; absent on older
+   * payloads. The completeness adapter also accepts aliases.
+   */
+  missing?: { key: string; label: string }[] | unknown;
+  /** True when a deal already past Submitted is still missing gate items. */
+  incomplete?: boolean;
   submittedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -593,6 +598,8 @@ export interface DealDetail extends DealSummary {
     residenceMonths?: number;
     monthlyDebt?: number;
     creditScore?: number;
+    /** Present when the server records a tier instead of a numeric score. */
+    creditTier?: string;
     creditScoreSource?: 'self_reported' | 'bureau' | 'lender';
     isFirstTimeBuyer?: boolean;
     /** Age of the credit file, in months. */

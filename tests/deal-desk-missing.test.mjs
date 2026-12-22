@@ -88,6 +88,14 @@ test('structured missing items drop anything that blocks neither submit nor F&I'
   ]);
 });
 
+test('a completeness {key,label} missing list does not replace the F&I checklist', () => {
+  assert.equal(missingDealItems({
+    purchaseType: 'finance',
+    customerName: 'Ada',
+    missing: [{ key: 'customer_name', label: 'Customer name' }],
+  }), null);
+});
+
 test('a queue summary without credit fields or a server list does not invent gaps', () => {
   assert.equal(missingDealItems({ purchaseType: 'finance', customerName: 'Ada' }), null);
   assert.equal(missingDealItems(null), null);

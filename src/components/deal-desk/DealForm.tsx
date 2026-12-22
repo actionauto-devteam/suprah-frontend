@@ -20,8 +20,20 @@ import { DocumentsPanel } from './DocumentsPanel';
 import { DuplicateStockWarning, useDuplicateStockCheck } from './DuplicateStockWarning';
 import { VehicleUnavailableNotice } from './VehicleSoldBanner';
 import { parseVehicleUnavailable, type VehicleUnavailableConflict } from '@/lib/deal-desk/vehicleSold';
-import { MissingChecklist, TrackRecordNote } from './parts';
+import { MissingChecklist, TrackRecordNote, CompletenessChecklist } from './parts';
 import { dealDeskApi, type DealPayload } from '@/lib/deal-desk/api';
+import {
+  canOverrideSubmit,
+  fieldTarget,
+  filledKeys,
+  missingFromError,
+  readMissingItems,
+  remainingMissing,
+  snapshotFromDeal,
+  submitOverrideBody,
+  type MissingItem,
+} from '@/lib/deal-desk/completeness';
+import { DealDeskError } from '@/lib/deal-desk/http';
 import { useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { estimate, money, toNum, cn } from '@/lib/deal-desk/format';
 import { doesntQualifyList, eligibilityWrite, lenderReasonLine } from '@/lib/deal-desk/lenderRules';
@@ -243,6 +255,9 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [soldConflict, setSoldConflict] = React.useState<VehicleUnavailableConflict | null>(null);
   const [soldOverride, setSoldOverride] = React.useState(false);
+  const [blockedMissing, setBlockedMissing] = React.useState<MissingItem[] | null>(null);
+  const [overrideReason, setOverrideReason] = React.useState('');
+  const focused = React.useRef(false);
   const [showSsn, setShowSsn] = React.useState(false);
   const dirty = React.useRef(false);
   const seeded = React.useRef(false);
@@ -408,22 +423,66 @@ export function DealForm({ dealId }: { dealId?: string }) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const submit = async () => {
+  const formSnapshot = (f: FormState) => snapshotFromDeal({
+    customerName: [f.customer.firstName, f.customer.lastName].filter(Boolean).join(' '),
+    customer: f.customer,
+    salesperson: { name: f.worksheet.salesRepName || deal?.salesperson?.name },
+    worksheet: f.worksheet,
+    vehicle: f.vehicle,
+    fourSquare: { purchaseType: f.fourSquare.purchaseType, downPayment: f.fourSquare.downPayment },
+    creditApp: { creditScore: f.creditApp.creditScore, creditTier: deal?.creditApp?.creditTier },
+    creditAppReceived: deal?.creditAppReceived,
+    documents: deal?.documents,
+    tradeIn: f.tradeIn,
+    trades: f.trades,
+  });
+
+  const liveMissing = (f: FormState, source?: MissingItem[] | null) => {
+    const list = source ?? blockedMissing ?? readMissingItems(deal);
+    if (!list) return [];
+    return remainingMissing(list, filledKeys(formSnapshot(f)));
+  };
+
+  const jumpToMissing = (key: string) => {
+    if (!form) return;
+    const target = fieldTarget(key, { cash: form.fourSquare.purchaseType === 'cash' });
+    void go(target.step).then(() => {
+      window.setTimeout(() => {
+        const root = document.querySelector<HTMLElement>(`[data-deal-field="${target.field}"]`);
+        root?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        root?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+      }, 50);
+    });
+  };
+
+  const submit = async (reason?: string) => {
     if (!form) return;
     const unmet = submitRequirements(form, deal?.salesperson?.name).filter((item) => !item.ok);
-    if (unmet.length) {
-      toast({ title: `Add ${unmet.map((item) => item.label.toLowerCase()).join(', ')} first`, tone: 'warn' });
+    const pending = liveMissing(form);
+    if ((unmet.length || pending.length) && !reason?.trim()) {
+      setBlockedMissing(
+        pending.length
+          ? pending
+          : unmet.map((item) => ({ key: item.label, label: item.label })),
+      );
       return;
     }
     const saved = await save();
     if (!saved) return;
     setSubmitting(true);
     try {
-      const res = await dealDeskApi.submit(saved.id);
+      const res = await dealDeskApi.submit(saved.id, reason?.trim() ? submitOverrideBody(reason) : undefined);
       toast({ title: `Deal #${res.deal.dealNumber} submitted`, body: 'It’s in the queue for the online sales team.', tone: 'success' });
       router.push(`/crm/deal-desk/${res.deal.id}`);
-    } catch (e: any) {
-      toast({ title: e?.message || 'Not ready to submit', tone: 'warn' }, 9000);
+    } catch (e: unknown) {
+      const fromServer = missingFromError(e) || (e instanceof DealDeskError ? missingFromError({ payload: e.payload, details: e.details }) : null);
+      if (fromServer?.length) {
+        setBlockedMissing(fromServer);
+        setDeal((current) => (current ? { ...current, missing: fromServer } : current));
+      } else {
+        const message = e instanceof Error && e.message ? e.message : 'Not ready to submit';
+        toast({ title: message, tone: 'warn' }, 9000);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -490,6 +549,16 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const guide = useRateGuide(step === 2 && f?.fourSquare.purchaseType !== 'cash' && !contractModeLive);
   const stockDup = useDuplicateStockCheck(form?.vehicle.stockNumber ?? '', deal?.id || dealId, deal?.vehicle.stockNumber, deal?.duplicateStock);
 
+  React.useEffect(() => {
+    if (!form || focused.current) return;
+    const focus = params.get('focus');
+    if (!focus) return;
+    focused.current = true;
+    jumpToMissing(focus);
+    // jump once after the deal is on screen
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form]);
+
   if (loadError) return <div className="mx-auto max-w-3xl p-6"><ErrorBanner message={loadError} /></div>;
   if (!form || !base) return <div className="mx-auto max-w-5xl space-y-4 p-6"><Skeleton className="h-16" /><Skeleton className="h-96" /></div>;
 
@@ -512,6 +581,11 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const book = toNum(form.vehicle.bookValue);
   const requirements = submitRequirements(form, deal?.salesperson?.name);
   const ready = requirements.every((i) => i.ok);
+  const gateMissing = liveMissing(form);
+  const localMissing = requirements.filter((item) => !item.ok).map((item) => ({ key: item.label, label: item.label }));
+  const shownMissing = gateMissing.length ? gateMissing : (blockedMissing?.length ? remainingMissing(blockedMissing, filledKeys(formSnapshot(form))) : localMissing);
+  const canOverride = canOverrideSubmit(boot?.roles);
+  const showOverride = canOverride && shownMissing.length > 0;
   const contractMode = deskFeatures.purchaseContract && form.fourSquare.purchaseType === 'purchase_contract';
   const laterGaps = {
     purchaseType: contractMode ? 'purchase_contract' : form.fourSquare.purchaseType,
@@ -623,8 +697,12 @@ export function DealForm({ dealId }: { dealId?: string }) {
         )}
       </Modal>
 
+      {shownMissing.length > 0 && (
+        <CompletenessChecklist items={shownMissing} onJump={jumpToMissing} className="mb-4" />
+      )}
+
       {/* deal type — decides which fields are required */}
-      <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+      <div data-deal-field="payment_method" className="mb-4 flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
         <div>
           <div className="text-sm font-semibold">Deal type</div>
           <div className="text-xs text-muted-foreground">
@@ -719,7 +797,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                 <Group title="Deal sheet" icon={<ClipboardCheck className="size-4" />}>
                   <div className="grid gap-4 sm:grid-cols-3">
                     <L label="Date"><Input type="date" value={form.worksheet.dealDate} onChange={(e) => set('worksheet', 'dealDate', e.target.value)} /></L>
-                    <L label="Salesperson" required><Input value={form.worksheet.salesRepName} onChange={(e) => set('worksheet', 'salesRepName', e.target.value)} /></L>
+                    <L label="Salesperson" required><span data-deal-field="salesperson" className="contents"><Input value={form.worksheet.salesRepName} onChange={(e) => set('worksheet', 'salesRepName', e.target.value)} /></span></L>
                     <L label="Lead source" hint="Used to track which marketing brings buyers in">
                       <Select value={form.worksheet.leadSource} onChange={(e) => set('worksheet', 'leadSource', e.target.value)}>
                         <option value="">Choose…</option>
@@ -739,6 +817,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     value={form.customer}
                     onChange={(k, v) => set('customer', k as keyof FormState['customer'], v)}
                     required
+                    markCompleteness
                     extra={<L label="Date of birth"><Input type="date" value={form.customer.dob} onChange={(e) => set('customer', 'dob', e.target.value)} /></L>}
                   />
                 </Group>
@@ -766,7 +845,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
               <>
                 <StepTitle n={2} title="Vehicles" sub="Optional. The car, VIN, and stock number can be filled in after the deal is on the desk." />
                 <Group title="Vehicle being purchased" icon={<Car className="size-4" />}>
-                  <div className="grid gap-4 sm:grid-cols-6">
+                  <div data-deal-field="vehicle" className="grid gap-4 sm:grid-cols-6">
                     <L label="Year" className="sm:col-span-1"><Input inputMode="numeric" value={form.vehicle.year} onChange={(e) => set('vehicle', 'year', e.target.value.replace(/\D/g, '').slice(0, 4))} /></L>
                     <L label="Make" className="sm:col-span-2"><Input value={form.vehicle.make} onChange={(e) => set('vehicle', 'make', e.target.value)} /></L>
                     <L label="Model" className="sm:col-span-2"><Input value={form.vehicle.model} onChange={(e) => set('vehicle', 'model', e.target.value)} /></L>
@@ -797,7 +876,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                     icon={<Repeat className="size-4" />}
                     aside={<span className="text-xs text-muted-foreground">{form.trades.length} of {MAX_TRADES}</span>}
                   >
-                    <TradeCards trades={form.trades} onChange={setTrades} />
+                    <div data-deal-field="trade"><TradeCards trades={form.trades} onChange={setTrades} /></div>
                   </Group>
                 ) : (
                 <Group
@@ -807,7 +886,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   muted={!form.tradeIn.present}
                 >
                   {form.tradeIn.present ? (
-                    <div className="grid gap-4 sm:grid-cols-6">
+                    <div data-deal-field="trade" className="grid gap-4 sm:grid-cols-6">
                       <L label="Year"><Input inputMode="numeric" value={form.tradeIn.year} onChange={(e) => set('tradeIn', 'year', e.target.value.replace(/\D/g, '').slice(0, 4))} /></L>
                       <L label="Make" className="sm:col-span-2"><Input value={form.tradeIn.make} onChange={(e) => set('tradeIn', 'make', e.target.value)} /></L>
                       <L label="Model" className="sm:col-span-2"><Input value={form.tradeIn.model} onChange={(e) => set('tradeIn', 'model', e.target.value)} /></L>
@@ -852,7 +931,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                           </div>
                         )}
                         <div className="grid grid-cols-2 gap-3">
-                          <L label="Paid today"><Input prefix="$" inputMode="decimal" value={form.fourSquare.downPayment} onChange={(e) => set('fourSquare', 'downPayment', e.target.value)} /></L>
+                          <L label="Paid today"><span data-deal-field="down_payment" className="contents"><Input prefix="$" inputMode="decimal" value={form.fourSquare.downPayment} onChange={(e) => set('fourSquare', 'downPayment', e.target.value)} /></span></L>
                           <L label="When is it available?"><Input value={form.fourSquare.downPaymentWhen} onChange={(e) => set('fourSquare', 'downPaymentWhen', e.target.value)} placeholder="Today, Friday…" /></L>
                           <G label="Paid by" className="col-span-2">
                             <Chips
@@ -967,7 +1046,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   </Quadrant>
 
                   <Quadrant n={3} title={cash ? 'Payment' : 'Down payment'} icon={<Wallet className="size-4" />} big={money(toNum(form.fourSquare.downPayment) || 0)}>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div data-deal-field="down_payment" className="grid grid-cols-2 gap-3">
                       <L label={cash ? 'Paid today' : 'Down payment amount'}><Input prefix="$" inputMode="decimal" value={form.fourSquare.downPayment} onChange={(e) => set('fourSquare', 'downPayment', e.target.value)} /></L>
                       <L label="When is it available?"><Input value={form.fourSquare.downPaymentWhen} onChange={(e) => set('fourSquare', 'downPaymentWhen', e.target.value)} placeholder="Today, Friday…" /></L>
                       <G label="Paid by" className="col-span-2">
@@ -1109,7 +1188,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   </Group>
                 )}
                 {!contractMode && <Group title="Credit" icon={<BadgePercent className="size-4" />}>
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div data-deal-field="credit_score" className="grid gap-4 sm:grid-cols-2">
                     <L label="Credit score" hint="Prices every lender instantly"><Input inputMode="numeric" value={form.creditApp.creditScore} onChange={(e) => set('creditApp', 'creditScore', e.target.value.replace(/\D/g, '').slice(0, 3))} /></L>
                     <L label="Credit history" hint="Months on the credit file"><Input inputMode="numeric" value={form.creditApp.creditHistoryMonths ?? ''} onChange={(e) => set('creditApp', 'creditHistoryMonths', e.target.value.replace(/\D/g, '').slice(0, 4))} suffix="mo" /></L>
                     <G label="Credit union member?" className="sm:col-span-2">
@@ -1146,7 +1225,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
             {step === 4 && (
               <>
                 <StepTitle n={5} title="Documents" sub={contractMode ? 'A photo of the driver’s license. A credit application is not part of this deal.' : 'Photos or PDFs of the signed worksheet, credit app, license and proof of income.'} />
-                {deal ? <DocumentsPanel dealId={deal.id} documents={deal.documents} canUpload canDelete onChange={setDeal} cash={cash} requiredKinds={contractMode ? deskFeatures.purchaseContractDocuments : undefined} /> : <div className="text-sm text-muted-foreground">Save the buyer first.</div>}
+                <div data-deal-field="credit_app">{deal ? <DocumentsPanel dealId={deal.id} documents={deal.documents} canUpload canDelete onChange={setDeal} cash={cash} requiredKinds={contractMode ? deskFeatures.purchaseContractDocuments : undefined} /> : <div className="text-sm text-muted-foreground">Save the buyer first.</div>}</div>
               </>
             )}
 
@@ -1245,7 +1324,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                 Save changes
               </Button>
             ) : (
-              <Button onClick={submit} loading={submitting || saving} disabled={!ready} icon={<Send className="size-4" />}>
+              <Button onClick={() => submit()} loading={submitting || saving} disabled={!ready} icon={<Send className="size-4" />}>
                 Submit to Deal Desk
               </Button>
             )}
@@ -1306,6 +1385,19 @@ export function DealForm({ dealId }: { dealId?: string }) {
               ))}
             </ul>
             <MissingChecklist deal={laterGaps} className="mt-3" />
+            {shownMissing.length > 0 && (
+              <CompletenessChecklist items={shownMissing} onJump={jumpToMissing} className="mt-3" />
+            )}
+            {showOverride && (
+              <div className="mt-3 space-y-2" data-testid="submit-override">
+                <L label="Reason to submit anyway">
+                  <Input value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} placeholder="Why this deal can go to the desk incomplete" />
+                </L>
+                <Button variant="outline" className="w-full" disabled={!overrideReason.trim()} loading={submitting || saving} onClick={() => submit(overrideReason)}>
+                  Submit anyway
+                </Button>
+              </div>
+            )}
           </Card>
         </aside>
       </div>
@@ -1425,12 +1517,12 @@ function G({ label, children, className }: { label: string; children: React.Reac
   );
 }
 
-function PersonFields({ value, onChange, required, extra }: { value: { firstName: string; lastName: string; phone: string; email: string } & Addr; onChange: (k: string, v: string) => void; required?: boolean; extra?: React.ReactNode }) {
+function PersonFields({ value, onChange, required, extra, markCompleteness }: { value: { firstName: string; lastName: string; phone: string; email: string } & Addr; onChange: (k: string, v: string) => void; required?: boolean; extra?: React.ReactNode; markCompleteness?: boolean }) {
   return (
     <div className="grid gap-4 sm:grid-cols-6">
-      <L label="First name" required={required} className="sm:col-span-3"><Input value={value.firstName} onChange={(e) => onChange('firstName', e.target.value)} autoComplete="off" /></L>
+      <L label="First name" required={required} className="sm:col-span-3"><span data-deal-field={markCompleteness ? 'customer_name' : undefined} className="contents"><Input value={value.firstName} onChange={(e) => onChange('firstName', e.target.value)} autoComplete="off" /></span></L>
       <L label="Last name" required={required} className="sm:col-span-3"><Input value={value.lastName} onChange={(e) => onChange('lastName', e.target.value)} autoComplete="off" /></L>
-      <L label="Phone" hint={required ? 'Required if there’s no email' : undefined} className="sm:col-span-3"><Input type="tel" inputMode="tel" value={value.phone} onChange={(e) => onChange('phone', e.target.value)} placeholder="(801) 555-0123" /></L>
+      <L label="Phone" hint={required ? 'Required if there’s no email' : undefined} className="sm:col-span-3"><span data-deal-field={markCompleteness ? 'contact' : undefined} className="contents"><Input type="tel" inputMode="tel" value={value.phone} onChange={(e) => onChange('phone', e.target.value)} placeholder="(801) 555-0123" /></span></L>
       <L label="Email" hint={required ? 'Required if there’s no phone' : undefined} className="sm:col-span-3"><Input type="email" value={value.email} onChange={(e) => onChange('email', e.target.value)} /></L>
       <L label="Address" className="sm:col-span-6"><Input value={value.street} onChange={(e) => onChange('street', e.target.value)} /></L>
       <L label="City" className="sm:col-span-3"><Input value={value.city} onChange={(e) => onChange('city', e.target.value)} /></L>

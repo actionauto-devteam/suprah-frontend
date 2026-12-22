@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { dealDeskApi } from "@/lib/deal-desk/api";
 import { DealDeskError } from "@/lib/deal-desk/http";
 import { parseVehicleUnavailable } from "@/lib/deal-desk/vehicleSold";
+import { missingFromError, missingLine } from "@/lib/deal-desk/completeness";
 
 /**
  * One click creates the deal from this lead and sends it to the desk.
@@ -34,9 +35,12 @@ export function StartDealButton({ leadId }: { leadId: string }) {
         try {
           deal = (await dealDeskApi.submit(deal.id)).deal;
         } catch (submitError) {
-          const message = submitError instanceof Error && submitError.message ? submitError.message : "Couldn't submit the deal.";
+          const missing = missingFromError(submitError);
+          const message = missing?.length
+            ? missingLine(missing)
+            : submitError instanceof Error && submitError.message ? submitError.message : "Couldn't submit the deal.";
           toast.error(message);
-          router.push(started.permissions?.edit ? `/crm/deal-desk/new?edit=${deal.id}` : `/crm/deal-desk/${deal.id}`);
+          router.push(`/crm/deal-desk/${deal.id}`);
           return;
         }
         toast.success(`Deal #${deal.dealNumber} is on the desk`);
