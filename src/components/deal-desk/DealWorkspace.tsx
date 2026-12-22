@@ -24,6 +24,8 @@ import { OutcomeCard } from './OutcomeCard';
 import { CustomerStatusPanel } from './CustomerStatusPanel';
 import { Linkify } from './Linkify';
 import { StageBadge, SourceBadge, CreditAppReceivedBadge, SmsConsentBadge, MissingChecklist, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
+import { ClaimSalespersonButton, UnassignedBadge, UnassignedSalespersonBanner } from './ClaimSalesperson';
+import { canShowSalespersonClaim, isUnassignedDeal } from '@/lib/deal-desk/salespersonClaim';
 import { DuplicateStockWarning } from './DuplicateStockWarning';
 import { VehicleSoldBanner } from './VehicleSoldBanner';
 import { TurnCarsPanel } from './TurnCarsPanel';
@@ -95,7 +97,20 @@ export function DealWorkspace({ id }: { id: string }) {
     };
   }, [bundle?.deal.id, bundle?.deal.updatedAt, bundle?.deal.turnCar?.optionsCount]);
 
-  if (error && !bundle) return <div className="mx-auto max-w-4xl p-6"><ErrorBanner message={error} onRetry={reload} /></div>;
+  if (error && !bundle) {
+    return (
+      <div className="mx-auto max-w-4xl space-y-4 p-6">
+        <ErrorBanner message={error} onRetry={reload} />
+        <div className="rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4">
+          <div className="text-sm font-semibold">This deal may be unassigned</div>
+          <p className="mt-0.5 text-sm text-muted-foreground">Claim it to become the salesperson, then the deal will open.</p>
+          <div className="mt-3">
+            <ClaimSalespersonButton deal={{ id }} onClaimed={() => reload()} onConflict={() => reload()} />
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (loading || !bundle)
     return (
       <div className="mx-auto max-w-[1500px] space-y-4 p-6">
@@ -122,7 +137,8 @@ export function DealWorkspace({ id }: { id: string }) {
   return (
     <AutoAdvanceScope deal={deal} onDeal={refresh}>
     <div data-deal-workspace="" className="mx-auto w-full max-w-[1500px] px-3 pb-24 sm:px-6">
-      <Header deal={deal} sla={sla} perms={permissions} />
+      <Header deal={deal} sla={sla} perms={permissions} onDeal={refresh} />
+      <UnassignedSalespersonBanner deal={deal} onClaimed={refresh} onConflict={() => reload()} />
       <NextStep
         deal={deal}
         perms={permissions}
@@ -187,7 +203,7 @@ export function DealWorkspace({ id }: { id: string }) {
 
 /* ───────────────────────── header & progress ───────────────────────── */
 
-function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, number>; perms: DealPermissions }) {
+function Header({ deal, sla, perms, onDeal }: { deal: DealDetail; sla?: Record<string, number>; perms: DealPermissions; onDeal: (d?: DealDetail) => void }) {
   const { boot } = useBootstrap();
   const contractMode = readFeatures(boot).purchaseContract && (deal.fourSquare?.purchaseType || deal.purchaseType) === 'purchase_contract';
   const reached = new Set(deal.stageHistory.map((h) => h.stage));
@@ -229,6 +245,7 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
             <SmsConsentBadge consent={deal.smsConsent} className="max-sm:hidden" />
             {deal.dead && <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><Archive className="size-3" />Dead</span>}
             <StageBadge stage={deal.stage} />
+            <UnassignedBadge show={isUnassignedDeal(deal)} />
             {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : !deal.dead && !['signed', 'funded', 'cancelled', 'draft'].includes(deal.stage) && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} showTarget />}
             {deal.escalated && <Pill className="border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"><ShieldAlert className="size-3" />Escalated</Pill>}
             {deal.depositRequested && <Pill className="border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"><BadgeDollarSign className="size-3" />Wants deposit</Pill>}
@@ -269,6 +286,9 @@ function Header({ deal, sla, perms }: { deal: DealDetail; sla?: Record<string, n
           )}
           <ReadinessRing value={deal.readiness} size={56} />
           <DealMeetingLink dealId={deal.id} dealNumber={deal.dealNumber} customerName={deal.customerName} />
+          {canShowSalespersonClaim(deal) && (
+            <ClaimSalespersonButton deal={deal} onClaimed={onDeal} size="md" />
+          )}
           {perms.downloadSummary && (
             <Button variant="outline" onClick={pdf} loading={pdfBusy} icon={<FileDown className="size-4" />} title="Summary PDF with the full computation">
               <span className="hidden sm:inline">Summary PDF</span>

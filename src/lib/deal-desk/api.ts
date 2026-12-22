@@ -91,6 +91,8 @@ export const dealDeskApi = {
   requestInfo: (id: string, note: string) => request<{ deal: DealDetail }>(`/deals/${id}/request-info`, { body: { note } }),
   approve: (id: string, override = false, note?: string) => request<{ deal: DealDetail }>(`/deals/${id}/approve`, { body: { override, note } }),
   claim: (id: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/claim`, { body: {} }),
+  /** Salesperson takes an unassigned deal. Separate from Finance Manager `claim`. */
+  takeSalesperson: (id: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/take-salesperson`, { body: {} }),
   acceptOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/accept`, { body: {} }),
   declineOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/decline`, { body: {} }),
   release: (id: string, reason?: string) => request<{ deal: DealDetail }>(`/deals/${id}/release`, { body: { reason } }),

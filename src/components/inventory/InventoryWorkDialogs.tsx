@@ -426,6 +426,7 @@ export function InventoryLeadsSheet({
 export async function startDealForVehicle(vehicle: Vehicle, leadId?: string) {
   if (leadId) {
     const result = await dealDeskApi.startFromLead(leadId);
+    if (!result.deal?.id) throw new Error("The desk didn't return a deal to open.");
     return result.deal.id;
   }
   const created = await dealDeskApi.createDeal({
