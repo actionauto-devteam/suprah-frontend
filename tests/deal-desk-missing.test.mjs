@@ -123,10 +123,14 @@ test('DealersCloud is a credit app, and a missing source is not', () => {
 test('Start Deal posts the lead id to from-lead, then submits and opens the deal', () => {
   const button = fs.readFileSync(fileURLToPath(new URL('../src/components/leads/StartDealButton.tsx', import.meta.url)), 'utf8');
   const api = fs.readFileSync(fileURLToPath(new URL('../src/lib/deal-desk/api.ts', import.meta.url)), 'utf8');
-  assert.match(api, /startFromLead: \(leadId: string\) => request<[^>]+>\(`\/deals\/from-lead\/\$\{encodeURIComponent\(leadId\)\}`, \{ body: \{\} \}\)/);
-  assert.match(button, /dealDeskApi\.startFromLead\(id\)/);
+  assert.match(api, /startFromLead: \(leadId: string, body\?: \{ salespersonId\?: string \}\) =>/);
+  assert.match(api, /body: body\?\.salespersonId \? \{ salespersonId: body\.salespersonId \} : \{\}/);
+  assert.match(button, /dealDeskApi\.startFromLead\(id, startFromLeadBody\(salespersonId\)\)/);
+  assert.match(button, /salespersonIdFromLead/);
+  assert.doesNotMatch(button, /boot\.actor/);
   assert.match(button, /dealDeskApi\.submit\(deal\.id\)/);
-  assert.match(button, /router\.push\(`\/crm\/deal-desk\/\$\{deal\.id\}`\)/);
+  assert.match(button, /startedDealHref\(deal\)/);
+  assert.match(button, /router\.push\(startedDealHref\(deal\) \|\| href\)/);
 });
 
 test('submit stays enabled without income, a credit app, or a license', () => {

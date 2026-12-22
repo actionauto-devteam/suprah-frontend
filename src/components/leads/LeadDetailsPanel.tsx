@@ -442,7 +442,15 @@ export function LeadDetailsPanel({
             canManageSplit={canManageSplit}
             onPickVehicle={pickVehicle}
           />
-          {lead?._id && lead?.status !== NOT_A_LEAD_STATUS ? <StartDealButton key={`start-deal-${String(lead._id)}`} leadId={String(lead._id)} /> : null}
+          {lead?._id && lead?.status !== NOT_A_LEAD_STATUS ? (
+            <StartDealButton
+              key={`start-deal-${String(lead._id)}`}
+              leadId={String(lead._id)}
+              assignedTo={lead.assignedTo}
+              salesRep={lead.salesRep}
+              onlineRep={lead.onlineRep}
+            />
+          ) : null}
         </>
       }
       quickActionColumns={actions.length}

@@ -230,6 +230,8 @@ export interface DealSummary {
   purchaseType?: 'cash' | 'finance' | 'purchase_contract';
   outOfState?: boolean;
   createdBy?: PersonRef | null;
+  /** Present on some payloads; summaries usually send `salesperson.id`. */
+  salespersonId?: string | null;
   salesperson: PersonRef | null;
   reviewer: PersonRef | null;
   financeManager: PersonRef | null;

@@ -45,6 +45,8 @@ import {
   type DeskFeatures, type TradeDraft,
 } from '@/lib/deal-desk/trades';
 import type { DealDetail, DealPermissions, QuoteResult, RateGuide } from '@/lib/deal-desk/types';
+import { salespersonIdFromLead, salespersonNameFromLead } from '@/lib/deal-desk/leadSalesperson';
+import { apiClient } from '@/lib/api-client';
 
 /* ───────────────────────── form state ───────────────────────── */
 
@@ -338,12 +340,47 @@ export function DealForm({ dealId }: { dealId?: string }) {
             vehicle: fromLead && (p('vin') || p('stock') || p('make'))
               ? { ...f.vehicle, vin: p('vin').toUpperCase(), stockNumber: p('stock'), year: p('year'), make: p('make'), model: p('model'), trim: p('trim') }
               : f.vehicle,
-            worksheet: { ...f.worksheet, salesRepName: f.worksheet.salesRepName || boot.actor.name, leadSource: f.worksheet.leadSource || p('leadSource') },
+            worksheet: {
+              ...f.worksheet,
+              // From a lead: keep the lead's rep. Never default to the signed-in user.
+              salesRepName: fromLead
+                ? (f.worksheet.salesRepName || p('salesRepName') || '')
+                : (f.worksheet.salesRepName || boot.actor.name),
+              leadSource: f.worksheet.leadSource || p('leadSource'),
+            },
             fourSquare: { ...f.fourSquare, taxRate: f.fourSquare.taxRate || String(boot.settings.defaultTaxRate), docFee: f.fourSquare.docFee || String(boot.settings.defaultDocFee) },
           }
         : f,
     );
-    if (fromLead) dirty.current = true;
+    if (fromLead) {
+      dirty.current = true;
+      const leadId = p('leadId');
+      const knownName = p('salesRepName');
+      const knownId = salespersonIdFromLead({ assignedTo: p('assignedTo'), salesRep: p('salesRep'), onlineRep: p('onlineRep') });
+      if (!knownName && (leadId || knownId)) {
+        void (async () => {
+          try {
+            let name = '';
+            let id = knownId;
+            if (leadId) {
+              const response = await apiClient.get(`/api/leads/${leadId}`);
+              const fresh = response.data?.data ?? response.data;
+              id = id || salespersonIdFromLead(fresh);
+              name = salespersonNameFromLead(fresh);
+            }
+            if (!name && id) {
+              const people = await dealDeskApi.people();
+              name = people.people.find((person) => person.id === id)?.name || '';
+            }
+            if (name) {
+              setForm((f) => (f && !f.worksheet.salesRepName ? { ...f, worksheet: { ...f.worksheet, salesRepName: name } } : f));
+            }
+          } catch {
+            /* leave salesperson blank rather than defaulting to the signed-in user */
+          }
+        })();
+      }
+    }
   }, [boot, dealId, params]);
 
   // keep every unsaved change in this browser; cleared once the server has it
@@ -364,7 +401,8 @@ export function DealForm({ dealId }: { dealId?: string }) {
       // re-seed dealership defaults
       if (boot) {
         seeded.current = true;
-        setForm((f) => (f ? { ...f, worksheet: { ...f.worksheet, salesRepName: boot.actor.name }, fourSquare: { ...f.fourSquare, taxRate: String(boot.settings.defaultTaxRate), docFee: String(boot.settings.defaultDocFee) } } : f));
+        const fromLead = !!form?.customer.leadId;
+        setForm((f) => (f ? { ...f, customer: fromLead ? { ...f.customer, leadId: form.customer.leadId } : f.customer, worksheet: { ...f.worksheet, salesRepName: fromLead ? (form?.worksheet.salesRepName || '') : boot.actor.name }, fourSquare: { ...f.fourSquare, taxRate: String(boot.settings.defaultTaxRate), docFee: String(boot.settings.defaultDocFee) } } : f));
       }
     }
   };
