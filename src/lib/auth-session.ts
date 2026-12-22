@@ -9,6 +9,10 @@
 export const ACCESS_TOKEN_STORAGE_KEY = "suprah_access_token";
 export const REFRESH_TOKEN_STORAGE_KEY = "suprah_refresh_token";
 export const AUTH_SYNC_STORAGE_KEY = "suprah_auth_sync";
+export const REFRESH_LOCK_STORAGE_KEY = "suprah_refresh_lock";
+export const REFRESH_LOCK_NAME = "suprah-main-refresh";
+export const REFRESH_LOCK_TTL_MS = 15_000;
+export const REFRESH_LOCK_WAIT_MS = 12_000;
 
 const ACCESS_TOKEN_EXPIRY_BUFFER_MS = 30_000;
 
@@ -123,6 +127,106 @@ export function createSingleFlight<T>() {
       return inflight != null;
     },
   };
+}
+
+type RefreshLockRecord = { id: string; expiresAt: number };
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function readRefreshLock(storage: Storage): RefreshLockRecord | null {
+  try {
+    const raw = storage.getItem(REFRESH_LOCK_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as RefreshLockRecord;
+    if (!parsed?.id || typeof parsed.expiresAt !== "number") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function withLocalStorageRefreshLock<T>(
+  factory: () => Promise<T>,
+  storage: Storage,
+  now: () => number,
+): Promise<T> {
+  const owner = `${now()}-${Math.random().toString(16).slice(2)}`;
+  const deadline = now() + REFRESH_LOCK_WAIT_MS;
+
+  while (now() < deadline) {
+    const current = readRefreshLock(storage);
+    if (!current || current.expiresAt <= now()) {
+      try {
+        storage.setItem(
+          REFRESH_LOCK_STORAGE_KEY,
+          JSON.stringify({ id: owner, expiresAt: now() + REFRESH_LOCK_TTL_MS }),
+        );
+      } catch {
+        return factory();
+      }
+      const won = readRefreshLock(storage);
+      if (won?.id === owner) {
+        try {
+          return await factory();
+        } finally {
+          const held = readRefreshLock(storage);
+          if (held?.id === owner) {
+            try {
+              storage.removeItem(REFRESH_LOCK_STORAGE_KEY);
+            } catch {
+              // Ignore unlock failures; the TTL will expire the lock.
+            }
+          }
+        }
+      }
+    }
+    await sleep(40);
+  }
+
+  return factory();
+}
+
+/**
+ * Serialize main-session refresh across tabs on the same origin.
+ * navigator.locks is preferred; localStorage is the fallback.
+ */
+export async function withCrossTabRefreshLock<T>(
+  factory: () => Promise<T>,
+  options: {
+    locks?: { request: (name: string, callback: () => Promise<T>) => Promise<T> } | null;
+    storage?: Storage | null;
+    now?: () => number;
+  } = {},
+): Promise<T> {
+  const locks =
+    options.locks === undefined
+      ? (typeof navigator !== "undefined" ? navigator.locks : null)
+      : options.locks;
+  if (locks?.request) {
+    return locks.request(REFRESH_LOCK_NAME, factory);
+  }
+
+  const storage =
+    options.storage === undefined
+      ? (canUseStorage() ? localStorage : null)
+      : options.storage;
+  if (!storage) return factory();
+  return withLocalStorageRefreshLock(factory, storage, options.now || Date.now);
+}
+
+export function freshSiblingAccessToken(
+  previousToken: string | null | undefined,
+  latestToken: string | null | undefined,
+): string | null {
+  if (!latestToken || isCrmAccessToken(latestToken) || isJwtExpired(latestToken, 30_000)) {
+    return null;
+  }
+  // The caller already decided this tab needs a refresh. Reuse storage only
+  // when another tab wrote a different, still-fresh access token.
+  if (previousToken && latestToken === previousToken) return null;
+  return latestToken;
 }
 
 export function persistAccessToken(token: string | null): void {
