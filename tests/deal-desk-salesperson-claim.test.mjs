@@ -93,4 +93,6 @@ test('Start Deal opens a returned unassigned deal instead of treating it as an e
   assert.match(button, /shouldSubmitStartedDeal\(deal\)/);
   assert.match(button, /dealIdFromStartError\(error\)/);
   assert.match(button, /router\.push\(startedDealHref\(deal\) \|\| href\)/);
+  assert.match(button, /missingFromError/);
+  assert.match(button, /missingLine/);
 });

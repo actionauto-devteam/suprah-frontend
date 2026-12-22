@@ -8,6 +8,7 @@ import { apiClient } from "@/lib/api-client";
 import { userErrorMessage } from "@/lib/user-error";
 import { transfersApi, type TransferBoard } from "@/lib/deal-desk/transfers";
 import { dealDeskApi } from "@/lib/deal-desk/api";
+import { salespersonIdFromLead, startFromLeadBody, type LeadRepFields } from "@/lib/deal-desk/leadSalesperson";
 import { fetchVehicleLeads } from "@/lib/inventory-leads";
 import type { VehicleLead } from "@/lib/inventory-lead-match";
 import {
@@ -423,9 +424,9 @@ export function InventoryLeadsSheet({
   );
 }
 
-export async function startDealForVehicle(vehicle: Vehicle, leadId?: string) {
+export async function startDealForVehicle(vehicle: Vehicle, leadId?: string, lead?: LeadRepFields | null) {
   if (leadId) {
-    const result = await dealDeskApi.startFromLead(leadId);
+    const result = await dealDeskApi.startFromLead(leadId, startFromLeadBody(salespersonIdFromLead(lead)));
     if (!result.deal?.id) throw new Error("The desk didn't return a deal to open.");
     return result.deal.id;
   }

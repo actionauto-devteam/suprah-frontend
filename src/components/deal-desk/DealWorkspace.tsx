@@ -23,7 +23,8 @@ import { DcHandoffPanel } from './DcHandoffPanel';
 import { OutcomeCard } from './OutcomeCard';
 import { CustomerStatusPanel } from './CustomerStatusPanel';
 import { Linkify } from './Linkify';
-import { StageBadge, SourceBadge, CreditAppReceivedBadge, SmsConsentBadge, MissingChecklist, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
+import { StageBadge, SourceBadge, CreditAppReceivedBadge, SmsConsentBadge, MissingChecklist, CompletenessChecklist, IncompleteBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
+import { canEditDeal, isEditableIncompleteStage } from '@/lib/deal-desk/completeness';
 import { ClaimSalespersonButton, UnassignedBadge, UnassignedSalespersonBanner } from './ClaimSalesperson';
 import { canShowSalespersonClaim, isUnassignedDeal } from '@/lib/deal-desk/salespersonClaim';
 import { DuplicateStockWarning } from './DuplicateStockWarning';
@@ -184,7 +185,7 @@ export function DealWorkspace({ id }: { id: string }) {
           {tab === 'turn-cars' && <TurnCarsPanel deal={deal} onDeal={refresh} onCount={setTurnCarsTotal} />}
           {tab === 'documents' && (
             <Card className="p-4 sm:p-5">
-              <DocumentsPanel dealId={deal.id} documents={deal.documents} canUpload={permissions.uploadDocs} canDelete={permissions.edit} onChange={setDeal} cash={deal.fourSquare?.purchaseType === 'cash'} requiredKinds={contractMode ? features.purchaseContractDocuments : undefined} />
+              <DocumentsPanel dealId={deal.id} documents={deal.documents} canUpload={permissions.uploadDocs || canEditDeal({ permissions, deal, meId: boot?.actor.id })} canDelete={canEditDeal({ permissions, deal, meId: boot?.actor.id })} onChange={setDeal} cash={deal.fourSquare?.purchaseType === 'cash'} requiredKinds={contractMode ? features.purchaseContractDocuments : undefined} />
             </Card>
           )}
           {tab === 'timeline' && <Timeline deal={deal} events={events} sla={sla} />}
@@ -251,6 +252,7 @@ function Header({ deal, sla, perms, onDeal, leadId, onOpenCrmChat }: { deal: Dea
             <SmsConsentBadge consent={deal.smsConsent} className="max-sm:hidden" />
             {deal.dead && <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><Archive className="size-3" />Dead</span>}
             <StageBadge stage={deal.stage} />
+            <IncompleteBadge deal={deal} />
             <UnassignedBadge show={isUnassignedDeal(deal)} />
             {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : !deal.dead && !['signed', 'funded', 'cancelled', 'draft'].includes(deal.stage) && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} showTarget />}
             {deal.escalated && <Pill className="border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"><ShieldAlert className="size-3" />Escalated</Pill>}
@@ -267,6 +269,9 @@ function Header({ deal, sla, perms, onDeal, leadId, onOpenCrmChat }: { deal: Dea
             {deal.vehicle.color && ` · ${deal.vehicle.color}`}
             {deal.vehicle.vin && <span className="ml-2 font-mono text-xs">{deal.vehicle.vin}</span>}
           </p>
+          {isEditableIncompleteStage(deal.stage) && (
+            <CompletenessChecklist deal={deal} dealId={deal.id} className="mt-2 max-w-3xl" />
+          )}
           <MissingChecklist deal={deal} className="mt-2" />
           <DuplicateStockWarning className="mt-2 max-w-3xl" stockNumber={deal.vehicle?.stockNumber || deal.stockNumber} hits={deal.duplicateStock} excludeDealId={deal.id} />
         </div>
@@ -484,7 +489,7 @@ function NextStep({
       body = dep?.amount
         ? `${money(dep.amount)} deposit${dep.method ? ` by ${DEPOSIT_METHOD[dep.method] || dep.method}` : ''}${got ? ` · received${dep.receivedBy?.name ? ` by ${dep.receivedBy.name}` : ''}` : ' · not received yet'}.${dep.note ? ` ${dep.note}` : ''}`
         : mineFi ? 'Work the deal with the customer and record the deposit. Start F&I when it’s in.' : 'No deposit recorded yet.';
-      if (perms.edit) main.push({ key: 'deposit', label: dep?.amount ? 'Update deposit' : 'Record deposit', icon: <Wallet className="size-4" />, variant: got ? 'outline' : 'primary', onClick: () => openModal('deposit') });
+      if (canEditDeal({ permissions: perms, deal, meId: boot?.actor.id })) main.push({ key: 'deposit', label: dep?.amount ? 'Update deposit' : 'Record deposit', icon: <Wallet className="size-4" />, variant: got ? 'outline' : 'primary', onClick: () => openModal('deposit') });
       if (perms.startFi) main.push({ key: 'startFi', label: 'Start F&I', icon: <ArrowRight className="size-4" />, variant: got ? 'success' : 'outline', gate: true, run: () => dealDeskApi.startFi(deal.id, soldOverride), ok: 'In F&I' });
       break;
     }
@@ -551,7 +556,7 @@ function NextStep({
 
   /* everything else → More */
   const more: Parameters<typeof Menu>[0]['items'] = [];
-  if (perms.edit && !main.some((m) => m.href)) more.push({ label: 'Edit deal', icon: <Pencil />, hint: 'Opens the worksheet steps', onClick: () => (window.location.href = `/crm/deal-desk/new?edit=${deal.id}`) });
+  if (canEditDeal({ permissions: perms, deal, meId: boot?.actor.id }) && !main.some((m) => m.href)) more.push({ label: 'Edit deal', icon: <Pencil />, hint: 'Opens the worksheet steps', onClick: () => (window.location.href = `/crm/deal-desk/new?edit=${deal.id}`) });
   if (perms.analyze && deal.stage === 'structured') more.push({ label: 'Re-run Deal Builder', icon: <Bot />, onClick: () => run({ key: 'analyze', label: '', icon: null, gate: true, run: () => dealDeskApi.analyze(deal.id) }) });
   if (perms.requestInfo) more.push({ label: 'Request info', icon: <MessageCircleQuestion />, hint: 'Sends it back to the salesperson', onClick: () => openModal('info') });
   if (perms.back && perms.backTo) more.push({ label: `Back a step`, icon: <StepBack />, hint: `Return to “${STAGE_NAME[perms.backTo] || perms.backTo}” to fix something`, onClick: () => openModal('back') });
@@ -1057,7 +1062,7 @@ function Overview({ deal, perms, openAssign }: { deal: DealDetail; perms: DealPe
     <div className="space-y-4">
       {/* four square at a glance */}
       <Card className="overflow-hidden">
-        <CardHeader icon={<LayoutGrid className="size-4" />} title="Four Square" actions={perms.edit && <Link href={`/crm/deal-desk/new?edit=${deal.id}`} className="text-xs font-medium text-primary hover:underline">Edit</Link>} />
+        <CardHeader icon={<LayoutGrid className="size-4" />} title="Four Square" actions={canEditDeal({ permissions: perms, deal, meId: boot?.actor.id }) && <Link href={`/crm/deal-desk/new?edit=${deal.id}`} className="text-xs font-medium text-primary hover:underline">Edit</Link>} />
         <div className="relative grid grid-cols-2">
           <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 z-10 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-4 border-card bg-primary text-primary-foreground"><LayoutGrid className="size-4" /></div>
           <Sq icon={<Tag className="size-3.5" />} label="Price" big={money(price)} lines={[fs.firstTimeBuyer ? '1st-time buyer · get paystubs' : '', fs.preApproval?.has ? `Pre-approved${fs.preApproval.where ? ` at ${fs.preApproval.where}` : ''}` : '', fs.priceComments || '']} className="border-b border-r" />
@@ -1080,7 +1085,7 @@ function Overview({ deal, perms, openAssign }: { deal: DealDetail; perms: DealPe
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
-          <CardHeader icon={<User className="size-4" />} title="Buyer" />
+          <CardHeader icon={<User className="size-4" />} title="Buyer" actions={canEditDeal({ permissions: perms, deal, meId: boot?.actor.id }) && <Link href={`/crm/deal-desk/new?edit=${deal.id}&focus=customer_name`} className="text-xs font-medium text-primary hover:underline">Edit</Link>} />
           <dl className="px-4 py-2 sm:px-5">
             <KV k="Name" v={deal.customerName} />
             <KV k="Phone" v={c.phone ? <span className="inline-flex flex-wrap items-center gap-2"><a className="text-primary hover:underline" href={`tel:${c.phone}`}>{c.phone}</a><SmsConsentBadge consent={deal.smsConsent} /></span> : '—'} />
@@ -1096,7 +1101,7 @@ function Overview({ deal, perms, openAssign }: { deal: DealDetail; perms: DealPe
           </dl>
         </Card>
         <Card>
-          <CardHeader icon={<Car className="size-4" />} title="Vehicles" />
+          <CardHeader icon={<Car className="size-4" />} title="Vehicles" actions={canEditDeal({ permissions: perms, deal, meId: boot?.actor.id }) && <Link href={`/crm/deal-desk/new?edit=${deal.id}&focus=vehicle_id`} className="text-xs font-medium text-primary hover:underline">Edit</Link>} />
           <dl className="px-4 py-2 sm:px-5">
             <KV k="Buying" v={[deal.vehicleLabel, v.color].filter(Boolean).join(' · ') || '—'} />
             <KV k="VIN · stock · VTR" v={[v.vin, v.stockNumber, v.vtrNumber].filter(Boolean).join(' · ') || '—'} mono />

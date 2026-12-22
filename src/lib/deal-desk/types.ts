@@ -298,8 +298,15 @@ export interface DealSummary {
    * `blocksFi` items are still required before Structured / Ready for F&I / In F&I.
    */
   missingItems?: { code: string; label: string; blocksSubmit: boolean; blocksFi: boolean }[];
-  /** Older name for the same list, if a payload still sends it. */
-  missing?: unknown;
+  /**
+   * Submit completeness gaps. `{ code, label }[]`; `key` is accepted as an alias.
+   * Absent on older payloads.
+   */
+  missing?: { code: string; label: string }[] | unknown;
+  /** True when a deal already past Submitted is still missing gate items. */
+  incomplete?: boolean;
+  /** Set after a staff/manager submit override. Null when none. */
+  submitOverride?: { reason?: string | null; at?: string | null; by?: PersonRef | null; missing?: unknown } | null;
   submittedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -553,6 +560,8 @@ export interface DealDetail extends DealSummary {
     allowance?: number;
     desiredValue?: number;
     payoff?: number;
+    /** True when the trade has no payoff. */
+    noPayoff?: boolean;
     payoffPerDiem?: number;
     payoffGoodThrough?: string;
     lienholder?: string;
@@ -595,6 +604,8 @@ export interface DealDetail extends DealSummary {
     residenceMonths?: number;
     monthlyDebt?: number;
     creditScore?: number;
+    /** Present when the server records a tier instead of a numeric score. */
+    creditTier?: string;
     creditScoreSource?: 'self_reported' | 'bureau' | 'lender';
     isFirstTimeBuyer?: boolean;
     /** Age of the credit file, in months. */
@@ -706,6 +717,8 @@ export interface DealEvent {
 export interface DealPermissions {
   edit: boolean;
   submit: boolean;
+  /** Deal Desk staff and managers, draft or needs_info only. */
+  submitOverride?: boolean;
   pickup: boolean;
   returnToQueue: boolean;
   analyze: boolean;

@@ -137,9 +137,24 @@ function normalizeList(items: unknown[]): GapItem[] {
   return out;
 }
 
+/** `{ code, label }` submit-gate rows (`key` is an alias), not the F&I gap list. */
+function isCompletenessMissingList(items: unknown[]): boolean {
+  if (!items.length) return false;
+  return items.every((item) => {
+    if (!item || typeof item !== 'object') return false;
+    const row = item as Record<string, unknown>;
+    const id = typeof row.code === 'string' || typeof row.key === 'string';
+    return id && typeof row.label === 'string' && !('blocksFi' in row) && !('blocksSubmit' in row);
+  });
+}
+
 function serverList(deal: DealGapInput): GapItem[] | null {
-  if (Array.isArray(deal.missingItems)) return normalizeList(deal.missingItems);
-  if (Array.isArray(deal.missing)) return normalizeList(deal.missing);
+  if (Array.isArray(deal.missingItems) && !isCompletenessMissingList(deal.missingItems)) {
+    return normalizeList(deal.missingItems);
+  }
+  if (Array.isArray(deal.missing) && !isCompletenessMissingList(deal.missing)) {
+    return normalizeList(deal.missing);
+  }
   return null;
 }
 
