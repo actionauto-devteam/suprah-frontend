@@ -113,6 +113,7 @@ const noReplyReason = (options: LeadReplyOptions): string => {
 };
 
 const inboxHref = (leadId: string) => `/crm/leads?leadId=${encodeURIComponent(leadId)}`;
+const resolveInboxHref = (leadId: string, href?: string) => href || inboxHref(leadId);
 
 const leadQueryKey = (leadId: string) => ["lead-quick-view", leadId, "lead"] as const;
 const conversationQueryKey = (leadId: string) => ["lead-quick-view", leadId, "conversation"] as const;
@@ -133,9 +134,9 @@ function StatusPill({ status }: { status: string }) {
   );
 }
 
-function InboxLink({ leadId, onNavigate }: { leadId: string; onNavigate?: () => void }) {
+function InboxLink({ leadId, href, onNavigate }: { leadId: string; href?: string; onNavigate?: () => void }) {
   return (
-    <Link href={inboxHref(leadId)} onClick={onNavigate} className={inboxLinkClass} data-testid="lead-quick-view-open-inbox">
+    <Link href={resolveInboxHref(leadId, href)} onClick={onNavigate} className={inboxLinkClass} data-testid="lead-quick-view-open-inbox">
       Open in Lead Inbox
       <ExternalLink className="h-3.5 w-3.5" />
     </Link>
@@ -145,6 +146,7 @@ function InboxLink({ leadId, onNavigate }: { leadId: string; onNavigate?: () => 
 function FooterNotice({
   text,
   leadId,
+  inboxHref: leadHref,
   onNavigate,
   action,
   showLink = true,
@@ -152,6 +154,7 @@ function FooterNotice({
 }: {
   text: string;
   leadId: string;
+  inboxHref?: string;
   onNavigate?: () => void;
   action?: React.ReactNode;
   showLink?: boolean;
@@ -170,7 +173,7 @@ function FooterNotice({
       )}
       <span className="min-w-0 flex-1 basis-40">{text}</span>
       {action}
-      {showLink && <InboxLink leadId={leadId} onNavigate={onNavigate} />}
+      {showLink && <InboxLink leadId={leadId} href={leadHref} onNavigate={onNavigate} />}
     </div>
   );
 }
@@ -181,6 +184,7 @@ function QuickViewHeader({
   salesRepName,
   onlineRepName,
   variant,
+  inboxHref: leadHref,
   onNavigate,
 }: {
   lead: Lead;
@@ -188,6 +192,7 @@ function QuickViewHeader({
   salesRepName: string;
   onlineRepName: string;
   variant: "sheet" | "panel";
+  inboxHref?: string;
   onNavigate?: () => void;
 }) {
   const store = String(lead.storeName || lead.location || "").trim();
@@ -236,7 +241,7 @@ function QuickViewHeader({
             )}
           </div>
         </div>
-        <InboxLink leadId={leadId} onNavigate={onNavigate} />
+        <InboxLink leadId={leadId} href={leadHref} onNavigate={onNavigate} />
       </div>
     </header>
   );
@@ -663,6 +668,7 @@ function QuickReplyArea({
   conversationSettled,
   onRefreshConversation,
   onRefreshLead,
+  inboxHref: leadHref,
   onNavigate,
 }: {
   lead: Lead;
@@ -671,6 +677,7 @@ function QuickReplyArea({
   conversationSettled: boolean;
   onRefreshConversation: () => void;
   onRefreshLead: () => void;
+  inboxHref?: string;
   onNavigate?: () => void;
 }) {
   const [localOptOut, setLocalOptOut] = React.useState(false);
@@ -711,11 +718,11 @@ function QuickReplyArea({
   }
 
   if (blockedReason) {
-    return <FooterNotice text={blockedReason} leadId={leadId} onNavigate={onNavigate} />;
+    return <FooterNotice text={blockedReason} leadId={leadId} inboxHref={leadHref} onNavigate={onNavigate} />;
   }
 
   if (!conversationSettled || (optionsQuery.isPending && !options)) {
-    return <FooterNotice text="Checking how this customer can be reached…" leadId={leadId} showLink={false} busy />;
+    return <FooterNotice text="Checking how this customer can be reached…" leadId={leadId} inboxHref={leadHref} showLink={false} busy />;
   }
 
   if (!options || options.mode !== "direct") {
@@ -723,6 +730,7 @@ function QuickReplyArea({
       <FooterNotice
         text="We couldn't check how to reach this customer."
         leadId={leadId}
+        inboxHref={leadHref}
         onNavigate={onNavigate}
         action={
           <button
@@ -754,11 +762,13 @@ function QuickReplyArea({
 function QuickViewBody({
   leadId,
   variant,
+  inboxHref: leadHref,
   onClose,
   onNavigate,
 }: {
   leadId: string;
   variant: "sheet" | "panel";
+  inboxHref?: string;
   onClose: () => void;
   onNavigate?: () => void;
 }) {
@@ -879,7 +889,7 @@ function QuickViewBody({
                 Try again
               </button>
             )}
-            <InboxLink leadId={leadId} onNavigate={onNavigate} />
+            <InboxLink leadId={leadId} href={leadHref} onNavigate={onNavigate} />
           </div>
         </div>
       ) : (
@@ -890,6 +900,7 @@ function QuickViewBody({
             salesRepName={salesRepName}
             onlineRepName={onlineRepName}
             variant={variant}
+            inboxHref={leadHref}
             onNavigate={onNavigate}
           />
           <div className="relative flex min-h-0 flex-1 flex-col [&_.suprah-conversation-shell>header]:hidden">
@@ -909,6 +920,7 @@ function QuickViewBody({
             conversationSettled={Boolean(conversation) || conversationQuery.isError}
             onRefreshConversation={refreshConversation}
             onRefreshLead={refreshLead}
+            inboxHref={leadHref}
             onNavigate={onNavigate}
           />
         </>
@@ -923,31 +935,51 @@ export function LeadQuickViewSheet({
   leadId,
   open,
   onOpenChange,
+  wide = false,
+  inboxHref: leadHref,
 }: {
   leadId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  wide?: boolean;
+  inboxHref?: string;
 }): React.JSX.Element {
   const close = React.useCallback(() => onOpenChange(false), [onOpenChange]);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl" data-testid="lead-quick-view-sheet">
+      <SheetContent
+        side="right"
+        className={cn(
+          "flex w-full flex-col gap-0 overflow-hidden p-0",
+          wide ? "sm:max-w-3xl lg:max-w-4xl" : "sm:max-w-xl",
+        )}
+        data-testid="lead-quick-view-sheet"
+        data-wide={wide ? "true" : "false"}
+      >
         <SheetTitle className="sr-only">Conversation</SheetTitle>
         <SheetDescription className="sr-only">Read this lead&apos;s messages and send a quick reply.</SheetDescription>
-        {leadId ? <QuickViewBody key={leadId} leadId={leadId} variant="sheet" onClose={close} onNavigate={close} /> : null}
+        {leadId ? <QuickViewBody key={leadId} leadId={leadId} variant="sheet" inboxHref={leadHref} onClose={close} onNavigate={close} /> : null}
       </SheetContent>
     </Sheet>
   );
 }
 
-export function LeadQuickViewPanel({ leadId, className }: { leadId: string; className?: string }): React.JSX.Element {
+export function LeadQuickViewPanel({
+  leadId,
+  className,
+  inboxHref: leadHref,
+}: {
+  leadId: string;
+  className?: string;
+  inboxHref?: string;
+}): React.JSX.Element {
   return (
     <section
       className={cn("flex h-[600px] min-h-0 flex-col overflow-hidden rounded-xl border bg-card", className)}
       aria-label="Conversation"
       data-testid="lead-quick-view-panel"
     >
-      <QuickViewBody key={leadId} leadId={leadId} variant="panel" onClose={noop} />
+      <QuickViewBody key={leadId} leadId={leadId} variant="panel" inboxHref={leadHref} onClose={noop} />
     </section>
   );
 }

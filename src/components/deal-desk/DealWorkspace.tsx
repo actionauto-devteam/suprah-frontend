@@ -17,7 +17,7 @@ import {
   ChevronDown, Landmark, Search, StepBack, Star, Tag, Wallet, CalendarClock, LayoutGrid, ArrowRight, Trash2, Truck,
   Archive, ArchiveRestore, ScrollText, PiggyBank,
 } from 'lucide-react';
-import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, Skeleton, ErrorBanner, Checkbox, LiveDot, Menu, Input, Segmented, Select, Field } from './ui';
+import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, Skeleton, ErrorBanner, Checkbox, Menu, Input, Segmented, Select, Field } from './ui';
 import { DealMeetingLink } from './DealMeetingLink';
 import { DcHandoffPanel } from './DcHandoffPanel';
 import { OutcomeCard } from './OutcomeCard';
@@ -33,7 +33,8 @@ import { parseVehicleUnavailable, isFiBlockedBySoldVehicle } from '@/lib/deal-de
 import { parseTurnCarsList, shouldOpenTurnCarsTab, turnCarsTabCount } from '@/lib/deal-desk/turnCars';
 import { AutoAdvanceHeaderControls, AutoAdvanceScope, DealAutoSections } from './AutoAdvance';
 import { DocumentsPanel } from './DocumentsPanel';
-import { ThreadPanel } from './ThreadPanel';
+import { DealConversationPanel, DealCrmChatButton, DealCrmConversationDrawer } from './DealCrmConversation';
+import { dealLinkedLeadId } from '@/lib/deal-desk/crmConversation';
 import { useSearchParams } from 'next/navigation';
 import { useDeal, useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
@@ -73,6 +74,7 @@ export function DealWorkspace({ id }: { id: string }) {
   const [assignRole, setAssignRole] = React.useState<AssignRole>('fm');
   const tabInit = React.useRef(false);
   const [turnCarsTotal, setTurnCarsTotal] = React.useState<number | null>(null);
+  const [crmChatOpen, setCrmChatOpen] = React.useState(false);
 
   React.useEffect(() => {
     if (!bundle || tabInit.current) return;
@@ -133,11 +135,15 @@ export function DealWorkspace({ id }: { id: string }) {
   };
   const features = readFeatures(boot);
   const contractMode = features.purchaseContract && (deal.fourSquare?.purchaseType || deal.purchaseType) === 'purchase_contract';
+  const leadId = dealLinkedLeadId(deal);
+  const openCrmChat = () => {
+    if (leadId) setCrmChatOpen(true);
+  };
 
   return (
     <AutoAdvanceScope deal={deal} onDeal={refresh}>
     <div data-deal-workspace="" className="mx-auto w-full max-w-[1500px] px-3 pb-24 sm:px-6">
-      <Header deal={deal} sla={sla} perms={permissions} onDeal={refresh} />
+      <Header deal={deal} sla={sla} perms={permissions} onDeal={refresh} leadId={leadId} onOpenCrmChat={openCrmChat} />
       <UnassignedSalespersonBanner deal={deal} onClaimed={refresh} onConflict={() => reload()} />
       <NextStep
         deal={deal}
@@ -184,17 +190,17 @@ export function DealWorkspace({ id }: { id: string }) {
           {tab === 'timeline' && <Timeline deal={deal} events={events} sla={sla} />}
           {tab === 'log' && <ChangeLog events={events} />}
           {tab === 'thread' && (
-            <Card className="h-[70dvh] overflow-hidden lg:hidden">
-              <ThreadPanel dealId={deal.id} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="h-full" />
+            <Card className="flex h-[70dvh] flex-col overflow-hidden lg:hidden">
+              <DealConversationPanel dealId={deal.id} leadId={leadId} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="h-full" onExpandCrm={openCrmChat} />
             </Card>
           )}
         </div>
         <Card className="hidden h-[calc(100dvh-8rem)] min-h-[520px] flex-col overflow-hidden lg:sticky lg:top-4 lg:flex">
-          <CardHeader icon={<MessagesSquare className="size-4" />} kicker="Deal thread" title="Live conversation" actions={<LiveDot className="text-emerald-500" />} />
-          <ThreadPanel dealId={deal.id} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="min-h-0 flex-1" />
+          <DealConversationPanel dealId={deal.id} leadId={leadId} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="min-h-0 flex-1" onExpandCrm={openCrmChat} />
         </Card>
       </div>
 
+      <DealCrmConversationDrawer leadId={leadId} open={crmChatOpen} onOpenChange={setCrmChatOpen} />
       <DealModals deal={deal} perms={permissions} modal={modal} setModal={setModal} assignRole={assignRole} setAssignRole={setAssignRole} onDeal={refresh} />
     </div>
     </AutoAdvanceScope>
@@ -203,7 +209,7 @@ export function DealWorkspace({ id }: { id: string }) {
 
 /* ───────────────────────── header & progress ───────────────────────── */
 
-function Header({ deal, sla, perms, onDeal }: { deal: DealDetail; sla?: Record<string, number>; perms: DealPermissions; onDeal: (d?: DealDetail) => void }) {
+function Header({ deal, sla, perms, onDeal, leadId, onOpenCrmChat }: { deal: DealDetail; sla?: Record<string, number>; perms: DealPermissions; onDeal: (d?: DealDetail) => void; leadId: string | null; onOpenCrmChat: () => void }) {
   const { boot } = useBootstrap();
   const contractMode = readFeatures(boot).purchaseContract && (deal.fourSquare?.purchaseType || deal.purchaseType) === 'purchase_contract';
   const reached = new Set(deal.stageHistory.map((h) => h.stage));
@@ -286,6 +292,7 @@ function Header({ deal, sla, perms, onDeal }: { deal: DealDetail; sla?: Record<s
           )}
           <ReadinessRing value={deal.readiness} size={56} />
           <DealMeetingLink dealId={deal.id} dealNumber={deal.dealNumber} customerName={deal.customerName} />
+          <DealCrmChatButton leadId={leadId} onOpen={onOpenCrmChat} />
           {canShowSalespersonClaim(deal) && (
             <ClaimSalespersonButton deal={deal} onClaimed={onDeal} size="md" />
           )}
