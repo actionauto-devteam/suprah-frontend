@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/lib/api-client";
+import { useAssistantSenders } from "@/hooks/useAssistantSenders";
+import { AssistantSenderTag } from "@/components/leads/AssistantSenderTag";
 import { initializeSocket } from "@/lib/socket.client";
 import { useContacts } from "@/hooks/useContacts";
 import {
@@ -79,6 +81,7 @@ function StatusGlyph({ status }: { status: CommMessage["status"] }) {
 
 export function SmsTab({ token }: { token: string }) {
   const { contacts, loading, createContact } = useContacts(token);
+  const isAssistantSender = useAssistantSenders();
   const authHeaders = React.useMemo(
     () => ({ headers: { Authorization: `Bearer ${token}` } }),
     [token],
@@ -528,6 +531,7 @@ export function SmsTab({ token }: { token: string }) {
                             style={{ color: "var(--text-tertiary)" }}
                           >
                             {outbound && message.sentBy?.name && <span>{message.sentBy.name}</span>}
+                            {outbound && isAssistantSender(message.sentBy) && <AssistantSenderTag />}
                             <span>{timeLabel(message.createdAt)}</span>
                             {outbound && <StatusGlyph status={message.status} />}
                             {message.status === "failed" && <span className="text-red-400">Not delivered</span>}

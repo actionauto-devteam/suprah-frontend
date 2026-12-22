@@ -902,24 +902,90 @@ export const ReplySection = React.memo(
     };
 
     if (isClosed) {
+      const closedNoteOpen = Boolean(onAddNote) && composerMode === "note";
+      const saveClosedNote = async () => {
+        if (!noteText.trim() || isSavingNote) return;
+        try {
+          await handleSaveNote();
+          toast.success("Note saved");
+        } catch {
+          toast.error("Couldn't save the note. Please try again.");
+        }
+      };
       return (
         <>
-          <div className="flex shrink-0 items-center justify-between border-t border-slate-200 bg-white px-5 py-3.5 dark:border-emerald-400/15 dark:bg-[#0f1f19]">
-            <div className="flex items-center gap-2">
-              <Lock className="h-3.5 w-3.5 text-slate-400" />
-              <span className="text-[13px] text-slate-500 dark:text-slate-400">
-                This inquiry is closed
-              </span>
+          <div className="shrink-0 border-t border-slate-200 bg-white px-5 py-3.5 dark:border-emerald-400/15 dark:bg-[#0f1f19]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Lock className="h-3.5 w-3.5 text-slate-400" />
+                <span className="text-[13px] text-slate-500 dark:text-slate-400">
+                  This inquiry is closed
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {onAddNote && !closedNoteOpen && (
+                  <button
+                    type="button"
+                    onClick={() => setComposerMode("note")}
+                    className="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/50 px-3 text-xs font-semibold text-amber-700 transition hover:bg-amber-500/10 dark:text-amber-300"
+                    data-testid="locked-lead-add-note"
+                  >
+                    <StickyNote className="h-3 w-3" />
+                    Add note
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setReasonModal("reopen")}
+                  className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/40 px-3 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-500/10 dark:text-emerald-400"
+                >
+                  <LockOpen className="h-3 w-3" />
+                  Reopen
+                </button>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setReasonModal("reopen")}
-              className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/40 px-3 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-500/10 dark:text-emerald-400"
-            >
-              <LockOpen className="h-3 w-3" />
-              Reopen
-            </button>
+            {closedNoteOpen && (
+              <div className="mt-3 space-y-2" data-testid="closed-inquiry-note-box">
+                <LeadNoteComposer
+                  value={noteText}
+                  onChange={setNoteText}
+                  mentionedUserIds={noteMentionedUserIds}
+                  onMentionedUserIdsChange={setNoteMentionedUserIds}
+                  mentionedGroupIds={noteMentionedGroupIds}
+                  onMentionedGroupIdsChange={setNoteMentionedGroupIds}
+                  onSubmit={() => void saveClosedNote()}
+                  placeholder="Write a note for the team. Type @ to mention someone. The customer never sees it."
+                  disabled={isSavingNote}
+                />
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNoteText("");
+                      setNoteMentionedUserIds([]);
+                      setNoteMentionedGroupIds([]);
+                      setComposerMode("reply");
+                    }}
+                    disabled={isSavingNote}
+                    className="flex h-8 items-center rounded-lg px-3 text-xs font-semibold text-slate-500 transition hover:bg-slate-500/10 disabled:opacity-60 dark:text-slate-300"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void saveClosedNote()}
+                    disabled={isSavingNote || !noteText.trim()}
+                    className="flex h-8 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-white transition hover:bg-amber-600 disabled:opacity-60"
+                    data-testid="closed-inquiry-save-note"
+                  >
+                    {isSavingNote ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <StickyNote className="h-3.5 w-3.5" />}
+                    Save note
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <StatusReasonModal

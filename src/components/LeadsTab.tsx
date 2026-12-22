@@ -29,7 +29,7 @@ import {
 } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEmbedMode } from "@/components/layout/useEmbedMode"
-import { useLeads, useLeadStatusCounts, useLeadLocationCounts, useLeadTypeCounts, useLeadStockCounts, useAssignedNewCount, useNeedsReplyCount, useLeadMentionCount, useCompleteLeadMentions, Lead, type SplitRep, type LeadMentionItem, type LeadMentionStatus } from "@/hooks/useLeads"
+import { LEAD_INBOX_SCOPE, useLeads, useLeadStatusCounts, useLeadLocationCounts, useLeadTypeCounts, useLeadStockCounts, useAssignedNewCount, useNeedsReplyCount, useLeadMentionCount, useCompleteLeadMentions, Lead, type SplitRep, type LeadMentionItem, type LeadMentionStatus } from "@/hooks/useLeads"
 import { isCampaignLeadType, leadTypeLabel } from "@/lib/leadType"
 import { customerAreaFilterLabel } from "@/lib/customerArea"
 import { needsReplyCountLabel } from "@/lib/needsReply"
@@ -45,6 +45,7 @@ import { PHONE_FORMAT_HELP, paymentContactProblem, paymentLinkGoesTo, paymentPho
 import { useAiOperatingModes } from "@/hooks/useAiOperatingModes"
 import { useAiAgentIdentity } from "@/hooks/useAiAgentIdentity"
 import { useTeamMembers } from "@/hooks/useTeamPulse"
+import { useRepSlots } from "@/hooks/useRepSlots"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useAuth } from "@/providers/AuthProvider"
 import { apiClient } from "@/lib/api-client"
@@ -107,14 +108,16 @@ import {
   LEAD_DATE_PRESET_OPTIONS,
   LeadsFiltersPopover,
   UNASSIGNED_FILTER_VALUE,
+  repFilterLabel,
   type LeadDateFilterValue,
   type LeadDatePreset,
 } from "./leads/LeadsFiltersPopover";
 import { LeadsActiveFilters, type LeadsActiveFilterChip } from "./leads/LeadsActiveFilters";
+import { LimitedInboxHint } from "./leads/LimitedInboxHint";
 import { LeadsLocationDropdown } from "./leads/LeadsLocationDropdown";
 import { ConversationView } from "./leads/ConversationView";
 import { LeadDetailsPanel } from "./leads/LeadDetailsPanel";
-import { useConfirmedAssign } from "./leads/useConfirmedAssign";
+import { assigneeIdOf, useConfirmedAssign } from "./leads/useConfirmedAssign";
 import { LeadActionBar } from "./leads/LeadActionBar";
 import { ReplySection } from "./leads/ReplySection";
 import { CreateAppointmentModal } from "@/components/CreateAppointmentModal";
@@ -130,12 +133,16 @@ import { LinkLeadDialog } from "@/components/leads/LinkLeadDialog";
 import { MergeLeadDialog } from "@/components/leads/MergeLeadDialog";
 import {
   DELIVERY_LABELS,
+  conversationItemsToNotes,
   conversationItemsToThread,
   fetchLeadConversation,
   laterStatus,
   liveThreadMessage,
   mergeThreadStatuses,
+  olderTimelineEntries,
+  prependTimelineEntries,
   type LeadConversationMeta,
+  type TimelineNote,
 } from "@/lib/api/leadConversation";
 import { markLeadOpened } from "@/lib/api/leadHandlers";
 import { getLeadReviewCount, type IntakeMode } from "@/lib/api/leadIntake";
@@ -550,7 +557,8 @@ export function LeadsTab({
   const [mentionSearch, setMentionSearch] = React.useState("");
   const pendingMentionCompleteRef = React.useRef<{ leadId: string; mentionId?: string; noteId?: string } | null>(null);
   const stayOnLeadIdRef = React.useRef<string | null>(null);
-  const [assigneeFilterId, setAssigneeFilterId] = React.useState<string | null>(null);
+  const [salesRepFilter, setSalesRepFilter] = React.useState<string | null>(null);
+  const [onlineRepFilter, setOnlineRepFilter] = React.useState<string | null>(null);
   const [handledByFilterId, setHandledByFilterId] = React.useState<string | null>(null);
   const [customerAreaFilter, setCustomerAreaFilter] = React.useState<string | null>(null);
   const [stockLetterFilter, setStockLetterFilter] = React.useState<string | null>(null);
@@ -558,6 +566,15 @@ export function LeadsTab({
   const [noReplyBusyId, setNoReplyBusyId] = React.useState<string | null>(null);
   const isMobile = useIsMobile();
   const { data: teamMembers = [] } = useTeamMembers();
+  const { mySlot, hasOnlineTeam, isOnlineRep } = useRepSlots();
+  const salesMembers = React.useMemo(
+    () => teamMembers.filter((member) => !isOnlineRep(member._id)),
+    [teamMembers, isOnlineRep],
+  );
+  const onlineMembers = React.useMemo(
+    () => teamMembers.filter((member) => isOnlineRep(member._id)),
+    [teamMembers, isOnlineRep],
+  );
   const [locationFilter, setLocationFilter] = React.useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = React.useState<string | null>(null);
   const [leadTypeFilter, setLeadTypeFilter] = React.useState<string | null>(null);
@@ -579,7 +596,9 @@ export function LeadsTab({
       ? null
       : statusCategory ?? (myLeadsBucket !== "all" ? myLeadsBucket : null),
     sortBy: othersView ? DEFAULT_LEAD_SORT : sortBy,
-    assignedTo: othersView ? null : assignmentFilter === "mine" ? currentUserId : assigneeFilterId,
+    assignedTo: othersView ? null : assignmentFilter === "mine" ? currentUserId : null,
+    salesRep: othersView ? null : salesRepFilter,
+    onlineRep: othersView ? null : onlineRepFilter,
     handledBy: othersView ? null : handledByFilterId,
     customerArea: othersView ? null : customerAreaFilter,
     stockLetter: othersView ? null : stockLetterFilter,
@@ -590,6 +609,7 @@ export function LeadsTab({
     dateFrom: othersView ? null : resolvedDateFilter.from,
     dateTo: othersView ? null : resolvedDateFilter.to,
     liveRefreshMs: LEADS_LIVE_REFRESH_MS,
+    listScope: LEAD_INBOX_SCOPE,
   };
   const leadsQueryKey = JSON.stringify(leadsQuery);
   const [pagedQueryKey, setPagedQueryKey] = React.useState(leadsQueryKey);
@@ -608,6 +628,7 @@ export function LeadsTab({
     pages: leadPages,
     updateLeadStatus,
     assignLead,
+    setOnlineRep,
     markAsRead,
     addLeadNote,
     isAddingNote,
@@ -622,11 +643,11 @@ export function LeadsTab({
     if (!isPlaceholderData && !leadsLoadFailed && currentPage > leadPages) setCurrentPage(leadPages);
   }, [currentPage, isPlaceholderData, leadsLoadFailed, leadPages]);
 
-  const { counts: leadStatusCounts, isLoading: leadStatusCountsLoading } = useLeadStatusCounts(LEADS_LIVE_REFRESH_MS);
+  const { counts: leadStatusCounts, isLoading: leadStatusCountsLoading } = useLeadStatusCounts(LEADS_LIVE_REFRESH_MS, { listScope: LEAD_INBOX_SCOPE });
   const { counts: myLeadStatusCounts } = useLeadStatusCounts(LEADS_LIVE_REFRESH_MS, { mine: true, enabled: myLeadsView });
-  const { counts: leadLocationCounts } = useLeadLocationCounts(LEADS_LIVE_REFRESH_MS);
-  const { counts: leadTypeCounts } = useLeadTypeCounts(LEADS_LIVE_REFRESH_MS);
-  const { counts: leadStockCounts } = useLeadStockCounts(LEADS_LIVE_REFRESH_MS);
+  const { counts: leadLocationCounts } = useLeadLocationCounts(LEADS_LIVE_REFRESH_MS, LEAD_INBOX_SCOPE);
+  const { counts: leadTypeCounts } = useLeadTypeCounts(LEADS_LIVE_REFRESH_MS, LEAD_INBOX_SCOPE);
+  const { counts: leadStockCounts } = useLeadStockCounts(LEADS_LIVE_REFRESH_MS, LEAD_INBOX_SCOPE);
   const assignedLeads = useAssignedNewCount(Boolean(currentUserId), LEADS_LIVE_REFRESH_MS);
   const assignedNewCount = assignedLeads.count;
   const needsReplyCount = useNeedsReplyCount(Boolean(currentUserId), LEADS_LIVE_REFRESH_MS);
@@ -1143,6 +1164,7 @@ export function LeadsTab({
   const [isClosed, setIsClosed] = React.useState(false);
   const [threads, setThreads] = React.useState<Record<string, any[]>>({});
   const [conversationMeta, setConversationMeta] = React.useState<Record<string, LeadConversationMeta & { status?: string }>>({});
+  const [combinedNotes, setCombinedNotes] = React.useState<Record<string, TimelineNote[]>>({});
   const [threadLoadState, setThreadLoadState] = React.useState<Record<string, "loading" | "ready" | "error">>({});
   const [reviewOpen, setReviewOpen] = React.useState(false);
   const [reviewSummary, setReviewSummary] = React.useState<{ pending: number; canResolve: boolean; canMerge?: boolean; canCombine?: boolean; intakeMode: IntakeMode } | null>(null);
@@ -1222,6 +1244,9 @@ export function LeadsTab({
   const leadsRef = React.useRef<Lead[]>([]);
   const listedSelectedIdRef = React.useRef<string | null>(null);
   const threadFetchSeqRef = React.useRef<Map<string, number>>(new Map());
+  const olderCursorsRef = React.useRef<Map<string, string | null>>(new Map());
+  const combineKeysRef = React.useRef<Map<string, string>>(new Map());
+  const timelineGenRef = React.useRef<Map<string, number>>(new Map());
   const openedLeadIdsRef = React.useRef<Set<string>>(new Set());
 
   React.useEffect(() => {
@@ -1944,11 +1969,28 @@ export function LeadsTab({
       try {
         const data = await fetchLeadConversation(lead._id);
         if (data?.items) {
+          const combineKey = JSON.stringify(data.combine?.combined || null);
+          const previousCombineKey = combineKeysRef.current.get(lead._id);
+          combineKeysRef.current.set(lead._id, combineKey);
+          if (previousCombineKey !== undefined && previousCombineKey !== combineKey) {
+            olderCursorsRef.current.delete(lead._id);
+            timelineGenRef.current.set(lead._id, (timelineGenRef.current.get(lead._id) || 0) + 1);
+          }
+          const keepOlder = olderCursorsRef.current.has(lead._id);
+          const edge = data.items[0];
           const mapped = conversationItemsToThread(data.items, lead._id);
+          const pageNotes = conversationItemsToNotes(data.items);
           loadedThreadIdsRef.current.add(lead._id);
           setThreads((previous) => ({
             ...previous,
-            [lead._id]: mergeThreadStatuses(previous[lead._id], mapped),
+            [lead._id]: mergeThreadStatuses(
+              previous[lead._id],
+              keepOlder ? prependTimelineEntries(olderTimelineEntries(previous[lead._id], edge), mapped) : mapped,
+            ),
+          }));
+          setCombinedNotes((previous) => ({
+            ...previous,
+            [lead._id]: keepOlder ? prependTimelineEntries(olderTimelineEntries(previous[lead._id], edge), pageNotes) : pageNotes,
           }));
           setConversationMeta((previous) => ({
             ...previous,
@@ -1958,7 +2000,7 @@ export function LeadsTab({
               combine: data.combine || null,
               unavailableSources: data.unavailableSources || [],
               unverified: Boolean(data.lead?.unverified),
-              nextCursor: data.nextCursor,
+              nextCursor: keepOlder ? olderCursorsRef.current.get(lead._id) ?? null : data.nextCursor,
               status: data.lead?.status,
             },
           }));
@@ -2203,6 +2245,24 @@ export function LeadsTab({
   React.useEffect(() => {
     fetchThreadRef.current = fetchThread;
   }, [fetchThread]);
+
+  const loadOlderConversation = React.useCallback(async (leadId: string, cursor: string) => {
+    const generation = timelineGenRef.current.get(leadId) || 0;
+    if (!olderCursorsRef.current.has(leadId)) olderCursorsRef.current.set(leadId, cursor);
+    const data = await fetchLeadConversation(leadId, { before: cursor });
+    if (!data?.items || (timelineGenRef.current.get(leadId) || 0) !== generation) return;
+    const nextCursor = data.nextCursor ?? null;
+    olderCursorsRef.current.set(leadId, nextCursor);
+    const mapped = conversationItemsToThread(data.items, leadId);
+    const olderNotes = conversationItemsToNotes(data.items);
+    setThreads((previous) => ({ ...previous, [leadId]: prependTimelineEntries(mapped, previous[leadId]) }));
+    if (olderNotes.length) {
+      setCombinedNotes((previous) => ({ ...previous, [leadId]: prependTimelineEntries(olderNotes, previous[leadId]) }));
+    }
+    setConversationMeta((previous) =>
+      previous[leadId] ? { ...previous, [leadId]: { ...previous[leadId], nextCursor } } : previous,
+    );
+  }, []);
 
   const callLeadId = selectedLead?._id || "";
   const selectedCall = callLeadId ? activeCalls.get(callLeadId) : undefined;
@@ -2476,12 +2536,22 @@ export function LeadsTab({
 
   const showAutoAssignment = (
     leadId: string,
-    assignment: { assignedTo?: unknown; assignedAt?: unknown } | null | undefined,
+    assignment: { assignedTo?: unknown; assignedAt?: unknown; onlineRep?: unknown } | null | undefined,
   ) => {
     const assignedTo = assignment?.assignedTo ? String(assignment.assignedTo) : "";
-    if (!assignedTo) return;
+    const onlineRep = assignment?.onlineRep ? String(assignment.onlineRep) : "";
+    if (!assignedTo && !onlineRep) return;
     const assignedAt = assignment?.assignedAt ? String(assignment.assignedAt) : new Date().toISOString();
-    updateLeadEverywhere(leadId, (lead) => (lead.assignedTo ? lead : { ...lead, assignedTo, assignedAt }));
+    updateLeadEverywhere(leadId, (lead) => {
+      const fillSales = Boolean(assignedTo) && !lead.assignedTo;
+      const fillOnline = Boolean(onlineRep) && !lead.onlineRep;
+      if (!fillSales && !fillOnline) return lead;
+      return {
+        ...lead,
+        ...(fillSales ? { assignedTo, assignedAt } : {}),
+        ...(fillOnline ? { onlineRep } : {}),
+      };
+    });
   };
 
   const saveSplit = async (userId: string | null) => {
@@ -2493,6 +2563,7 @@ export function LeadsTab({
     });
     const splitRep = (res.data?.data?.splitRep || null) as SplitRep | null;
     updateLeadEverywhere(leadId, (lead) => ({ ...lead, splitRep }));
+    if (LEAD_STATUS_CATEGORIES.Sold.includes(String(res.data?.data?.status || ""))) await refreshLeadReps(leadId);
     if (res.data?.message !== "No change") addToast("success", splitRep ? "Split deal saved" : "Split deal removed");
   };
 
@@ -3149,50 +3220,136 @@ export function LeadsTab({
     }
   };
 
+  const addToastRef = React.useRef(addToast);
+  const updateLeadEverywhereRef = React.useRef(updateLeadEverywhere);
+  React.useEffect(() => {
+    addToastRef.current = addToast;
+    updateLeadEverywhereRef.current = updateLeadEverywhere;
+  });
+  const refreshLeadReps = React.useCallback(
+    async (leadId: string) => {
+      try {
+        const token = await getToken();
+        const response = await apiClient.get(`/api/leads/${leadId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const fresh = response.data?.data;
+        if (fresh?._id !== leadId) return;
+        updateLeadEverywhereRef.current(leadId, (lead) => ({
+          ...lead,
+          assignedTo: fresh.assignedTo ? String(fresh.assignedTo) : null,
+          assignedAt: fresh.assignedAt ?? null,
+          onlineRep: fresh.onlineRep ? String(fresh.onlineRep) : null,
+          splitRep: (fresh.splitRep || null) as SplitRep | null,
+          soldCredit: fresh.soldCredit ?? null,
+        }));
+      } catch {}
+    },
+    [getToken],
+  );
+  const refreshRepsAfterConflict = React.useCallback(
+    async (leadId: string, error: unknown) => {
+      if ((error as { response?: { status?: number } })?.response?.status === 409) await refreshLeadReps(leadId);
+    },
+    [refreshLeadReps],
+  );
+  const selectedSalesRepId = assigneeIdOf(selectedLead?.assignedTo);
+  const selectedOnlineRepId = assigneeIdOf(selectedLead?.onlineRep);
+  const selectedLeadCombined = Boolean(selectedLead?.combinedInto?.leadId);
   const assignSelectedLead = React.useCallback(
     async (userId: string | null) => {
       if (!selectedLeadId) {
         throw new Error("No lead selected");
       }
-      const saved = await assignLead({ id: selectedLeadId, assignedTo: userId });
+      let saved;
+      try {
+        saved = await assignLead({ id: selectedLeadId, assignedTo: userId, expectedAssignedTo: selectedSalesRepId });
+      } catch (error) {
+        await refreshRepsAfterConflict(selectedLeadId, error);
+        throw error;
+      }
       const fresh = saved?.data;
+      const nextOwner = fresh ? (fresh.assignedTo ? String(fresh.assignedTo) : null) : userId || null;
       _setSelectedLead((current) =>
         current && current._id === selectedLeadId
           ? {
               ...current,
-              assignedTo: userId || null,
-              assignedAt: userId ? fresh?.assignedAt ?? new Date().toISOString() : null,
+              assignedTo: nextOwner,
+              assignedAt: nextOwner ? fresh?.assignedAt ?? new Date().toISOString() : null,
               assignmentHistory: Array.isArray(fresh?.assignmentHistory) ? fresh.assignmentHistory : current.assignmentHistory,
               splitRep: fresh ? ((fresh.splitRep || null) as SplitRep | null) : current.splitRep,
+              onlineRep: fresh ? (fresh.onlineRep ? String(fresh.onlineRep) : null) : current.onlineRep,
+              soldCredit: fresh ? (fresh.soldCredit ?? null) : current.soldCredit,
             }
           : current,
       );
     },
-    [selectedLeadId, assignLead],
+    [selectedLeadId, selectedSalesRepId, assignLead, refreshRepsAfterConflict],
   );
-  const confirmedAssign = useConfirmedAssign(selectedLead?.assignedTo, assignSelectedLead);
-  const assignWithConfirm = confirmedAssign.assign;
+  const saveOnlineRep = React.useCallback(
+    async (userId: string | null) => {
+      if (!selectedLeadId) {
+        throw new Error("No lead selected");
+      }
+      let saved;
+      try {
+        saved = await setOnlineRep({ id: selectedLeadId, userId, expectedUserId: selectedOnlineRepId });
+      } catch (error) {
+        await refreshRepsAfterConflict(selectedLeadId, error);
+        throw error;
+      }
+      const data = saved?.data;
+      const nextOnlineRep = data ? (data.onlineRep ? String(data.onlineRep) : null) : userId || null;
+      updateLeadEverywhereRef.current(selectedLeadId, (lead) => ({
+        ...lead,
+        onlineRep: nextOnlineRep,
+        ...(data
+          ? {
+              assignedTo: data.assignedTo ? String(data.assignedTo) : null,
+              splitRep: (data.splitRep || null) as SplitRep | null,
+            }
+          : {}),
+      }));
+      if (saved?.message !== "No change") {
+        addToastRef.current("success", nextOnlineRep ? "Online rep saved" : "Online rep removed");
+      }
+    },
+    [selectedLeadId, selectedOnlineRepId, setOnlineRep, refreshRepsAfterConflict],
+  );
+  const salesConfirm = useConfirmedAssign(selectedLead?.assignedTo, assignSelectedLead, "sales");
+  const onlineConfirm = useConfirmedAssign(selectedLead?.onlineRep, saveOnlineRep, "online");
+  const salesAssign = salesConfirm.assign;
+  const onlineAssign = onlineConfirm.assign;
+  const selectedSplitId = selectedLead?.splitRep?.userId ? String(selectedLead.splitRep.userId) : null;
+  const salesMemberFilter = React.useCallback(
+    (memberId: string) => !isOnlineRep(memberId) && memberId !== selectedOnlineRepId,
+    [isOnlineRep, selectedOnlineRepId],
+  );
+  const onlineMemberFilter = React.useCallback(
+    (memberId: string) => isOnlineRep(memberId) && memberId !== selectedSalesRepId && memberId !== selectedSplitId,
+    [isOnlineRep, selectedSalesRepId, selectedSplitId],
+  );
+  const actionBarOnline = mySlot === "online";
+  const meInSalesSpot = Boolean(currentUserId) && (salesConfirm.isMine || selectedSplitId === currentUserId);
   const soldAssignLocked = Boolean(
     selectedLead && LEAD_STATUS_CATEGORIES.Sold.includes(String(selectedLead.status || "")) && !reviewSummary?.canMerge,
   );
-  const assignSelectedLeadToMe = React.useMemo(
-    () =>
-      currentUserId && selectedLeadId && !confirmedAssign.isMine
-        ? () => assignWithConfirm(currentUserId)
-        : undefined,
-    [currentUserId, selectedLeadId, confirmedAssign.isMine, assignWithConfirm],
-  );
+  const assignSelectedLeadToMe = React.useMemo(() => {
+    if (!currentUserId || !selectedLeadId || selectedLeadCombined) return undefined;
+    if (mySlot === "online") return onlineConfirm.isMine || meInSalesSpot ? undefined : () => onlineAssign(currentUserId);
+    if (mySlot === "sales") return salesConfirm.isMine ? undefined : () => salesAssign(currentUserId);
+    return undefined;
+  }, [currentUserId, selectedLeadId, selectedLeadCombined, mySlot, onlineConfirm.isMine, meInSalesSpot, onlineAssign, salesConfirm.isMine, salesAssign]);
 
   const showLeadsPanel =
     !selectedLead || viewportMode === "wide";
 
-  const handleAssigneeFilter = (userId: string | null) => {
-    if (userId && userId === currentUserId) {
-      setAssignmentFilter("mine");
-      setAssigneeFilterId(null);
+  const handleRepFilter = (spot: "sales" | "online", value: string | null) => {
+    if (value) setAssignmentFilter("all");
+    if (spot === "online") {
+      setOnlineRepFilter(value);
     } else {
-      setAssignmentFilter("all");
-      setAssigneeFilterId(userId);
+      setSalesRepFilter(value);
     }
     setCurrentPage(1);
     setSelectedLead(null);
@@ -3238,7 +3395,8 @@ export function LeadsTab({
     setStockLetterFilter(null);
     setSearchQuery("");
     setAssignmentFilter("mine");
-    setAssigneeFilterId(null);
+    setSalesRepFilter(null);
+    setOnlineRepFilter(null);
     setMyLeadsBucket("all");
     waitingBucketRef.current = true;
     linkedSearchBucketRef.current = false;
@@ -3246,11 +3404,8 @@ export function LeadsTab({
   };
 
   const dateFilterActive = dateFilter.preset !== "all" || Boolean(dateFilter.from) || Boolean(dateFilter.to);
-  const assigneeFilterName = assigneeFilterId === UNASSIGNED_FILTER_VALUE
-    ? "Not assigned"
-    : assigneeFilterId
-      ? teamMembers.find((member: { _id: string; name: string }) => member._id === assigneeFilterId)?.name || "Team member"
-      : null;
+  const salesRepFilterName = repFilterLabel(salesRepFilter, currentUserId, teamMembers);
+  const onlineRepFilterName = repFilterLabel(onlineRepFilter, currentUserId, teamMembers);
   const handledByFilterName = handledByFilterId
     ? handledByFilterId === currentUserId
       ? "Me"
@@ -3279,12 +3434,11 @@ export function LeadsTab({
             },
           }]
         : []),
-    ...(assigneeFilterName
-      ? [{
-          key: "assignee",
-          label: assigneeFilterId === UNASSIGNED_FILTER_VALUE ? "Not assigned" : `Assigned: ${assigneeFilterName}`,
-          onRemove: () => handleAssigneeFilter(null),
-        }]
+    ...(salesRepFilterName
+      ? [{ key: "sales-rep", label: `Sales rep: ${salesRepFilterName}`, onRemove: () => handleRepFilter("sales", null) }]
+      : []),
+    ...(onlineRepFilterName
+      ? [{ key: "online-rep", label: `Online rep: ${onlineRepFilterName}`, onRemove: () => handleRepFilter("online", null) }]
       : []),
     ...(handledByFilterName ? [{ key: "handled-by", label: `Handled by: ${handledByFilterName}`, onRemove: () => handleHandledByFilter(null) }] : []),
     ...(customerAreaFilter ? [{ key: "customer-area", label: `Area: ${customerAreaFilterLabel(customerAreaFilter)}`, onRemove: () => handleCustomerAreaFilter(null) }] : []),
@@ -3367,7 +3521,8 @@ export function LeadsTab({
     handleClearDateFilter();
     setLocationFilter(null);
     setLeadTypeFilter(null);
-    setAssigneeFilterId(null);
+    setSalesRepFilter(null);
+    setOnlineRepFilter(null);
     setHandledByFilterId(null);
     setCustomerAreaFilter(null);
     setStockLetterFilter(null);
@@ -3412,18 +3567,18 @@ export function LeadsTab({
   const unassignedView =
     inboxView === "leads" &&
     assignmentFilter === "all" &&
-    assigneeFilterId === UNASSIGNED_FILTER_VALUE &&
+    salesRepFilter === UNASSIGNED_FILTER_VALUE &&
     statusFilter !== "Inbound Calls";
 
   const toggleUnassigned = () => {
     dropPendingOpen();
     if (unassignedView) {
-      handleAssigneeFilter(null);
+      handleRepFilter("sales", null);
       return;
     }
     setInboxView("leads");
     setStatusFilter((current) => (current === "Inbound Calls" ? null : current));
-    handleAssigneeFilter(UNASSIGNED_FILTER_VALUE);
+    handleRepFilter("sales", UNASSIGNED_FILTER_VALUE);
   };
 
   const inboxTabList = currentUserId ? (
@@ -3437,7 +3592,7 @@ export function LeadsTab({
         const selected =
           key === "mentioned" || key === "others" || key === "tasks"
             ? inboxView === key
-            : inboxView === "leads" && assignmentFilter === key && !(key === "all" && assigneeFilterId);
+            : inboxView === "leads" && assignmentFilter === key && !(key === "all" && (salesRepFilter || onlineRepFilter));
         const label = key === "mine" ? "My Leads" : key === "all" ? "All Leads" : key === "mentioned" ? "Mentioned" : key === "tasks" ? "My Tasks" : "Others";
         const newCount = key === "mine" ? assignedNewCount : key === "mentioned" ? mentionCount : key === "tasks" ? followUpCounts.due : 0;
         const total = key === "all" ? inboxTabTotals.open : key === "others" ? inboxTabTotals.others : key === "mine" ? assignedLeads.open ?? assignedLeads.total : key === "tasks" ? followUpCounts.open : null;
@@ -3478,7 +3633,8 @@ export function LeadsTab({
               }
               setInboxView("leads");
               setAssignmentFilter(key);
-              setAssigneeFilterId(null);
+              setSalesRepFilter(null);
+              setOnlineRepFilter(null);
               setCurrentPage(1);
             }}
             title={key === "others" ? "Emails and contacts marked Not a lead" : undefined}
@@ -3559,11 +3715,7 @@ export function LeadsTab({
         conversationMeta[selectedLead._id]?.composer?.blocked &&
         conversationMeta[selectedLead._id]?.status === selectedLead.status)
     );
-  const closedNoteShown =
-    Boolean(selectedLead) &&
-    !replyComposerShown &&
-    !linkedChatTarget &&
-    selectedLead?.status !== NOT_A_LEAD_STATUS;
+  const closedNoteShown = Boolean(selectedLead) && !replyComposerShown;
 
   const showDetailsPanel =
     Boolean(selectedLead) && showLeadDetails;
@@ -3724,12 +3876,12 @@ export function LeadsTab({
               aria-pressed={unassignedView}
               className="ss4-pill-btn hidden h-8 w-8 items-center justify-center p-0 text-[12px] font-medium transition-all sm:flex lg:@max-[45.75rem]:hidden xl:@max-[49.75rem]:hidden @min-[62.25rem]:w-auto @min-[62.25rem]:gap-1.5 @min-[62.25rem]:px-2.5"
               style={unassignedView ? { background: "var(--accent-muted)", borderColor: "var(--accent)", color: "var(--accent-text)" } : undefined}
-              title="Show leads not assigned to anyone"
-              aria-label="Unassigned leads"
+              title="Show leads with no sales rep yet"
+              aria-label="Show leads with no sales rep yet"
               data-testid="unassigned-toggle-topbar"
             >
               <UserX className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
-              <span className="hidden @min-[62.25rem]:inline">Unassigned</span>
+              <span className="hidden @min-[62.25rem]:inline">No sales rep</span>
             </button>
 
             <NewLeadMenu onSelect={handleNewAction} />
@@ -4042,12 +4194,20 @@ export function LeadsTab({
                               handleClearDateFilter();
                               setSelectedLead(null);
                             }}
-                            assignee={{
-                              value: assignmentFilter === "mine" ? currentUserId : assigneeFilterId,
+                            salesRep={{
+                              value: salesRepFilter,
                               currentUserId,
-                              members: teamMembers.map((member: { _id: string; name: string }) => ({ _id: member._id, name: member.name })),
-                              onChange: handleAssigneeFilter,
+                              showMe: mySlot === "sales",
+                              members: salesMembers.map((member) => ({ _id: member._id, name: member.name })),
+                              onChange: (value) => handleRepFilter("sales", value),
                             }}
+                            onlineRep={hasOnlineTeam ? {
+                              value: onlineRepFilter,
+                              currentUserId,
+                              showMe: mySlot === "online",
+                              members: onlineMembers.map((member) => ({ _id: member._id, name: member.name })),
+                              onChange: (value) => handleRepFilter("online", value),
+                            } : undefined}
                             handledBy={{
                               value: handledByFilterId,
                               currentUserId,
@@ -4097,11 +4257,12 @@ export function LeadsTab({
                               border: `1px solid ${unassignedView ? "var(--accent)" : "var(--input-border)"}`,
                               color: unassignedView ? "var(--accent-text)" : "var(--text-primary)",
                             }}
-                            title="Show leads not assigned to anyone"
+                            title="Show leads with no sales rep yet"
+                            aria-label="Show leads with no sales rep yet"
                             data-testid="unassigned-toggle"
                           >
                             <UserX className="h-3.5 w-3.5 shrink-0" />
-                            <span className="truncate">Unassigned</span>
+                            <span className="truncate">No sales rep</span>
                           </button>
 
                           <label className="relative hidden min-w-0 md:block">
@@ -4137,6 +4298,8 @@ export function LeadsTab({
                       </div>
 
                       <LeadsActiveFilters chips={activeFilterChips} onClearAll={clearAllFilters} />
+
+                      <LimitedInboxHint searching={Boolean(searchQuery.trim())} className="px-0.5 text-[12px]" />
 
                       {needsReplyCount > 0 && !(needsReplyFilter && assignmentFilter === "mine") ? (
                         <button
@@ -4237,10 +4400,12 @@ export function LeadsTab({
                       narrowActions ? (
                         <LeadActionBar
                           status={selectedLead.status || "New"}
-                          assignedTo={selectedLead.assignedTo}
+                          assignedTo={actionBarOnline ? selectedLead.onlineRep : selectedLead.assignedTo}
+                          memberFilter={actionBarOnline ? onlineMemberFilter : salesMemberFilter}
+                          selfAllowed={mySlot !== null && !(actionBarOnline && meInSalesSpot)}
                           onStatusChange={handleDetailsStatus}
-                          onAssign={assignWithConfirm}
-                          assignDisabled={soldAssignLocked}
+                          onAssign={actionBarOnline ? onlineAssign : salesAssign}
+                          assignDisabled={soldAssignLocked || (actionBarOnline && selectedLeadCombined)}
                           onSchedule={() => setApptOpen(true)}
                           onNote={
                             replyComposerShown
@@ -4273,6 +4438,8 @@ export function LeadsTab({
                       )
                     }
                     conversationMeta={conversationMeta[selectedLead._id] || null}
+                    combinedNotes={combinedNotes[selectedLead._id]}
+                    onLoadOlder={(cursor) => loadOlderConversation(selectedLead._id, cursor)}
                     loadState={threadLoadState[selectedLead._id] || "ready"}
                     onRetryLoad={() => void fetchThread(selectedLead)}
                     onLinkUnverified={reviewSummary?.canResolve ? () => setLinkLeadOpen(true) : undefined}
@@ -4566,7 +4733,8 @@ export function LeadsTab({
                   showSavedNote(noteLeadId, saved);
                 }}
                 onUpdateDetails={handleUpdateSelectedLeadDetails}
-                onAssign={soldAssignLocked ? undefined : assignWithConfirm}
+                onAssign={soldAssignLocked ? undefined : salesAssign}
+                onOnlineRep={soldAssignLocked || selectedLeadCombined ? undefined : onlineAssign}
                 onSplit={selectedLead && selectedLead.status !== NOT_A_LEAD_STATUS && !selectedLead.combinedInto?.leadId ? saveSplit : undefined}
                 canManageSplit={Boolean(reviewSummary?.canMerge)}
                 composerBeside={viewportMode !== "narrow"}
@@ -4584,7 +4752,8 @@ export function LeadsTab({
         </ConversationWorkspace>
       )}
 
-      {confirmedAssign.dialog}
+      {salesConfirm.dialog}
+      {onlineConfirm.dialog}
       <AddLeadModal
         isOpen={addLeadOpen}
         onOpenChange={setAddLeadOpen}
@@ -4618,7 +4787,7 @@ export function LeadsTab({
           leadId={selectedLead._id}
           leadName={[selectedLead.firstName, selectedLead.lastName].filter(Boolean).join(" ").trim() || "this lead"}
           onMerged={() => {
-            addToast("success", "Cards merged. The other card is now under Earlier conversations.");
+            addToast("success", "Cards merged. The other card's messages and notes now show in this conversation.");
             refetch();
             void fetchThread(selectedLead);
           }}

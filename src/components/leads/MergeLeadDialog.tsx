@@ -57,7 +57,7 @@ export function MergeLeadDialog({
         <DialogHeader>
           <DialogTitle>Merge another card into this one</DialogTitle>
           <DialogDescription>
-            Use this when two cards are the same customer. You keep this card ({leadName}). The other card is closed and its messages show here under Earlier conversations. Its upcoming appointments and Anna&apos;s open tasks move here, and its phone or email is added here if this card has none.
+            Use this when two cards are the same customer. You keep this card ({leadName}). The other card is closed and its messages and notes now show in this conversation. Its upcoming appointments, open follow-up reminders, and open questions from the AI move here, and its phone, email or reps are added here if this card has none.
           </DialogDescription>
         </DialogHeader>
         <LeadSearchPicker value={other} onChange={setOther} excludeIds={excludeIds} allowUnverified />

@@ -121,6 +121,7 @@ interface LeadDetailsPanelProps {
   onAddNote: (note: string) => void | Promise<void>;
   onUpdateDetails: (changes: LeadDetailsUpdate) => void | Promise<void>;
   onAssign?: (userId: string | null) => void | Promise<void>;
+  onOnlineRep?: (userId: string | null) => Promise<void>;
   onSplit?: (userId: string | null) => Promise<void>;
   canManageSplit?: boolean;
   composerBeside?: boolean;
@@ -165,6 +166,7 @@ export function LeadDetailsPanel({
   onAddNote,
   onUpdateDetails,
   onAssign,
+  onOnlineRep,
   onSplit,
   canManageSplit,
   composerBeside = false,
@@ -435,6 +437,7 @@ export function LeadDetailsPanel({
             statusOptions={STATUS_OPTIONS}
             onStatusChange={onStatusChange}
             onAssign={assignFromOverview}
+            onOnlineRep={onOnlineRep}
             onSplit={onSplit}
             canManageSplit={canManageSplit}
             onPickVehicle={pickVehicle}
@@ -450,7 +453,7 @@ export function LeadDetailsPanel({
             <LeadHandlersCard
               key={`handlers-${lead._id}`}
               leadId={String(lead._id)}
-              refreshKey={`${timelineItems[0]?.id || ""}|${lead?.assignedTo || ""}|${lead?.status || ""}`}
+              refreshKey={`${timelineItems[0]?.id || ""}|${lead?.assignedTo || ""}|${lead?.onlineRep || ""}|${lead?.status || ""}`}
             />
             <VehicleOfInterestCard key={lead._id} lead={lead} />
             {/* Transportation's part: shipping quotes for this lead. */}

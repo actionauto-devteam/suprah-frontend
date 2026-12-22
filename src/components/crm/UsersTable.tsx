@@ -83,6 +83,7 @@ interface CrmUserRow {
   desktopLocationOverride?: "default" | "on" | "off"
   payrollLocation?: "Utah" | "Philippines" | null
   hourlyTrackingExempt?: boolean
+  isAssistant?: boolean
 }
 
 interface PaginationMeta {
@@ -170,6 +171,14 @@ function HourlyExemptBadge() {
   return (
     <Badge variant="outline" className="text-[10px] h-5 px-2 rounded-full font-semibold bg-amber-500/10 text-amber-600 border-amber-500/20">
       Exempt
+    </Badge>
+  )
+}
+
+function AssistantBadge() {
+  return (
+    <Badge variant="outline" className="text-[10px] h-5 px-2 rounded-full font-semibold bg-sky-500/10 text-sky-600 border-sky-500/20" title="Assistant / BDC account. Not counted as rep credit.">
+      Assistant
     </Badge>
   )
 }
@@ -918,6 +927,7 @@ export function UsersTable({ token, refreshKey, exportRequestKey = 0 }: UsersTab
                           <RoleBadge role={u.role} />
                           <PayrollBadge payrollLocation={u.payrollLocation} />
                           {u.hourlyTrackingExempt && <HourlyExemptBadge />}
+                          {u.isAssistant && <AssistantBadge />}
                           <StatusBadge isActive={u.isActive} />
                           <span className="rounded-full border border-border/35 bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground">
                             Joined {formatDate(u.createdAt)}
@@ -1076,6 +1086,7 @@ export function UsersTable({ token, refreshKey, exportRequestKey = 0 }: UsersTab
                           <div className="flex flex-wrap items-center gap-1.5">
                             <PayrollBadge payrollLocation={u.payrollLocation} />
                             {u.hourlyTrackingExempt && <HourlyExemptBadge />}
+                            {u.isAssistant && <AssistantBadge />}
                           </div>
                         </td>
 

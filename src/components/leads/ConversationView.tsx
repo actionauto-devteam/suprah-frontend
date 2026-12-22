@@ -16,6 +16,7 @@ import {
   Bot,
   AlertTriangle,
   Link2,
+  Loader2,
   Merge,
   MessageCircle,
   Paperclip,
@@ -26,6 +27,8 @@ import {
 import { cn, decodeHtmlEntities } from "@/lib/utils";
 import { linkifyText } from "@/lib/chatFormat";
 import { useOrg } from "@/hooks/useOrg";
+import { useAssistantSenders } from "@/hooks/useAssistantSenders";
+import { AssistantSenderTag } from "./AssistantSenderTag";
 import { Avatar } from "./atomic/Avatar";
 import { CustomerAreaChip } from "./atomic/CustomerAreaChip";
 import { NeedsReplyBanner } from "./atomic/NeedsReplyBanner";
@@ -35,7 +38,7 @@ import { visibleThreadEntries } from "@/lib/messageIdentity";
 import { CombineNotice, EarlierConversations } from "./EarlierConversations";
 import { CopyConversationLinkButton } from "./CopyConversationLinkButton";
 import { EmailAttachmentButton, TextMessageMedia, type MessageMediaItem } from "./MessageMedia";
-import type { LeadConversationMeta } from "@/lib/api/leadConversation";
+import type { LeadConversationMeta, TimelineNote } from "@/lib/api/leadConversation";
 import { NO_CONTACT_HINT, NO_CONTACT_LABEL, leadHasNoContact } from "@/lib/leadContact";
 import { LeadPhoneWithConsent } from "./LeadPhoneWithConsent";
 import { MDT_TZ, isTodayMDT, isYesterdayMDT, mdtDateKey } from "@/lib/timezone";
@@ -49,6 +52,8 @@ interface ConversationViewProps {
   siblingCount?: number;
   onReplyToSiblings?: () => void;
   conversationMeta?: LeadConversationMeta | null;
+  combinedNotes?: TimelineNote[];
+  onLoadOlder?: (cursor: string) => Promise<void>;
   loadState?: "loading" | "ready" | "error";
   onRetryLoad?: () => void;
   onLinkUnverified?: () => void;
@@ -452,6 +457,8 @@ const isLeadInquiryMessage = (
  * presentation only, self-contained Tailwind with dark-mode variants.
  * ==========================================================================*/
 
+const LOAD_OLDER_THRESHOLD_PX = 300;
+
 const DAY_CHIP_FORMAT = new Intl.DateTimeFormat("en-US", {
   timeZone: MDT_TZ,
   weekday: "short",
@@ -643,6 +650,8 @@ export function ConversationView({
   siblingCount = 0,
   onReplyToSiblings,
   conversationMeta = null,
+  combinedNotes,
+  onLoadOlder,
   loadState = "ready",
   onRetryLoad,
   onLinkUnverified,
@@ -657,6 +666,7 @@ export function ConversationView({
   onHighlightShown,
 }: ConversationViewProps) {
   const { organization } = useOrg();
+  const isAssistantSender = useAssistantSenders();
   const messageAreaRef = React.useRef<HTMLDivElement | null>(null);
   const messageContentRef = React.useRef<HTMLDivElement | null>(null);
   const pinnedRef = React.useRef(true);
@@ -784,7 +794,10 @@ export function ConversationView({
         sortKey: new Date(stamp || 0).getTime(),
       };
     });
-    const noteItems = (Array.isArray(leadNotes) ? leadNotes : []).map((note: any, noteIndex: number) => ({
+    const ownNotes = Array.isArray(leadNotes) ? leadNotes : [];
+    const ownNoteIds = new Set(ownNotes.map((note) => String(note?._id || "")).filter(Boolean));
+    const otherLeadNotes = (combinedNotes || []).filter((note) => !ownNoteIds.has(String(note._id)));
+    const noteItems = [...ownNotes, ...otherLeadNotes].map((note: any, noteIndex: number) => ({
       kind: "note" as const,
       note,
       noteIndex,
@@ -799,7 +812,7 @@ export function ConversationView({
         dayKeyOf(entry.stamp) !== dayKeyOf(merged[entryIndex - 1].stamp);
       return { ...entry, showDayChip };
     });
-  }, [groupedThreads, leadNotes, leadCreatedAt]);
+  }, [groupedThreads, leadNotes, combinedNotes, leadCreatedAt]);
 
   const currentLeadId = lead?._id ? String(lead._id) : null;
   const newestAt = renderItems.length ? renderItems[renderItems.length - 1].sortKey : 0;
@@ -815,10 +828,59 @@ export function ConversationView({
     if (!pinnedRef.current && !highlightWaitingRef.current && currentLeadId) setNewMessageFor(currentLeadId);
   }, [currentLeadId, newestAt]);
 
+  const olderCursor = onLoadOlder ? conversationMeta?.nextCursor || null : null;
+  const [loadingOlderFor, setLoadingOlderFor] = React.useState<string | null>(null);
+  const loadingOlder = Boolean(currentLeadId) && loadingOlderFor === currentLeadId;
+  const olderBusyRef = React.useRef<string | null>(null);
+  const olderRetryAtRef = React.useRef(0);
+  const olderAnchorRef = React.useRef<{ leadId: string; fromBottom: number } | null>(null);
+
+  const loadOlder = () => {
+    const element = messageAreaRef.current;
+    if (!element || !onLoadOlder || !olderCursor || !currentLeadId) return;
+    if (olderBusyRef.current === currentLeadId || Date.now() < olderRetryAtRef.current) return;
+    const leadAtStart = currentLeadId;
+    olderBusyRef.current = leadAtStart;
+    olderAnchorRef.current = { leadId: leadAtStart, fromBottom: element.scrollHeight - element.scrollTop };
+    setLoadingOlderFor(leadAtStart);
+    onLoadOlder(olderCursor)
+      .catch(() => {
+        olderRetryAtRef.current = Date.now() + 3000;
+      })
+      .finally(() => {
+        if (olderBusyRef.current === leadAtStart) olderBusyRef.current = null;
+        setLoadingOlderFor((current) => (current === leadAtStart ? null : current));
+      });
+  };
+  const loadOlderRef = React.useRef(loadOlder);
+  React.useEffect(() => {
+    loadOlderRef.current = loadOlder;
+  });
+
+  React.useLayoutEffect(() => {
+    const anchor = olderAnchorRef.current;
+    const element = messageAreaRef.current;
+    if (!anchor || !element) return;
+    if (anchor.leadId !== currentLeadId) {
+      olderAnchorRef.current = null;
+      return;
+    }
+    element.scrollTop = Math.max(0, element.scrollHeight - anchor.fromBottom);
+    if (!loadingOlder) olderAnchorRef.current = null;
+  }, [renderItems, loadingOlder, currentLeadId]);
+
+  React.useEffect(() => {
+    const element = messageAreaRef.current;
+    if (!element || !olderCursor || loadingOlder) return;
+    if (element.clientHeight > 0 && element.scrollHeight <= element.clientHeight + 4) loadOlderRef.current();
+  }, [renderItems, olderCursor, loadingOlder]);
+
   const handleThreadScroll = () => {
     const element = messageAreaRef.current;
     if (!element) return;
     const top = element.scrollTop;
+    const anchor = olderAnchorRef.current;
+    if (anchor && anchor.leadId === currentLeadId) anchor.fromBottom = element.scrollHeight - top;
     if (element.scrollHeight - top - element.clientHeight <= 80) {
       pinnedRef.current = true;
       autoTopRef.current = top;
@@ -826,6 +888,7 @@ export function ConversationView({
       return;
     }
     if (top < autoTopRef.current - 2 && Date.now() - userScrollAtRef.current < 1500) pinnedRef.current = false;
+    if (!pinnedRef.current && top <= LOAD_OLDER_THRESHOLD_PX) loadOlder();
   };
 
   const markUserScroll = () => {
@@ -833,6 +896,12 @@ export function ConversationView({
   };
 
   const showNewMessage = Boolean(currentLeadId) && newMessageFor === currentLeadId;
+
+  const firstStamp = renderItems.length ? renderItems[0].stamp : null;
+  const conversationStart =
+    conversationMeta?.combine?.combined && firstStamp && new Date(firstStamp).getTime() < new Date(lead?.createdAt || 0).getTime()
+      ? firstStamp
+      : lead?.createdAt;
 
   const renderCount = renderItems.length;
   React.useEffect(() => {
@@ -1041,17 +1110,28 @@ export function ConversationView({
             ) : null}
 
             {/* Conversation start marker */}
-            <div className="mb-6 flex flex-col items-center gap-2 text-center">
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-500">
-                <MessageSquare className="h-5 w-5" />
+            {olderCursor ? (
+              <div className="mb-4 flex h-8 items-center justify-center" aria-live="polite" data-testid="conversation-load-older">
+                {loadingOlder && (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-400 dark:text-slate-500">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Loading earlier messages...
+                  </span>
+                )}
               </div>
-              <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                Beginning of lead conversation
-              </h3>
-              <p className="text-xs text-slate-400 dark:text-slate-500">
-                {formatTimestamp(lead?.createdAt) || "Conversation started"}
-              </p>
-            </div>
+            ) : (
+              <div className="mb-6 flex flex-col items-center gap-2 text-center">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-500">
+                  <MessageSquare className="h-5 w-5" />
+                </div>
+                <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Beginning of lead conversation
+                </h3>
+                <p className="text-xs text-slate-400 dark:text-slate-500">
+                  {formatTimestamp(conversationStart) || "Conversation started"}
+                </p>
+              </div>
+            )}
 
             {loadState === "loading" && renderItems.length === 0 ? (
               <div className="mx-auto w-full max-w-xl space-y-3" aria-busy="true" aria-label="Loading conversation">
@@ -1216,6 +1296,7 @@ export function ConversationView({
                       : "";
                   const isAiAgentMessage = message?.sentBy?.userId === "ai-agent";
                   const isAutomationMessage = outbound && message?.sentBy?.userId === "system" && String(message?.sentBy?.name || "").startsWith("Automation - ");
+                  const assistantSent = outbound && !isAiAgentMessage && isAssistantSender(message?.sentBy);
                   const aiMessageChannel =
                     message?.channel === "webchat" ||
                     String(lead?.channel || "").toLowerCase() === "webchat"
@@ -1302,14 +1383,19 @@ export function ConversationView({
                             {isAiAgentMessage && lead?._id && (message?._id || message?.id) && (
                               <>
                                 <CoachAiPopover
-                                  leadId={String(lead._id)}
+                                  leadId={String(message?.sourceLeadId || lead._id)}
                                   messageId={String(message._id || message.id)}
                                   channel={aiMessageChannel}
                                 />
                                 <span>·</span>
                               </>
                             )}
-                            {senderLabel} · {formatTimestamp(stamp)}
+                            <span>
+                              {senderLabel}
+                              {assistantSent && <AssistantSenderTag className="mx-1 align-middle" />}
+                              {assistantSent ? "· " : " · "}
+                              {formatTimestamp(stamp)}
+                            </span>
                             {channelLabel && (
                               <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                                 {channelLabel === "Email" ? <Mail className="h-2.5 w-2.5" /> : channelLabel === "Web Chat" ? <MessageCircle className="h-2.5 w-2.5" /> : <MessageSquare className="h-2.5 w-2.5" />}
