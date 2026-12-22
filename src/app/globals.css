@@ -1842,3 +1842,25 @@ body.theme-switching *::after {
     break-inside: avoid;
   }
 }
+
+/* Phone install card sits above the bottom nav. Extra main padding lets
+   deal content scroll clear of the card instead of hiding under it. */
+@media (max-width: 767px) {
+  html[data-install-prompt-open] main {
+    padding-bottom: calc(
+      var(--mobile-bottom-nav-offset, 6.25rem) + var(--pwa-install-prompt-height, 12rem) + 0.75rem
+    ) !important;
+  }
+
+  html[data-install-prompt-open] .deal-thread-mobile {
+    height: min(
+      70dvh,
+      calc(
+        100dvh
+        - var(--mobile-bottom-nav-offset, 6.25rem)
+        - var(--pwa-install-prompt-height, 12rem)
+        - 9.5rem
+      )
+    );
+  }
+}

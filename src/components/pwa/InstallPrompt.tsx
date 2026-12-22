@@ -1,19 +1,31 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { usePWAInstall } from "@/hooks/usePWAInstall";
 import { usePwaNagSlot } from "@/hooks/usePwaNagSlot";
+import { usePersistentPromptDismissal } from "@/hooks/usePersistentPromptDismissal";
 import { X, Share, PlusSquare, Download } from "lucide-react";
 
 const SUPRASPACE_SUBDOMAIN = "space.suprah-app.com";
+const INSTALL_PROMPT_DISMISSAL_KEY = "pwa-install-prompt-dismissed";
+const LEGACY_SESSION_DISMISS_KEY = "pwa-prompt-dismissed";
+
+function readLegacySessionDismissed() {
+    try {
+        return sessionStorage.getItem(LEGACY_SESSION_DISMISS_KEY) === "true";
+    } catch {
+        return false;
+    }
+}
 
 export const InstallPrompt = () => {
     const pathname = usePathname();
     const { isInstallable, isIOS, isStandalone, handleInstallClick } = usePWAInstall();
     const [isVisible, setIsVisible] = useState(false);
-    const [isDismissed, setIsDismissed] = useState(false);
+    const { isDismissed, dismiss: persistDismiss } = usePersistentPromptDismissal(INSTALL_PROMPT_DISMISSAL_KEY);
     const slot = usePwaNagSlot("install", 2);
+    const cardRef = useRef<HTMLDivElement>(null);
 
     // SupraSpace has its own install affordance (its manifest/scope is
     // different from this one) — showing this banner there too would offer
@@ -37,11 +49,13 @@ export const InstallPrompt = () => {
 
     useEffect(() => {
         if (inSupraSpace) return;
-        // Check if user has already dismissed the prompt in this session.
-        // Leaving isVisible/isDismissed at their initial `false` already
-        // keeps the prompt hidden, so there's no state to sync here.
-        const dismissed = sessionStorage.getItem("pwa-prompt-dismissed");
-        if (dismissed) return;
+        // A tap on X used to last only for this tab session. Honor that
+        // older key, then keep the prompt down after a later visit too.
+        if (readLegacySessionDismissed()) {
+            persistDismiss();
+            return;
+        }
+        if (isDismissed) return;
 
         // Show prompt after a short delay if it's installable and not already
         // standalone. iOS never fires beforeinstallprompt (isInstallable is
@@ -55,7 +69,7 @@ export const InstallPrompt = () => {
             }, 3000);
             return () => clearTimeout(timer);
         }
-    }, [isInstallable, isIOS, isStandalone, inSupraSpace, slot.request]);
+    }, [isInstallable, isIOS, isStandalone, inSupraSpace, isDismissed, persistDismiss, slot.request]);
 
     // Installing (or the browser going standalone some other way, e.g. an
     // existing home-screen shortcut) should free the slot immediately rather
@@ -64,21 +78,59 @@ export const InstallPrompt = () => {
         if (isStandalone) slot.release();
     }, [isStandalone, slot.release]);
 
+    const showing = isVisible && !isDismissed && !isStandalone && !inSupraSpace && slot.isActive;
+
+    // Lift page content above the card on phones so the deal thread and
+    // bottom nav stay reachable while the prompt is on screen.
+    useEffect(() => {
+        const root = document.documentElement;
+        if (!showing) {
+            root.removeAttribute("data-install-prompt-open");
+            root.style.removeProperty("--pwa-install-prompt-height");
+            return;
+        }
+        const update = () => {
+            const height = cardRef.current?.getBoundingClientRect().height ?? 0;
+            root.setAttribute("data-install-prompt-open", "true");
+            root.style.setProperty("--pwa-install-prompt-height", `${Math.ceil(height)}px`);
+        };
+        update();
+        const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+        if (cardRef.current && observer) observer.observe(cardRef.current);
+        window.addEventListener("resize", update);
+        return () => {
+            observer?.disconnect();
+            window.removeEventListener("resize", update);
+            root.removeAttribute("data-install-prompt-open");
+            root.style.removeProperty("--pwa-install-prompt-height");
+        };
+    }, [showing]);
+
     const dismiss = () => {
         setIsVisible(false);
-        setIsDismissed(true);
+        persistDismiss();
         slot.release();
-        sessionStorage.setItem("pwa-prompt-dismissed", "true");
+        try {
+            sessionStorage.setItem(LEGACY_SESSION_DISMISS_KEY, "true");
+        } catch {
+            /* private mode can block storage */
+        }
     };
 
-    if (!isVisible || isDismissed || isStandalone || inSupraSpace || !slot.isActive) return null;
+    if (!showing) return null;
 
     return (
-        <div className="fixed bottom-6 left-1/2 z-45 w-[90%] max-w-md -translate-x-1/2 animate-in fade-in slide-in-from-bottom-10 duration-500">
+        <div
+            ref={cardRef}
+            data-testid="pwa-install-prompt"
+            className="fixed left-1/2 z-45 w-[90%] max-w-md -translate-x-1/2 animate-in fade-in slide-in-from-bottom-10 duration-500 bottom-[max(1.5rem,calc(var(--mobile-bottom-nav-offset,0px)+0.75rem))] md:bottom-6"
+        >
             <div className="relative overflow-hidden rounded-2xl border border-border/10 bg-background/80 p-6 backdrop-blur-xl shadow-2xl">
                 {/* Close Button */}
                 <button
+                    type="button"
                     onClick={dismiss}
+                    aria-label="Dismiss install prompt"
                     className="absolute right-4 top-4 text-foreground/40 hover:text-foreground transition-colors"
                 >
                     <X size={20} />
