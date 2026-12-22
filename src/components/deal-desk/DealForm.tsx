@@ -23,10 +23,12 @@ import { parseVehicleUnavailable, type VehicleUnavailableConflict } from '@/lib/
 import { MissingChecklist, TrackRecordNote, CompletenessChecklist } from './parts';
 import { dealDeskApi, type DealPayload } from '@/lib/deal-desk/api';
 import {
+  canEditDeal,
   canOverrideSubmit,
   fieldTarget,
   filledKeys,
   missingFromError,
+  overrideReasonReady,
   readMissingItems,
   remainingMissing,
   snapshotFromDeal,
@@ -42,7 +44,7 @@ import {
   MAX_TRADES, draftsFromDeal, emptyTrade, readFeatures, tradeCredit, tradeTotals, withDeskFeatures,
   type DeskFeatures, type TradeDraft,
 } from '@/lib/deal-desk/trades';
-import type { DealDetail, QuoteResult, RateGuide } from '@/lib/deal-desk/types';
+import type { DealDetail, DealPermissions, QuoteResult, RateGuide } from '@/lib/deal-desk/types';
 
 /* ───────────────────────── form state ───────────────────────── */
 
@@ -55,7 +57,7 @@ type FormState = {
     grossMonthlyIncome: string; otherMonthlyIncome: string; employer: string; jobTitle: string; employmentMonths: string;
   } & Addr;
   vehicle: { vin: string; stockNumber: string; vtrNumber: string; color: string; year: string; make: string; model: string; trim: string; mileage: string; condition: string; price: string; bookValue: string; bookSource: string };
-  tradeIn: { present: boolean; vin: string; color: string; year: string; make: string; model: string; trim: string; mileage: string; allowance: string; desiredValue: string; payoff: string; payoffPerDiem: string; payoffGoodThrough: string; lienholder: string };
+  tradeIn: { present: boolean; vin: string; color: string; year: string; make: string; model: string; trim: string; mileage: string; allowance: string; desiredValue: string; payoff: string; noPayoff: boolean; payoffPerDiem: string; payoffGoodThrough: string; lienholder: string };
   /** Used when `features.multiTrade` is on. Ignored on the payload otherwise. */
   trades: TradeDraft[];
   fourSquare: {
@@ -106,7 +108,7 @@ function fromDeal(d?: DealDetail | null, defaults?: { taxRate?: number; docFee?:
     },
     tradeIn: {
       present: !!d?.tradeIn.present, vin: s(d?.tradeIn.vin), color: s(d?.tradeIn.color), year: s(d?.tradeIn.year), make: s(d?.tradeIn.make), model: s(d?.tradeIn.model),
-      trim: s(d?.tradeIn.trim), mileage: s(d?.tradeIn.mileage), allowance: s(d?.tradeIn.allowance), desiredValue: s(d?.tradeIn.desiredValue), payoff: s(d?.tradeIn.payoff),
+      trim: s(d?.tradeIn.trim), mileage: s(d?.tradeIn.mileage), allowance: s(d?.tradeIn.allowance), desiredValue: s(d?.tradeIn.desiredValue), payoff: s(d?.tradeIn.payoff), noPayoff: d?.tradeIn.noPayoff === true,
       payoffPerDiem: s(d?.tradeIn.payoffPerDiem), payoffGoodThrough: day(d?.tradeIn.payoffGoodThrough), lienholder: s(d?.tradeIn.lienholder),
     },
     trades: draftsFromDeal(d),
@@ -248,6 +250,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const params = useSearchParams();
   const { boot } = useBootstrap();
   const [deal, setDeal] = React.useState<DealDetail | null>(null);
+  const [perms, setPerms] = React.useState<DealPermissions | null>(null);
   const [form, setForm] = React.useState<FormState | null>(dealId ? null : fromDeal(null));
   const [step, setStep] = React.useState(0);
   const [saving, setSaving] = React.useState(false);
@@ -281,6 +284,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
       .getDeal(dealId)
       .then((b) => {
         setDeal(b.deal);
+        setPerms(b.permissions);
         const d = dealFormDraft.load<FormState>(dealId);
         const serverAt = new Date(b.deal.updatedAt || 0).getTime();
         if (d && d.savedAt > serverAt) {
@@ -435,6 +439,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
     documents: deal?.documents,
     tradeIn: f.tradeIn,
     trades: f.trades,
+    source: deal?.source,
   });
 
   const liveMissing = (f: FormState, source?: MissingItem[] | null) => {
@@ -459,11 +464,11 @@ export function DealForm({ dealId }: { dealId?: string }) {
     if (!form) return;
     const unmet = submitRequirements(form, deal?.salesperson?.name).filter((item) => !item.ok);
     const pending = liveMissing(form);
-    if ((unmet.length || pending.length) && !reason?.trim()) {
+    if ((unmet.length || pending.length) && !overrideReasonReady(reason || '')) {
       setBlockedMissing(
         pending.length
           ? pending
-          : unmet.map((item) => ({ key: item.label, label: item.label })),
+          : unmet.map((item) => ({ key: item.label, code: item.label, label: item.label })),
       );
       return;
     }
@@ -471,7 +476,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
     if (!saved) return;
     setSubmitting(true);
     try {
-      const res = await dealDeskApi.submit(saved.id, reason?.trim() ? submitOverrideBody(reason) : undefined);
+      const res = await dealDeskApi.submit(saved.id, overrideReasonReady(reason || '') ? submitOverrideBody(reason || '') : undefined);
       toast({ title: `Deal #${res.deal.dealNumber} submitted`, body: 'It’s in the queue for the online sales team.', tone: 'success' });
       router.push(`/crm/deal-desk/${res.deal.id}`);
     } catch (e: unknown) {
@@ -561,6 +566,9 @@ export function DealForm({ dealId }: { dealId?: string }) {
 
   if (loadError) return <div className="mx-auto max-w-3xl p-6"><ErrorBanner message={loadError} /></div>;
   if (!form || !base) return <div className="mx-auto max-w-5xl space-y-4 p-6"><Skeleton className="h-16" /><Skeleton className="h-96" /></div>;
+  if (deal && boot && !canEditDeal({ permissions: perms, deal, meId: boot.actor.id })) {
+    return <div className="mx-auto max-w-3xl p-6"><ErrorBanner message="You can’t edit this deal." /></div>;
+  }
 
   const best = quote?.matches?.[0];
   const apr = best?.rate ?? 7.99;
@@ -582,10 +590,9 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const requirements = submitRequirements(form, deal?.salesperson?.name);
   const ready = requirements.every((i) => i.ok);
   const gateMissing = liveMissing(form);
-  const localMissing = requirements.filter((item) => !item.ok).map((item) => ({ key: item.label, label: item.label }));
+  const localMissing = requirements.filter((item) => !item.ok).map((item) => ({ key: item.label, code: item.label, label: item.label }));
   const shownMissing = gateMissing.length ? gateMissing : (blockedMissing?.length ? remainingMissing(blockedMissing, filledKeys(formSnapshot(form))) : localMissing);
-  const canOverride = canOverrideSubmit(boot?.roles);
-  const showOverride = canOverride && shownMissing.length > 0;
+  const canOverride = canOverrideSubmit(boot?.roles, { permissions: perms, deal });
   const contractMode = deskFeatures.purchaseContract && form.fourSquare.purchaseType === 'purchase_contract';
   const laterGaps = {
     purchaseType: contractMode ? 'purchase_contract' : form.fourSquare.purchaseType,
@@ -600,6 +607,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
     ...(contractMode && Array.isArray(deal?.missingItems) ? { missingItems: deal.missingItems } : {}),
   };
   const editingSubmitted = deal && !['draft', 'needs_info'].includes(deal.stage);
+  const showOverride = canOverride && shownMissing.length > 0 && !editingSubmitted;
   const stepMissing = (i: number) => requirements.some((it) => it.step === i && !it.ok);
   const stepSub = [
     [form.customer.firstName, form.customer.lastName].filter(Boolean).join(' '),
@@ -895,6 +903,10 @@ export function DealForm({ dealId }: { dealId?: string }) {
                       <L label="Miles" className="sm:col-span-2"><Input inputMode="numeric" value={form.tradeIn.mileage} onChange={(e) => set('tradeIn', 'mileage', e.target.value.replace(/[^\d]/g, ''))} suffix="mi" /></L>
                       <L label="Lien holder" className="sm:col-span-2"><Input value={form.tradeIn.lienholder} onChange={(e) => set('tradeIn', 'lienholder', e.target.value)} placeholder="None if paid off" /></L>
                       <L label="VIN" className="sm:col-span-6"><Input value={form.tradeIn.vin} onChange={(e) => set('tradeIn', 'vin', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 17))} className="font-mono tracking-wider" /></L>
+                      <label data-deal-field="trade_payoff" className="flex items-center gap-2 text-sm sm:col-span-6">
+                        <input type="checkbox" checked={form.tradeIn.noPayoff} onChange={(e) => set('tradeIn', 'noPayoff', e.target.checked)} className="size-4 accent-[var(--primary)]" />
+                        No payoff
+                      </label>
                     </div>
                   ) : (
                     <p className="text-sm text-muted-foreground">Turn on if the customer is trading in a vehicle. {cash ? 'Its values go in the cash numbers below.' : 'Values go on the Four Square next.'}</p>
@@ -927,7 +939,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                           <div className="grid grid-cols-2 gap-3 rounded-xl border border-dashed border-border p-3 sm:grid-cols-3">
                             <L label="Desired trade value"><Input prefix="$" inputMode="decimal" value={form.tradeIn.desiredValue} onChange={(e) => set('tradeIn', 'desiredValue', e.target.value)} /></L>
                             <L label="Trade allowance"><Input prefix="$" inputMode="decimal" value={form.tradeIn.allowance} onChange={(e) => set('tradeIn', 'allowance', e.target.value)} /></L>
-                            <L label="10-day payoff"><Input prefix="$" inputMode="decimal" value={form.tradeIn.payoff} onChange={(e) => set('tradeIn', 'payoff', e.target.value)} /></L>
+                            <L label="10-day payoff"><span data-deal-field="trade_payoff" className="contents"><Input prefix="$" inputMode="decimal" value={form.tradeIn.payoff} onChange={(e) => set('tradeIn', 'payoff', e.target.value)} /></span></L>
                           </div>
                         )}
                         <div className="grid grid-cols-2 gap-3">
@@ -1022,7 +1034,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                         <div className="col-span-2 truncate text-xs text-muted-foreground">{[form.tradeIn.year, form.tradeIn.make, form.tradeIn.model].filter(Boolean).join(' ') || 'Trade vehicle'} · {form.tradeIn.mileage ? `${Number(form.tradeIn.mileage).toLocaleString()} mi` : 'miles —'}</div>
                         <L label="Desired trade value" hint="What the customer wants"><Input prefix="$" inputMode="decimal" value={form.tradeIn.desiredValue} onChange={(e) => set('tradeIn', 'desiredValue', e.target.value)} /></L>
                         <L label="Trade allowance" hint="What we’re giving"><Input prefix="$" inputMode="decimal" value={form.tradeIn.allowance} onChange={(e) => set('tradeIn', 'allowance', e.target.value)} /></L>
-                        <L label="10-day payoff"><Input prefix="$" inputMode="decimal" value={form.tradeIn.payoff} onChange={(e) => set('tradeIn', 'payoff', e.target.value)} /></L>
+                        <L label="10-day payoff"><span data-deal-field="trade_payoff" className="contents"><Input prefix="$" inputMode="decimal" value={form.tradeIn.payoff} onChange={(e) => set('tradeIn', 'payoff', e.target.value)} /></span></L>
                         <L label="Per diem"><Input prefix="$" inputMode="decimal" value={form.tradeIn.payoffPerDiem} onChange={(e) => set('tradeIn', 'payoffPerDiem', e.target.value)} suffix="/day" /></L>
                         <L label="Payoff good through" className="col-span-2"><Input type="date" value={form.tradeIn.payoffGoodThrough} onChange={(e) => set('tradeIn', 'payoffGoodThrough', e.target.value)} /></L>
                         {(() => {
@@ -1393,7 +1405,7 @@ export function DealForm({ dealId }: { dealId?: string }) {
                 <L label="Reason to submit anyway">
                   <Input value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} placeholder="Why this deal can go to the desk incomplete" />
                 </L>
-                <Button variant="outline" className="w-full" disabled={!overrideReason.trim()} loading={submitting || saving} onClick={() => submit(overrideReason)}>
+                <Button variant="outline" className="w-full" disabled={!overrideReasonReady(overrideReason)} loading={submitting || saving} onClick={() => submit(overrideReason)}>
                   Submit anyway
                 </Button>
               </div>
@@ -1436,7 +1448,7 @@ function TradeCards({ trades, onChange }: { trades: TradeDraft[]; onChange: (nex
               <L label="ACV" hint="Appraisal"><Input prefix="$" inputMode="decimal" value={trade.acv} onChange={(e) => patch(trade.key, 'acv', e.target.value)} /></L>
               <L label="Allowance" hint="Credit if set, including 0"><Input prefix="$" inputMode="decimal" value={trade.allowance} onChange={(e) => patch(trade.key, 'allowance', e.target.value)} /></L>
               <L label="Desired value"><Input prefix="$" inputMode="decimal" value={trade.desiredValue} onChange={(e) => patch(trade.key, 'desiredValue', e.target.value)} /></L>
-              <L label="Payoff"><Input prefix="$" inputMode="decimal" value={trade.payoff} onChange={(e) => patch(trade.key, 'payoff', e.target.value)} /></L>
+              <L label="Payoff"><span data-deal-field="trade_payoff" className="contents"><Input prefix="$" inputMode="decimal" value={trade.payoff} onChange={(e) => patch(trade.key, 'payoff', e.target.value)} /></span></L>
               <L label="Per diem"><Input prefix="$" inputMode="decimal" value={trade.payoffPerDiem} onChange={(e) => patch(trade.key, 'payoffPerDiem', e.target.value)} suffix="/day" /></L>
               <L label="Payoff good through"><Input type="date" value={trade.payoffGoodThrough} onChange={(e) => patch(trade.key, 'payoffGoodThrough', e.target.value)} /></L>
             </div>

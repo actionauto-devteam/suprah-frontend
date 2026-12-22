@@ -92,7 +92,7 @@ test('a completeness {key,label} missing list does not replace the F&I checklist
   assert.equal(missingDealItems({
     purchaseType: 'finance',
     customerName: 'Ada',
-    missing: [{ key: 'customer_name', label: 'Customer name' }],
+    missing: [{ code: 'customer_name', label: 'Customer name' }],
   }), null);
 });
 

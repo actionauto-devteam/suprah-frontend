@@ -84,7 +84,7 @@ export const dealDeskApi = {
 
   /** Drafts only. Removes the deal, its documents and its thread. */
   deleteDraft: (id: string) => request<{ dealId: string; dealNumber: number }>(`/deals/${id}`, { method: 'DELETE' }),
-  submit: (id: string, body?: { override?: { reason: string } }) =>
+  submit: (id: string, body?: { override: true; overrideReason: string }) =>
     request<{ deal: DealDetail }>(`/deals/${id}/submit`, { body: body ?? {} }),
   pickup: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/pickup`, { body: {} }),
   returnToQueue: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/return`, { body: {} }),

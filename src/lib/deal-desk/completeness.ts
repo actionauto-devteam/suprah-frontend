@@ -1,19 +1,29 @@
 /**
  * Submit completeness gate.
  *
- * Field names on the API are not final. This module is the only place that
- * reads them. Assumed payload:
- *   deal.missing?: { key, label }[]
+ * Contract: docs/deal-desk-completeness-gate-api.md
+ *   deal.missing?: { code, label }[]   (`key` accepted as an alias)
  *   deal.incomplete?: boolean
- *   POST /deals/:id/submit  { override: { reason } }
+ *   deal.submitOverride?: { reason, at, by, missing } | null
+ *   permissions.submitOverride
+ *   POST /deals/:id/submit  { override: true, overrideReason }
  *
- * Aliases are accepted so a renamed field still lights up the UI. When every
- * field is absent the helpers return empty / false and the desk stays as it is.
+ * When every field is absent the helpers return empty / false and the desk
+ * stays as it is.
  */
 
 export interface MissingItem {
+  /** Machine code from the API (`code`, or `key` on an older payload). */
   key: string;
+  code: string;
   label: string;
+}
+
+export interface SubmitOverrideRecord {
+  reason?: string | null;
+  at?: string | null;
+  by?: { id?: string; name?: string } | null;
+  missing?: unknown;
 }
 
 export interface CompletenessDeal {
@@ -25,6 +35,10 @@ export interface CompletenessDeal {
   isIncomplete?: unknown;
   completenessIncomplete?: unknown;
   completeness?: unknown;
+  submitOverride?: unknown;
+  dead?: unknown;
+  salesperson?: { id?: string | null } | null;
+  createdBy?: { id?: string | null } | null;
 }
 
 export interface CompletenessRoles {
@@ -40,6 +54,7 @@ const KEY_LABELS: Record<string, string> = {
   customername: 'Customer name',
   customer: 'Customer name',
   name: 'Customer name',
+  customercontact: 'Customer phone or email',
   phone: 'Phone or email',
   email: 'Phone or email',
   phoneoremail: 'Phone or email',
@@ -47,22 +62,25 @@ const KEY_LABELS: Record<string, string> = {
   salesperson: 'Salesperson',
   owner: 'Salesperson',
   salesrep: 'Salesperson',
+  vehicleid: 'Stock number or VIN',
   vehicle: 'Vehicle',
   stock: 'Vehicle',
   stocknumber: 'Vehicle',
   vin: 'Vehicle',
   paymentmethod: 'Payment method',
-  purchasetype: 'Payment method',
+  purchasetype: 'Payment method (cash or finance)',
   payment: 'Payment method',
   downpayment: 'Down payment',
   cashamount: 'Cash amount',
   down: 'Cash amount',
-  creditapp: 'Credit app',
+  creditapp: 'Credit application',
   creditapplication: 'Credit app',
   creditscore: 'Credit score or tier',
   credittier: 'Credit score or tier',
   score: 'Credit score or tier',
   tier: 'Credit score or tier',
+  tradevehicle: 'Trade year/make/model or VIN',
+  tradepayoff: "Trade payoff or 'no payoff'",
   trade: 'Trade info',
   tradein: 'Trade info',
   tradeinfo: 'Trade info',
@@ -98,16 +116,16 @@ function labelFor(key: string, given?: string): string {
 function itemFrom(raw: unknown): MissingItem | null {
   if (typeof raw === 'string' && raw.trim()) {
     const key = raw.trim();
-    return { key, label: labelFor(key) };
+    return { key, code: key, label: labelFor(key) };
   }
   const row = asRecord(raw);
   if (!row) return null;
   if (row.missing === false || row.ok === true || row.present === true || row.complete === true) return null;
-  const key = [row.key, row.code, row.field, row.id].find((v) => typeof v === 'string' && v.trim()) as string | undefined;
+  const key = [row.code, row.key, row.field, row.id].find((v) => typeof v === 'string' && v.trim()) as string | undefined;
   const label = [row.label, row.message, row.name].find((v) => typeof v === 'string' && v.trim()) as string | undefined;
   if (!key && !label) return null;
   const resolvedKey = (key || label || '').trim();
-  return { key: resolvedKey, label: labelFor(resolvedKey, label) };
+  return { key: resolvedKey, code: resolvedKey, label: labelFor(resolvedKey, label) };
 }
 
 function parseList(raw: unknown): MissingItem[] | null {
@@ -132,7 +150,7 @@ function isFiGapItem(raw: unknown): boolean {
     return false;
   }
   if ('blocksFi' in row || 'blocksSubmit' in row) return true;
-  const key = [row.key, row.code, row.label].find((v) => typeof v === 'string') as string | undefined;
+  const key = [row.code, row.key, row.label].find((v) => typeof v === 'string') as string | undefined;
   return !!key && FI_GAP_KEYS.has(canon(key));
 }
 
@@ -158,13 +176,28 @@ function listsFrom(deal: CompletenessDeal | null | undefined): unknown[] {
  * Server missing-items list, or null when the payload does not include one.
  * An empty array means the deal is complete.
  */
-export function readMissingItems(deal: CompletenessDeal | null | undefined): MissingItem[] | null {
-  for (const raw of listsFrom(deal)) {
-    if (!Array.isArray(raw)) continue;
-    if (isFiGapList(raw)) continue;
+function submitItemsFromMissingItems(raw: unknown): MissingItem[] | null {
+  if (!Array.isArray(raw)) return null;
+  const flagged = raw.some((item) => {
+    const row = asRecord(item);
+    return !!row && 'blocksSubmit' in row;
+  });
+  if (!flagged) {
+    if (isFiGapList(raw)) return null;
     return parseList(raw);
   }
-  return null;
+  return parseList(raw.filter((item) => asRecord(item)?.blocksSubmit === true));
+}
+
+export function readMissingItems(deal: CompletenessDeal | null | undefined): MissingItem[] | null {
+  if (!deal) return null;
+  const nested = asRecord(deal.completeness);
+  for (const raw of [deal.missing, nested?.missing, nested?.items, deal.missingFields]) {
+    if (!Array.isArray(raw)) continue;
+    if (isFiGapList(raw) && !raw.some((item) => asRecord(item)?.blocksSubmit === true && asRecord(item)?.blocksFi !== true)) continue;
+    return parseList(raw);
+  }
+  return submitItemsFromMissingItems(deal.missingItems);
 }
 
 function flagFrom(value: unknown): boolean | null {
@@ -213,13 +246,73 @@ export function missingLine(items: MissingItem[] | null | undefined): string {
   return `Missing: ${items.map((item) => item.label).join(', ')}`;
 }
 
-export function canOverrideSubmit(roles?: CompletenessRoles | null): boolean {
+export function readSubmitOverride(deal: CompletenessDeal | null | undefined): SubmitOverrideRecord | null {
+  const row = asRecord(deal?.submitOverride);
+  if (!row) return null;
+  return {
+    reason: typeof row.reason === 'string' ? row.reason : typeof row.overrideReason === 'string' ? row.overrideReason : null,
+    at: typeof row.at === 'string' ? row.at : null,
+    by: asRecord(row.by) as SubmitOverrideRecord['by'],
+    missing: row.missing,
+  };
+}
+
+export function canOverrideSubmit(
+  roles?: CompletenessRoles | null,
+  opts?: { permissions?: { submitOverride?: boolean } | null; deal?: CompletenessDeal | null },
+): boolean {
+  if (opts?.permissions && typeof opts.permissions.submitOverride === 'boolean') {
+    return opts.permissions.submitOverride;
+  }
+  if (opts?.deal && !isEditableIncompleteStage(opts.deal.stage)) return false;
+  if (readSubmitOverride(opts?.deal)) return false;
   return !!(roles?.isStaff || roles?.isManager || roles?.isAdmin);
 }
 
-/** Body for a staff/manager override. Reason is required by the caller. */
-export function submitOverrideBody(reason: string): { override: { reason: string } } {
-  return { override: { reason: reason.trim() } };
+/** Body for a staff/manager override. Reason must be at least 3 characters. */
+export function submitOverrideBody(reason: string): { override: true; overrideReason: string } {
+  return { override: true, overrideReason: reason.trim() };
+}
+
+export function overrideReasonReady(reason: string): boolean {
+  return reason.trim().length >= 3;
+}
+
+/** Stages the owning salesperson / creator can still edit. */
+export const OWNER_EDIT_STAGES = new Set([
+  'draft',
+  'needs_info',
+  'submitted',
+  'picked_up',
+  'processing',
+  'structured',
+  'ready_for_fi',
+  'offered',
+  'working',
+]);
+
+export function isDealOwner(
+  deal: { salesperson?: { id?: string | null } | null; createdBy?: { id?: string | null } | null } | null | undefined,
+  meId?: string | null,
+): boolean {
+  if (!deal || !meId) return false;
+  return deal.salesperson?.id === meId || deal.createdBy?.id === meId;
+}
+
+/**
+ * Edit access. Trust `permissions.edit` when the server sends it true.
+ * If it is missing or false, the owner can still edit through Working / Deposit.
+ */
+export function canEditDeal(opts: {
+  permissions?: { edit?: boolean } | null;
+  deal?: CompletenessDeal | null;
+  meId?: string | null;
+}): boolean {
+  if (opts.permissions?.edit === true) return true;
+  const deal = opts.deal;
+  if (!deal || deal.dead) return false;
+  if (!deal.stage || !OWNER_EDIT_STAGES.has(deal.stage)) return false;
+  return isDealOwner(deal, opts.meId);
 }
 
 export interface FieldTarget {
@@ -233,7 +326,7 @@ export function fieldTarget(key: string, opts?: { cash?: boolean }): FieldTarget
   if (id === 'customername' || id === 'customer' || id === 'name' || id === 'firstname' || id === 'lastname') {
     return { step: 0, field: 'customer_name' };
   }
-  if (id === 'phone' || id === 'email' || id === 'phoneoremail' || id === 'contact') {
+  if (id === 'phone' || id === 'email' || id === 'phoneoremail' || id === 'contact' || id === 'customercontact') {
     return { step: 0, field: 'contact' };
   }
   if (id === 'salesperson' || id === 'owner' || id === 'salesrep') {
@@ -242,10 +335,13 @@ export function fieldTarget(key: string, opts?: { cash?: boolean }): FieldTarget
   if (id === 'paymentmethod' || id === 'purchasetype' || id === 'payment') {
     return { step: 0, field: 'payment_method' };
   }
-  if (id === 'vehicle' || id === 'stock' || id === 'stocknumber' || id === 'vin') {
+  if (id === 'vehicle' || id === 'stock' || id === 'stocknumber' || id === 'vin' || id === 'vehicleid') {
     return { step: 1, field: 'vehicle' };
   }
-  if (id === 'trade' || id === 'tradein' || id === 'tradeinfo') {
+  if (id === 'tradepayoff') {
+    return { step: opts?.cash ? 1 : 2, field: 'trade_payoff' };
+  }
+  if (id === 'trade' || id === 'tradein' || id === 'tradeinfo' || id === 'tradevehicle') {
     return { step: 1, field: 'trade' };
   }
   if (id === 'downpayment' || id === 'cashamount' || id === 'down') {
@@ -276,19 +372,10 @@ function errorPayload(error: unknown): Record<string, unknown> | null {
 export function missingFromError(error: unknown): MissingItem[] | null {
   const payload = errorPayload(error);
   if (!payload) return null;
-  const nested = asRecord(payload.completeness) || asRecord(payload.deal);
-  const candidates = [
-    payload.missing,
-    payload.missingItems,
-    payload.missingFields,
-    nested?.missing,
-    nested?.missingItems,
-  ];
-  for (const raw of candidates) {
-    if (!Array.isArray(raw) || isFiGapList(raw)) continue;
-    const list = parseList(raw);
-    if (list) return list;
-  }
+  const nested = asRecord(payload.deal);
+  const fromPayload = readMissingItems(payload as CompletenessDeal)
+    || (nested ? readMissingItems(nested as CompletenessDeal) : null);
+  if (fromPayload) return fromPayload;
   const details = Array.isArray((error as { details?: unknown }).details)
     ? ((error as { details: unknown[] }).details)
     : null;
@@ -315,6 +402,7 @@ export interface CompletenessSnapshot {
   creditAppOnFile?: boolean | null;
   hasTrade?: boolean | null;
   tradeInfo?: string | null;
+  tradePayoffOk?: boolean | null;
 }
 
 function text(value: unknown): string {
@@ -340,13 +428,16 @@ export function snapshotFromDeal(deal: {
   creditApp?: { creditScore?: number | string | null; creditTier?: string | null } | null;
   creditAppReceived?: boolean | null;
   documents?: { kind?: string | null }[] | null;
-  tradeIn?: { present?: boolean; year?: unknown; make?: unknown; model?: unknown; vin?: unknown } | null;
-  trades?: { year?: unknown; make?: unknown; model?: unknown; vin?: unknown }[] | null;
+  tradeIn?: { present?: boolean; year?: unknown; make?: unknown; model?: unknown; vin?: unknown; payoff?: unknown; noPayoff?: unknown } | null;
+  trades?: { year?: unknown; make?: unknown; model?: unknown; vin?: unknown; payoff?: unknown; noPayoff?: unknown }[] | null;
   tradeCount?: number | null;
+  source?: string | null;
 } | null | undefined): CompletenessSnapshot {
   if (!deal) return {};
   const docs = Array.isArray(deal.documents) ? deal.documents : [];
+  const sourceKey = String(deal.source || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const creditAppOnFile = deal.creditAppReceived === true
+    || sourceKey === 'dealerscloud' || sourceKey === 'creditapp' || sourceKey === 'creditapplication'
     || docs.some((doc) => /credit[_-]?app/i.test(String(doc.kind || '')));
   const trades = Array.isArray(deal.trades) ? deal.trades : [];
   const trade = deal.tradeIn;
@@ -355,6 +446,9 @@ export function snapshotFromDeal(deal: {
     trade?.year, trade?.make, trade?.model, trade?.vin,
     ...trades.flatMap((row) => [row.year, row.make, row.model, row.vin]),
   ].map(text).filter(Boolean);
+  const payoffSet = (row: { payoff?: unknown; noPayoff?: unknown } | null | undefined) =>
+    !!row && (row.noPayoff === true || amountSet(row.payoff));
+  const tradePayoffOk = !hasTrade || (trades.length ? trades.every(payoffSet) : payoffSet(trade));
   return {
     customerName: deal.customerName,
     firstName: deal.customer?.firstName,
@@ -371,6 +465,7 @@ export function snapshotFromDeal(deal: {
     creditAppOnFile,
     hasTrade,
     tradeInfo: tradeBits.join(' '),
+    tradePayoffOk,
   };
 }
 
@@ -386,6 +481,7 @@ export function filledKeys(snapshot: CompletenessSnapshot): Record<string, boole
     customername: !!name,
     customer: !!name,
     name: !!name,
+    customercontact: contact,
     phone: contact,
     email: contact,
     phoneoremail: contact,
@@ -393,6 +489,7 @@ export function filledKeys(snapshot: CompletenessSnapshot): Record<string, boole
     salesperson: !!text(snapshot.salesperson),
     owner: !!text(snapshot.salesperson),
     salesrep: !!text(snapshot.salesperson),
+    vehicleid: vehicle,
     vehicle,
     stock: vehicle,
     stocknumber: vehicle,
@@ -409,9 +506,11 @@ export function filledKeys(snapshot: CompletenessSnapshot): Record<string, boole
     credittier: score,
     score,
     tier: score,
+    tradevehicle: tradeOk,
     trade: tradeOk,
     tradein: tradeOk,
     tradeinfo: tradeOk,
+    tradepayoff: snapshot.tradePayoffOk !== false,
   };
 }
 

@@ -297,12 +297,14 @@ export interface DealSummary {
    */
   missingItems?: { code: string; label: string; blocksSubmit: boolean; blocksFi: boolean }[];
   /**
-   * Submit completeness gaps. Assumed `{ key, label }[]`; absent on older
-   * payloads. The completeness adapter also accepts aliases.
+   * Submit completeness gaps. `{ code, label }[]`; `key` is accepted as an alias.
+   * Absent on older payloads.
    */
-  missing?: { key: string; label: string }[] | unknown;
+  missing?: { code: string; label: string }[] | unknown;
   /** True when a deal already past Submitted is still missing gate items. */
   incomplete?: boolean;
+  /** Set after a staff/manager submit override. Null when none. */
+  submitOverride?: { reason?: string | null; at?: string | null; by?: PersonRef | null; missing?: unknown } | null;
   submittedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -556,6 +558,8 @@ export interface DealDetail extends DealSummary {
     allowance?: number;
     desiredValue?: number;
     payoff?: number;
+    /** True when the trade has no payoff. */
+    noPayoff?: boolean;
     payoffPerDiem?: number;
     payoffGoodThrough?: string;
     lienholder?: string;
@@ -711,6 +715,8 @@ export interface DealEvent {
 export interface DealPermissions {
   edit: boolean;
   submit: boolean;
+  /** Deal Desk staff and managers, draft or needs_info only. */
+  submitOverride?: boolean;
   pickup: boolean;
   returnToQueue: boolean;
   analyze: boolean;

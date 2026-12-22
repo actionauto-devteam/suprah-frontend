@@ -137,13 +137,14 @@ function normalizeList(items: unknown[]): GapItem[] {
   return out;
 }
 
-/** `{ key, label }` submit-gate rows, not the F&I gap list. */
+/** `{ code, label }` submit-gate rows (`key` is an alias), not the F&I gap list. */
 function isCompletenessMissingList(items: unknown[]): boolean {
   if (!items.length) return false;
   return items.every((item) => {
     if (!item || typeof item !== 'object') return false;
     const row = item as Record<string, unknown>;
-    return typeof row.key === 'string' && typeof row.label === 'string' && !('blocksFi' in row) && !('blocksSubmit' in row);
+    const id = typeof row.code === 'string' || typeof row.key === 'string';
+    return id && typeof row.label === 'string' && !('blocksFi' in row) && !('blocksSubmit' in row);
   });
 }
 
