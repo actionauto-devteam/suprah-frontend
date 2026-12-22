@@ -1843,24 +1843,14 @@ body.theme-switching *::after {
   }
 }
 
-/* Phone install card sits above the bottom nav. Extra main padding lets
-   deal content scroll clear of the card instead of hiding under it. */
+/* Phone install dock sits above the bottom nav and takes its own band.
+   The page scroller ends at the top of that band, so content is never
+   hidden under the card. Desktop keeps the floating prompt. */
 @media (max-width: 767px) {
-  html[data-install-prompt-open] main {
-    padding-bottom: calc(
-      var(--mobile-bottom-nav-offset, 6.25rem) + var(--pwa-install-prompt-height, 12rem) + 0.75rem
+  html[data-install-prompt-open] [data-app-scroll]:not(:has([data-app-scroll])) {
+    margin-bottom: calc(
+      var(--mobile-bottom-nav-offset, 0px) + var(--pwa-install-prompt-height, 0px)
     ) !important;
-  }
-
-  html[data-install-prompt-open] .deal-thread-mobile {
-    height: min(
-      70dvh,
-      calc(
-        100dvh
-        - var(--mobile-bottom-nav-offset, 6.25rem)
-        - var(--pwa-install-prompt-height, 12rem)
-        - 9.5rem
-      )
-    );
+    padding-bottom: 0.75rem !important;
   }
 }

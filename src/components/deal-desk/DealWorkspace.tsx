@@ -168,7 +168,7 @@ export function DealWorkspace({ id }: { id: string }) {
           {tab === 'timeline' && <Timeline deal={deal} events={events} sla={sla} />}
           {tab === 'log' && <ChangeLog events={events} />}
           {tab === 'thread' && (
-            <Card className="deal-thread-mobile h-[70dvh] overflow-hidden lg:hidden">
+            <Card className="h-[70dvh] overflow-hidden lg:hidden">
               <ThreadPanel dealId={deal.id} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="h-full" />
             </Card>
           )}

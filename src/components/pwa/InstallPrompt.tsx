@@ -80,16 +80,23 @@ export const InstallPrompt = () => {
 
     const showing = isVisible && !isDismissed && !isStandalone && !inSupraSpace && slot.isActive;
 
-    // Lift page content above the card on phones so the deal thread and
-    // bottom nav stay reachable while the prompt is on screen.
+    // On phones the dock takes its own band above the bottom nav. The page
+    // scroller shrinks by that height so deal content is never hidden under
+    // the card. Desktop keeps the floating card and does not reserve space.
     useEffect(() => {
         const root = document.documentElement;
+        const mobile = window.matchMedia("(max-width: 767px)");
         if (!showing) {
             root.removeAttribute("data-install-prompt-open");
             root.style.removeProperty("--pwa-install-prompt-height");
             return;
         }
         const update = () => {
+            if (!mobile.matches) {
+                root.removeAttribute("data-install-prompt-open");
+                root.style.removeProperty("--pwa-install-prompt-height");
+                return;
+            }
             const height = cardRef.current?.getBoundingClientRect().height ?? 0;
             root.setAttribute("data-install-prompt-open", "true");
             root.style.setProperty("--pwa-install-prompt-height", `${Math.ceil(height)}px`);
@@ -98,9 +105,11 @@ export const InstallPrompt = () => {
         const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
         if (cardRef.current && observer) observer.observe(cardRef.current);
         window.addEventListener("resize", update);
+        mobile.addEventListener("change", update);
         return () => {
             observer?.disconnect();
             window.removeEventListener("resize", update);
+            mobile.removeEventListener("change", update);
             root.removeAttribute("data-install-prompt-open");
             root.style.removeProperty("--pwa-install-prompt-height");
         };
@@ -123,9 +132,9 @@ export const InstallPrompt = () => {
         <div
             ref={cardRef}
             data-testid="pwa-install-prompt"
-            className="fixed left-1/2 z-45 w-[90%] max-w-md -translate-x-1/2 animate-in fade-in slide-in-from-bottom-10 duration-500 bottom-[max(1.5rem,calc(var(--mobile-bottom-nav-offset,0px)+0.75rem))] md:bottom-6"
+            className="fixed inset-x-0 z-45 animate-in fade-in slide-in-from-bottom-10 duration-500 bottom-[var(--mobile-bottom-nav-offset,0px)] md:inset-x-auto md:left-1/2 md:w-[90%] md:max-w-md md:-translate-x-1/2 md:bottom-6"
         >
-            <div className="relative overflow-hidden rounded-2xl border border-border/10 bg-background/80 p-6 backdrop-blur-xl shadow-2xl">
+            <div className="relative overflow-hidden border-t border-border/10 bg-background p-4 shadow-[0_-12px_40px_rgba(0,0,0,0.35)] md:rounded-2xl md:border md:bg-background/80 md:p-6 md:shadow-2xl md:backdrop-blur-xl">
                 {/* Close Button */}
                 <button
                     type="button"
