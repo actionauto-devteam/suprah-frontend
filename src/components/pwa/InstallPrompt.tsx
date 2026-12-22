@@ -39,6 +39,7 @@ export const InstallPrompt = () => {
         pathname?.startsWith("/crm/supra-space") ||
         pathname?.startsWith("/crm/conversations") ||
         pathname?.startsWith("/book/") ||
+        pathname?.startsWith("/sign-document/") ||
         // A customer paying an invoice from a link, often with no account.
         pathname?.startsWith("/pay/") ||
         pathname === "/status" ||

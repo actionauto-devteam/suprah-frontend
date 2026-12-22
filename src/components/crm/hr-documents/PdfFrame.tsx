@@ -11,12 +11,14 @@ export function PdfFrame({
   templateId,
   kind = "template",
   title = "PDF preview",
+  loadBlob,
 }: {
-  token: string;
+  token?: string;
   assignmentId?: string;
   templateId?: string;
   kind?: "template" | "signed";
   title?: string;
+  loadBlob?: () => Promise<Blob>;
 }) {
   const [url, setUrl] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
@@ -27,11 +29,13 @@ export function PdfFrame({
     let cancelled = false;
     setLoading(true);
     setError("");
-    const load = assignmentId
-      ? fetchAssignmentPdf(token, assignmentId, kind)
-      : templateId
-        ? fetchTemplatePdf(token, templateId)
-        : Promise.reject(new Error("Missing PDF id"));
+    const load = loadBlob
+      ? loadBlob()
+      : assignmentId && token
+        ? fetchAssignmentPdf(token, assignmentId, kind)
+        : templateId && token
+          ? fetchTemplatePdf(token, templateId)
+          : Promise.reject(new Error("Missing PDF id"));
     load
       .then((blob) => {
         if (cancelled) return;
@@ -48,15 +52,17 @@ export function PdfFrame({
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [token, assignmentId, templateId, kind]);
+  }, [token, assignmentId, templateId, kind, loadBlob]);
 
   const openTab = async () => {
     try {
-      const blob = assignmentId
-        ? await fetchAssignmentPdf(token, assignmentId, kind)
-        : templateId
-          ? await fetchTemplatePdf(token, templateId)
-          : null;
+      const blob = loadBlob
+        ? await loadBlob()
+        : assignmentId && token
+          ? await fetchAssignmentPdf(token, assignmentId, kind)
+          : templateId && token
+            ? await fetchTemplatePdf(token, templateId)
+            : null;
       if (blob) openBlobInNewTab(blob);
     } catch {
       setError("Could not open the PDF.");

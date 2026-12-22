@@ -150,3 +150,67 @@ test("assignment detail unwrap includes template, prefill, and stats fallback", 
   assert.equal(stats.awaitingCountersign, 1);
   assert.equal(stats.completed, 1);
 });
+
+test("new hire SMS assignments keep recipient, phone, and delivery tracking fields", () => {
+  const assignment = docs.normalizeAssignment({
+    _id: "a9",
+    status: "assigned",
+    recipientType: "external_new_hire",
+    recipientName: "Jordan Lee",
+    recipientPhone: "8015550199",
+    recipientEmail: "jordan@example.com",
+    templateTitle: "Onboarding Packet",
+    openedAt: "2026-12-22T18:00:00.000Z",
+    hasPublicLink: true,
+    smsDelivery: { status: "failed", lastError: "Carrier rejected", toPhone: "+18015550199", sendCount: 1 },
+  });
+  assert.equal(assignment.employeeName, "Jordan Lee");
+  assert.equal(docs.isExternalNewHire(assignment), true);
+  assert.equal(docs.formatPhoneDisplay(assignment.recipientPhone), "(801) 555-0199");
+  assert.equal(docs.assignmentMatchesSearch(assignment, "801555"), true);
+  assert.equal(docs.assignmentMatchesSearch(assignment, "jordan@example.com"), true);
+  assert.equal(assignment.smsDelivery.status, "failed");
+});
+
+test("phone helpers format US numbers and SMS preview includes the signing link", () => {
+  assert.equal(docs.formatPhoneInput("8015550100"), "(801) 555-0100");
+  assert.equal(docs.isValidMobilePhone("(801) 555-0100"), true);
+  assert.equal(docs.toSmsPhone("(801) 555-0100"), "+18015550100");
+  assert.match(docs.previewOnboardingSms({ recipientName: "Jordan Lee" }), /Jordan/);
+  assert.match(docs.previewOnboardingSms({ customMessage: "Please sign {link}", signingUrl: "https://x.test/s" }), /https:\/\/x.test\/s/);
+});
+
+test("public document helpers unwrap siblings and map expired or voided links", () => {
+  const detail = docs.unwrapPublicAssignmentDetail({
+    data: {
+      dealershipName: "Action Auto",
+      assignment: { _id: "a1", status: "in_progress", templateId: "t1", recipientName: "Jordan Lee" },
+      template: { _id: "t1", title: "Conduct Policy", fields: [] },
+      siblingAssignments: [
+        { id: "a1", templateName: "Conduct Policy", status: "in_progress", token: "tok-1" },
+        { id: "a2", templateName: "Onboarding Packet", status: "assigned", token: "tok-2" },
+      ],
+    },
+  });
+  assert.equal(detail.dealershipName, "Action Auto");
+  assert.equal(detail.siblingAssignments.length, 2);
+  assert.deepEqual(docs.packetProgress(detail.siblingAssignments, "a1"), { current: 1, total: 2 });
+  assert.equal(docs.nextIncompleteSibling(detail.siblingAssignments, "tok-1").token, "tok-2");
+  assert.equal(docs.publicDocumentErrorCode(410, { code: "EXPIRED", error: "gone" }), "EXPIRED");
+  assert.equal(docs.publicDocumentErrorCode(410, { code: "VOIDED", error: "voided" }), "VOIDED");
+  const draft = docs.buildPublicDraftPayload({ bank: "Chase" }, { fullName: "Jordan Lee" }, { step: 2 });
+  assert.equal(draft.fieldValues.fullName, "Jordan Lee");
+  assert.equal(draft.step, 2);
+  const submit = docs.buildPublicSubmitPayload({
+    values: { bank: "Chase" },
+    canonicalValues: { fullName: "Jordan Lee" },
+    signatureDataUrl: "data:image/png;base64,abc",
+    signerName: "Jordan Lee",
+    consentAccepted: true,
+    policiesAcknowledged: true,
+  });
+  assert.equal(submit.typedSignatureName, "Jordan Lee");
+  assert.equal(submit.consentAccepted, true);
+  assert.equal(docs.unwrapSmsResult({ data: { smsResult: { sent: true, status: "sent", toPhone: "+18015550100" } } }).status, "sent");
+  assert.equal(docs.unwrapSigningUrl({ data: { signingUrl: "https://app.test/sign-document/abc" } }).signingUrl, "https://app.test/sign-document/abc");
+});

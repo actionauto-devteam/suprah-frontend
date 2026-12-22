@@ -16,11 +16,12 @@ import {
   UserPlus,
   X,
   Ban,
+  Copy,
+  MessageSquare,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -33,16 +34,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { apiClient } from "@/lib/api-client";
-import { DEPARTMENTS, deptLabel } from "@/lib/departments";
 import { userErrorMessage } from "@/lib/user-error";
 import { SignaturePad } from "@/components/create-load/SignaturePad";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   ADMIN_STATUS_FILTERS,
   adminStatusLabel,
   assignmentMatchesSearch,
-  documentsAuthConfig,
+  assignmentRecipientEmail,
+  assignmentRecipientName,
+  assignmentRecipientPhone,
   formatDocDate,
+  formatPhoneDisplay,
+  isExternalNewHire,
   type DocumentAssignment,
   type DocumentStats,
   type DocumentTemplate,
@@ -50,24 +54,19 @@ import {
 import {
   archiveDocumentTemplate,
   countersignDocumentAssignment,
-  createDocumentAssignments,
   downloadBlob,
   fetchAssignmentPdf,
+  getAssignmentSigningLink,
   listDocumentAssignments,
   listDocumentTemplates,
   remindDocumentAssignment,
+  sendAssignmentSms,
   uploadDocumentTemplate,
   voidDocumentAssignment,
 } from "@/lib/api/employee-documents";
+import { AssignDocumentDialog } from "./AssignDocumentDialog";
 import { PdfFrame } from "./PdfFrame";
 import { statusBadgeClass } from "./status";
-
-interface EmployeeOption {
-  _id: string;
-  fullName: string;
-  email: string;
-  department?: string;
-}
 
 const EMPTY_STATS: DocumentStats = {
   total: 0,
@@ -86,6 +85,7 @@ export function DocumentsTab({ token }: { token: string }) {
   const [search, setSearch] = React.useState("");
   const [uploadOpen, setUploadOpen] = React.useState(false);
   const [assignOpen, setAssignOpen] = React.useState(false);
+  const [assignTab, setAssignTab] = React.useState<"new_hire" | "employee">("employee");
   const [assignTemplateId, setAssignTemplateId] = React.useState("");
   const [preview, setPreview] = React.useState<{ templateId?: string; assignmentId?: string; kind?: "template" | "signed"; title: string } | null>(null);
   const [countersignTarget, setCountersignTarget] = React.useState<DocumentAssignment | null>(null);
@@ -151,9 +151,23 @@ export function DocumentsTab({ token }: { token: string }) {
             </Button>
             <Button
               size="sm"
+              variant="outline"
               className="h-8 gap-1.5 text-xs"
               onClick={() => {
                 setAssignTemplateId(templates[0]?._id || "");
+                setAssignTab("new_hire");
+                setAssignOpen(true);
+              }}
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              Text Onboarding Docs
+            </Button>
+            <Button
+              size="sm"
+              className="h-8 gap-1.5 text-xs"
+              onClick={() => {
+                setAssignTemplateId(templates[0]?._id || "");
+                setAssignTab("employee");
                 setAssignOpen(true);
               }}
             >
@@ -207,6 +221,7 @@ export function DocumentsTab({ token }: { token: string }) {
                     className="h-7 gap-1 text-[11px]"
                     onClick={() => {
                       setAssignTemplateId(template._id);
+                      setAssignTab("employee");
                       setAssignOpen(true);
                     }}
                   >
@@ -246,7 +261,7 @@ export function DocumentsTab({ token }: { token: string }) {
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search employee or document..."
+              placeholder="Search name, phone, email, or document..."
               className="h-9 w-full rounded-xl border border-border bg-muted/30 pl-8 pr-7 text-[11px] font-bold placeholder:font-medium placeholder:text-muted-foreground focus:border-ring/50 focus:outline-none"
             />
             {search && (
@@ -281,28 +296,109 @@ export function DocumentsTab({ token }: { token: string }) {
         ) : visibleAssignments.length === 0 ? (
           <p className="py-8 text-center text-xs text-muted-foreground">No assignments match these filters.</p>
         ) : (
+          <TooltipProvider>
           <div className="divide-y divide-border/20 rounded-xl border border-border/40">
-            {visibleAssignments.map((assignment) => (
+            {visibleAssignments.map((assignment) => {
+              const phone = assignmentRecipientPhone(assignment);
+              const email = assignmentRecipientEmail(assignment);
+              const smsFailed = assignment.smsDelivery?.status === "failed";
+              const canShareLink =
+                assignment.status !== "voided" &&
+                (assignment.hasPublicLink || isExternalNewHire(assignment) || Boolean(phone) || Boolean(assignment.smsDelivery));
+              const signedReady = assignment.status === "completed" || assignment.status === "submitted";
+              return (
               <div key={assignment._id} className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold">{assignment.employeeName}</p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="truncate text-sm font-semibold">{assignmentRecipientName(assignment)}</p>
+                    {isExternalNewHire(assignment) && (
+                      <Badge variant="outline" className="h-5 rounded-full border-sky-500/20 bg-sky-500/10 px-2 text-[10px] text-sky-700">
+                        New Hire · SMS
+                      </Badge>
+                    )}
+                    {assignment.openedAt && (
+                      <Badge variant="outline" className="h-5 rounded-full px-2 text-[10px]">
+                        Opened
+                      </Badge>
+                    )}
+                    {smsFailed ? (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Badge variant="outline" className="h-5 rounded-full border-rose-500/20 bg-rose-500/10 px-2 text-[10px] text-rose-600">
+                            SMS Failed
+                          </Badge>
+                        </TooltipTrigger>
+                        <TooltipContent>{assignment.smsDelivery?.lastError || "The last text could not be delivered."}</TooltipContent>
+                      </Tooltip>
+                    ) : assignment.smsDelivery?.lastSentAt ? (
+                      <span className="text-[10px] text-muted-foreground">
+                        SMS {formatDocDate(assignment.smsDelivery.lastSentAt)}
+                      </span>
+                    ) : null}
+                  </div>
                   <p className="truncate text-[11px] text-muted-foreground">
                     {assignment.templateTitle}
-                    {assignment.employeeEmail ? ` · ${assignment.employeeEmail}` : ""}
+                    {email ? ` · ${email}` : ""}
+                    {phone ? ` · ${formatPhoneDisplay(phone)}` : ""}
                   </p>
                   <p className="mt-0.5 text-[11px] text-muted-foreground/70">
                     Due {formatDocDate(assignment.dueDate)}
                     {assignment.overdue ? " · Overdue" : ""}
+                    {assignment.openedAt ? ` · Opened ${formatDocDate(assignment.openedAt)}` : ""}
                   </p>
                 </div>
                 <Badge variant="outline" className={`h-6 w-fit rounded-full px-2 text-[10px] font-bold ${statusBadgeClass(assignment.status, assignment.overdue)}`}>
-                  {adminStatusLabel(assignment.status)}
+                  {assignment.overdue && assignment.status !== "completed" && assignment.status !== "voided"
+                    ? "Overdue"
+                    : adminStatusLabel(assignment.status)}
                 </Badge>
                 <div className="flex flex-wrap gap-1.5">
                   {assignment.status === "submitted" && (
                     <Button size="sm" className="h-7 text-[11px]" onClick={() => setCountersignTarget(assignment)}>
                       Countersign
                     </Button>
+                  )}
+                  {canShareLink && assignment.status !== "completed" && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 gap-1 text-[11px]"
+                        onClick={async () => {
+                          try {
+                            const result = await sendAssignmentSms(token, assignment._id, {
+                              phone: phone || undefined,
+                            });
+                            if (result.smsResult.status === "sent") toast.success("Text resent");
+                            else toast.error(result.smsResult.error || "SMS failed to send");
+                            load();
+                          } catch (error) {
+                            toast.error(userErrorMessage(error, "resend this text"));
+                          }
+                        }}
+                      >
+                        <MessageSquare className="h-3 w-3" />
+                        Resend Text
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 gap-1 text-[11px]"
+                        onClick={async () => {
+                          try {
+                            const link = await getAssignmentSigningLink(token, assignment._id);
+                            if (!link.signingUrl) throw new Error("No signing link returned");
+                            await navigator.clipboard.writeText(link.signingUrl);
+                            toast.success("Signing link copied");
+                          } catch (error) {
+                            toast.error(userErrorMessage(error, "copy the signing link"));
+                          }
+                        }}
+                      >
+                        <Copy className="h-3 w-3" />
+                        Copy Link
+                      </Button>
+                    </>
                   )}
                   <Button
                     size="sm"
@@ -311,13 +407,13 @@ export function DocumentsTab({ token }: { token: string }) {
                     onClick={() =>
                       setPreview({
                         assignmentId: assignment._id,
-                        kind: assignment.signedPdfAvailable ? "signed" : "template",
+                        kind: signedReady || assignment.signedPdfAvailable ? "signed" : "template",
                         title: assignment.templateTitle,
                       })
                     }
                   >
                     <Eye className="h-3 w-3" />
-                    View
+                    {signedReady ? "View Signed PDF" : "View"}
                   </Button>
                   <Button
                     size="sm"
@@ -328,7 +424,7 @@ export function DocumentsTab({ token }: { token: string }) {
                         const blob = await fetchAssignmentPdf(
                           token,
                           assignment._id,
-                          assignment.signedPdfAvailable ? "signed" : "template",
+                          signedReady || assignment.signedPdfAvailable ? "signed" : "template",
                         );
                         downloadBlob(blob, `${assignment.templateTitle}.pdf`);
                       } catch (error) {
@@ -337,25 +433,27 @@ export function DocumentsTab({ token }: { token: string }) {
                     }}
                   >
                     <Download className="h-3 w-3" />
-                    PDF
+                    {signedReady ? "Download Signed PDF" : "PDF"}
                   </Button>
                   {assignment.status !== "completed" && assignment.status !== "voided" && (
                     <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 text-[11px]"
-                        onClick={async () => {
-                          try {
-                            await remindDocumentAssignment(token, assignment._id);
-                            toast.success("Reminder sent");
-                          } catch (error) {
-                            toast.error(userErrorMessage(error, "send a reminder"));
-                          }
-                        }}
-                      >
-                        Remind
-                      </Button>
+                      {!isExternalNewHire(assignment) && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 text-[11px]"
+                          onClick={async () => {
+                            try {
+                              await remindDocumentAssignment(token, assignment._id);
+                              toast.success("Reminder sent");
+                            } catch (error) {
+                              toast.error(userErrorMessage(error, "send a reminder"));
+                            }
+                          }}
+                        >
+                          Remind
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="ghost"
@@ -377,8 +475,10 @@ export function DocumentsTab({ token }: { token: string }) {
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
+          </TooltipProvider>
         )}
       </div>
 
@@ -396,10 +496,10 @@ export function DocumentsTab({ token }: { token: string }) {
         token={token}
         templates={templates}
         templateId={assignTemplateId}
+        initialTab={assignTab}
         onTemplateIdChange={setAssignTemplateId}
         onOpenChange={setAssignOpen}
         onAssigned={() => {
-          setAssignOpen(false);
           load();
         }}
       />
@@ -565,183 +665,6 @@ function UploadTemplateDialog({
   );
 }
 
-function AssignDocumentDialog({
-  open,
-  token,
-  templates,
-  templateId,
-  onTemplateIdChange,
-  onOpenChange,
-  onAssigned,
-}: {
-  open: boolean;
-  token: string;
-  templates: DocumentTemplate[];
-  templateId: string;
-  onTemplateIdChange: (id: string) => void;
-  onOpenChange: (open: boolean) => void;
-  onAssigned: () => void;
-}) {
-  const [mode, setMode] = React.useState<"employees" | "department" | "location">("employees");
-  const [employees, setEmployees] = React.useState<EmployeeOption[]>([]);
-  const [selected, setSelected] = React.useState<string[]>([]);
-  const [department, setDepartment] = React.useState("");
-  const [payrollLocation, setPayrollLocation] = React.useState("Utah");
-  const [dueDate, setDueDate] = React.useState("");
-  const [note, setNote] = React.useState("");
-  const [saving, setSaving] = React.useState(false);
-  const [query, setQuery] = React.useState("");
-
-  React.useEffect(() => {
-    if (!open) return;
-    apiClient
-      .get("/api/crm/users?limit=200&status=active", documentsAuthConfig(token))
-      .then((res) => {
-        const data = res.data?.data || res.data;
-        setEmployees(data?.users || []);
-      })
-      .catch(() => setEmployees([]));
-  }, [open, token]);
-
-  const filtered = employees.filter((employee) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return employee.fullName.toLowerCase().includes(q) || employee.email.toLowerCase().includes(q);
-  });
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Assign Document</DialogTitle>
-          <DialogDescription>Send a packet to specific people or a whole group.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="assign-template">Template</Label>
-            <select
-              id="assign-template"
-              value={templateId}
-              onChange={(event) => onTemplateIdChange(event.target.value)}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-            >
-              <option value="">Choose a template</option>
-              {templates.map((template) => (
-                <option key={template._id} value={template._id}>
-                  {template.title}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex gap-1">
-            {(["employees", "department", "location"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setMode(item)}
-                className={`h-8 rounded-full px-3 text-[11px] font-semibold capitalize ${
-                  mode === item ? "bg-emerald-500/10 text-emerald-600" : "text-muted-foreground hover:bg-muted/50"
-                }`}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-          {mode === "employees" && (
-            <div className="space-y-2">
-              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search employees" />
-              <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-border/40 p-2">
-                {filtered.map((employee) => {
-                  const checked = selected.includes(employee._id);
-                  return (
-                    <label key={employee._id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-muted/40">
-                      <Checkbox
-                        checked={checked}
-                        onCheckedChange={(value) =>
-                          setSelected((current) =>
-                            value ? [...current, employee._id] : current.filter((id) => id !== employee._id),
-                          )
-                        }
-                      />
-                      <span className="min-w-0 truncate">
-                        {employee.fullName}
-                        <span className="text-muted-foreground"> · {employee.email}</span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-          {mode === "department" && (
-            <select
-              value={department}
-              onChange={(event) => setDepartment(event.target.value)}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-            >
-              <option value="">Choose a department</option>
-              {DEPARTMENTS.map((item) => (
-                <option key={item.key} value={item.key}>
-                  {deptLabel(item.key)}
-                </option>
-              ))}
-            </select>
-          )}
-          {mode === "location" && (
-            <select
-              value={payrollLocation}
-              onChange={(event) => setPayrollLocation(event.target.value)}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-            >
-              <option value="Utah">Utah</option>
-              <option value="Philippines">Philippines</option>
-            </select>
-          )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="assign-due">Due date</Label>
-              <Input id="assign-due" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="assign-note">Note</Label>
-              <Input id="assign-note" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Optional" />
-            </div>
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button
-            disabled={!templateId || saving || (mode === "employees" && selected.length === 0) || (mode === "department" && !department)}
-            onClick={async () => {
-              setSaving(true);
-              try {
-                const result = await createDocumentAssignments(token, {
-                  templateId,
-                  employeeIds: mode === "employees" ? selected : undefined,
-                  department: mode === "department" ? department : undefined,
-                  payrollLocation: mode === "location" ? payrollLocation : undefined,
-                  dueDate: dueDate || undefined,
-                  note: note || undefined,
-                });
-                toast.success(`Assigned to ${result.createdCount} employee${result.createdCount === 1 ? "" : "s"}`);
-                onAssigned();
-              } catch (error) {
-                toast.error(userErrorMessage(error, "assign this document"));
-              } finally {
-                setSaving(false);
-              }
-            }}
-          >
-            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            Assign
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 function CountersignDialog({
   token,

@@ -63,6 +63,13 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/sign-document/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+      {
         source: "/sw.js",
         headers: [
           {

@@ -30,6 +30,7 @@ import {
   wizardProgressPercent,
   type AssignmentDetail,
   type DocumentField,
+  type SiblingAssignment,
 } from "@/lib/employee-documents";
 import {
   downloadBlob,
@@ -42,14 +43,48 @@ import { SensitiveInput } from "./SensitiveInput";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
+export type FillSignRuntime = {
+  saveDraft: (
+    values: Record<string, string>,
+    canonicalValues: Record<string, string>,
+    extras?: Record<string, unknown>,
+  ) => Promise<void>;
+  submit: (input: {
+    values: Record<string, string>;
+    canonicalValues: Record<string, string>;
+    signatureDataUrl: string;
+    signerName: string;
+    consentAccepted: boolean;
+    policiesAcknowledged?: boolean;
+  }) => Promise<{ siblingAssignments?: SiblingAssignment[] } | void>;
+  downloadSignedPdf: () => Promise<Blob>;
+  loadPreviewPdf?: () => Promise<Blob>;
+};
+
 export function FillSignWizard({
   token,
   detail,
   onSubmitted,
+  runtime,
+  touchFriendly = false,
+  saveSignatureToProfile = true,
+  hidePdfPreview = false,
+  completionTitle,
+  completionBody,
+  downloadLabel = "Download Signed PDF",
+  nextAction,
 }: {
   token: string;
   detail: AssignmentDetail;
-  onSubmitted: () => void;
+  onSubmitted: (result?: { siblingAssignments?: SiblingAssignment[] }) => void;
+  runtime?: FillSignRuntime;
+  touchFriendly?: boolean;
+  saveSignatureToProfile?: boolean;
+  hidePdfPreview?: boolean;
+  completionTitle?: string;
+  completionBody?: string;
+  downloadLabel?: string;
+  nextAction?: { label: string; onClick: () => void } | null;
 }) {
   const { assignment, template, prefill } = detail;
   const readOnly = assignment.status === "submitted" || assignment.status === "completed" || assignment.status === "voided";
@@ -86,16 +121,20 @@ export function FillSignWizard({
       setSaveState("saving");
       try {
         const merged = mergeCanonicalIntoValues(template.fields, nextValues, nextCanonical);
-        await saveDocumentDraft(token, assignment._id, merged, nextCanonical, {
-          policiesAcknowledged: acknowledged,
-        });
+        if (runtime) {
+          await runtime.saveDraft(merged, nextCanonical, { policiesAcknowledged: acknowledged, step });
+        } else {
+          await saveDocumentDraft(token, assignment._id, merged, nextCanonical, {
+            policiesAcknowledged: acknowledged,
+          });
+        }
         setSaveState("saved");
       } catch (error) {
         setSaveState("error");
         toast.error(userErrorMessage(error, "save this draft"));
       }
     },
-    [assignment._id, canonicalValues, policiesAcknowledged, readOnly, template.fields, token, values],
+    [assignment._id, canonicalValues, policiesAcknowledged, readOnly, runtime, step, template.fields, token, values],
   );
 
   React.useEffect(() => {
@@ -146,16 +185,23 @@ export function FillSignWizard({
     setSubmitting(true);
     try {
       const merged = mergeCanonicalIntoValues(template.fields, values, canonicalValues);
-      await submitDocumentAssignment(token, assignment._id, {
+      const payload = {
         values: merged,
         canonicalValues,
         signatureDataUrl: signature!,
         signerName: signerName.trim(),
         consentAccepted,
         policiesAcknowledged,
-      });
+      };
+      const result = runtime
+        ? await runtime.submit(payload)
+        : await submitDocumentAssignment(token, assignment._id, payload);
       setCompleted(true);
-      onSubmitted();
+      onSubmitted(
+        result && typeof result === "object" && "siblingAssignments" in result
+          ? { siblingAssignments: result.siblingAssignments }
+          : undefined,
+      );
     } catch (error) {
       toast.error(userErrorMessage(error, "submit this document"));
     } finally {
@@ -169,29 +215,43 @@ export function FillSignWizard({
         <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10">
           <CheckCircle2 className="h-6 w-6 text-emerald-500" />
         </div>
-        <h2 className="text-lg font-bold">Packet submitted</h2>
+        <h2 className="text-lg font-bold">{completionTitle || "Packet submitted"}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {assignment.requiresCountersign
-            ? "HR will countersign next. You can download the signed PDF now."
-            : "Your signed PDF is ready to download."}
+          {completionBody ||
+            (assignment.requiresCountersign
+              ? "HR will countersign next. You can download the signed PDF now."
+              : "Your signed PDF is ready to download.")}
         </p>
-        <Button
-          className="mt-5 gap-1.5"
-          onClick={async () => {
-            try {
-              const blob = await fetchAssignmentPdf(token, assignment._id, "signed");
-              downloadBlob(blob, `${template.title}-signed.pdf`);
-            } catch (error) {
-              toast.error(userErrorMessage(error, "download the signed PDF"));
-            }
-          }}
-        >
-          <Download className="h-4 w-4" />
-          Download Signed PDF
-        </Button>
+        <div className="mt-5 flex flex-col items-center justify-center gap-2 sm:flex-row">
+          {nextAction && (
+            <Button className={`gap-1.5 ${touchFriendly ? "h-12 px-5 text-base" : ""}`} onClick={nextAction.onClick}>
+              {nextAction.label}
+            </Button>
+          )}
+          <Button
+            variant={nextAction ? "outline" : "default"}
+            className={`gap-1.5 ${touchFriendly ? "h-12 px-5 text-base" : ""}`}
+            onClick={async () => {
+              try {
+                const blob = runtime
+                  ? await runtime.downloadSignedPdf()
+                  : await fetchAssignmentPdf(token, assignment._id, "signed");
+                downloadBlob(blob, `${template.title}-signed.pdf`);
+              } catch (error) {
+                toast.error(userErrorMessage(error, "download the signed PDF"));
+              }
+            }}
+          >
+            <Download className="h-4 w-4" />
+            {downloadLabel}
+          </Button>
+        </div>
       </div>
     );
   }
+
+  const inputClass = touchFriendly ? "h-12 text-base" : undefined;
+  const canPreviewPdf = !hidePdfPreview && Boolean(runtime?.loadPreviewPdf || token);
 
   return (
     <div className="space-y-4">
@@ -213,10 +273,12 @@ export function FillSignWizard({
             <Button type="button" variant="outline" size="sm" className="h-8 gap-1 text-[11px]" onClick={() => persist()}>
               Save draft
             </Button>
-            <Button type="button" variant="outline" size="sm" className="h-8 gap-1 text-[11px]" onClick={() => setShowPdf((value) => !value)}>
-              <Eye className="h-3 w-3" />
-              {showPdf ? "Hide PDF" : "Preview Full PDF"}
-            </Button>
+            {canPreviewPdf && (
+              <Button type="button" variant="outline" size="sm" className="h-8 gap-1 text-[11px]" onClick={() => setShowPdf((value) => !value)}>
+                <Eye className="h-3 w-3" />
+                {showPdf ? "Hide PDF" : "Preview Full PDF"}
+              </Button>
+            )}
           </div>
         </div>
         <Progress value={wizardProgressPercent(step)} className="mt-3 h-1.5" indicatorClassName="bg-emerald-500" />
@@ -239,7 +301,13 @@ export function FillSignWizard({
       <div className={`grid gap-4 ${showPdf ? "lg:grid-cols-2" : ""}`}>
         {showPdf && (
           <div className="h-[70vh]">
-            <PdfFrame token={token} assignmentId={assignment._id} kind="template" title="Full packet PDF" />
+            <PdfFrame
+              token={token}
+              assignmentId={assignment._id}
+              kind="template"
+              title="Full packet PDF"
+              loadBlob={runtime?.loadPreviewPdf}
+            />
           </div>
         )}
         <div className="rounded-2xl border border-border/40 bg-card p-4 sm:p-5">
@@ -260,12 +328,14 @@ export function FillSignWizard({
                         id={`canonical-${field.key}`}
                         value={canonicalValues[field.key] || ""}
                         onChange={(value) => setCanonicalValues((current) => ({ ...current, [field.key]: value }))}
+                        className={inputClass}
                       />
                     ) : (
                       <Input
                         id={`canonical-${field.key}`}
-                        type={field.type === "date" ? "date" : field.type === "email" ? "email" : "text"}
+                        type={field.type === "date" ? "date" : field.type === "email" ? "email" : field.type === "phone" ? "tel" : "text"}
                         value={canonicalValues[field.key] || ""}
+                        className={inputClass}
                         onChange={(event) =>
                           setCanonicalValues((current) => ({ ...current, [field.key]: event.target.value }))
                         }
@@ -339,7 +409,7 @@ export function FillSignWizard({
                           {section.summary && <p className="mt-1 text-xs text-muted-foreground">{section.summary}</p>}
                           {section.body && <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{section.body}</p>}
                         </div>
-                        {section.page && (
+                        {section.page && canPreviewPdf && (
                           <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 text-[11px]" onClick={() => setShowPdf(true)}>
                             Jump to PDF
                           </Button>
@@ -381,11 +451,21 @@ export function FillSignWizard({
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="signer-name">Type your full name</Label>
-                <Input id="signer-name" value={signerName} onChange={(event) => setSignerName(event.target.value)} />
+                <Input
+                  id="signer-name"
+                  value={signerName}
+                  className={inputClass}
+                  onChange={(event) => setSignerName(event.target.value)}
+                />
               </div>
               <div className="space-y-1.5">
                 <Label>Adopt & apply signature</Label>
-                <SignaturePad value={signature} onChange={setSignature} />
+                <SignaturePad
+                  value={signature}
+                  onChange={setSignature}
+                  saveToProfile={saveSignatureToProfile}
+                  heightClassName={touchFriendly ? "h-48" : "h-40"}
+                />
               </div>
               <label className="flex items-start gap-2 rounded-xl border border-border/40 px-3 py-3 text-sm">
                 <Checkbox checked={consentAccepted} onCheckedChange={(value) => setConsentAccepted(Boolean(value))} className="mt-0.5" />
@@ -395,15 +475,21 @@ export function FillSignWizard({
           )}
 
           <div className="mt-5 flex items-center justify-between gap-2">
-            <Button type="button" variant="outline" disabled={step === 1} onClick={() => setStep((current) => Math.max(1, current - 1))}>
+            <Button
+              type="button"
+              variant="outline"
+              className={touchFriendly ? "h-12 px-5 text-base" : undefined}
+              disabled={step === 1}
+              onClick={() => setStep((current) => Math.max(1, current - 1))}
+            >
               Back
             </Button>
             {step < 4 ? (
-              <Button type="button" onClick={goNext}>
+              <Button type="button" className={touchFriendly ? "h-12 px-5 text-base" : undefined} onClick={goNext}>
                 Continue
               </Button>
             ) : (
-              <Button type="button" disabled={submitting} onClick={submit}>
+              <Button type="button" className={touchFriendly ? "h-12 px-5 text-base" : undefined} disabled={submitting} onClick={submit}>
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                 Submit signed packet
               </Button>
@@ -485,7 +571,7 @@ function FieldControl({
       ) : (
         <Input
           id={`field-${field.id}`}
-          type={field.type === "date" ? "date" : field.type === "email" ? "email" : field.type === "number" ? "number" : "text"}
+          type={field.type === "date" ? "date" : field.type === "email" ? "email" : field.type === "phone" ? "tel" : field.type === "number" ? "number" : "text"}
           value={value}
           onChange={(event) => onChange(event.target.value)}
         />

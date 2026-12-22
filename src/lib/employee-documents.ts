@@ -78,6 +78,34 @@ export interface DocumentTemplate {
   createdAt?: string;
 }
 
+export type DocumentRecipientType = "employee" | "external_new_hire";
+
+export type SmsDeliveryStatus = "sent" | "failed" | "not_sent" | string;
+
+export interface SmsDelivery {
+  status: SmsDeliveryStatus;
+  lastSentAt?: string;
+  sendCount?: number;
+  lastError?: string;
+  toPhone?: string;
+}
+
+export interface SmsSendResult {
+  sent: boolean;
+  status: "sent" | "failed" | "not_sent";
+  toPhone?: string;
+  error?: string;
+}
+
+export interface SiblingAssignment {
+  id: string;
+  templateName: string;
+  status: DocumentAssignmentStatus;
+  token: string;
+}
+
+export type PublicDocumentErrorCode = "EXPIRED" | "VOIDED" | "INVALID";
+
 export interface DocumentAssignment {
   _id: string;
   templateId: string;
@@ -98,6 +126,15 @@ export interface DocumentAssignment {
   createdAt?: string;
   department?: string;
   payrollLocation?: string;
+  recipientType?: DocumentRecipientType;
+  recipientName?: string;
+  recipientPhone?: string;
+  recipientEmail?: string;
+  packetGroupId?: string;
+  openedAt?: string;
+  smsDelivery?: SmsDelivery;
+  hasPublicLink?: boolean;
+  publicTokenExpiresAt?: string;
 }
 
 export interface DocumentStats {
@@ -130,6 +167,11 @@ export interface AssignmentDetail {
   assignment: DocumentAssignment;
   template: DocumentTemplate;
   prefill: DocumentPrefill;
+}
+
+export interface PublicAssignmentDetail extends AssignmentDetail {
+  dealershipName: string;
+  siblingAssignments: SiblingAssignment[];
 }
 
 export interface CanonicalFieldDef {
@@ -396,8 +438,10 @@ export function normalizeAssignment(raw: unknown): DocumentAssignment {
     templateId: asString(item.templateId) || nestedId(template),
     templateTitle: asString(item.templateTitle || item.title) || nestedName(template) || "Document",
     employeeId: asString(item.employeeId) || nestedId(employee),
-    employeeName: asString(item.employeeName) || nestedName(employee) || "Employee",
-    employeeEmail: asString(item.employeeEmail) || asString(asRecord(employee).email),
+    employeeName:
+      asString(item.recipientName) || asString(item.employeeName) || nestedName(employee) || "Employee",
+    employeeEmail:
+      asString(item.recipientEmail) || asString(item.employeeEmail) || asString(asRecord(employee).email),
     status,
     dueDate,
     note: asString(item.note) || undefined,
@@ -411,7 +455,235 @@ export function normalizeAssignment(raw: unknown): DocumentAssignment {
     createdAt: asString(item.createdAt) || undefined,
     department: asString(item.department) || undefined,
     payrollLocation: asString(item.payrollLocation) || undefined,
+    recipientType: normalizeRecipientType(item.recipientType),
+    recipientName: asString(item.recipientName) || undefined,
+    recipientPhone: asString(item.recipientPhone || item.phone) || undefined,
+    recipientEmail: asString(item.recipientEmail) || undefined,
+    packetGroupId: asString(item.packetGroupId) || undefined,
+    openedAt: asString(item.openedAt) || undefined,
+    smsDelivery: normalizeSmsDelivery(item.smsDelivery),
+    hasPublicLink: asBool(item.hasPublicLink, Boolean(item.publicTokenExpiresAt || item.recipientType === "external_new_hire")),
+    publicTokenExpiresAt: asString(item.publicTokenExpiresAt) || undefined,
   };
+}
+
+export function normalizeRecipientType(raw: unknown): DocumentRecipientType | undefined {
+  const value = asString(raw).toLowerCase().replace(/[\s-]+/g, "_");
+  if (value === "external_new_hire" || value === "new_hire" || value === "external") return "external_new_hire";
+  if (value === "employee" || value === "internal") return "employee";
+  return undefined;
+}
+
+export function normalizeSmsDelivery(raw: unknown): SmsDelivery | undefined {
+  const item = asRecord(raw);
+  if (Object.keys(item).length === 0) return undefined;
+  return {
+    status: asString(item.status, "not_sent") || "not_sent",
+    lastSentAt: asString(item.lastSentAt || item.sentAt) || undefined,
+    sendCount: item.sendCount != null ? asNumber(item.sendCount, 0) : undefined,
+    lastError: asString(item.lastError || item.error) || undefined,
+    toPhone: asString(item.toPhone || item.phone) || undefined,
+  };
+}
+
+export function isExternalNewHire(assignment: Pick<DocumentAssignment, "recipientType">): boolean {
+  return assignment.recipientType === "external_new_hire";
+}
+
+export function assignmentRecipientName(assignment: DocumentAssignment): string {
+  return assignment.recipientName || assignment.employeeName || "Recipient";
+}
+
+export function assignmentRecipientEmail(assignment: DocumentAssignment): string {
+  return assignment.recipientEmail || assignment.employeeEmail || "";
+}
+
+export function assignmentRecipientPhone(assignment: DocumentAssignment): string {
+  return assignment.recipientPhone || assignment.smsDelivery?.toPhone || "";
+}
+
+export function digitsOnlyPhone(value: string): string {
+  return value.replace(/\D/g, "");
+}
+
+export function formatPhoneInput(value: string): string {
+  const digits = digitsOnlyPhone(value);
+  const national = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits.slice(0, 10);
+  if (national.length === 0) return "";
+  if (national.length < 4) return national;
+  if (national.length < 7) return `(${national.slice(0, 3)}) ${national.slice(3)}`;
+  return `(${national.slice(0, 3)}) ${national.slice(3, 6)}-${national.slice(6)}`;
+}
+
+export function formatPhoneDisplay(value?: string): string {
+  if (!value) return "";
+  const formatted = formatPhoneInput(value);
+  return formatted || value;
+}
+
+export function isValidMobilePhone(value: string): boolean {
+  const digits = digitsOnlyPhone(value);
+  return digits.length === 10 || (digits.length === 11 && digits.startsWith("1"));
+}
+
+export function toSmsPhone(value: string): string {
+  const digits = digitsOnlyPhone(value);
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
+  return value.trim();
+}
+
+export function previewOnboardingSms(input: {
+  recipientName?: string;
+  customMessage?: string;
+  signingUrl?: string;
+}): string {
+  const link = input.signingUrl || "https://suprah.app/sign-document/…";
+  const custom = input.customMessage?.trim();
+  if (custom) {
+    if (custom.includes("{link}")) return custom.replaceAll("{link}", link);
+    if (/https?:\/\//i.test(custom)) return custom;
+    return `${custom} ${link}`;
+  }
+  const first = (input.recipientName || "").trim().split(/\s+/)[0] || "there";
+  return `Hi ${first}, please complete and sign your onboarding documents: ${link}`;
+}
+
+export function unwrapSmsResult(payload: unknown): SmsSendResult {
+  const data = asRecord(unwrapApiData(payload));
+  const raw = asRecord(data.smsResult ?? data);
+  const statusRaw = asString(raw.status).toLowerCase();
+  const status: SmsSendResult["status"] =
+    statusRaw === "sent" || raw.sent === true ? "sent" : statusRaw === "failed" ? "failed" : "not_sent";
+  return {
+    sent: asBool(raw.sent, status === "sent"),
+    status,
+    toPhone: asString(raw.toPhone) || undefined,
+    error: asString(raw.error || raw.lastError) || undefined,
+  };
+}
+
+export function unwrapSigningUrl(payload: unknown): { signingUrl: string; expiresAt?: string } {
+  const data = asRecord(unwrapApiData(payload));
+  return {
+    signingUrl: asString(data.signingUrl || data.url),
+    expiresAt: asString(data.expiresAt || data.publicTokenExpiresAt) || undefined,
+  };
+}
+
+export function publicEmployeeDocumentPath(token: string, suffix = ""): string {
+  return `/api/public/employee-documents/${encodeURIComponent(token)}${suffix}`;
+}
+
+export function normalizeSiblingAssignment(raw: unknown): SiblingAssignment | null {
+  const item = asRecord(raw);
+  const id = asString(item.id || item._id);
+  const token = asString(item.token);
+  if (!id && !token) return null;
+  return {
+    id: id || token,
+    templateName: asString(item.templateName || item.templateTitle || item.title, "Document"),
+    status: normalizeStatus(item.status),
+    token,
+  };
+}
+
+export function unwrapSiblingAssignments(payload: unknown): SiblingAssignment[] {
+  const data = unwrapApiData<unknown>(payload);
+  const record = asRecord(data);
+  const list = Array.isArray(record.siblingAssignments)
+    ? record.siblingAssignments
+    : Array.isArray(data)
+      ? data
+      : [];
+  return list.map(normalizeSiblingAssignment).filter((item): item is SiblingAssignment => Boolean(item));
+}
+
+export function unwrapPublicAssignmentDetail(payload: unknown): PublicAssignmentDetail | null {
+  const detail = unwrapAssignmentDetail(payload);
+  if (!detail) return null;
+  const data = asRecord(unwrapApiData(payload));
+  return {
+    ...detail,
+    dealershipName: asString(data.dealershipName || data.dealership, "Your dealership"),
+    siblingAssignments: unwrapSiblingAssignments(payload),
+  };
+}
+
+export function publicDocumentErrorCode(status: number, payload: unknown): PublicDocumentErrorCode {
+  const record = asRecord(payload);
+  const nested = asRecord(record.data);
+  const code = asString(record.code || nested.code).toUpperCase();
+  if (code === "EXPIRED" || status === 410 && /expir/i.test(asString(record.error || record.message || nested.error))) {
+    return "EXPIRED";
+  }
+  if (code === "VOIDED" || /void/i.test(asString(record.error || record.message || nested.error))) return "VOIDED";
+  if (status === 410) return "EXPIRED";
+  return "INVALID";
+}
+
+export function packetProgress(siblings: SiblingAssignment[], currentId?: string): { current: number; total: number } {
+  const total = Math.max(siblings.length, 1);
+  if (siblings.length === 0) return { current: 1, total: 1 };
+  const index = siblings.findIndex((item) => item.id === currentId);
+  return { current: index >= 0 ? index + 1 : 1, total };
+}
+
+export function nextIncompleteSibling(
+  siblings: SiblingAssignment[],
+  currentToken: string,
+): SiblingAssignment | null {
+  return (
+    siblings.find(
+      (item) =>
+        item.token &&
+        item.token !== currentToken &&
+        item.status !== "completed" &&
+        item.status !== "submitted" &&
+        item.status !== "voided",
+    ) || null
+  );
+}
+
+export function buildPublicDraftPayload(
+  values: Record<string, string>,
+  canonicalValues: Record<string, string>,
+  extras: Record<string, unknown> = {},
+) {
+  return {
+    fieldValues: { ...values, ...canonicalValues, ...asStringMap(extras) },
+    step: extras.step,
+  };
+}
+
+export function buildPublicSubmitPayload(input: {
+  values: Record<string, string>;
+  canonicalValues: Record<string, string>;
+  signatureDataUrl: string;
+  signerName: string;
+  consentAccepted: boolean;
+  policiesAcknowledged?: boolean;
+}) {
+  return {
+    fieldValues: {
+      ...input.values,
+      ...input.canonicalValues,
+      policiesAcknowledged: input.policiesAcknowledged ? "true" : "",
+    },
+    signatureDataUrl: input.signatureDataUrl,
+    typedSignatureName: input.signerName,
+    consentAccepted: true as const,
+  };
+}
+
+function asStringMap(source: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (key === "step") continue;
+    if (typeof value === "string") out[key] = value;
+    else if (typeof value === "boolean") out[key] = value ? "true" : "";
+  }
+  return out;
 }
 
 export function unwrapTemplates(payload: unknown): DocumentTemplate[] {
@@ -768,7 +1040,16 @@ export function canManageDocuments(role: string | undefined): boolean {
 export function assignmentMatchesSearch(assignment: DocumentAssignment, search: string): boolean {
   const q = search.trim().toLowerCase();
   if (!q) return true;
-  return [assignment.employeeName, assignment.employeeEmail, assignment.templateTitle]
+  return [
+    assignment.employeeName,
+    assignment.employeeEmail,
+    assignment.templateTitle,
+    assignment.recipientName,
+    assignment.recipientEmail,
+    assignment.recipientPhone,
+    assignment.smsDelivery?.toPhone,
+    formatPhoneDisplay(assignment.recipientPhone),
+  ]
     .join(" ")
     .toLowerCase()
     .includes(q);
