@@ -232,7 +232,12 @@ export function freshSiblingAccessToken(
 export function persistAccessToken(token: string | null): void {
   if (!canUseStorage()) return;
   try {
-    if (token) localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
+    const next = token || null;
+    const stored = localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY) || null;
+    // Rewriting the same token would bump `suprah_auth_sync` and wake every
+    // other tab, which is what started the cross-tab write loop.
+    if (next === stored) return;
+    if (next) localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, next);
     else localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
     localStorage.setItem(AUTH_SYNC_STORAGE_KEY, String(Date.now()));
   } catch {
@@ -309,4 +314,65 @@ export function writeWindowAccessToken(token: string | null): void {
     (window as unknown as { __AUTH_TOKEN__?: string | null }).__AUTH_TOKEN__ = token;
   }
   persistAccessToken(token);
+}
+
+/**
+ * Adopt a token another tab already persisted. Updates this tab's memory
+ * only — writing localStorage again would rebroadcast `suprah_auth_sync`.
+ */
+export function adoptRemoteAccessToken(token: string | null): void {
+  if (typeof window === "undefined") return;
+  (window as unknown as { __AUTH_TOKEN__?: string | null }).__AUTH_TOKEN__ = token;
+}
+
+const AUTH_INDEXED_DB_NAME = "action-auto-auth";
+const AUTH_INDEXED_DB_STORE = "tokens";
+
+function closeAuthDb(db: IDBDatabase | null | undefined): void {
+  try {
+    db?.close();
+  } catch {
+    // Closing must never break sign-in.
+  }
+}
+
+/** Mirror the access token for the service worker, then close the connection. */
+export function syncAccessTokenToIndexedDB(token: string | null): void {
+  if (typeof indexedDB === "undefined") return;
+  try {
+    const request = indexedDB.open(AUTH_INDEXED_DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(AUTH_INDEXED_DB_STORE)) {
+        db.createObjectStore(AUTH_INDEXED_DB_STORE);
+      }
+    };
+    request.onerror = () => {
+      try {
+        closeAuthDb(request.result);
+      } catch {
+        // A failed open has no connection to close.
+      }
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      try {
+        if (!db.objectStoreNames.contains(AUTH_INDEXED_DB_STORE)) {
+          closeAuthDb(db);
+          return;
+        }
+        const tx = db.transaction(AUTH_INDEXED_DB_STORE, "readwrite");
+        const store = tx.objectStore(AUTH_INDEXED_DB_STORE);
+        if (token) store.put(token, "accessToken");
+        else store.delete("accessToken");
+        tx.oncomplete = () => closeAuthDb(db);
+        tx.onerror = () => closeAuthDb(db);
+        tx.onabort = () => closeAuthDb(db);
+      } catch {
+        closeAuthDb(db);
+      }
+    };
+  } catch (e) {
+    console.warn("[Auth] IndexedDB sync failed", e);
+  }
 }
