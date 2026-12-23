@@ -75,7 +75,7 @@ interface ReplySectionProps {
   setReplyMessage: (msg: string) => void;
   onSend: (attachments?: File[]) => void | Promise<void>;
   isSending: boolean;
-  onStatusChange: (status: string, reason?: string) => void;
+  onStatusChange: (status: string, reason?: string, leadId?: string) => void;
   onApptOpen: () => void;
   onReschedule?: () => void;
   onReopen: (reason?: string) => void;
@@ -248,7 +248,7 @@ export const ReplySection = React.memo(
     const smsSelected = channelSelector?.value === "sms";
     const subjectInputId = React.useId();
     const [reasonModal, setReasonModal] = React.useState<
-      null | { kind: "status"; status: string } | "reopen"
+      null | { kind: "status"; status: string; leadId?: string } | "reopen"
     >(null);
     const [remindOpen, setRemindOpen] = React.useState(false);
     const followUps = useLeadFollowUps(leadId);
@@ -294,6 +294,7 @@ export const ReplySection = React.memo(
       setNoteMentionedGroupIds([]);
       setAttachments([]);
       setAttachmentError("");
+      setReasonModal(null);
       setSubjectEdited(false);
       if (document.activeElement !== textareaRef.current) setReplyEngaged(false);
     }, [leadId]);
@@ -733,7 +734,7 @@ export const ReplySection = React.memo(
 
     const handleReasonConfirm = (reason: string) => {
       if (reasonModal && typeof reasonModal === "object" && reasonModal.kind === "status") {
-        onStatusChange(reasonModal.status, reason);
+        onStatusChange(reasonModal.status, reason, reasonModal.leadId);
       } else if (reasonModal === "reopen") {
         onReopen(reason);
       }
@@ -1539,8 +1540,8 @@ export const ReplySection = React.memo(
                   triggerIcon={<Circle className="h-3 w-3" />}
                   onChange={(status) =>
                     REASON_REQUIRED_STATUSES.includes(status)
-                      ? setReasonModal({ kind: "status", status })
-                      : onStatusChange(status)
+                      ? setReasonModal({ kind: "status", status, leadId })
+                      : onStatusChange(status, undefined, leadId)
                   }
                 />
               )}
@@ -1627,7 +1628,7 @@ export const ReplySection = React.memo(
 
               <button
                 type="button"
-                onClick={() => setReasonModal({ kind: "status", status: "Closed" })}
+                onClick={() => setReasonModal({ kind: "status", status: "Closed", leadId })}
                 className="hidden h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[11px] font-medium text-red-500/80 transition hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 @min-[56rem]:flex sm:h-7 sm:w-auto sm:shrink-0 sm:px-2.5 sm:text-[12px]"
               >
                 <XCircle className="h-3 w-3" />
@@ -1686,7 +1687,7 @@ export const ReplySection = React.memo(
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     variant="destructive"
-                    onSelect={() => setReasonModal({ kind: "status", status: "Closed" })}
+                    onSelect={() => setReasonModal({ kind: "status", status: "Closed", leadId })}
                   >
                     <XCircle />
                     Close lead

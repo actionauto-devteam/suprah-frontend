@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowLeftRight, ArrowUpDown, CalendarDays, Check, ChevronDown, Globe, Hash, Headset, MapPin, MapPinned, MessageSquareDot, SlidersHorizontal, Tag, UserRound } from "lucide-react";
+import { ArrowLeftRight, ArrowUpDown, CalendarClock, CalendarDays, Check, ChevronDown, Globe, Hash, Headset, MapPin, MapPinned, MessageSquareDot, SlidersHorizontal, Tag, UserRound } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -99,6 +99,38 @@ export interface LeadNeedsReplyFilterControl {
   onChange: (value: boolean) => void;
 }
 
+export interface LeadAppointmentDatesValue {
+  appointmentFrom: string;
+  appointmentTo: string;
+  bookedFrom: string;
+  bookedTo: string;
+}
+
+export const EMPTY_APPOINTMENT_DATES: LeadAppointmentDatesValue = {
+  appointmentFrom: "",
+  appointmentTo: "",
+  bookedFrom: "",
+  bookedTo: "",
+};
+
+export interface LeadAppointmentFilterControl {
+  value: LeadAppointmentDatesValue;
+  onChange: (value: LeadAppointmentDatesValue) => void;
+}
+
+const shortDay = (value: string) => {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(date);
+};
+
+export function dayRangeLabel(from: string, to: string) {
+  if (from && to) return from === to ? shortDay(from) : `${shortDay(from)} to ${shortDay(to)}`;
+  if (from) return `from ${shortDay(from)}`;
+  if (to) return `until ${shortDay(to)}`;
+  return "";
+}
+
 export interface LeadMyLeadsStatusControl {
   bucket: MyLeadsBucket;
   counts: Record<string, number>;
@@ -146,9 +178,10 @@ interface LeadsFiltersPopoverProps {
   leadType?: LeadTypeFilterControl;
   sort?: LeadSortFilterControl;
   myLeads?: LeadMyLeadsStatusControl;
+  appointment?: LeadAppointmentFilterControl;
 }
 
-type FilterType = "sort" | "status" | "needsReply" | "salesRep" | "onlineRep" | "handledBy" | "customerArea" | "stockLetter" | "leadType" | "source" | "location" | "date";
+type FilterType = "sort" | "status" | "needsReply" | "salesRep" | "onlineRep" | "handledBy" | "customerArea" | "stockLetter" | "leadType" | "source" | "location" | "date" | "appointment";
 
 const optionClass =
   "flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium transition";
@@ -274,6 +307,49 @@ function RepFilterOptions({
   );
 }
 
+function DayRangeInputs({
+  from,
+  to,
+  onChange,
+  testId,
+}: {
+  from: string;
+  to: string;
+  onChange: (range: { from: string; to: string }) => void;
+  testId: string;
+}) {
+  const inputClass = "mt-1 h-9 w-full rounded-lg px-2 text-[13px] outline-none max-sm:h-11";
+  const inputStyle = { background: "var(--input-bg)", border: "1px solid var(--input-border)", color: "var(--text-primary)" };
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      <label className="min-w-0 text-[11px] font-semibold" style={{ color: "var(--text-tertiary)" }}>
+        From
+        <input
+          type="date"
+          value={from}
+          max={to || undefined}
+          onChange={(event) => onChange({ from: event.target.value, to })}
+          className={inputClass}
+          style={inputStyle}
+          data-testid={`${testId}-from`}
+        />
+      </label>
+      <label className="min-w-0 text-[11px] font-semibold" style={{ color: "var(--text-tertiary)" }}>
+        To
+        <input
+          type="date"
+          value={to}
+          min={from || undefined}
+          onChange={(event) => onChange({ from, to: event.target.value })}
+          className={inputClass}
+          style={inputStyle}
+          data-testid={`${testId}-to`}
+        />
+      </label>
+    </div>
+  );
+}
+
 function MyLeadsStatusOptions({
   control,
   statusFilter,
@@ -365,6 +441,7 @@ export function LeadsFiltersPopover({
   leadType,
   sort,
   myLeads,
+  appointment,
 }: LeadsFiltersPopoverProps) {
   const isMobile = useIsMobile();
   const { theme } = useTheme();
@@ -383,7 +460,11 @@ export function LeadsFiltersPopover({
   const leadTypeActive = Boolean(leadType?.value);
   const campaignDates = isCampaignLeadType(leadType?.value);
   const sortActive = isMobile && Boolean(sort) && sort?.value !== sort?.defaultValue;
+  const appointmentDateActive = Boolean(appointment?.value.appointmentFrom || appointment?.value.appointmentTo);
+  const bookedActive = Boolean(appointment?.value.bookedFrom || appointment?.value.bookedTo);
   const activeCount =
+    (appointmentDateActive ? 1 : 0) +
+    (bookedActive ? 1 : 0) +
     (statusActive ? 1 : 0) +
     (leadTypeActive ? 1 : 0) +
     (sourceFilter ? 1 : 0) +
@@ -437,6 +518,7 @@ export function LeadsFiltersPopover({
     { key: "source", label: "Source", icon: <Tag className="h-3.5 w-3.5" />, active: Boolean(sourceFilter) },
     ...(showLocation ? [{ key: "location" as const, label: "Location", icon: <MapPin className="h-3.5 w-3.5" />, active: locationActive }] : []),
     { key: "date", label: "Date range", icon: <CalendarDays className="h-3.5 w-3.5" />, active: dateActive },
+    ...(appointment ? [{ key: "appointment" as const, label: "Appointments", icon: <CalendarClock className="h-3.5 w-3.5" />, active: appointmentDateActive || bookedActive }] : []),
   ];
   const currentType = types.some((type) => type.key === activeType) ? activeType : "status";
 
@@ -454,6 +536,7 @@ export function LeadsFiltersPopover({
     if (needsReplyActive) needsReply?.onChange(false);
     if (showLocation && location?.value) location.onChange(null);
     if (sortActive && sort) sort.onChange(sort.defaultValue);
+    if (appointmentDateActive || bookedActive) appointment?.onChange(EMPTY_APPOINTMENT_DATES);
   };
 
   const summary = [
@@ -468,6 +551,8 @@ export function LeadsFiltersPopover({
     sourceFilter ? `Source: ${sourceFilter}` : "",
     showLocation && locationLabel ? `Location: ${locationLabel}` : "",
     dateActive ? `Date: ${LEAD_DATE_PRESET_OPTIONS.find((item) => item.value === dateFilter.preset)?.label || "Custom"}` : "",
+    appointmentDateActive && appointment ? `Appt: ${dayRangeLabel(appointment.value.appointmentFrom, appointment.value.appointmentTo)}` : "",
+    bookedActive && appointment ? `Booked: ${dayRangeLabel(appointment.value.bookedFrom, appointment.value.bookedTo)}` : "",
     sortActive && sort ? `Sort: ${sort.options.find((option) => option.value === sort.value)?.label || sort.value}` : "",
   ].filter(Boolean).join(" · ");
 
@@ -776,6 +861,42 @@ export function LeadsFiltersPopover({
             </div>
           )}
         </>
+      )}
+
+      {currentType === "appointment" && appointment && (
+        <div data-testid="lead-filter-appointment-options">
+          <SectionHeader
+            title="Appointment date"
+            onClear={appointmentDateActive ? () => appointment.onChange({ ...appointment.value, appointmentFrom: "", appointmentTo: "" }) : null}
+          />
+          <p className="mb-2 px-1 text-[12px] leading-snug" style={{ color: "var(--text-tertiary)" }}>
+            When the customer is coming in.
+          </p>
+          <DayRangeInputs
+            from={appointment.value.appointmentFrom}
+            to={appointment.value.appointmentTo}
+            onChange={(range) => appointment.onChange({ ...appointment.value, appointmentFrom: range.from, appointmentTo: range.to })}
+            testId="lead-filter-appt"
+          />
+          <div className="mt-4 border-t pt-3" style={{ borderColor: "var(--border-1)" }}>
+            <SectionHeader
+              title="Booked on"
+              onClear={bookedActive ? () => appointment.onChange({ ...appointment.value, bookedFrom: "", bookedTo: "" }) : null}
+            />
+            <p className="mb-2 px-1 text-[12px] leading-snug" style={{ color: "var(--text-tertiary)" }}>
+              The day the appointment was made.
+            </p>
+            <DayRangeInputs
+              from={appointment.value.bookedFrom}
+              to={appointment.value.bookedTo}
+              onChange={(range) => appointment.onChange({ ...appointment.value, bookedFrom: range.from, bookedTo: range.to })}
+              testId="lead-filter-booked"
+            />
+          </div>
+          <p className="mt-3 px-1 text-[11px] leading-snug" style={{ color: "var(--text-tertiary)" }}>
+            Cancelled appointments are left out. Days are in Denver time.
+          </p>
+        </div>
       )}
     </section>
   );

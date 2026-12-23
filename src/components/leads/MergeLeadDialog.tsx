@@ -12,12 +12,14 @@ export function MergeLeadDialog({
   leadId,
   leadName,
   onMerged,
+  initialOther = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   leadId: string;
   leadName: string;
   onMerged: () => void;
+  initialOther?: PickedLead | null;
 }) {
   const [other, setOther] = React.useState<PickedLead | null>(null);
   const [note, setNote] = React.useState("");
@@ -30,8 +32,10 @@ export function MergeLeadDialog({
       setOther(null);
       setNote("");
       setError("");
+    } else if (initialOther && initialOther._id !== leadId) {
+      setOther(initialOther);
     }
-  }, [open]);
+  }, [open, initialOther, leadId]);
 
   const save = async () => {
     if (!other) {
