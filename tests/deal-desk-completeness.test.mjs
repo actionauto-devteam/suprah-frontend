@@ -168,8 +168,12 @@ test('workspace, form, queue, and badge follow the existing desk patterns', () =
   assert.match(workspace, /IncompleteBadge/);
   assert.match(workspace, /canEditDeal/);
   assert.match(form, /CompletenessChecklist/);
+  assert.match(form, /SubmitBlockedMissing/);
+  assert.match(form, /submit-blocked-missing|SubmitBlockedMissing/);
+  assert.match(form, /scrollIntoView\(\{ block: 'center' \}\)/);
   assert.match(form, /missingFromError/);
   assert.match(form, /Submit anyway/);
+  assert.doesNotMatch(form, /disabled=\{!ready\}/);
   assert.match(form, /submitOverrideBody/);
   assert.match(form, /canEditDeal/);
   assert.match(form, /data-deal-field="customer_name"|markCompleteness/);
@@ -178,5 +182,7 @@ test('workspace, form, queue, and badge follow the existing desk patterns', () =
   assert.match(parts, /whitespace-normal break-words/);
   assert.match(parts, /data-testid="incomplete-badge"/);
   assert.match(parts, /data-testid="completeness-checklist"/);
+  assert.match(parts, /data-testid="submit-blocked-missing"/);
+  assert.match(parts, /Not submitted\. Missing:/);
   assert.match(api, /submit: \(id: string, body\?: \{ override: true; overrideReason: string \}\)/);
 });

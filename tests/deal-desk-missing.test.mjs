@@ -139,7 +139,9 @@ test('submit stays enabled without income, a credit app, or a license', () => {
   assert.match(form, /label: 'Customer name'/);
   assert.match(form, /label: 'Phone or email'/);
   assert.match(form, /label: 'Salesperson'/);
-  assert.match(form, /disabled=\{!ready\}/);
+  assert.match(form, /onClick=\{\(\) => submit\(\)\}/);
+  assert.doesNotMatch(form, /disabled=\{!ready\}/);
+  assert.match(form, /submit-blocked-missing|SubmitBlockedMissing/);
   assert.doesNotMatch(form, /Gross monthly income" required/);
   assert.doesNotMatch(form, /label: 'Monthly income'/);
   assert.doesNotMatch(form, /label: 'Driver/);

@@ -209,6 +209,50 @@ export function CompletenessChecklist({
   );
 }
 
+/** Sticky-bar notice after Submit is blocked. Items reuse the top-checklist jump. */
+export function SubmitBlockedMissing({
+  items,
+  onJump,
+  highlight,
+  innerRef,
+}: {
+  items: MissingItem[];
+  onJump: (key: string) => void;
+  highlight?: boolean;
+  innerRef?: React.Ref<HTMLDivElement>;
+}) {
+  if (!items.length) return null;
+  const labels = items.map((item) => item.label).join(', ');
+  return (
+    <div
+      ref={innerRef}
+      data-testid="submit-blocked-missing"
+      role="status"
+      className={cn(
+        'w-full min-w-0 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 transition-shadow',
+        highlight && 'ring-2 ring-amber-500/40',
+      )}
+    >
+      <p className="text-sm font-semibold leading-5 text-amber-800 whitespace-normal break-words dark:text-amber-200">
+        Not submitted. Missing: {labels}
+      </p>
+      <ul className="mt-1.5 flex flex-wrap gap-1.5">
+        {items.map((item) => (
+          <li key={item.key} className="min-w-0 max-w-full">
+            <button
+              type="button"
+              onClick={() => onJump(item.key)}
+              className="max-w-full rounded-full bg-background/70 px-2 py-0.5 text-left text-xs font-medium text-amber-900 whitespace-normal break-words hover:underline dark:text-amber-100"
+            >
+              {item.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** Compact list of gaps that still block submit or F&I. */
 export function MissingChecklist({ deal, className }: { deal: DealGapInput; className?: string }) {
   const items = missingDealItems(deal);
