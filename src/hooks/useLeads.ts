@@ -69,6 +69,9 @@ export interface Lead {
   aiAutoPausedUntil?: string;
   opportunityValue?: number;
   appointment?: any;
+  appointmentAt?: string | null;
+  appointmentBookedAt?: string | null;
+  appointmentStatus?: string | null;
   statusHistory?: {
     from: string;
     to: string;
@@ -139,6 +142,10 @@ interface UseLeadsOptions {
   leadType?: string | null
   dateFrom?: string | null
   dateTo?: string | null
+  appointmentFrom?: string | null
+  appointmentTo?: string | null
+  bookedFrom?: string | null
+  bookedTo?: string | null
   liveRefreshMs?: number
   listScope?: LeadListScope | null
 }
@@ -173,6 +180,10 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
   leadType = null,
   dateFrom = null,
   dateTo = null,
+  appointmentFrom = null,
+  appointmentTo = null,
+  bookedFrom = null,
+  bookedTo = null,
   liveRefreshMs = 0,
   listScope = null,
   } = options
@@ -266,6 +277,22 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
       params.append("dateTo", dateTo);
     }
 
+    if (appointmentFrom) {
+      params.append("appointmentFrom", appointmentFrom);
+    }
+
+    if (appointmentTo) {
+      params.append("appointmentTo", appointmentTo);
+    }
+
+    if (bookedFrom) {
+      params.append("bookedFrom", bookedFrom);
+    }
+
+    if (bookedTo) {
+      params.append("bookedTo", bookedTo);
+    }
+
     const response = await apiClient.get(
       `/api/leads?${params.toString()}`,
       {
@@ -310,6 +337,10 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
       leadType,
       dateFrom,
       dateTo,
+      appointmentFrom,
+      appointmentTo,
+      bookedFrom,
+      bookedTo,
       customerArea,
       stockLetter,
       needsReply,

@@ -80,6 +80,20 @@ export async function mergeLeads(keepLeadId: string, mergeLeadId: string, note?:
   return res.data?.data as { mainLeadId: string; combinedLeadIds: string[] };
 }
 
+export interface PossibleDuplicateLead {
+  id: string;
+  name: string;
+  status: string;
+  assignedRepName: string | null;
+  matchedOn: "phone" | "email";
+}
+
+export async function getPossibleDuplicates(leadId: string) {
+  const res = await apiClient.get(`/api/crm/lead-intake/leads/${leadId}/possible-duplicates`);
+  const matches = res.data?.data?.matches;
+  return (Array.isArray(matches) ? matches : []) as PossibleDuplicateLead[];
+}
+
 export async function getIntakeControl() {
   const res = await apiClient.get("/api/crm/lead-intake/control");
   return res.data?.data as { mode: IntakeMode; reason?: string | null; updatedAt?: string | null; canManage: boolean; heldEvents?: number | null };

@@ -105,10 +105,13 @@ import { LeadsList, LEADS_PAGE_SIZE_MAX } from "./leads/LeadsList";
 import { MentionsList } from "./leads/MentionsList";
 import { MyTasksList, useFollowUpCounts } from "./leads/MyTasksList";
 import {
+  EMPTY_APPOINTMENT_DATES,
   LEAD_DATE_PRESET_OPTIONS,
   LeadsFiltersPopover,
   UNASSIGNED_FILTER_VALUE,
+  dayRangeLabel,
   repFilterLabel,
+  type LeadAppointmentDatesValue,
   type LeadDateFilterValue,
   type LeadDatePreset,
 } from "./leads/LeadsFiltersPopover";
@@ -131,6 +134,7 @@ import { ClosedLeadComposer } from "@/components/leads/ClosedLeadComposer";
 import { LeadReviewDialog } from "@/components/leads/LeadReviewDialog";
 import { LinkLeadDialog } from "@/components/leads/LinkLeadDialog";
 import { MergeLeadDialog } from "@/components/leads/MergeLeadDialog";
+import type { PickedLead } from "@/components/leads/LeadSearchPicker";
 import {
   DELIVERY_LABELS,
   conversationItemsToNotes,
@@ -587,6 +591,7 @@ export function LeadsTab({
     () => resolveLeadDateFilterRange(dateFilter),
     [dateFilter],
   );
+  const [appointmentDates, setAppointmentDates] = React.useState<LeadAppointmentDatesValue>(EMPTY_APPOINTMENT_DATES);
 
   const leadsQuery: NonNullable<Parameters<typeof useLeads>[0]> = {
     limit: leadsPerPage,
@@ -608,6 +613,10 @@ export function LeadsTab({
     leadType: othersView ? null : leadTypeFilter,
     dateFrom: othersView ? null : resolvedDateFilter.from,
     dateTo: othersView ? null : resolvedDateFilter.to,
+    appointmentFrom: othersView ? null : appointmentDates.appointmentFrom || null,
+    appointmentTo: othersView ? null : appointmentDates.appointmentTo || null,
+    bookedFrom: othersView ? null : appointmentDates.bookedFrom || null,
+    bookedTo: othersView ? null : appointmentDates.bookedTo || null,
     liveRefreshMs: LEADS_LIVE_REFRESH_MS,
     listScope: LEAD_INBOX_SCOPE,
   };
@@ -741,6 +750,11 @@ export function LeadsTab({
   const combinedHopsRef = React.useRef(0);
   const [autoSelectOnSingleResult, setAutoSelectOnSingleResult] =
     React.useState(false);
+  const autoSelectSearchRef = React.useRef<string | null>(null);
+  const cancelAutoSelect = () => {
+    autoSelectSearchRef.current = null;
+    setAutoSelectOnSingleResult(false);
+  };
 
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -774,7 +788,9 @@ export function LeadsTab({
     } else if (leadSearch) {
       if (myLeadsBucketRef.current !== "all") linkedSearchBucketRef.current = true;
       setMyLeadsBucket("all");
-      setSearchQuery(decodeURIComponent(leadSearch));
+      const decodedSearch = decodeURIComponent(leadSearch);
+      setSearchQuery(decodedSearch);
+      autoSelectSearchRef.current = decodedSearch;
       setAutoSelectOnSingleResult(true);
     } else if (urlLeadId) {
       setPendingLeadId(urlLeadId);
@@ -799,6 +815,7 @@ export function LeadsTab({
       if (myLeadsBucketRef.current !== "all") linkedSearchBucketRef.current = true;
       setMyLeadsBucket("all");
       setSearchQuery(pendingNav.leadSearch);
+      autoSelectSearchRef.current = pendingNav.leadSearch;
       setAutoSelectOnSingleResult(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -987,6 +1004,7 @@ export function LeadsTab({
         if (myLeadsBucketRef.current !== "all") linkedSearchBucketRef.current = true;
         setMyLeadsBucket("all");
         setSearchQuery(linkedSearch);
+        autoSelectSearchRef.current = linkedSearch;
         setAutoSelectOnSingleResult(true);
       }
       return;
@@ -1170,6 +1188,7 @@ export function LeadsTab({
   const [reviewSummary, setReviewSummary] = React.useState<{ pending: number; canResolve: boolean; canMerge?: boolean; canCombine?: boolean; intakeMode: IntakeMode } | null>(null);
   const [linkLeadOpen, setLinkLeadOpen] = React.useState(false);
   const [mergeLeadOpen, setMergeLeadOpen] = React.useState(false);
+  const [mergeInitialOther, setMergeInitialOther] = React.useState<PickedLead | null>(null);
   const refreshReviewSummary = React.useCallback(() => {
     getLeadReviewCount().then(setReviewSummary).catch(() => undefined);
   }, []);
@@ -1541,11 +1560,14 @@ export function LeadsTab({
 
   // 1b-ii. Auto-select if email search produces exactly one result
   React.useEffect(() => {
-    if (!autoSelectOnSingleResult || isLoading || leads.length !== 1) return;
+    if (!autoSelectOnSingleResult || isLoading || isPlaceholderData) return;
+    if (searchQuery !== autoSelectSearchRef.current) return;
+    autoSelectSearchRef.current = null;
     setAutoSelectOnSingleResult(false);
+    if (leads.length !== 1) return;
     setSelectedLead(leads[0]); // eslint-disable-line react-hooks/exhaustive-deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [leads, isLoading, autoSelectOnSingleResult]);
+  }, [leads, isLoading, isPlaceholderData, searchQuery, autoSelectOnSingleResult]);
 
   // 1b. Deep-link: fetch lead by ID directly, bypassing pagination
   React.useEffect(() => {
@@ -1773,10 +1795,11 @@ export function LeadsTab({
           return changed ? next : previous;
         });
       });
-      listen("lead:delete", () => {
+      listen("lead:delete", (data?: LiveLeadEvent | string) => {
         refetch();
         refreshLeadCounts();
-        setSelectedLead(null);
+        const deletedId = typeof data === "string" ? data : String(data?.leadId || data?._id || data?.lead?._id || "");
+        if (deletedId && deletedId === selectedLeadRef.current?._id) setSelectedLead(null);
       });
 
       const handleAiPaused = (data: {
@@ -2337,9 +2360,14 @@ export function LeadsTab({
   const handleStatus = async (
     status: string,
     reason?: string,
-    targetLead?: Lead,
+    targetLead?: Lead | string,
   ) => {
-    const leadToUpdate = targetLead || selectedLead;
+    const leadToUpdate =
+      typeof targetLead === "string"
+        ? selectedLead?._id === targetLead
+          ? selectedLead
+          : leads.find((lead) => lead._id === targetLead)
+        : targetLead || selectedLead;
     if (!leadToUpdate) return;
     if (isContactRestrictedStatus(leadToUpdate.status) && !isContactRestrictedStatus(status) && !reason?.trim()) {
       setDoNotContactRemoval({ status, lead: leadToUpdate });
@@ -2460,6 +2488,7 @@ export function LeadsTab({
   };
 
   const openLeadById = (leadId: string) => {
+    dropPendingOpen();
     const found = leads.find((lead) => lead._id === leadId);
     if (found) setSelectedLead(found);
     else setPendingLeadId(leadId);
@@ -3352,24 +3381,37 @@ export function LeadsTab({
       setSalesRepFilter(value);
     }
     setCurrentPage(1);
+    cancelAutoSelect();
     setSelectedLead(null);
   };
 
   const handleHandledByFilter = (userId: string | null) => {
     setHandledByFilterId(userId);
     setCurrentPage(1);
+    cancelAutoSelect();
     setSelectedLead(null);
   };
 
   const handleCustomerAreaFilter = (area: string | null) => {
     setCustomerAreaFilter(area);
     setCurrentPage(1);
+    cancelAutoSelect();
     setSelectedLead(null);
   };
 
   const handleStockLetterFilter = (letter: string | null) => {
     setStockLetterFilter(letter);
     setCurrentPage(1);
+    cancelAutoSelect();
+    setSelectedLead(null);
+  };
+
+  const handleAppointmentDatesFilter = (value: LeadAppointmentDatesValue) => {
+    if (value.appointmentFrom && value.appointmentTo && value.appointmentFrom > value.appointmentTo) return;
+    if (value.bookedFrom && value.bookedTo && value.bookedFrom > value.bookedTo) return;
+    setAppointmentDates(value);
+    setCurrentPage(1);
+    cancelAutoSelect();
     setSelectedLead(null);
   };
 
@@ -3380,6 +3422,7 @@ export function LeadsTab({
       setMyLeadsBucket("open");
     }
     setCurrentPage(1);
+    cancelAutoSelect();
     setSelectedLead(null);
   };
 
@@ -3393,6 +3436,7 @@ export function LeadsTab({
     setHandledByFilterId(null);
     setCustomerAreaFilter(null);
     setStockLetterFilter(null);
+    setAppointmentDates(EMPTY_APPOINTMENT_DATES);
     setSearchQuery("");
     setAssignmentFilter("mine");
     setSalesRepFilter(null);
@@ -3444,6 +3488,20 @@ export function LeadsTab({
     ...(customerAreaFilter ? [{ key: "customer-area", label: `Area: ${customerAreaFilterLabel(customerAreaFilter)}`, onRemove: () => handleCustomerAreaFilter(null) }] : []),
     ...(stockLetterFilter ? [{ key: "stock-letter", label: `Stock: ${stockLetterFilter}`, onRemove: () => handleStockLetterFilter(null) }] : []),
     ...(needsReplyFilter ? [{ key: "needs-reply", label: "Needs reply", onRemove: () => handleNeedsReplyFilter(false) }] : []),
+    ...(appointmentDates.appointmentFrom || appointmentDates.appointmentTo
+      ? [{
+          key: "appointment-date",
+          label: `Appt: ${dayRangeLabel(appointmentDates.appointmentFrom, appointmentDates.appointmentTo)}`,
+          onRemove: () => handleAppointmentDatesFilter({ ...appointmentDates, appointmentFrom: "", appointmentTo: "" }),
+        }]
+      : []),
+    ...(appointmentDates.bookedFrom || appointmentDates.bookedTo
+      ? [{
+          key: "appointment-booked",
+          label: `Booked: ${dayRangeLabel(appointmentDates.bookedFrom, appointmentDates.bookedTo)}`,
+          onRemove: () => handleAppointmentDatesFilter({ ...appointmentDates, bookedFrom: "", bookedTo: "" }),
+        }]
+      : []),
     ...(leadTypeFilter
       ? [{
           key: "lead-type",
@@ -3527,6 +3585,7 @@ export function LeadsTab({
     setCustomerAreaFilter(null);
     setStockLetterFilter(null);
     setNeedsReplyFilter(false);
+    setAppointmentDates(EMPTY_APPOINTMENT_DATES);
     if (isMobile) setSortBy(DEFAULT_LEAD_SORT);
     setCurrentPage(1);
     setSelectedLead(null);
@@ -3551,6 +3610,7 @@ export function LeadsTab({
   };
 
   const dropPendingOpen = () => {
+    cancelAutoSelect();
     pendingMentionCompleteRef.current = null;
     stayOnLeadIdRef.current = null;
     combinedHopsRef.current = 0;
@@ -4092,6 +4152,7 @@ export function LeadsTab({
                 selectedLeadId={selectedLead?._id}
                 searchQuery={searchQuery}
                 onSearchChange={(query) => {
+                  cancelAutoSelect();
                   setSearchQuery(query);
                   setCurrentPage(1);
                   if (!query.trim() && linkedSearchBucketRef.current) {
@@ -4217,6 +4278,7 @@ export function LeadsTab({
                             customerArea={{ value: customerAreaFilter, onChange: handleCustomerAreaFilter }}
                             stockLetter={{ value: stockLetterFilter, counts: leadStockCounts, onChange: handleStockLetterFilter }}
                             needsReply={{ value: needsReplyFilter, onChange: handleNeedsReplyFilter }}
+                            appointment={{ value: appointmentDates, onChange: handleAppointmentDatesFilter }}
                             location={{
                               value: locationFilter,
                               options: locationFilterTabs,
@@ -4743,7 +4805,10 @@ export function LeadsTab({
                   selectedLead &&
                   !selectedLead.combinedInto?.leadId &&
                   (reviewSummary?.canMerge || !LEAD_STATUS_CATEGORIES.Sold.includes(String(selectedLead.status || "")))
-                    ? () => setMergeLeadOpen(true)
+                    ? (initialOther) => {
+                        setMergeInitialOther(initialOther || null);
+                        setMergeLeadOpen(true);
+                      }
                     : undefined
                 }
               />
@@ -4786,6 +4851,7 @@ export function LeadsTab({
           onOpenChange={setMergeLeadOpen}
           leadId={selectedLead._id}
           leadName={[selectedLead.firstName, selectedLead.lastName].filter(Boolean).join(" ").trim() || "this lead"}
+          initialOther={mergeInitialOther}
           onMerged={() => {
             addToast("success", "Cards merged. The other card's messages and notes now show in this conversation.");
             refetch();

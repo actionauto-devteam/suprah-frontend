@@ -4955,44 +4955,125 @@ function mergeLocalAttachmentPreviews(message: SSMessage, localPreviewUrls: stri
   };
 }
 
-function SS4RemoteImage({ src, alt, className, style, imageClassName, imageStyle, onRecover, onLoadDimensions }: { src: string; alt: string; className?: string; style?: React.CSSProperties; imageClassName?: string; imageStyle?: React.CSSProperties; onRecover?: () => void; onLoadDimensions?: React.ReactEventHandler<HTMLImageElement> }) {
+const SS4_IMAGE_RECOVER_FALLBACK_MS = 8000;
+const SS4_IMAGE_LOAD_TIMEOUT_MS = 20000;
+const SS4_NO_PREVIEW_IMAGE_MIME_TYPES = new Set(['image/heic', 'image/heif', 'image/tiff']);
+
+function isNoPreviewImageAttachment(attachment: SSAttachment): boolean {
+  return SS4_NO_PREVIEW_IMAGE_MIME_TYPES.has(getAttachmentMimeType(attachment).split(';')[0].trim().toLowerCase());
+}
+
+function SS4ImageAction({ label, testId, role, primary = false, onActivate }: { label: string; testId: string; role: 'button' | 'link'; primary?: boolean; onActivate: () => void }) {
+  return (
+    <span
+      role={role}
+      tabIndex={0}
+      data-testid={testId}
+      onClick={event => {
+        event.preventDefault();
+        event.stopPropagation();
+        onActivate();
+      }}
+      onKeyDown={event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        event.stopPropagation();
+        onActivate();
+      }}
+      className="cursor-pointer rounded-lg px-2.5 py-1.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+      style={primary ? { fontSize: 11, background: 'var(--accent-muted)', color: 'var(--accent-text)' } : { fontSize: 11, border: '1px solid var(--border-2)', color: 'var(--text-secondary)' }}
+    >
+      {label}
+    </span>
+  );
+}
+
+function openSS4ImageInNewTab(url: string) {
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+function SS4RemoteImage({ src, alt, className, style, imageClassName, imageStyle, onRecover, onLoadDimensions, openUrl, previewUnavailable = false }: { src: string; alt: string; className?: string; style?: React.CSSProperties; imageClassName?: string; imageStyle?: React.CSSProperties; onRecover?: () => void; onLoadDimensions?: React.ReactEventHandler<HTMLImageElement>; openUrl?: string; previewUnavailable?: boolean }) {
   const previewUrl = src;
+  const fileUrl = openUrl || previewUrl;
   const [loadedUrl, setLoadedUrl] = React.useState<string | null>(null);
   const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
+  const [retryKey, setRetryKey] = React.useState(0);
   const recoveredUrlRef = React.useRef<string | null>(null);
-  const loading = loadedUrl !== previewUrl && failedUrl !== previewUrl;
-  const failed = failedUrl === previewUrl;
+  const recoverTimerRef = React.useRef<number | null>(null);
+  const loading = !previewUnavailable && loadedUrl !== previewUrl && failedUrl !== previewUrl;
+  const failed = !previewUnavailable && failedUrl === previewUrl;
+
+  const clearRecoverTimer = React.useCallback(() => {
+    if (recoverTimerRef.current !== null) {
+      window.clearTimeout(recoverTimerRef.current);
+      recoverTimerRef.current = null;
+    }
+  }, []);
+
+  React.useEffect(() => clearRecoverTimer, [clearRecoverTimer, previewUrl]);
+
+  React.useEffect(() => {
+    if (!loading) return;
+    const timer = window.setTimeout(() => setFailedUrl(previewUrl), SS4_IMAGE_LOAD_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [loading, previewUrl, retryKey]);
+
+  const retryImage = () => {
+    clearRecoverTimer();
+    recoveredUrlRef.current = previewUrl;
+    setFailedUrl(null);
+    setRetryKey(key => key + 1);
+    onRecover?.();
+  };
 
   return (
-    <div className={cn('relative isolate overflow-hidden bg-black/10', className)} style={{ ...(loading || failed ? { minWidth: 120, minHeight: 120 } : {}), ...style }}>
+    <div className={cn('relative isolate overflow-hidden bg-black/10', className)} style={{ ...(loading || failed || previewUnavailable ? { minWidth: 120, minHeight: 120 } : {}), ...style }}>
       {loading && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2" style={{ background: 'var(--bg-hover)', color: 'var(--text-tertiary)' }}>
           <Loader2 className="h-5 w-5 animate-spin" />
           <span style={{ fontSize: 11 }}>Loading image</span>
         </div>
       )}
-      {failed ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center" style={{ background: 'var(--bg-hover)', color: 'var(--text-tertiary)' }}>
+      {previewUnavailable ? (
+        <div data-testid="ss-image-no-preview" className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-2 text-center" style={{ background: 'var(--bg-hover)', color: 'var(--text-tertiary)' }}>
+          <ImageIcon className="h-6 w-6" aria-hidden="true" />
+          <span style={{ fontSize: 11 }}>Preview not available</span>
+          <SS4ImageAction label="Open file" testId="ss-image-open" role="link" primary onActivate={() => openSS4ImageInNewTab(fileUrl)} />
+        </div>
+      ) : failed ? (
+        <div data-testid="ss-image-unavailable" className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-2 text-center" style={{ background: 'var(--bg-hover)', color: 'var(--text-tertiary)' }}>
           <ImageIcon className="h-6 w-6" aria-hidden="true" />
           <span style={{ fontSize: 11 }}>Image unavailable</span>
+          <span className="flex flex-wrap items-center justify-center gap-1.5">
+            <SS4ImageAction label="Retry" testId="ss-image-retry" role="button" primary onActivate={retryImage} />
+            <SS4ImageAction label="Open" testId="ss-image-open" role="link" onActivate={() => openSS4ImageInNewTab(fileUrl)} />
+          </span>
         </div>
       ) : (
         <img
+          key={`${previewUrl}:${retryKey}`}
           src={previewUrl}
           alt={alt}
           className={cn('h-full w-full object-contain', imageClassName)}
-          style={{ display: 'block', ...imageStyle }}
+          style={{ display: 'block', ...imageStyle, ...(loading ? { opacity: 0 } : {}) }}
           decoding="async"
           onLoad={(event) => {
+            clearRecoverTimer();
             setLoadedUrl(previewUrl);
             onLoadDimensions?.(event);
           }}
           onError={() => {
             if (onRecover && recoveredUrlRef.current !== previewUrl) {
               recoveredUrlRef.current = previewUrl;
+              clearRecoverTimer();
+              recoverTimerRef.current = window.setTimeout(() => {
+                recoverTimerRef.current = null;
+                setFailedUrl(previewUrl);
+              }, SS4_IMAGE_RECOVER_FALLBACK_MS);
               onRecover();
               return;
             }
+            clearRecoverTimer();
             setFailedUrl(previewUrl);
           }}
         />
@@ -5002,7 +5083,7 @@ function SS4RemoteImage({ src, alt, className, style, imageClassName, imageStyle
 }
 
 function SS4AttachmentImage({ attachment, alt, className, style, imageClassName, imageStyle, onRecover, onLoadDimensions }: { attachment: SSAttachment; alt: string; className?: string; style?: React.CSSProperties; imageClassName?: string; imageStyle?: React.CSSProperties; onRecover?: () => void; onLoadDimensions?: React.ReactEventHandler<HTMLImageElement> }) {
-  return <SS4RemoteImage src={getAttachmentImagePreviewUrl(attachment)} alt={alt} className={className} style={style} imageClassName={imageClassName} imageStyle={imageStyle} onRecover={onRecover} onLoadDimensions={onLoadDimensions} />;
+  return <SS4RemoteImage src={getAttachmentImagePreviewUrl(attachment)} alt={alt} className={className} style={style} imageClassName={imageClassName} imageStyle={imageStyle} onRecover={onRecover} onLoadDimensions={onLoadDimensions} openUrl={attachment.url || getAttachmentLocalPreviewUrl(attachment)} previewUnavailable={isNoPreviewImageAttachment(attachment)} />;
 }
 
 function SS4AttachmentVideo({ attachment, className, style, onExpand, onPlaybackFailure }: { attachment: SSAttachment; className?: string; style?: React.CSSProperties; onExpand?: () => void; onPlaybackFailure?: () => void }) {

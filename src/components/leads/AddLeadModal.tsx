@@ -38,6 +38,10 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const contactName = (lead: ContactLead) => [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || "No name"
 
+type DuplicateMatch = { id: string; name: string; status: string; assignedRepName: string | null; matchedOn: "phone" | "email" }
+
+type ShownMatch = { id: string; name: string; status?: string; detail: string; byPhone: boolean }
+
 type PossibleMatch = {
   kind: "lead" | "customer"
   id: string
@@ -73,6 +77,8 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
   const [vehicleLocations, setVehicleLocations] = React.useState<string[]>([])
   const [matchResult, setMatchResult] = React.useState<{ key: string; matches: PossibleMatch[] } | null>(null)
   const [contactResult, setContactResult] = React.useState<{ key: string; leads: ContactLead[] } | null>(null)
+  const [duplicateResult, setDuplicateResult] = React.useState<{ key: string; matches: DuplicateMatch[] } | null>(null)
+  const duplicateBoxRef = React.useRef<HTMLDivElement>(null)
   const messaging = mode === "message"
 
   const matchFirst = firstName.trim()
@@ -134,6 +140,7 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
         setScanApplied(false)
         setMatchResult(null)
         setContactResult(null)
+        setDuplicateResult(null)
         setVehicleYear("")
         setVehicleMake("")
         setVehicleModel("")
@@ -165,6 +172,27 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
   const emailKey = trimmedEmail && emailOk ? trimmedEmail.toLowerCase() : ""
   const contactKey = `${phoneKey}|${emailKey}`
   const contactMatches = contactResult?.key === contactKey ? contactResult.leads : []
+  const contactSearching = Boolean(phoneKey || emailKey) && contactResult?.key !== contactKey
+  const serverMatches = duplicateResult?.key === contactKey ? duplicateResult.matches : []
+  const shownMatches: ShownMatch[] = serverMatches.length
+    ? serverMatches.map((match) => ({
+        id: match.id,
+        name: match.name,
+        status: match.status,
+        detail: `${match.assignedRepName ? `Rep: ${match.assignedRepName}` : "No rep yet"} · Same ${match.matchedOn}`,
+        byPhone: match.matchedOn === "phone",
+      }))
+    : contactMatches.map((lead) => ({
+        id: lead._id,
+        name: contactName(lead),
+        status: lead.status,
+        detail: [formatSmsRecipient(lead.phone) || lead.phone, lead.email].filter(Boolean).join(" · "),
+        byPhone: Boolean(phoneKey) && last10(lead.phone || "") === phoneKey,
+      }))
+
+  React.useEffect(() => {
+    if (duplicateResult) duplicateBoxRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" })
+  }, [duplicateResult])
 
   React.useEffect(() => {
     if (!isOpen || (!phoneKey && !emailKey)) return
@@ -192,9 +220,9 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
     }
   }, [isOpen, phoneKey, emailKey, contactKey, getToken])
 
-  const openExisting = (lead: ContactLead) => {
+  const openExisting = (match: ShownMatch) => {
     onOpenChange(false)
-    onOpenLead?.(lead._id, phoneKey && last10(lead.phone || "") === phoneKey ? "sms" : "email")
+    onOpenLead?.(match.id, match.byPhone ? "sms" : "email")
   }
 
   const applyLicenseScan = (values: LicenseAppliedValues) => {
@@ -204,8 +232,8 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
     setScanApplied(true)
   }
 
-  const handleSubmit = async () => {
-    if (!isValid || isSubmitting) return
+  const handleSubmit = async (addAnyway = false) => {
+    if (!isValid || isSubmitting || contactSearching) return
     setIsSubmitting(true)
 
     try {
@@ -224,6 +252,8 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
               : undefined,
           location: location.trim() || undefined,
           note: comments.trim() || undefined,
+          duplicateCheck: true,
+          ...(addAnyway ? { addAnyway: true } : {}),
         },
         { headers: { Authorization: `Bearer ${token}` } },
       )
@@ -236,7 +266,12 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
         onBookAppointment?.(createdId, new Date(year, month - 1, day), apptTime)
       }
     } catch (err: unknown) {
-      const msg = (isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined) || "Something went wrong. Please try again."
+      const data = isAxiosError<{ message?: string; code?: string; matches?: DuplicateMatch[] }>(err) ? err.response?.data : undefined
+      if (data?.code === "possible_duplicate" && Array.isArray(data.matches) && data.matches.length > 0) {
+        setDuplicateResult({ key: contactKey, matches: data.matches })
+        return
+      }
+      const msg = data?.message || "Something went wrong. Please try again."
       toast.error(msg)
     } finally {
       setIsSubmitting(false)
@@ -369,40 +404,55 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
             )}
           </div>
 
-          {contactMatches.length > 0 && (
+          {shownMatches.length > 0 && (
             <div
-              role="status"
+              ref={duplicateBoxRef}
+              role={serverMatches.length ? "alert" : "status"}
+              data-testid={serverMatches.length ? "add-lead-duplicate-warning" : "add-lead-contact-matches"}
               className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs dark:border-amber-500/40 dark:bg-amber-950/30"
             >
               <p className="font-semibold text-amber-900 dark:text-amber-200">Already in your leads</p>
               <p className="mt-0.5 text-amber-800 dark:text-amber-300">
-                Open their conversation instead of adding them again.
+                {serverMatches.length
+                  ? "This customer already has an open card. Open it instead, or add a new lead anyway."
+                  : "Open their conversation instead of adding them again."}
               </p>
               <ul aria-label="Matching leads" className="mt-2 space-y-1.5">
-                {contactMatches.map((lead) => (
+                {shownMatches.map((match) => (
                   <li
-                    key={lead._id}
-                    className="flex items-center justify-between gap-2 rounded-md bg-white/80 px-2.5 py-2 dark:bg-black/20"
+                    key={match.id}
+                    data-testid="add-lead-duplicate-match"
+                    className="flex flex-col gap-2 rounded-md bg-white/80 px-2.5 py-2 sm:flex-row sm:items-center sm:justify-between dark:bg-black/20"
                   >
                     <div className="min-w-0">
-                      <p className="truncate font-medium text-foreground">
-                        {contactName(lead)}
-                        {lead.status && <span className="font-normal text-muted-foreground"> · {lead.status}</span>}
+                      <p className="break-words font-medium text-foreground sm:truncate">
+                        {match.name}
+                        {match.status && <span className="font-normal text-muted-foreground"> · {match.status}</span>}
                       </p>
-                      <p className="truncate text-muted-foreground">
-                        {[formatSmsRecipient(lead.phone) || lead.phone, lead.email].filter(Boolean).join(" · ")}
-                      </p>
+                      <p className="break-words text-muted-foreground sm:truncate">{match.detail}</p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => openExisting(lead)}
-                      className="inline-flex h-9 shrink-0 items-center rounded-md border bg-background px-3 font-medium text-foreground hover:bg-muted"
+                      onClick={() => openExisting(match)}
+                      className="inline-flex h-9 w-full shrink-0 items-center justify-center rounded-md border bg-background px-3 font-medium text-foreground hover:bg-muted sm:w-auto"
                     >
                       Open conversation
                     </button>
                   </li>
                 ))}
               </ul>
+              {serverMatches.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handleSubmit(true)}
+                  disabled={isSubmitting}
+                  className="mt-2 h-10 w-full"
+                  data-testid="add-lead-anyway"
+                >
+                  {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add as a new lead anyway"}
+                </Button>
+              )}
             </div>
           )}
 
@@ -507,7 +557,12 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
           )}
         </div>
 
-        <Button onClick={handleSubmit} disabled={!isValid || isSubmitting} className="w-full">
+        {isValid && contactSearching && (
+          <p role="status" className="text-xs text-muted-foreground" data-testid="add-lead-checking">
+            Checking if this customer is already in your leads…
+          </p>
+        )}
+        <Button onClick={() => void handleSubmit()} disabled={!isValid || isSubmitting || contactSearching} className="w-full" data-testid="add-lead-submit">
           {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : messaging ? "Add lead and open conversation" : "Add Lead"}
         </Button>
 

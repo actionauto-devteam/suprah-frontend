@@ -691,6 +691,10 @@ class ApiClient {
             console.warn(
               `[apiClient] Appointment polling stopped because the record no longer exists (${status}): ${requestUrl}`
             );
+          } else if (status === 409 && error.response.data?.code === "possible_duplicate") {
+            console.warn(
+              `[apiClient] Possible duplicate lead (${status}): ${requestUrl}`
+            );
           } else {
             console.error(
               `[apiClient] Server responded with ${status}:`,
