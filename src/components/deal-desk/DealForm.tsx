@@ -20,7 +20,7 @@ import { DocumentsPanel } from './DocumentsPanel';
 import { DuplicateStockWarning, useDuplicateStockCheck } from './DuplicateStockWarning';
 import { VehicleUnavailableNotice } from './VehicleSoldBanner';
 import { parseVehicleUnavailable, type VehicleUnavailableConflict } from '@/lib/deal-desk/vehicleSold';
-import { MissingChecklist, TrackRecordNote, CompletenessChecklist } from './parts';
+import { MissingChecklist, TrackRecordNote, CompletenessChecklist, SubmitBlockedMissing } from './parts';
 import { dealDeskApi, type DealPayload } from '@/lib/deal-desk/api';
 import {
   canEditDeal,
@@ -28,6 +28,7 @@ import {
   fieldTarget,
   filledKeys,
   missingFromError,
+  missingLine,
   overrideReasonReady,
   readMissingItems,
   remainingMissing,
@@ -94,7 +95,7 @@ function fromDeal(d?: DealDetail | null, defaults?: { taxRate?: number; docFee?:
     customer: {
       firstName: s(d?.customer.firstName), lastName: s(d?.customer.lastName), email: s(d?.customer.email), phone: s(d?.customer.phone),
       dob: day(d?.customer.dob),
-      leadId: s((d?.customer as any)?.leadId),
+      leadId: s(d?.customer.leadId),
       street: s(d?.customer.address?.street), city: s(d?.customer.address?.city), state: s(d?.customer.address?.state), zip: s(d?.customer.address?.zip),
     },
     coBuyer: {
@@ -261,6 +262,9 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const [soldConflict, setSoldConflict] = React.useState<VehicleUnavailableConflict | null>(null);
   const [soldOverride, setSoldOverride] = React.useState(false);
   const [blockedMissing, setBlockedMissing] = React.useState<MissingItem[] | null>(null);
+  const [blockedPulse, setBlockedPulse] = React.useState(0);
+  const [blockedHighlight, setBlockedHighlight] = React.useState(false);
+  const blockedNoticeRef = React.useRef<HTMLDivElement>(null);
   const [overrideReason, setOverrideReason] = React.useState('');
   const focused = React.useRef(false);
   const [showSsn, setShowSsn] = React.useState(false);
@@ -438,13 +442,13 @@ export function DealForm({ dealId }: { dealId?: string }) {
       setForm((f) => (f ? { ...f, creditApp: { ...f.creditApp, ssn: '' } } : f));
       if (!deal) router.replace(`/crm/deal-desk/new?edit=${res.deal.id}`, { scroll: false });
       return res.deal;
-    } catch (e: any) {
+    } catch (e: unknown) {
       const sold = parseVehicleUnavailable(e, { isManager: !!boot?.roles.isManager });
       if (sold) {
         setSoldConflict(sold);
         toast({ title: sold.message, tone: 'warn' }, 9000);
       } else {
-        toast({ title: 'Couldn’t save', body: e.message, tone: 'error' });
+        toast({ title: 'Couldn’t save', body: e instanceof Error ? e.message : undefined, tone: 'error' });
       }
       return null;
     } finally {
@@ -503,11 +507,12 @@ export function DealForm({ dealId }: { dealId?: string }) {
     const unmet = submitRequirements(form, deal?.salesperson?.name).filter((item) => !item.ok);
     const pending = liveMissing(form);
     if ((unmet.length || pending.length) && !overrideReasonReady(reason || '')) {
-      setBlockedMissing(
-        pending.length
-          ? pending
-          : unmet.map((item) => ({ key: item.label, code: item.label, label: item.label })),
-      );
+      const blocked = pending.length
+        ? pending
+        : unmet.map((item) => ({ key: item.label, code: item.label, label: item.label }));
+      setBlockedMissing(blocked);
+      setBlockedPulse((n) => n + 1);
+      toast({ title: 'Not submitted', body: missingLine(blocked), tone: 'warn' });
       return;
     }
     const saved = await save();
@@ -521,6 +526,8 @@ export function DealForm({ dealId }: { dealId?: string }) {
       const fromServer = missingFromError(e) || (e instanceof DealDeskError ? missingFromError({ payload: e.payload, details: e.details }) : null);
       if (fromServer?.length) {
         setBlockedMissing(fromServer);
+        setBlockedPulse((n) => n + 1);
+        toast({ title: 'Not submitted', body: missingLine(fromServer), tone: 'warn' });
         setDeal((current) => (current ? { ...current, missing: fromServer } : current));
       } else {
         const message = e instanceof Error && e.message ? e.message : 'Not ready to submit';
@@ -602,6 +609,15 @@ export function DealForm({ dealId }: { dealId?: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form]);
 
+  React.useEffect(() => {
+    if (!blockedPulse) return;
+    const node = blockedNoticeRef.current;
+    node?.scrollIntoView({ block: 'center' });
+    setBlockedHighlight(true);
+    const timer = window.setTimeout(() => setBlockedHighlight(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [blockedPulse]);
+
   if (loadError) return <div className="mx-auto max-w-3xl p-6"><ErrorBanner message={loadError} /></div>;
   if (!form || !base) return <div className="mx-auto max-w-5xl space-y-4 p-6"><Skeleton className="h-16" /><Skeleton className="h-96" /></div>;
   if (deal && boot && !canEditDeal({ permissions: perms, deal, meId: boot.actor.id })) {
@@ -629,7 +645,10 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const ready = requirements.every((i) => i.ok);
   const gateMissing = liveMissing(form);
   const localMissing = requirements.filter((item) => !item.ok).map((item) => ({ key: item.label, code: item.label, label: item.label }));
-  const shownMissing = gateMissing.length ? gateMissing : (blockedMissing?.length ? remainingMissing(blockedMissing, filledKeys(formSnapshot(form))) : localMissing);
+  const filledNow = filledKeys(formSnapshot(form));
+  const blockedLive = blockedMissing?.length ? remainingMissing(blockedMissing, filledNow) : [];
+  const shownMissing = gateMissing.length ? gateMissing : (blockedLive.length ? blockedLive : localMissing);
+  const submitMissingCount = shownMissing.length;
   const canOverride = canOverrideSubmit(boot?.roles, { permissions: perms, deal });
   const contractMode = deskFeatures.purchaseContract && form.fourSquare.purchaseType === 'purchase_contract';
   const laterGaps = {
@@ -1354,30 +1373,42 @@ export function DealForm({ dealId }: { dealId?: string }) {
           </div>
 
           {/* bottom nav: always a way back */}
-          <div className="sticky bottom-0 z-10 flex items-center justify-between gap-2 border-t border-border bg-background/90 px-4 py-3 backdrop-blur sm:px-6">
-            {prev ? (
-              <Button variant="outline" onClick={() => go(prevIdx)} icon={<ArrowLeft className="size-4" />}>
-                <span className="sm:hidden">Back</span>
-                <span className="hidden sm:inline">Back to {prev.label}</span>
-              </Button>
-            ) : (
-              <span />
+          <div className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-border bg-background/90 px-4 py-3 backdrop-blur sm:px-6">
+            {blockedLive.length > 0 && (
+              <SubmitBlockedMissing
+                items={blockedLive}
+                onJump={jumpToMissing}
+                highlight={blockedHighlight}
+                innerRef={blockedNoticeRef}
+              />
             )}
-            {next ? (
-              <Button onClick={() => go(nextIdx)} loading={saving}>
-                <span className="hidden sm:inline">{deal ? 'Save & go to' : 'Continue to'} {next.label}</span>
-                <span className="sm:hidden">Next: {next.label}</span>
-                <ArrowRight className="size-4" />
-              </Button>
-            ) : editingSubmitted ? (
-              <Button onClick={async () => { const d = await save(); if (d) router.push(`/crm/deal-desk/${d.id}`); }} loading={saving} icon={<Check className="size-4" />}>
-                Save changes
-              </Button>
-            ) : (
-              <Button onClick={() => submit()} loading={submitting || saving} disabled={!ready} icon={<Send className="size-4" />}>
-                Submit to Deal Desk
-              </Button>
-            )}
+            <div className="flex items-center justify-between gap-2">
+              {prev ? (
+                <Button variant="outline" onClick={() => go(prevIdx)} icon={<ArrowLeft className="size-4" />}>
+                  <span className="sm:hidden">Back</span>
+                  <span className="hidden sm:inline">Back to {prev.label}</span>
+                </Button>
+              ) : (
+                <span />
+              )}
+              {next ? (
+                <Button onClick={() => go(nextIdx)} loading={saving}>
+                  <span className="hidden sm:inline">{deal ? 'Save & go to' : 'Continue to'} {next.label}</span>
+                  <span className="sm:hidden">Next: {next.label}</span>
+                  <ArrowRight className="size-4" />
+                </Button>
+              ) : editingSubmitted ? (
+                <Button onClick={async () => { const d = await save(); if (d) router.push(`/crm/deal-desk/${d.id}`); }} loading={saving} icon={<Check className="size-4" />}>
+                  Save changes
+                </Button>
+              ) : (
+                <Button onClick={() => submit()} loading={submitting || saving} icon={<Send className="size-4" />}>
+                  {submitMissingCount > 0
+                    ? `Missing ${submitMissingCount} item${submitMissingCount === 1 ? '' : 's'}`
+                    : 'Submit to Deal Desk'}
+                </Button>
+              )}
+            </div>
           </div>
         </Card>
 
