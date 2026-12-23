@@ -468,7 +468,7 @@ export function AppointmentTvBoard({
             onClick={onMusicToggle}
             aria-pressed={musicOpen}
             className={cn(
-              "inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm",
+              "inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-2 text-sm",
               shortScreen && "px-2 py-1 text-xs",
               musicOpen ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200" : "border-white/10 text-white/70 hover:text-white",
             )}
@@ -481,7 +481,7 @@ export function AppointmentTvBoard({
             onClick={onNamesToggle}
             aria-pressed={namesMode === "full"}
             className={cn(
-              "inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm",
+              "inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-2 text-sm",
               shortScreen && "px-2 py-1 text-xs",
               namesMode === "full" ? "border-white/20 bg-white/10 text-white" : "border-white/10 text-white/70 hover:text-white",
             )}
@@ -490,7 +490,7 @@ export function AppointmentTvBoard({
           </button>
           <Popover>
             <PopoverTrigger asChild>
-              <button type="button" className={cn("inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-sm text-white/70 hover:text-white", shortScreen && "px-2 py-1 text-xs")}>
+              <button type="button" className={cn("inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/10 px-3 py-2 text-sm text-white/70 hover:text-white", shortScreen && "px-2 py-1 text-xs")}>
                 <Cast className="h-4 w-4" />
                 Cast
               </button>
@@ -512,15 +512,15 @@ export function AppointmentTvBoard({
               </p>
             </PopoverContent>
           </Popover>
-          <button type="button" onClick={() => void copyLink()} className={cn("inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-sm text-white/70 hover:text-white", shortScreen && "px-2 py-1 text-xs")}>
+          <button type="button" onClick={() => void copyLink()} className={cn("inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/10 px-3 py-2 text-sm text-white/70 hover:text-white", shortScreen && "px-2 py-1 text-xs")}>
             {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
             {copied ? "Copied" : "Copy TV link"}
           </button>
-          <button type="button" onClick={() => void toggleFullscreen()} className={cn("inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-sm text-white/70 hover:text-white", shortScreen && "px-2 py-1 text-xs")}>
+          <button type="button" onClick={() => void toggleFullscreen()} className={cn("inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/10 px-3 py-2 text-sm text-white/70 hover:text-white", shortScreen && "px-2 py-1 text-xs")}>
             {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             {fullscreen ? "Exit full screen" : "Full screen"}
           </button>
-          <Link href="/crm/appointments" className={cn("inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-sm text-white/70 hover:text-white", shortScreen && "px-2 py-1 text-xs")}>
+          <Link href="/crm/appointments" className={cn("inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/10 px-3 py-2 text-sm text-white/70 hover:text-white", shortScreen && "px-2 py-1 text-xs")}>
             <MonitorOff className="h-4 w-4" />
             Back
           </Link>
