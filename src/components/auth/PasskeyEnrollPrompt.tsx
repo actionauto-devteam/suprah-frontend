@@ -25,6 +25,7 @@ export function PasskeyEnrollPrompt() {
     if (typeof window === "undefined") return;
     if (window.location.pathname.startsWith("/sign-in")) return;
     if (window.location.pathname.startsWith("/sign-document/")) return;
+    if (window.location.pathname === "/crm/appointments/tv") return;
     try {
       if (localStorage.getItem(PASSKEY_PROMPT_DISMISSED_KEY) === "1") return;
     } catch {

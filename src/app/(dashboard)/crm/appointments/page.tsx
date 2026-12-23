@@ -1411,15 +1411,15 @@ function AppointmentsPageInner() {
         <PaneToolbar tabOptions={TAB_OPTIONS} />
         <CrmCalendarSyncButton onSyncComplete={handleSyncComplete} compactOnMobile />
         <Button
-          type="button"
+          asChild
           variant="outline"
           size="sm"
-          onClick={() => router.push("/crm/appointments/tv")}
-          aria-label="Open TV board"
           className="gap-1.5 px-3 sm:px-4"
         >
-          <Tv className="h-4 w-4" />
-          <span className="hidden sm:inline">TV Board</span>
+          <a href="/crm/appointments/tv" target="_blank" rel="noopener noreferrer" aria-label="Open TV board">
+            <Tv className="h-4 w-4" />
+            <span className="hidden sm:inline">TV Board</span>
+          </a>
         </Button>
         <Button
           type="button"
@@ -1454,15 +1454,15 @@ function AppointmentsPageInner() {
         <PaneToolbar tabOptions={TAB_OPTIONS} />
         <CrmCalendarSyncButton onSyncComplete={handleSyncComplete} compactOnMobile />
         <Button
-          type="button"
+          asChild
           variant="outline"
           size="sm"
-          onClick={() => router.push("/crm/appointments/tv")}
-          aria-label="Open TV board"
           className="gap-1.5 px-3 sm:px-4"
         >
-          <Tv className="h-4 w-4" />
-          <span className="hidden sm:inline">TV Board</span>
+          <a href="/crm/appointments/tv" target="_blank" rel="noopener noreferrer" aria-label="Open TV board">
+            <Tv className="h-4 w-4" />
+            <span className="hidden sm:inline">TV Board</span>
+          </a>
         </Button>
         <Button
           type="button"

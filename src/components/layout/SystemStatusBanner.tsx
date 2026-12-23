@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { usePathname } from "next/navigation";
 import { CloudOff, X } from "lucide-react";
 
 const REARM_AFTER_DISMISS_MS = 60_000;
@@ -18,6 +19,7 @@ export function showShortStatusNotice(message: string) {
 }
 
 export function SystemStatusBanner() {
+  const pathname = usePathname();
   const [visible, setVisible] = React.useState(false);
   const [message, setMessage] = React.useState(DEFAULT_MESSAGE);
   const dismissedAtRef = React.useRef(0);
@@ -69,7 +71,7 @@ export function SystemStatusBanner() {
     };
   }, []);
 
-  if (!visible) return null;
+  if (!visible || pathname === "/crm/appointments/tv") return null;
 
   return (
     <div
