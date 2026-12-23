@@ -53,7 +53,16 @@ test('sales ranking ties break on revenue, performance ranking ties break on uni
 test('formatters keep split units and signed points readable', () => {
   assert.equal(board.formatUnits(4.5), '4.5 units');
   assert.equal(board.formatLaneVolume('finance', 13), '13 deals');
+  assert.equal(board.formatLaneVolume('sales', 8.5), '8.5 cars sold');
+  assert.equal(board.formatLaneVolume('sales', 7), '7 cars sold');
+  assert.equal(board.formatLaneVolume('sales', 1), '1 car sold');
+  assert.equal(board.formatLaneVolume('sales', 0.5), '0.5 cars sold');
+  assert.equal(board.formatLaneVolume('sales', 0), '0 cars sold');
   assert.equal(board.formatUnits(1), '1 unit');
+  assert.equal(board.DEFAULT_PERIOD, 'pay_period');
+  assert.equal(board.BOARD_PERIODS.some((period) => period.key === 'pay_period' && period.label === 'Pay Period'), true);
+  assert.equal(board.BOARD_PERIODS.some((period) => period.key === 'last_pay_period' && period.label === 'Last Pay'), true);
+  assert.equal(board.formatBoardPeriodRange('2026-12-16', '2026-12-23', 'pay_period'), 'Dec 16, 2026 – Dec 23, 2026 · Resets 1st & 16th (MT)');
   assert.equal(board.formatPoints(7.5), '+7.5');
   assert.equal(board.formatPoints(-20), '-20');
   assert.equal(board.formatScore(214), '214 pts');
@@ -139,9 +148,9 @@ test('response aliases read trackingStatus, rankDelta, standingsNote, and ruleMe
   assert.equal(next.biggestClimber.rankDelta, 3);
   assert.equal(next.biggestClimber.previousRank, 6);
   assert.equal(next.self.breakdown[0].trackingStatus, 'unavailable');
-  assert.equal(board.formatStoreKpi('sales', { units: 14, dealCount: 14 }), '14 units');
+  assert.equal(board.formatStoreKpi('sales', { units: 14, dealCount: 14 }), '14 cars');
   assert.equal(board.formatStoreKpi('finance', { units: 17, dealCount: 17 }), '17 deals');
-  assert.equal(board.formatStoreKpi('sales', { units: 4.5, dealCount: 5 }), '4.5 units · 5 deals');
+  assert.equal(board.formatStoreKpi('sales', { units: 4.5, dealCount: 5 }), '4.5 cars sold · 5 deals');
 });
 
 test('podium helpers keep the top 3 and the rest of the field separate', () => {
@@ -153,6 +162,54 @@ test('podium helpers keep the top 3 and the rest of the field separate', () => {
   const rest = { personKey: 'd', name: 'Dee', units: 2, score: 20, salesRank: 4, performanceRank: 4, stores: [], breakdown: [] };
   assert.deepEqual(board.podiumRows({ salesTop: top, performanceTop: top }, 'performance').map((row) => row.personKey), ['a', 'b', 'c']);
   assert.deepEqual(board.restOfField([...top, rest], 'sales').map((row) => row.personKey), ['d']);
+});
+
+test('defaultLaneForDepartment opens F&I for finance departments and sales otherwise', () => {
+  assert.equal(board.defaultLaneForDepartment('Finance'), 'finance');
+  assert.equal(board.defaultLaneForDepartment('F&I'), 'finance');
+  assert.equal(board.defaultLaneForDepartment('F & I'), 'finance');
+  assert.equal(board.defaultLaneForDepartment('fi'), 'finance');
+  assert.equal(board.defaultLaneForDepartment('Sales'), 'sales');
+  assert.equal(board.defaultLaneForDepartment('SalesAndFinance'), 'sales');
+  assert.equal(board.defaultLaneForDepartment('OnlineTeam'), 'sales');
+  assert.equal(board.defaultLaneForDepartment('BDC'), 'sales');
+  assert.equal(board.defaultLaneForDepartment(null, 'admin'), 'sales');
+  assert.equal(board.defaultLaneForDepartment(undefined, 'super_admin'), 'sales');
+  assert.equal(board.defaultLaneForDepartment(null, null), 'sales');
+  assert.equal(board.departmentFromAuthUser({ personalInfo: { department: 'Finance' } }), 'Finance');
+});
+
+test('normalizePerformanceBoard keeps an additive defaultLane when present', () => {
+  const next = board.normalizePerformanceBoard({
+    lane: 'sales',
+    defaultLane: 'finance',
+    preferredLane: 'auto',
+    period: { key: 'pay_period', label: 'Pay Period', from: '2026-12-16', to: '2026-12-23', timezone: 'America/Denver' },
+    totals: { units: 1, activeRepCount: 1, dataNotes: [] },
+    salesTop: [],
+    performanceTop: [],
+    rows: [],
+  });
+  assert.equal(next.defaultLane, 'finance');
+  assert.equal(next.preferredLane, 'auto');
+});
+
+test('preferred dashboard options stay auto, sales, and finance without changing weight payloads', () => {
+  assert.deepEqual(board.PREFERRED_LANE_OPTIONS.map((option) => option.key), ['auto', 'sales', 'finance']);
+  assert.equal(board.isPreferredLane('auto'), true);
+  assert.equal(board.isPreferredLane('sales'), true);
+  assert.equal(board.isPreferredLane('finance'), true);
+  assert.equal(board.isPreferredLane('month_to_date'), false);
+  assert.equal(board.resolvePreferredLane('finance', 'Sales', 'admin'), 'finance');
+  assert.equal(board.resolvePreferredLane('auto', 'Finance', 'user'), 'finance');
+  assert.equal(board.resolvePreferredLane('auto', 'SalesAndFinance', 'admin', 'sales'), 'sales');
+  const payload = board.buildWeightsSavePayload(board.DEFAULT_WEIGHTS);
+  assert.equal('preferredLane' in payload, false);
+  assert.equal('defaultLane' in payload, false);
+  assert.deepEqual(Object.keys(payload.scoringWeights.sales).sort(), [...board.SALES_WEIGHT_KEYS].sort());
+  assert.deepEqual(Object.keys(payload.scoringWeights.finance).sort(), [...board.FINANCE_WEIGHT_KEYS].sort());
+  assert.equal(board.SALES_WEIGHT_KEYS.length, 20);
+  assert.equal(board.FINANCE_WEIGHT_KEYS.length, 17);
 });
 
 test('recognition copy never includes internal budget figures', () => {

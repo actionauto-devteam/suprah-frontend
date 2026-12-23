@@ -55,7 +55,7 @@ export function PlaybookDrawer({
         <SheetHeader>
           <SheetTitle>Playbook & Recognition</SheetTitle>
           <SheetDescription>
-            Official scoring rules and recognition tiers. Standings refresh at 3 PM MT.
+            Official scoring rules and recognition tiers. Standings refresh at 3 PM MT. Pay periods run the 1st–15th and 16th–end of month, Mountain Time.
           </SheetDescription>
         </SheetHeader>
         <div className="px-4 pb-6">

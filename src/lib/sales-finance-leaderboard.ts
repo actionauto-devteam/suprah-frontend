@@ -1,5 +1,12 @@
 export type LeaderboardLane = "sales" | "finance"
-export type LeaderboardPeriodKey = "today" | "week_to_date" | "month_to_date" | "last_month"
+export type PreferredLane = "auto" | "sales" | "finance"
+export type LeaderboardPeriodKey =
+  | "pay_period"
+  | "last_pay_period"
+  | "today"
+  | "week_to_date"
+  | "month_to_date"
+  | "last_month"
 export type TrackingStatus = "live" | "manual" | "paused" | "unavailable" | "pending"
 
 export type SalesScoringWeights = {
@@ -151,20 +158,30 @@ export type PerformanceLeaderboard = {
   dealDeskPenaltiesPaused: boolean
   standingsNote: string
   ruleMeta: RuleMetaItem[]
+  defaultLane?: LeaderboardLane
+  preferredLane?: PreferredLane
 }
 
 export const PERFORMANCE_PATH = "/api/analytics/leaderboard/performance"
 export const SETTINGS_PATH = "/api/analytics/leaderboard/settings"
-export const STANDINGS_CAPTION = "3 PM MT standings"
+export const PREFERENCE_PATH = "/api/analytics/leaderboard/preference"
+export const PREFERRED_LANE_OPTIONS: Array<{ key: PreferredLane; label: string }> = [
+  { key: "auto", label: "Auto (my department)" },
+  { key: "sales", label: "Sales & Online" },
+  { key: "finance", label: "F&I" },
+]
+export const STANDINGS_CAPTION = "3 PM MT standings · Pay periods reset on the 1st and 16th"
 
 export const BOARD_PERIODS: Array<{ key: LeaderboardPeriodKey; label: string }> = [
+  { key: "pay_period", label: "Pay Period" },
+  { key: "last_pay_period", label: "Last Pay" },
   { key: "today", label: "Daily" },
   { key: "week_to_date", label: "Weekly" },
   { key: "month_to_date", label: "Monthly" },
   { key: "last_month", label: "Last Month" },
 ]
 
-export const DEFAULT_PERIOD: LeaderboardPeriodKey = "month_to_date"
+export const DEFAULT_PERIOD: LeaderboardPeriodKey = "pay_period"
 export const DEFAULT_STORE = "all"
 export const DEFAULT_LANE: LeaderboardLane = "sales"
 
@@ -336,6 +353,53 @@ export function isLane(value: unknown): value is LeaderboardLane {
   return value === "sales" || value === "finance"
 }
 
+export function isPreferredLane(value: unknown): value is PreferredLane {
+  return value === "auto" || value === "sales" || value === "finance"
+}
+
+export function resolvePreferredLane(
+  preferredLane: PreferredLane | null | undefined,
+  department?: string | null,
+  role?: string | null,
+  backendDefaultLane?: LeaderboardLane | null,
+): LeaderboardLane {
+  if (preferredLane === "sales" || preferredLane === "finance") return preferredLane
+  if (isLane(backendDefaultLane)) return backendDefaultLane
+  return defaultLaneForDepartment(department, role)
+}
+
+export function defaultLaneForDepartment(
+  department?: string | null,
+  role?: string | null,
+): LeaderboardLane {
+  const source = String(department ?? "").trim()
+  if (!source) return "sales"
+  const spaced = source
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+  if (/\bsales\b/.test(spaced) || spaced.replace(/[^a-z]/g, "").includes("sales")) return "sales"
+  if (
+    /\bfinance\b/.test(spaced)
+    || /\bf\s*&\s*i\b/.test(spaced)
+    || /\bf\s+and\s+i\b/.test(spaced)
+    || /\bfi\b/.test(spaced)
+  ) {
+    return "finance"
+  }
+  void role
+  return "sales"
+}
+
+export function departmentFromAuthUser(user: unknown): string | null {
+  if (!user || typeof user !== "object") return null
+  const row = user as { department?: unknown; personalInfo?: { department?: unknown } }
+  if (typeof row.department === "string" && row.department.trim()) return row.department
+  if (typeof row.personalInfo?.department === "string" && row.personalInfo.department.trim()) {
+    return row.personalInfo.department
+  }
+  return null
+}
+
 export function isPeriodKey(value: unknown): value is LeaderboardPeriodKey {
   return BOARD_PERIODS.some((period) => period.key === value)
 }
@@ -393,11 +457,35 @@ export function formatUnits(value: number | null | undefined): string {
 }
 
 export function formatLaneVolume(lane: LeaderboardLane, value: number | null | undefined): string {
-  if (lane !== "finance") return formatUnits(value)
   if (value === null || value === undefined || !Number.isFinite(value)) return "—"
   const rounded = Math.round(value * 10) / 10
   const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
-  return `${text} ${rounded === 1 ? "deal" : "deals"}`
+  if (lane === "finance") return `${text} ${rounded === 1 ? "deal" : "deals"}`
+  return `${text} ${rounded === 1 ? "car sold" : "cars sold"}`
+}
+
+export function formatLaneCount(_lane: LeaderboardLane, value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—"
+  const rounded = Math.round(value * 10) / 10
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+}
+
+export function formatBoardPeriodRange(from: string, to: string, periodKey?: string): string {
+  const start = formatBoardDate(from)
+  const end = formatBoardDate(to)
+  if (!start || !end) return ""
+  const range = start === end ? start : `${start} – ${end}`
+  if (periodKey === "pay_period" || periodKey === "last_pay_period") {
+    return `${range} · Resets 1st & 16th (MT)`
+  }
+  return range
+}
+
+function formatBoardDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return ""
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12))
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
 }
 
 export function formatMoney(value: number | null | undefined): string | null {
@@ -586,8 +674,11 @@ export function formatStoreKpi(
   lane: LeaderboardLane,
   store: Pick<LeaderboardStoreTotal, "units" | "dealCount">,
 ): string {
-  if (store.units === store.dealCount) return formatLaneVolume(lane, lane === "finance" ? store.dealCount : store.units)
-  return `${formatUnits(store.units)} · ${store.dealCount} ${store.dealCount === 1 ? "deal" : "deals"}`
+  if (store.units === store.dealCount) {
+    const count = formatLaneCount(lane, lane === "finance" ? store.dealCount : store.units)
+    return lane === "finance" ? `${count} ${store.dealCount === 1 ? "deal" : "deals"}` : `${count} ${store.units === 1 ? "car" : "cars"}`
+  }
+  return `${formatLaneVolume(lane, store.units)} · ${store.dealCount} ${store.dealCount === 1 ? "deal" : "deals"}`
 }
 
 function asNumber(value: unknown, fallback = 0): number {
@@ -800,6 +891,8 @@ export function normalizePerformanceBoard(input: unknown): PerformanceLeaderboar
     dealDeskPenaltiesPaused: paused,
     standingsNote: asString(row.standingsNote, STANDINGS_CAPTION),
     ruleMeta: normalizeRuleMeta(row.ruleMeta),
+    defaultLane: isLane(row.defaultLane) ? row.defaultLane : undefined,
+    preferredLane: isPreferredLane(row.preferredLane) ? row.preferredLane : undefined,
   }
 }
 

@@ -4,18 +4,23 @@ import * as React from "react"
 import { apiClient } from "@/lib/api-client"
 import { readStoredCrmToken } from "@/lib/crm-token"
 import {
-  DEFAULT_LANE,
   DEFAULT_PERIOD,
   DEFAULT_STORE,
   PERFORMANCE_PATH,
+  PREFERENCE_PATH,
   SETTINGS_PATH,
   buildWeightsSavePayload,
+  defaultLaneForDepartment,
+  isLane,
+  isPreferredLane,
   normalizePerformanceBoard,
   normalizeWeights,
+  resolvePreferredLane,
   unwrapPayload,
   type LeaderboardLane,
   type LeaderboardPeriodKey,
   type PerformanceLeaderboard,
+  type PreferredLane,
   type ScoringWeights,
 } from "@/lib/sales-finance-leaderboard"
 
@@ -31,14 +36,37 @@ function analyticsHeaders(): Record<string, string> | undefined {
   return crmToken ? { Authorization: `Bearer ${crmToken}` } : undefined
 }
 
-export function useSalesFinanceLeaderboard(enabled = true) {
-  const [lane, setLaneState] = React.useState<LeaderboardLane>(DEFAULT_LANE)
+export function useSalesFinanceLeaderboard(
+  enabled = true,
+  viewer?: { department?: string | null; role?: string | null },
+) {
+  const department = viewer?.department
+  const role = viewer?.role
+  const [lane, setLaneState] = React.useState<LeaderboardLane>(() => defaultLaneForDepartment(department, role))
+  const [preferredLane, setPreferredLane] = React.useState<PreferredLane>("auto")
   const [period, setPeriod] = React.useState<LeaderboardPeriodKey>(DEFAULT_PERIOD)
   const [store, setStoreState] = React.useState(DEFAULT_STORE)
   const [board, setBoard] = React.useState<PerformanceLeaderboard | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState("")
+  const [preferenceSaving, setPreferenceSaving] = React.useState(false)
+  const [preferenceError, setPreferenceError] = React.useState("")
   const requestRef = React.useRef(0)
+  const userPickedLane = React.useRef(false)
+  const backendDefaultLane = React.useRef<LeaderboardLane | null>(null)
+  const preferenceSavingRef = React.useRef(false)
+
+  const applyDefaultLane = React.useCallback((next: LeaderboardLane) => {
+    if (userPickedLane.current) return
+    setLaneState((current) => (current === next ? current : next))
+    if (next === "finance") {
+      setStoreState((current) => (current === "online" ? DEFAULT_STORE : current))
+    }
+  }, [])
+
+  React.useEffect(() => {
+    applyDefaultLane(resolvePreferredLane(preferredLane, department, role, backendDefaultLane.current))
+  }, [applyDefaultLane, department, preferredLane, role])
 
   const load = React.useCallback(async (quiet = false) => {
     if (!enabled) {
@@ -60,8 +88,13 @@ export function useSalesFinanceLeaderboard(enabled = true) {
         setError("The leaderboard returned an unexpected response.")
         return
       }
+      if (isLane(next.defaultLane)) backendDefaultLane.current = next.defaultLane
+      if (!preferenceSavingRef.current && isPreferredLane(next.preferredLane)) setPreferredLane(next.preferredLane)
       setBoard(next)
       setError("")
+      if (!userPickedLane.current) {
+        applyDefaultLane(resolvePreferredLane(next.preferredLane ?? preferredLane, department, role, next.defaultLane))
+      }
     } catch (err) {
       if (id !== requestRef.current) return
       setBoard(null)
@@ -69,7 +102,7 @@ export function useSalesFinanceLeaderboard(enabled = true) {
     } finally {
       if (id === requestRef.current) setLoading(false)
     }
-  }, [enabled, lane, period, store])
+  }, [applyDefaultLane, department, enabled, lane, period, preferredLane, role, store])
 
   React.useEffect(() => {
     void load()
@@ -83,6 +116,7 @@ export function useSalesFinanceLeaderboard(enabled = true) {
   }, [load])
 
   const setLane = React.useCallback((next: LeaderboardLane) => {
+    userPickedLane.current = true
     setLaneState(next)
     if (next === "finance") {
       setStoreState((current) => (current === "online" ? DEFAULT_STORE : current))
@@ -100,9 +134,47 @@ export function useSalesFinanceLeaderboard(enabled = true) {
     return saved
   }, [load])
 
+  const savePreference = React.useCallback(async (next: PreferredLane) => {
+    const previous = preferredLane
+    setPreferredLane(next)
+    setPreferenceError("")
+    preferenceSavingRef.current = true
+    setPreferenceSaving(true)
+    const resolved = resolvePreferredLane(next, department, role, backendDefaultLane.current)
+    userPickedLane.current = false
+    applyDefaultLane(resolved)
+    try {
+      const headers = analyticsHeaders()
+      const res = await apiClient.put(PREFERENCE_PATH, { defaultLane: next }, { headers })
+      const payload = unwrapPayload(res.data)
+      const row = payload && typeof payload === "object" ? payload as Record<string, unknown> : {}
+      const savedPreferred = isPreferredLane(row.preferredLane) ? row.preferredLane : next
+      const savedDefault = isLane(row.defaultLane) ? row.defaultLane : resolvePreferredLane(savedPreferred, department, role, backendDefaultLane.current)
+      setPreferredLane(savedPreferred)
+      backendDefaultLane.current = savedDefault
+      if (!userPickedLane.current) applyDefaultLane(savedDefault)
+      return { preferredLane: savedPreferred, defaultLane: savedDefault }
+    } catch (err) {
+      setPreferredLane(previous)
+      if (!userPickedLane.current) {
+        applyDefaultLane(resolvePreferredLane(previous, department, role, backendDefaultLane.current))
+      }
+      const message = messageOf(err, "Couldn't save your default dashboard. Please try again.")
+      setPreferenceError(message)
+      throw err
+    } finally {
+      preferenceSavingRef.current = false
+      setPreferenceSaving(false)
+    }
+  }, [applyDefaultLane, department, preferredLane, role])
+
   return {
     lane,
     setLane,
+    preferredLane,
+    preferenceSaving,
+    preferenceError,
+    savePreference,
     period,
     setPeriod,
     store,

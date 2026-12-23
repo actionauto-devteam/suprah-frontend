@@ -95,7 +95,7 @@ function RepButton({
         <p className="text-sm font-black tabular-nums text-foreground">
           {mode === "sales" ? formatLaneVolume(lane, row.units) : formatScore(row.score)}
         </p>
-        {secondary ? <p className="mt-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground">{secondary}</p> : null}
+        {secondary ? <p className="mt-0.5 text-[11px] font-semibold tabular-nums text-foreground/80">{secondary}</p> : null}
       </div>
     </button>
   )

@@ -10,6 +10,8 @@ import {
   BOARD_PERIODS,
   STANDINGS_CAPTION,
   boardHasActivity,
+  formatBoardPeriodRange,
+  formatLaneCount,
   formatLaneVolume,
   formatMoney,
   formatScore,
@@ -22,14 +24,17 @@ import {
   type LeaderboardPeriodKey,
   type LeaderboardRepRow,
   type PerformanceLeaderboard,
+  type PreferredLane,
   type ScoringWeights,
 } from "@/lib/sales-finance-leaderboard"
 import { useSalesFinanceLeaderboard } from "@/hooks/useSalesFinanceLeaderboard"
+import { departmentFromAuthUser } from "@/lib/sales-finance-leaderboard"
+import { useAuthActions } from "@/providers/AuthProvider"
 import { BreakdownSheet } from "./BreakdownSheet"
 import { ChampionsPodium, type PodiumMode } from "./ChampionsPodium"
 import { PlaybookDrawer } from "./PlaybookDrawer"
 import { RankingColumn } from "./RankingColumn"
-import { WeightsDialog } from "./WeightsDialog"
+import { SettingsDialog } from "./SettingsDialog"
 
 function Pill({
   active,
@@ -88,9 +93,16 @@ export function SalesFinanceLeaderboard({
   previewBoards?: Partial<Record<LeaderboardLane, PerformanceLeaderboard>>
 }) {
   const preview = Boolean(previewBoards)
-  const live = useSalesFinanceLeaderboard(!preview)
+  const { user } = useAuthActions()
+  const live = useSalesFinanceLeaderboard(!preview, {
+    department: departmentFromAuthUser(user),
+    role: user?.role,
+  })
   const [previewLane, setPreviewLane] = React.useState<LeaderboardLane>("sales")
+  const [previewPreferredLane, setPreviewPreferredLane] = React.useState<PreferredLane>("auto")
+  const [previewPreferenceError, setPreviewPreferenceError] = React.useState("")
   const lane = preview ? previewLane : live.lane
+  const preferredLane = preview ? previewPreferredLane : live.preferredLane
   const period = preview ? ((previewBoards?.[lane] || previewBoards?.sales)?.period.key as LeaderboardPeriodKey) : live.period
   const store = preview ? (previewBoards?.[lane] || previewBoards?.sales)?.storeFilter || "all" : live.store
   const board = preview ? previewBoards?.[lane] || previewBoards?.sales || null : live.board
@@ -101,7 +113,7 @@ export function SalesFinanceLeaderboard({
   const [podiumMode, setPodiumMode] = React.useState<PodiumMode>("performance")
   const [selected, setSelected] = React.useState<LeaderboardRepRow | null>(null)
   const [playbookOpen, setPlaybookOpen] = React.useState(false)
-  const [weightsOpen, setWeightsOpen] = React.useState(false)
+  const [settingsOpen, setSettingsOpen] = React.useState(false)
   const [rosterOpen, setRosterOpen] = React.useState(false)
   const [rosterMode, setRosterMode] = React.useState<"sales" | "performance">("sales")
 
@@ -111,6 +123,20 @@ export function SalesFinanceLeaderboard({
   const saveWeights = async (next: ScoringWeights) => {
     if (preview) return
     await live.saveWeights(next)
+  }
+
+  const savePreference = async (next: PreferredLane) => {
+    if (preview) {
+      setPreviewPreferredLane(next)
+      setPreviewPreferenceError("")
+      if (next === "sales" || next === "finance") setPreviewLane(next)
+      return
+    }
+    try {
+      await live.savePreference(next)
+    } catch {
+      // The hook already stores a visible preferenceError for the settings dialog.
+    }
   }
 
   return (
@@ -128,17 +154,20 @@ export function SalesFinanceLeaderboard({
             <div className="min-w-0">
               <h2 className="text-base font-black tracking-tight sm:text-lg">Sales & Finance Leaderboard</h2>
               <p className="text-[11px] font-semibold text-muted-foreground">{board?.standingsNote || STANDINGS_CAPTION} · America/Denver</p>
+              {board?.period.from && board.period.to ? (
+                <p className="text-[11px] font-semibold text-foreground/80">
+                  {formatBoardPeriodRange(board.period.from, board.period.to, board.period.key)}
+                </p>
+              ) : null}
             </div>
             <div className="ml-auto flex items-center gap-1.5">
               <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => setPlaybookOpen(true)}>
                 <BookOpen className="size-3.5" />
                 Playbook
               </Button>
-              {board?.canEditWeights ? (
-                <Button type="button" variant="outline" size="icon" className="size-8" onClick={() => setWeightsOpen(true)} aria-label="Edit scoring weights">
-                  <Settings2 className="size-3.5" />
-                </Button>
-              ) : null}
+              <Button type="button" variant="outline" size="icon" className="size-8" onClick={() => setSettingsOpen(true)} aria-label="Leaderboard settings">
+                <Settings2 className="size-3.5" />
+              </Button>
               <Link href="/crm/leaderboard" className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-bold text-muted-foreground hover:text-primary">
                 <BarChart3 className="size-3.5" />
                 Full Board
@@ -155,7 +184,8 @@ export function SalesFinanceLeaderboard({
                 {pill.label}
               </Pill>
             ))}
-            <span className="mx-1 hidden h-8 w-px bg-border/60 sm:block" />
+          </div>
+          <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
             {BOARD_PERIODS.map((item) => (
               <Pill key={item.key} active={period === item.key} onClick={() => !preview && live.setPeriod(item.key)}>
                 {item.label}
@@ -186,8 +216,8 @@ export function SalesFinanceLeaderboard({
           <>
             <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
               <Kpi
-                label={lane === "finance" ? "Deals" : "Units"}
-                value={formatLaneVolume(lane, board.totals.units)}
+                label={lane === "finance" ? "Deals" : "Cars Sold"}
+                value={formatLaneCount(lane, board.totals.units)}
               />
               {formatMoney(board.totals.revenue) ? <Kpi label="Revenue" value={formatMoney(board.totals.revenue)} /> : null}
               {lane === "finance" && formatMoney(board.totals.backendTotal) ? (
@@ -304,7 +334,7 @@ export function SalesFinanceLeaderboard({
                 <div className="mt-1 flex flex-wrap items-end justify-between gap-2">
                   <p className="text-sm font-black">{board.self.name}</p>
                   <p className="text-sm font-black tabular-nums">
-                    Sales #{board.self.salesRank ?? "—"} · Performance #{board.self.performanceRank ?? "—"} · {formatScore(board.self.score)}
+                    Sales #{board.self.salesRank ?? "—"} · Performance #{board.self.performanceRank ?? "—"} · {formatScore(board.self.score)} · {formatLaneVolume(lane, board.self.units)}
                   </p>
                 </div>
               </button>
@@ -352,11 +382,19 @@ export function SalesFinanceLeaderboard({
 
       <BreakdownSheet row={selected} lane={lane} open={Boolean(selected)} onOpenChange={(open) => !open && setSelected(null)} />
       {weights ? (
-        <>
-          <PlaybookDrawer open={playbookOpen} onOpenChange={setPlaybookOpen} weights={weights} ruleMeta={board?.ruleMeta} />
-          <WeightsDialog open={weightsOpen} onOpenChange={setWeightsOpen} weights={weights} onSave={saveWeights} />
-        </>
+        <PlaybookDrawer open={playbookOpen} onOpenChange={setPlaybookOpen} weights={weights} ruleMeta={board?.ruleMeta} />
       ) : null}
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        canEditWeights={Boolean(board?.canEditWeights && weights)}
+        preferredLane={preferredLane}
+        preferenceSaving={preview ? false : live.preferenceSaving}
+        preferenceError={preview ? previewPreferenceError : live.preferenceError}
+        onPreferredLaneChange={(next) => void savePreference(next)}
+        weights={weights}
+        onSaveWeights={saveWeights}
+      />
     </section>
   )
 }

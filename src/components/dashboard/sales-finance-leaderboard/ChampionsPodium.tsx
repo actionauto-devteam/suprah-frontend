@@ -130,8 +130,12 @@ function PodiumCard({
         ))}
       </div>
       <p className={cn("relative mt-3 font-black tabular-nums text-foreground", style.metric)}>{heroMetric(lane, mode, row)}</p>
-      {secondaryMetric(lane, mode, row) ? (
-        <p className="relative mt-0.5 text-xs font-semibold tabular-nums text-muted-foreground">{secondaryMetric(lane, mode, row)}</p>
+      {mode === "performance" ? (
+        <p className="relative mt-1.5 inline-flex rounded-full border border-border/50 bg-background/60 px-2 py-0.5 text-sm font-semibold tabular-nums text-foreground/90">
+          {formatLaneVolume(lane, row.units)}
+        </p>
+      ) : secondaryMetric(lane, mode, row) ? (
+        <p className="relative mt-0.5 text-sm font-semibold tabular-nums text-foreground/90">{secondaryMetric(lane, mode, row)}</p>
       ) : null}
       <div className={cn("relative mt-3 h-2 w-full rounded-full bg-linear-to-r", style.plinth, place === 1 ? "md:h-8" : place === 2 ? "md:h-5" : "md:h-3")} />
     </button>

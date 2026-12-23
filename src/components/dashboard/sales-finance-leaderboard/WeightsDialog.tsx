@@ -16,16 +16,16 @@ import {
   type ScoringWeights,
 } from "@/lib/sales-finance-leaderboard"
 
-export function WeightsDialog({
+export function WeightsEditor({
   open,
-  onOpenChange,
   weights,
   onSave,
+  onSaved,
 }: {
   open: boolean
-  onOpenChange: (open: boolean) => void
   weights: ScoringWeights
   onSave: (weights: ScoringWeights) => Promise<void>
+  onSaved?: () => void
 }) {
   const [draft, setDraft] = React.useState(() => cloneWeights(weights))
   const [saving, setSaving] = React.useState(false)
@@ -47,7 +47,7 @@ export function WeightsDialog({
     setError("")
     try {
       await onSave(draft)
-      onOpenChange(false)
+      onSaved?.()
     } catch {
       setError("Couldn't save scoring weights. Please try again.")
     } finally {
@@ -56,15 +56,7 @@ export function WeightsDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Scoring weights</DialogTitle>
-          <DialogDescription>
-            Edit the official Sales & Online and F&I point values. Existing timezone and column settings stay unchanged.
-          </DialogDescription>
-        </DialogHeader>
-
+    <div className="space-y-4">
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/50 bg-muted/20 px-3 py-2.5">
           <div>
             <p className="text-sm font-bold">Deal Desk Penalties: PAUSED</p>
@@ -133,6 +125,31 @@ export function WeightsDialog({
             {saving ? "Saving…" : "Save weights"}
           </Button>
         </DialogFooter>
+    </div>
+  )
+}
+
+export function WeightsDialog({
+  open,
+  onOpenChange,
+  weights,
+  onSave,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  weights: ScoringWeights
+  onSave: (weights: ScoringWeights) => Promise<void>
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Scoring weights</DialogTitle>
+          <DialogDescription>
+            Edit the official Sales & Online and F&I point values. Existing timezone and column settings stay unchanged.
+          </DialogDescription>
+        </DialogHeader>
+        <WeightsEditor open={open} weights={weights} onSave={onSave} onSaved={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   )

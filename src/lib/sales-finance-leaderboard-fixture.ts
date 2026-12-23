@@ -354,9 +354,9 @@ function boardFor(
   return {
     lane,
     period: {
-      key: "month_to_date",
-      label: "Monthly",
-      from: "2026-12-01",
+      key: "pay_period",
+      label: "Pay Period (Dec 16, 2026 - Dec 23, 2026)",
+      from: "2026-12-16",
       to: "2026-12-23",
       timezone: "America/Denver",
     },
@@ -400,7 +400,9 @@ function boardFor(
       scoreDelta: 18,
     },
     dealDeskPenaltiesPaused: true,
-    standingsNote: "Daily, Weekly & Monthly standings (3 PM MT)",
+    standingsNote: "3 PM MT standings · Pay periods reset on the 1st and 16th",
+    preferredLane: "auto",
+    defaultLane: lane,
     ruleMeta: [
       { key: "weOweWritten", lane: "finance", label: "We Owe written", weight: -2, trackingStatus: "unavailable", detail: "Deal Desk has no We Owe field" },
       { key: "hireAndRetain60Days", lane: "finance", label: "Hire and retain 60+ days", weight: 10, trackingStatus: "manual", detail: "No hire/retain event is stored" },
