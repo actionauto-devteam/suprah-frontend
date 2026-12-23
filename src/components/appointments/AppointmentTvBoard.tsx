@@ -23,6 +23,9 @@ import { cn } from "@/lib/utils";
 import { APPOINTMENT_STATUS_CONFIG } from "@/lib/appointmentStatus";
 import {
   TV_PAGE_MS,
+  TV_SPOTIFY_PRESETS,
+  TV_SPOTIFY_STORAGE_KEY,
+  defaultTvSpotifyEmbed,
   isTvConfirmed,
   isTvNeedsFollowUp,
   tvComingColumns,
@@ -71,12 +74,14 @@ function FloorCard({
   showLocation,
   namesMode,
   compact = false,
+  tight = false,
 }: {
   card: TvFloorCard;
   size: "spotlight" | "row";
   showLocation: boolean;
   namesMode: TvNamesMode;
   compact?: boolean;
+  tight?: boolean;
 }) {
   const spotlight = size === "spotlight";
   const meta = [card.repName, showLocation ? card.storeLabel : "", card.typeLabel].filter(Boolean).join(" · ");
@@ -85,7 +90,7 @@ function FloorCard({
     <article
       className={cn(
         "relative overflow-hidden rounded-2xl border border-white/10 bg-white/5",
-        compact ? "px-3 py-1.5" : spotlight ? "px-4 py-3 sm:px-5 sm:py-4" : "px-4 py-2.5 sm:px-5 sm:py-3",
+        tight ? "px-2.5 py-1" : compact ? "px-3 py-1.5" : spotlight ? "px-4 py-3 sm:px-5 sm:py-4" : "px-4 py-2.5 sm:px-5 sm:py-3",
       )}
     >
       <div
@@ -96,30 +101,30 @@ function FloorCard({
         )}
       />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-5">
-        <p className={cn("shrink-0 font-semibold tabular-nums tracking-tight text-white", compact ? "text-xl" : spotlight ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl")}>
+        <p className={cn("shrink-0 font-semibold tabular-nums tracking-tight text-white", tight ? "text-lg" : compact ? "text-xl" : spotlight ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl")}>
           {card.timeLabel}
         </p>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <h3 className={cn("min-w-0 font-semibold tracking-tight text-white [overflow-wrap:anywhere]", compact ? "text-xl" : spotlight ? "text-2xl sm:text-3xl" : "text-lg sm:text-2xl")}>
+            <h3 className={cn("min-w-0 font-semibold tracking-tight text-white [overflow-wrap:anywhere]", tight ? "text-lg" : compact ? "text-xl" : spotlight ? "text-2xl sm:text-3xl" : "text-lg sm:text-2xl")}>
               {customerName}
             </h3>
             <span className={cn("rounded-full border px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider sm:text-sm", statusClass(card.status))}>
               {card.statusLabel}
             </span>
           </div>
-          <p className={cn("mt-1 text-white/80", compact ? "text-sm" : spotlight ? "text-base sm:text-xl" : "text-sm sm:text-lg")}>
+          <p className={cn("text-white/80", tight ? "mt-0.5 text-xs" : compact ? "mt-1 text-sm" : spotlight ? "mt-1 text-base sm:text-xl" : "mt-1 text-sm sm:text-lg")}>
             {card.vehicle || card.title}
             {card.stockNumber ? <span className="whitespace-nowrap"> · Stock #{card.stockNumber}</span> : null}
           </p>
-          {card.note && !compact && (
+          {card.note && !compact && !tight && (
             <p className="mt-1 text-sm text-white/55 [overflow-wrap:anywhere] sm:text-base">{card.note}</p>
           )}
-          {!compact && (
+          {!compact && !tight && (
             <p className="mt-1.5 text-sm text-white/50">{meta}</p>
           )}
-          {compact && (
-            <p className="mt-0.5 truncate text-xs text-white/50">{meta}</p>
+          {(compact || tight) && (
+            <p className={cn("truncate text-white/50", tight ? "mt-0 text-[11px]" : "mt-0.5 text-xs")}>{meta}</p>
           )}
         </div>
       </div>
@@ -133,12 +138,14 @@ function UpcomingRow({
   showLocation,
   namesMode,
   dense,
+  tight = false,
 }: {
   card: TvFloorCard;
   nowMs: number;
   showLocation: boolean;
   namesMode: TvNamesMode;
   dense: boolean;
+  tight?: boolean;
 }) {
   const confirmed = isTvConfirmed(card.status);
   const countdown = tvCountdownLabel(card.startMs, nowMs);
@@ -152,7 +159,7 @@ function UpcomingRow({
       data-coming-card
       className={cn(
         "relative min-w-0 shrink-0 overflow-hidden rounded-xl border",
-        dense ? "px-2.5 py-1.5" : "px-3 py-2 sm:px-3.5 sm:py-2.5",
+        tight ? "px-2 py-1" : dense ? "px-2.5 py-1.5" : "px-3 py-2 sm:px-3.5 sm:py-2.5",
         confirmed
           ? "border-white/10 bg-white/[0.04]"
           : "border-amber-400/35 bg-amber-400/[0.10]",
@@ -161,16 +168,16 @@ function UpcomingRow({
       <div className={cn("absolute inset-y-0 left-0 w-1.5", confirmed ? "bg-emerald-400" : "bg-amber-400")} />
       <div className="flex min-w-0 items-start gap-2 sm:items-center sm:gap-3">
         <div className="w-[5.6rem] shrink-0 sm:w-[6.4rem]">
-          <p className={cn("font-bold tabular-nums tracking-tight text-white", dense ? "text-lg leading-none" : "text-xl leading-none sm:text-2xl")}>
+          <p className={cn("font-bold tabular-nums tracking-tight text-white", tight ? "text-base leading-none" : dense ? "text-lg leading-none" : "text-xl leading-none sm:text-2xl")}>
             {card.timeLabel}
           </p>
           {countdown ? (
-            <p className={cn("mt-0.5 tabular-nums text-white/45", dense ? "text-[11px]" : "text-xs sm:text-sm")}>{countdown}</p>
+            <p className={cn("mt-0.5 tabular-nums text-white/45", tight || dense ? "text-[11px]" : "text-xs sm:text-sm")}>{countdown}</p>
           ) : null}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <h3 className={cn("min-w-0 font-semibold tracking-tight text-white sm:truncate", dense ? "text-base" : "text-lg sm:text-xl")}>
+            <h3 className={cn("min-w-0 font-semibold tracking-tight text-white sm:truncate", tight ? "text-sm" : dense ? "text-base" : "text-lg sm:text-xl")}>
               {formatTvCustomerName(card.customerName, namesMode)}
             </h3>
             <p className={cn("hidden min-w-0 truncate text-white/70 lg:block", dense ? "text-sm" : "text-sm sm:text-base")}>
@@ -202,12 +209,14 @@ function EarlierChip({
   showLocation,
   namesMode,
   dense,
+  tight = false,
 }: {
   card: TvFloorCard;
   nowMs: number;
   showLocation: boolean;
   namesMode: TvNamesMode;
   dense: boolean;
+  tight?: boolean;
 }) {
   const followUp = isTvNeedsFollowUp(card, nowMs);
   const badge = followUp ? "Follow up" : card.statusLabel;
@@ -216,7 +225,7 @@ function EarlierChip({
       data-earlier-chip
       className={cn(
         "inline-flex max-w-full items-center gap-1 rounded-full border",
-        dense ? "px-1.5 py-0.5 text-[11px]" : "px-2 py-0.5 text-xs sm:text-sm",
+        tight ? "px-1.5 py-0 text-[10px]" : dense ? "px-1.5 py-0.5 text-[11px]" : "px-2 py-0.5 text-xs sm:text-sm",
         followUp
           ? "border-amber-400/40 bg-amber-400/10 text-amber-100"
           : "border-white/10 bg-white/[0.03] text-white/45",
@@ -248,22 +257,25 @@ function CardGrid({
   showLocation,
   namesMode,
   compact = false,
+  tight = false,
 }: {
   cards: TvFloorCard[];
   size: "spotlight" | "row";
   showLocation: boolean;
   namesMode: TvNamesMode;
   compact?: boolean;
+  tight?: boolean;
 }) {
   return (
     <div
       className={cn(
-        "grid gap-2",
+        "grid",
+        tight ? "gap-1" : "gap-2",
         cards.length >= 3 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : cards.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1",
       )}
     >
       {cards.map((card) => (
-        <FloorCard key={card.id} card={card} size={size} showLocation={showLocation} namesMode={namesMode} compact={compact} />
+        <FloorCard key={card.id} card={card} size={size} showLocation={showLocation} namesMode={namesMode} compact={compact} tight={tight} />
       ))}
     </div>
   );
@@ -306,8 +318,10 @@ export function AppointmentTvBoard({
     wide ? earlierPageSize : Math.max(1, buckets.earlier.length),
   );
   const compact = musicOpen || (wide && shortScreen);
+  const tight = musicOpen && shortScreen;
   const unconfirmed = tvUnconfirmedCount(buckets.comingUp);
   const daySummary = tvDaySummary(buckets, nowMs);
+  const spotifyDefault = defaultTvSpotifyEmbed(nowMs);
 
   React.useEffect(() => {
     const syncWide = () => {
@@ -431,11 +445,11 @@ export function AppointmentTvBoard({
 
   return (
     <div className="flex min-h-dvh flex-col bg-[#070b12] text-white lg:h-dvh lg:overflow-hidden">
-      <header className={cn("sticky top-0 z-10 flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#070b12] px-4 sm:px-7", shortScreen ? "flex-nowrap py-1.5" : compact ? "flex-wrap py-2" : "flex-wrap py-3")}>
+      <header className={cn("sticky top-0 z-10 flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#070b12] px-4 sm:px-7", tight ? "flex-nowrap py-1" : shortScreen ? "flex-nowrap py-1.5" : compact ? "flex-wrap py-2" : "flex-wrap py-3")}>
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-[0.25em] text-emerald-400 sm:text-sm">Suprah · Appointments</p>
-          <div className="mt-1 flex flex-wrap items-end gap-x-4 gap-y-1">
-            <p className={cn("font-semibold tabular-nums tracking-tight", shortScreen ? "text-3xl" : compact ? "text-3xl sm:text-4xl" : "text-4xl sm:text-5xl lg:text-6xl")}>{clock.time}</p>
+          <p className={cn("font-semibold uppercase tracking-[0.25em] text-emerald-400", tight ? "text-[10px]" : "text-xs sm:text-sm")}>Suprah · Appointments</p>
+          <div className={cn("flex flex-wrap items-end gap-x-4 gap-y-1", tight ? "mt-0" : "mt-1")}>
+            <p className={cn("font-semibold tabular-nums tracking-tight", tight ? "text-2xl" : shortScreen ? "text-3xl" : compact ? "text-3xl sm:text-4xl" : "text-4xl sm:text-5xl lg:text-6xl")}>{clock.time}</p>
             <p className={cn("pb-1 text-base text-white/60 sm:text-lg", shortScreen && "hidden xl:block")}>
               {clock.date} · {clock.zone}
             </p>
@@ -527,7 +541,7 @@ export function AppointmentTvBoard({
         </div>
       </header>
 
-      <div className={cn("flex shrink-0 flex-wrap items-center gap-3 px-4 text-sm text-white/45 sm:px-7", shortScreen ? "py-0.5" : compact ? "py-1.5" : "py-2")}>
+      <div className={cn("flex shrink-0 flex-wrap items-center gap-3 px-4 text-sm text-white/45 sm:px-7", tight ? "py-0" : shortScreen ? "py-0.5" : compact ? "py-1.5" : "py-2")}>
         {demo && <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-amber-200">Sample board</span>}
         {loading && <span>Updating…</span>}
         {updatedLabel && <span>Updated {updatedLabel}</span>}
@@ -548,7 +562,7 @@ export function AppointmentTvBoard({
         </span>
       </div>
 
-      <main className={cn("flex min-h-0 flex-1 flex-col px-4 pb-3 sm:px-7 lg:overflow-hidden", shortScreen ? "gap-2 pb-2" : "gap-3")}>
+      <main className={cn("flex min-h-0 flex-1 flex-col px-4 pb-3 sm:px-7 lg:overflow-hidden", tight ? "gap-1 pb-1" : shortScreen ? "gap-2 pb-2" : "gap-3")}>
         {buckets.phase === "empty" ? (
           <EmptyState title="No appointments today" body="The board will fill in as visits are booked." />
         ) : buckets.phase === "end-of-day" ? (
@@ -557,18 +571,18 @@ export function AppointmentTvBoard({
           <>
             {buckets.now.length > 0 && (
               <section className="shrink-0">
-                <div className="mb-2 flex items-baseline justify-between">
+                <div className={cn("flex items-baseline justify-between", tight ? "mb-1" : "mb-2")}>
                   <h2 className="text-xs font-bold uppercase tracking-[0.3em] text-emerald-400 sm:text-sm">Now</h2>
                   {nowPaged.pages > 1 && (
                     <p className="text-sm text-white/40">{nowPaged.page + 1} / {nowPaged.pages}</p>
                   )}
                 </div>
-                <CardGrid cards={nowPaged.items} size="spotlight" showLocation={showLocation} namesMode={namesMode} compact={compact} />
+                <CardGrid cards={nowPaged.items} size="spotlight" showLocation={showLocation} namesMode={namesMode} compact={compact} tight={tight} />
               </section>
             )}
             {buckets.upNext.length > 0 && (
               <section className="shrink-0">
-                <div className="mb-2 flex items-baseline justify-between gap-3">
+                <div className={cn("flex items-baseline justify-between gap-3", tight ? "mb-1" : "mb-2")}>
                   <h2 className="text-xs font-bold uppercase tracking-[0.3em] text-emerald-400 sm:text-sm">
                     {buckets.phase === "before-first" ? "First up" : "Up next"}
                   </h2>
@@ -576,12 +590,12 @@ export function AppointmentTvBoard({
                     <p className="text-sm text-white/50">The first visit of the day is coming up.</p>
                   )}
                 </div>
-                <CardGrid cards={buckets.upNext} size="spotlight" showLocation={showLocation} namesMode={namesMode} compact={compact} />
+                <CardGrid cards={buckets.upNext} size="spotlight" showLocation={showLocation} namesMode={namesMode} compact={compact} tight={tight} />
               </section>
             )}
 
-            <section ref={comingBoxRef} className="flex min-h-[5.5rem] flex-1 flex-col overflow-hidden lg:min-h-[6.5rem]">
-              <div data-coming-heading className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <section ref={comingBoxRef} className={cn("flex flex-1 flex-col overflow-hidden", tight ? "min-h-[4.5rem] lg:min-h-[5rem]" : "min-h-[5.5rem] lg:min-h-[6.5rem]")}>
+              <div data-coming-heading className={cn("flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1", tight ? "mb-1" : "mb-2")}>
                 <h2 className="text-xs font-bold uppercase tracking-[0.3em] text-white/50 sm:text-sm">Upcoming</h2>
                 <div className="flex items-baseline gap-3">
                   {buckets.comingUp.length > 0 && (
@@ -604,7 +618,8 @@ export function AppointmentTvBoard({
                 <div
                   data-coming-grid
                   className={cn(
-                    "grid min-h-0 auto-rows-max content-start gap-1.5 overflow-hidden",
+                    "grid min-h-0 auto-rows-max content-start overflow-hidden",
+                    tight ? "gap-1" : "gap-1.5",
                     columns === 2 ? "grid-cols-1 lg:grid-cols-2" : "grid-cols-1",
                   )}
                 >
@@ -616,6 +631,7 @@ export function AppointmentTvBoard({
                       showLocation={showLocation}
                       namesMode={namesMode}
                       dense={shortScreen}
+                      tight={tight}
                     />
                   ))}
                 </div>
@@ -625,7 +641,7 @@ export function AppointmentTvBoard({
         )}
 
         {buckets.earlierCount > 0 && (
-          <footer className={cn("shrink-0 rounded-2xl border border-white/10 bg-white/[0.03] px-4 text-white/45", shortScreen ? "py-1.5" : "py-2.5")}>
+          <footer className={cn("shrink-0 rounded-2xl border border-white/10 bg-white/[0.03] px-4 text-white/45", tight ? "py-1" : shortScreen ? "py-1.5" : "py-2.5")}>
             <div className="flex items-baseline justify-between gap-3">
               <p className="text-xs font-semibold uppercase tracking-[0.2em] sm:text-sm">Earlier today · {buckets.earlierCount}</p>
               {earlierPaged.pages > 1 && (
@@ -634,7 +650,7 @@ export function AppointmentTvBoard({
             </div>
             <div
               ref={earlierBoxRef}
-              className={cn("flex flex-wrap content-start gap-1.5 overflow-hidden", shortScreen ? "mt-1" : "mt-1.5")}
+              className={cn("flex flex-wrap content-start overflow-hidden", tight ? "mt-0.5 gap-1" : shortScreen ? "mt-1 gap-1.5" : "mt-1.5 gap-1.5")}
             >
               {earlierPaged.items.map((card) => (
                 <EarlierChip
@@ -644,6 +660,7 @@ export function AppointmentTvBoard({
                   showLocation={showLocation}
                   namesMode={namesMode}
                   dense={shortScreen}
+                  tight={tight}
                 />
               ))}
             </div>
@@ -652,9 +669,15 @@ export function AppointmentTvBoard({
       </main>
 
       {musicOpen && (
-        <aside className={cn("relative z-20 shrink-0 border-t border-white/10 bg-[#070b12] px-4 sm:px-7", shortScreen ? "py-1" : "py-2")} aria-label="Showroom music">
+        <aside className={cn("relative z-20 shrink-0 border-t border-white/10 bg-[#070b12] px-4 sm:px-7", tight ? "py-0.5" : shortScreen ? "py-1" : "py-2")} aria-label="Showroom music">
           <div className="mx-auto max-w-5xl">
-            <SpotifyPanel compact dense={shortScreen} />
+            <SpotifyPanel
+              compact
+              dense={shortScreen}
+              defaultEmbedUrl={spotifyDefault}
+              storageKey={TV_SPOTIFY_STORAGE_KEY}
+              presets={TV_SPOTIFY_PRESETS}
+            />
           </div>
         </aside>
       )}
