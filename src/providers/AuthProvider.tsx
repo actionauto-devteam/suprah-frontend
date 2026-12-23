@@ -106,6 +106,9 @@ const PUBLIC_ROUTES = [
   "/offline",
   "/support",
   "/meet",
+  // Sample TV board preview (`?demo=1`) shows no live customer data. The live
+  // board still asks for a staff session before it loads appointments.
+  "/crm/appointments/tv",
 ];
 
 const isPublicRoute = (path: string) => {

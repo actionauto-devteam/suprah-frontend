@@ -21,6 +21,7 @@ import {
   History,
   ClipboardCheck,
   UserRound,
+  Tv,
 } from "lucide-react";
 import { AppointmentCalendar, CalendarViewMode } from "@/components/AppointmentCalendar";
 import { BookedTab } from "@/components/BookedTab";
@@ -1411,6 +1412,17 @@ function AppointmentsPageInner() {
         <CrmCalendarSyncButton onSyncComplete={handleSyncComplete} compactOnMobile />
         <Button
           type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => router.push("/crm/appointments/tv")}
+          aria-label="Open TV board"
+          className="gap-1.5 px-3 sm:px-4"
+        >
+          <Tv className="h-4 w-4" />
+          <span className="hidden sm:inline">TV Board</span>
+        </Button>
+        <Button
+          type="button"
           size="sm"
           onClick={handleCreateAppointment}
           aria-label="Create appointment"
@@ -1441,6 +1453,17 @@ function AppointmentsPageInner() {
       <div className="flex items-center gap-1.5 sm:gap-2">
         <PaneToolbar tabOptions={TAB_OPTIONS} />
         <CrmCalendarSyncButton onSyncComplete={handleSyncComplete} compactOnMobile />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => router.push("/crm/appointments/tv")}
+          aria-label="Open TV board"
+          className="gap-1.5 px-3 sm:px-4"
+        >
+          <Tv className="h-4 w-4" />
+          <span className="hidden sm:inline">TV Board</span>
+        </Button>
         <Button
           type="button"
           onClick={handleCreateAppointment}
