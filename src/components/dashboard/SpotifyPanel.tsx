@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Pencil, Check, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 function SpotifyIcon({ className }: { className?: string }) {
   return (
@@ -48,7 +49,7 @@ function toEmbedUrl(input: string): string | null {
   return `https://open.spotify.com/embed/${type}/${id}?utm_source=suprah&theme=0`;
 }
 
-export function SpotifyPanel({ compact = false, bare = false }: { compact?: boolean; bare?: boolean }) {
+export function SpotifyPanel({ compact = false, bare = false, dense = false }: { compact?: boolean; bare?: boolean; dense?: boolean }) {
   const [url, setUrl] = React.useState<string>(DEFAULT_URL);
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState("");
@@ -65,7 +66,7 @@ export function SpotifyPanel({ compact = false, bare = false }: { compact?: bool
   }, []);
 
   const embedUrl = toEmbedUrl(url) || toEmbedUrl(DEFAULT_URL)!;
-  const height = compact ? 152 : 352;
+  const height = dense ? 80 : compact ? 152 : 352;
 
   const apply = (value: string) => {
     const embed = toEmbedUrl(value);
@@ -158,17 +159,17 @@ export function SpotifyPanel({ compact = false, bare = false }: { compact?: bool
     );
   }
 
-  // CARD — standalone (compact or full).
+  // CARD — standalone (compact or full). Dense keeps the TV player short on 720p screens.
   return (
     <section className="relative overflow-hidden rounded-3xl border border-border/40 bg-card/40 shadow-sm backdrop-blur-xl">
-      <div className="flex items-center justify-between gap-2 border-b border-border/20 px-5 pt-4 pb-3">
+      <div className={cn("flex items-center justify-between gap-2 border-b border-border/20", dense ? "px-3 py-1.5" : "px-5 pt-4 pb-3")}>
         <div className="flex items-center gap-2">
           <SpotifyIcon className="size-4 text-green-500 shrink-0" />
-          <h2 className="text-base font-black tracking-tight">Spotify</h2>
+          <h2 className={cn("font-black tracking-tight", dense ? "text-sm" : "text-base")}>Spotify</h2>
         </div>
         {changeBtn}
       </div>
-      <div className="p-4">
+      <div className={dense ? "p-2" : "p-4"}>
         {player}
         {editor}
       </div>

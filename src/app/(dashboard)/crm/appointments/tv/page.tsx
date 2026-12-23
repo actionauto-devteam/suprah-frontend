@@ -203,6 +203,7 @@ function AppointmentsTvPageInner() {
       location={location === TV_ALL_LOCATIONS ? TV_ALL_LOCATIONS : location}
       locations={choices}
       clock={tvClockParts(now)}
+      nowMs={now}
       lastUpdated={lastUpdated}
       stale={stale}
       loading={loading}

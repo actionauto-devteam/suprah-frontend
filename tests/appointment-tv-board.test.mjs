@@ -28,8 +28,15 @@ const {
   sampleBusyTvAppointments,
   sampleTvAppointments,
   stripPrivateContactDetails,
+  isTvConfirmed,
+  tvComingColumns,
+  tvComingPageSize,
+  tvConfirmationLabel,
+  tvCountdownLabel,
   tvFitPageSize,
   tvNowPageSize,
+  tvUnconfirmedCount,
+  tvUpcomingSummary,
   toTvFloorCard,
   parseTvMusicQuery,
   resolveTvMusicOpen,
@@ -236,11 +243,41 @@ test('busy-day paging keeps three Now cards on one TV row and fits leftover heig
   const busy = sampleBusyTvAppointments(denver(11, 5));
   const board = bucketTvAppointments(busy, denver(11, 5), STORES);
   assert.equal(board.now.length, 3);
-  assert.equal(board.comingUp.length, 6);
+  assert.equal(board.comingUp.length, 12);
   assert.equal(board.earlierCount, 5);
+  assert.equal(board.comingUp.every((card) => String(card.stockNumber).startsWith('DEMO-')), true);
+  assert.equal(tvUnconfirmedCount(board.comingUp) > 0, true);
+  assert.equal(board.comingUp.some((card) => card.status === 'confirmed'), true);
+  const spanMs = board.comingUp[board.comingUp.length - 1].startMs - board.comingUp[0].startMs;
+  assert.equal(spanMs >= 4 * 60 * 60_000, true);
   const pages = tvPage(board.comingUp, 0, tvFitPageSize(180, 80, 8));
   assert.equal(pages.pages > 1, true);
   assert.equal(pages.items.length <= 2, true);
+});
+
+test('upcoming confirmation, countdown, and compact paging stay TV-readable', () => {
+  assert.equal(isTvConfirmed('confirmed'), true);
+  assert.equal(isTvConfirmed('scheduled'), false);
+  assert.equal(tvConfirmationLabel('confirmed'), 'CONFIRMED');
+  assert.equal(tvConfirmationLabel('scheduled'), 'UNCONFIRMED');
+  assert.equal(tvConfirmationLabel('pending'), 'UNCONFIRMED');
+  assert.equal(tvCountdownLabel(denver(12, 40), denver(12, 5)), 'in 35m');
+  assert.equal(tvCountdownLabel(denver(14, 5), denver(12, 5)), 'in 2h');
+  assert.equal(tvCountdownLabel(denver(12, 0), denver(12, 5)), '');
+  const cards = [
+    { status: 'confirmed' },
+    { status: 'scheduled' },
+    { status: 'scheduled' },
+    { status: 'confirmed' },
+  ];
+  assert.equal(tvUnconfirmedCount(cards), 2);
+  assert.equal(tvUpcomingSummary(cards), '4 upcoming · 2 unconfirmed');
+  assert.equal(tvUpcomingSummary([{ status: 'confirmed' }]), '1 upcoming');
+  assert.equal(tvComingColumns(12, true), 2);
+  assert.equal(tvComingColumns(4, true), 1);
+  assert.equal(tvComingColumns(12, false), 1);
+  assert.equal(tvComingPageSize(342, 52, 2, 6), 12);
+  assert.equal(tvComingPageSize(168, 52, 2, 6), 6);
 });
 
 test('sample preview data covers both stores and hides the phone in the note', () => {
