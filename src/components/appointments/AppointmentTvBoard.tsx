@@ -24,12 +24,16 @@ import { APPOINTMENT_STATUS_CONFIG } from "@/lib/appointmentStatus";
 import {
   TV_PAGE_MS,
   isTvConfirmed,
+  isTvNeedsFollowUp,
   tvComingColumns,
   tvComingPageSize,
   tvConfirmationLabel,
   tvCountdownLabel,
+  tvDaySummary,
+  tvEarlierPageSize,
   tvNowPageSize,
   tvPage,
+  tvShortCustomerName,
   tvUpcomingSummary,
   tvUnconfirmedCount,
   type TvBoardBuckets,
@@ -70,6 +74,7 @@ function FloorCard({
   compact?: boolean;
 }) {
   const spotlight = size === "spotlight";
+  const meta = [card.repName, showLocation ? card.storeLabel : "", card.typeLabel].filter(Boolean).join(" · ");
   return (
     <article
       className={cn(
@@ -105,16 +110,10 @@ function FloorCard({
             <p className="mt-1 text-sm text-white/55 [overflow-wrap:anywhere] sm:text-base">{card.note}</p>
           )}
           {!compact && (
-            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-sm text-white/50">
-              {card.repName && <span>{card.repName}</span>}
-              {showLocation && card.storeLabel && <span>{card.storeLabel}</span>}
-              <span>{card.typeLabel}</span>
-            </div>
+            <p className="mt-1.5 text-sm text-white/50">{meta}</p>
           )}
           {compact && (
-            <p className="mt-0.5 truncate text-xs text-white/50">
-              {[card.repName, showLocation ? card.storeLabel : "", card.typeLabel].filter(Boolean).join(" · ")}
-            </p>
+            <p className="mt-0.5 truncate text-xs text-white/50">{meta}</p>
           )}
         </div>
       </div>
@@ -189,6 +188,40 @@ function UpcomingRow({
   );
 }
 
+function EarlierChip({
+  card,
+  nowMs,
+  showLocation,
+  dense,
+}: {
+  card: TvFloorCard;
+  nowMs: number;
+  showLocation: boolean;
+  dense: boolean;
+}) {
+  const followUp = isTvNeedsFollowUp(card, nowMs);
+  const badge = followUp ? "Follow up" : card.statusLabel;
+  return (
+    <span
+      data-earlier-chip
+      className={cn(
+        "inline-flex max-w-full items-center gap-1 rounded-full border",
+        dense ? "px-1.5 py-0.5 text-[11px]" : "px-2 py-0.5 text-xs sm:text-sm",
+        followUp
+          ? "border-amber-400/40 bg-amber-400/10 text-amber-100"
+          : "border-white/10 bg-white/[0.03] text-white/45",
+      )}
+    >
+      <span className="shrink-0 tabular-nums">{card.timeLabel}</span>
+      <span className="min-w-0 truncate">{tvShortCustomerName(card.customerName)}</span>
+      {showLocation && card.storeLabel ? <span className="shrink-0">{card.storeLabel}</span> : null}
+      <span className={cn("shrink-0 font-semibold uppercase tracking-wider", followUp ? "text-amber-200" : "text-white/40")}>
+        {badge}
+      </span>
+    </span>
+  );
+}
+
 function EmptyState({ title, body }: { title: string; body: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/5 px-8 py-12 text-center">
@@ -246,12 +279,21 @@ export function AppointmentTvBoard({
   const [wide, setWide] = React.useState(false);
   const [shortScreen, setShortScreen] = React.useState(false);
   const [comingPageSize, setComingPageSize] = React.useState(12);
+  const [earlierPage, setEarlierPage] = React.useState(0);
+  const [earlierPageSize, setEarlierPageSize] = React.useState(Math.max(1, buckets.earlier.length));
   const comingBoxRef = React.useRef<HTMLElement | null>(null);
+  const earlierBoxRef = React.useRef<HTMLDivElement | null>(null);
   const columns = tvComingColumns(buckets.comingUp.length, wide);
   const nowPaged = tvPage(buckets.now, nowPage, tvNowPageSize(buckets.now.length, wide));
   const paged = tvPage(buckets.comingUp, page, wide ? comingPageSize : Math.max(1, buckets.comingUp.length));
+  const earlierPaged = tvPage(
+    buckets.earlier,
+    earlierPage,
+    wide ? earlierPageSize : Math.max(1, buckets.earlier.length),
+  );
   const compact = musicOpen || (wide && shortScreen);
   const unconfirmed = tvUnconfirmedCount(buckets.comingUp);
+  const daySummary = tvDaySummary(buckets, nowMs);
 
   React.useEffect(() => {
     const syncWide = () => {
@@ -266,7 +308,8 @@ export function AppointmentTvBoard({
   React.useEffect(() => {
     setPage(0);
     setNowPage(0);
-  }, [location, buckets.comingUp.length, buckets.now.length]);
+    setEarlierPage(0);
+  }, [location, buckets.comingUp.length, buckets.now.length, buckets.earlier.length]);
 
   React.useEffect(() => {
     const box = comingBoxRef.current;
@@ -298,13 +341,46 @@ export function AppointmentTvBoard({
   }, [wide, compact, musicOpen, columns, buckets.comingUp.length, paged.items.length]);
 
   React.useEffect(() => {
-    if (paged.pages <= 1 && nowPaged.pages <= 1) return;
+    const box = earlierBoxRef.current;
+    if (!box || !wide) {
+      setEarlierPageSize(Math.max(1, buckets.earlier.length));
+      return;
+    }
+    const measure = () => {
+      const chips = [...box.querySelectorAll("[data-earlier-chip]")].filter((node): node is HTMLElement => node instanceof HTMLElement);
+      const sample = chips[0];
+      const chipH = sample ? Math.max(sample.getBoundingClientRect().height, sample.scrollHeight) : shortScreen ? 22 : 26;
+      const chipW = chips.length
+        ? Math.max(96, Math.min(...chips.map((chip) => chip.getBoundingClientRect().width)))
+        : 140;
+      const gap = Number.parseFloat(getComputedStyle(box).rowGap || getComputedStyle(box).gap) || 6;
+      const chipsPerRow = Math.max(1, Math.floor((box.clientWidth + gap) / (chipW + gap)));
+      const maxHeight = chipH * 3 + gap * 2;
+      if (earlierPaged.items.length === buckets.earlier.length && box.scrollHeight <= maxHeight + 2) {
+        setEarlierPageSize(Math.max(1, buckets.earlier.length));
+        return;
+      }
+      setEarlierPageSize(tvEarlierPageSize(maxHeight, chipH, chipsPerRow, gap));
+    };
+    measure();
+    const frame = window.requestAnimationFrame(measure);
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [wide, shortScreen, buckets.earlier.length, earlierPaged.items.length, showLocation]);
+
+  React.useEffect(() => {
+    if (paged.pages <= 1 && nowPaged.pages <= 1 && earlierPaged.pages <= 1) return;
     const timer = window.setInterval(() => {
       if (paged.pages > 1) setPage((current) => current + 1);
       if (nowPaged.pages > 1) setNowPage((current) => current + 1);
+      if (earlierPaged.pages > 1) setEarlierPage((current) => current + 1);
     }, TV_PAGE_MS);
     return () => window.clearInterval(timer);
-  }, [paged.pages, nowPaged.pages]);
+  }, [paged.pages, nowPaged.pages, earlierPaged.pages]);
 
   React.useEffect(() => {
     const sync = () => setFullscreen(Boolean(document.fullscreenElement));
@@ -435,6 +511,11 @@ export function AppointmentTvBoard({
             Showing last good list
           </span>
         )}
+        {buckets.phase !== "empty" && (
+          <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-white/60">
+            {daySummary.label}
+          </span>
+        )}
         <span className={cn("ml-auto hidden items-center gap-1 lg:inline-flex", shortScreen && "lg:hidden")}>
           <Cast className="h-4 w-4" />
           Cast this tab or open the copied link on the store TV
@@ -518,13 +599,26 @@ export function AppointmentTvBoard({
 
         {buckets.earlierCount > 0 && (
           <footer className={cn("shrink-0 rounded-2xl border border-white/10 bg-white/[0.03] px-4 text-white/45", shortScreen ? "py-1.5" : "py-2.5")}>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] sm:text-sm">Earlier today · {buckets.earlierCount}</p>
-            <p className={cn("text-sm sm:truncate sm:text-base", shortScreen ? "mt-0.5" : "mt-1")}>
-              {buckets.earlier
-                .slice(-6)
-                .map((card) => `${card.timeLabel} ${card.customerName} · ${card.statusLabel}`)
-                .join("   ·   ")}
-            </p>
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] sm:text-sm">Earlier today · {buckets.earlierCount}</p>
+              {earlierPaged.pages > 1 && (
+                <p className="text-xs text-white/40 sm:text-sm">{earlierPaged.page + 1} / {earlierPaged.pages}</p>
+              )}
+            </div>
+            <div
+              ref={earlierBoxRef}
+              className={cn("flex flex-wrap content-start gap-1.5 overflow-hidden", shortScreen ? "mt-1" : "mt-1.5")}
+            >
+              {earlierPaged.items.map((card) => (
+                <EarlierChip
+                  key={card.id}
+                  card={card}
+                  nowMs={nowMs}
+                  showLocation={showLocation}
+                  dense={shortScreen}
+                />
+              ))}
+            </div>
           </footer>
         )}
       </main>
