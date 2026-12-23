@@ -166,13 +166,9 @@ export function ShiftsScheduleTab({ token, canManage = true }: { token: string; 
         cell={cell}
         onClose={() => setCell(null)}
         onSave={async (body) => {
-          try {
-            await saveOverride.mutateAsync(body);
-            toast.success("Day updated.");
-            setCell(null);
-          } catch (error) {
-            toast.error(userErrorMessage(error, "update this day"));
-          }
+          await saveOverride.mutateAsync(body);
+          toast.success("Day updated.");
+          setCell(null);
         }}
         saving={saveOverride.isPending}
       />
@@ -182,13 +178,9 @@ export function ShiftsScheduleTab({ token, canManage = true }: { token: string; 
         onClose={() => setEditEmployee(null)}
         onSave={async (weekly) => {
           if (!editEmployee) return;
-          try {
-            await saveSchedule.mutateAsync({ userId: editEmployee.userId, weekly });
-            toast.success("Weekly schedule saved.");
-            setEditEmployee(null);
-          } catch (error) {
-            toast.error(userErrorMessage(error, "save this schedule"));
-          }
+          await saveSchedule.mutateAsync({ userId: editEmployee.userId, weekly });
+          toast.success("Weekly schedule saved.");
+          setEditEmployee(null);
         }}
         saving={saveSchedule.isPending}
       />
@@ -200,13 +192,9 @@ export function ShiftsScheduleTab({ token, canManage = true }: { token: string; 
         departments={departments}
         saving={bulkApply.isPending}
         onSave={async (body) => {
-          try {
-            await bulkApply.mutateAsync(body);
-            toast.success("Schedule applied.");
-            setBulkOpen(false);
-          } catch (error) {
-            toast.error(userErrorMessage(error, "apply this schedule"));
-          }
+          await bulkApply.mutateAsync({ ...body, employees: schedules.data || [] });
+          toast.success("Schedule applied.");
+          setBulkOpen(false);
         }}
       />
     </div>
@@ -235,6 +223,7 @@ function OverrideDialog({
   const [startTime, setStartTime] = React.useState("09:00");
   const [endTime, setEndTime] = React.useState("18:00");
   const [note, setNote] = React.useState("");
+  const [saveError, setSaveError] = React.useState("");
 
   React.useEffect(() => {
     if (!cell) return;
@@ -243,7 +232,27 @@ function OverrideDialog({
     setStartTime(cell.day.startTime || "09:00");
     setEndTime(cell.day.endTime || "18:00");
     setNote(cell.day.note || "");
+    setSaveError("");
   }, [cell]);
+
+  const save = async () => {
+    if (!cell) return;
+    setSaveError("");
+    try {
+      await onSave({
+        userId: cell.employee.userId,
+        date: cell.day.date,
+        status,
+        startTime: status === "on_shift" ? startTime : undefined,
+        endTime: status === "on_shift" ? endTime : undefined,
+        note: note.trim() || undefined,
+      });
+    } catch (error) {
+      const message = userErrorMessage(error, "update this day");
+      setSaveError(message);
+      toast.error(message);
+    }
+  };
 
   return (
     <Dialog open={!!cell} onOpenChange={(open) => !open && onClose()}>
@@ -280,25 +289,17 @@ function OverrideDialog({
             </div>
           ) : null}
           <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note" />
+          {saveError ? (
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+              {saveError}
+            </p>
+          ) : null}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
-          <Button
-            disabled={!cell || saving}
-            onClick={() =>
-              cell &&
-              onSave({
-                userId: cell.employee.userId,
-                date: cell.day.date,
-                status,
-                startTime: status === "on_shift" ? startTime : undefined,
-                endTime: status === "on_shift" ? endTime : undefined,
-                note: note.trim() || undefined,
-              })
-            }
-          >
+          <Button disabled={!cell || saving} onClick={() => void save()}>
             Save day
           </Button>
         </DialogFooter>
@@ -361,9 +362,25 @@ function ScheduleDialog({
   saving: boolean;
 }) {
   const [weekly, setWeekly] = React.useState<WeeklySchedule>(WEEKDAY_PRESET_MON_FRI);
+  const [saveError, setSaveError] = React.useState("");
   React.useEffect(() => {
-    if (employee) setWeekly(employee.weekly || WEEKDAY_PRESET_MON_FRI);
+    if (employee) {
+      setWeekly(employee.weekly || WEEKDAY_PRESET_MON_FRI);
+      setSaveError("");
+    }
   }, [employee]);
+
+  const save = async () => {
+    setSaveError("");
+    try {
+      await onSave(weekly);
+    } catch (error) {
+      const message = userErrorMessage(error, "save this schedule");
+      setSaveError(message);
+      toast.error(message);
+    }
+  };
+
   return (
     <Dialog open={!!employee} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
@@ -372,11 +389,16 @@ function ScheduleDialog({
           <DialogDescription>Edit the recurring Sunday through Saturday hours for this employee.</DialogDescription>
         </DialogHeader>
         <WeeklyEditor weekly={weekly} onChange={setWeekly} />
+        {saveError ? (
+          <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+            {saveError}
+          </p>
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={() => setWeekly(WEEKDAY_PRESET_MON_FRI)}>
             Mon–Fri 9–6
           </Button>
-          <Button disabled={saving} onClick={() => onSave(weekly)}>
+          <Button disabled={saving} onClick={() => void save()}>
             Save schedule
           </Button>
         </DialogFooter>
@@ -403,15 +425,32 @@ function BulkScheduleDialog({
   const [departmentId, setDepartmentId] = React.useState("");
   const [selected, setSelected] = React.useState<string[]>([]);
   const [weekly, setWeekly] = React.useState<WeeklySchedule>(WEEKDAY_PRESET_MON_FRI);
+  const [saveError, setSaveError] = React.useState("");
 
   React.useEffect(() => {
     if (!open) return;
     setDepartmentId("");
     setSelected([]);
     setWeekly(WEEKDAY_PRESET_MON_FRI);
+    setSaveError("");
   }, [open]);
 
   const visible = departmentId ? employees.filter((e) => e.departmentId === departmentId) : employees;
+
+  const save = async () => {
+    setSaveError("");
+    try {
+      await onSave({
+        departmentId: departmentId || undefined,
+        userIds: departmentId ? undefined : selected,
+        weekly,
+      });
+    } catch (error) {
+      const message = userErrorMessage(error, "apply this schedule");
+      setSaveError(message);
+      toast.error(message);
+    }
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -457,21 +496,17 @@ function BulkScheduleDialog({
             <p className="text-xs text-muted-foreground">Applies to everyone in this department.</p>
           )}
           <WeeklyEditor weekly={weekly} onChange={setWeekly} />
+          {saveError ? (
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+              {saveError}
+            </p>
+          ) : null}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Close
           </Button>
-          <Button
-            disabled={saving || (!departmentId && selected.length === 0)}
-            onClick={() =>
-              onSave({
-                departmentId: departmentId || undefined,
-                userIds: departmentId ? undefined : selected,
-                weekly,
-              })
-            }
-          >
+          <Button disabled={saving || (!departmentId && selected.length === 0)} onClick={() => void save()}>
             Apply schedule
           </Button>
         </DialogFooter>

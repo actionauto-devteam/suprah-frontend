@@ -13,7 +13,7 @@ import {
   saveShiftOverride,
   saveShiftSchedule,
 } from "@/lib/api/hr-shifts";
-import type { CreateTimeOffInput, WeeklySchedule } from "@/lib/hr-shifts";
+import { resolveBulkScheduleUserIds, type CreateTimeOffInput, type WeeklySchedule } from "@/lib/hr-shifts";
 
 function tokenOrNull(token?: string | null) {
   if (token) return token;
@@ -87,8 +87,18 @@ export function useHrShiftMutations(token?: string | null) {
     onSuccess: invalidate,
   });
   const bulkApply = useMutation({
-    mutationFn: (body: { userIds?: string[]; departmentId?: string; weekly: WeeklySchedule }) =>
-      bulkApplyShiftSchedule(body, resolved),
+    mutationFn: (body: {
+      userIds?: string[];
+      departmentId?: string;
+      weekly: WeeklySchedule;
+      employees?: Array<{ userId: string; departmentId?: string | null }>;
+    }) => {
+      const userIds = resolveBulkScheduleUserIds(body.employees || [], body);
+      if (userIds.length === 0) {
+        throw new Error("Pick at least one employee, or a department that has employees.");
+      }
+      return bulkApplyShiftSchedule({ userIds, weekly: body.weekly }, resolved);
+    },
     onSuccess: invalidate,
   });
   const saveOverride = useMutation({

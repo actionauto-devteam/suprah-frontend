@@ -3,6 +3,9 @@ import {
   HR_SHIFTS_API,
   HR_TIME_OFF_API,
   hrAuthConfig,
+  buildBulkShiftSchedulePayload,
+  buildShiftOverridePayload,
+  buildShiftSchedulePayload,
   normalizeBoard,
   normalizeSchedules,
   normalizeTimeOffList,
@@ -59,14 +62,19 @@ export async function saveShiftSchedule(
   weekly: WeeklySchedule,
   token?: string | null,
 ): Promise<void> {
-  await apiClient.put(`${HR_SHIFTS_API}/schedules/${userId}`, { weekly }, hrAuthConfig(token));
+  await apiClient.put(`${HR_SHIFTS_API}/schedules/${userId}`, buildShiftSchedulePayload(weekly), hrAuthConfig(token));
 }
 
 export async function bulkApplyShiftSchedule(
   body: { userIds?: string[]; departmentId?: string; weekly: WeeklySchedule },
   token?: string | null,
 ): Promise<void> {
-  await apiClient.post(`${HR_SHIFTS_API}/schedules/bulk`, body, hrAuthConfig(token));
+  const userIds = (body.userIds || []).filter(Boolean);
+  await apiClient.post(
+    `${HR_SHIFTS_API}/schedules/bulk`,
+    buildBulkShiftSchedulePayload(body.weekly, userIds),
+    hrAuthConfig(token),
+  );
 }
 
 export async function saveShiftOverride(
@@ -80,7 +88,7 @@ export async function saveShiftOverride(
   },
   token?: string | null,
 ): Promise<void> {
-  await apiClient.put(`${HR_SHIFTS_API}/overrides`, body, hrAuthConfig(token));
+  await apiClient.put(`${HR_SHIFTS_API}/overrides`, buildShiftOverridePayload(body), hrAuthConfig(token));
 }
 
 export async function createTimeOffRequest(

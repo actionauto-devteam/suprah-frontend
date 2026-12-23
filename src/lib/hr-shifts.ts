@@ -46,6 +46,19 @@ export interface DaySchedule {
 
 export type WeeklySchedule = Partial<Record<WeekdayKey, DaySchedule>>;
 
+/** Backend weeklyPattern keys: "0" Sunday through "6" Saturday. */
+export type WeekdayIndexKey = "0" | "1" | "2" | "3" | "4" | "5" | "6";
+
+export interface WeeklyPatternDay {
+  status: "on_shift" | "day_off";
+  startTime?: string;
+  endTime?: string;
+}
+
+export type WeeklyPattern = Record<WeekdayIndexKey, WeeklyPatternDay>;
+
+export const WEEKDAY_INDEX_KEYS: WeekdayIndexKey[] = ["0", "1", "2", "3", "4", "5", "6"];
+
 export interface ShiftTimeOffRef {
   id?: string;
   type?: string;
@@ -424,9 +437,7 @@ export function normalizeWeek(payload: unknown): ShiftWeek {
   const employees = Array.isArray(data.employees)
     ? data.employees.map((item) => {
         const row = asRecord(item);
-        const daysRaw = Array.isArray(row.days)
-          ? row.days
-          : dates.map((date) => asRecord(row.schedule)[date] ?? { date, status: "unscheduled" });
+        const daysRaw = weekDaysFromRow(row, dates);
         return {
           userId: asString(row.userId || row._id || row.id),
           name: asString(row.name || row.fullName, "Employee"),
@@ -439,20 +450,48 @@ export function normalizeWeek(payload: unknown): ShiftWeek {
         };
       })
     : [];
-  const dailySummary = Array.isArray(data.dailySummary)
-    ? data.dailySummary.map((item) => {
-        const row = asRecord(item);
-        return {
-          date: asString(row.date),
-          onShift: asNumber(row.onShift),
-          dayOff: asNumber(row.dayOff),
-          timeOff: asNumber(row.timeOff),
-          unscheduled: asNumber(row.unscheduled),
-          total: asNumber(row.total),
-        };
-      })
-    : dates.map((date) => ({ date, onShift: 0, dayOff: 0, timeOff: 0 }));
+  const dailySummary = normalizeWeekDailySummary(data.dailySummary, dates);
   return { dates, dailySummary, employees };
+}
+
+function weekDaysFromRow(row: Record<string, unknown>, dates: string[]): unknown[] {
+  if (Array.isArray(row.days)) return row.days;
+  const byDate = asRecord(row.days);
+  if (Object.keys(byDate).length > 0) {
+    return dates.map((date) => {
+      const day = asRecord(byDate[date]);
+      return { ...day, date: asString(day.date, date) };
+    });
+  }
+  return dates.map((date) => asRecord(row.schedule)[date] ?? { date, status: "unscheduled" });
+}
+
+function normalizeWeekDailySummary(value: unknown, dates: string[]): ShiftWeekSummary[] {
+  if (Array.isArray(value)) {
+    return value.map((item) => {
+      const row = asRecord(item);
+      return {
+        date: asString(row.date),
+        onShift: asNumber(row.onShift),
+        dayOff: asNumber(row.dayOff),
+        timeOff: asNumber(row.timeOff),
+        unscheduled: asNumber(row.unscheduled),
+        total: asNumber(row.total),
+      };
+    });
+  }
+  const byDate = asRecord(value);
+  return dates.map((date) => {
+    const row = asRecord(byDate[date]);
+    return {
+      date,
+      onShift: asNumber(row.onShift),
+      dayOff: asNumber(row.dayOff),
+      timeOff: asNumber(row.timeOff),
+      unscheduled: asNumber(row.unscheduled),
+      total: asNumber(row.total),
+    };
+  });
 }
 
 function normalizeDaySchedule(value: unknown): DaySchedule {
@@ -475,6 +514,82 @@ export function normalizeWeekly(value: unknown): WeeklySchedule {
   return weekly;
 }
 
+function clockTime(value?: string | null): string | undefined {
+  if (!value) return undefined;
+  const match = value.match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return undefined;
+  return `${match[1].padStart(2, "0")}:${match[2]}`;
+}
+
+/** Convert the editor's weekday-keyed schedule into the API weeklyPattern object. */
+export function toWeeklyPattern(weekly: WeeklySchedule | null | undefined): WeeklyPattern {
+  const source = weekly || {};
+  const pattern = {} as WeeklyPattern;
+  WEEKDAY_INDEX_KEYS.forEach((key, index) => {
+    const day = WEEKDAYS[index];
+    const value = source[day.key];
+    if (!value || value.off) {
+      pattern[key] = { status: "day_off" };
+      return;
+    }
+    const entry: WeeklyPatternDay = { status: "on_shift" };
+    const startTime = clockTime(value.startTime) || "09:00";
+    const endTime = clockTime(value.endTime) || "18:00";
+    entry.startTime = startTime;
+    entry.endTime = endTime;
+    pattern[key] = entry;
+  });
+  return pattern;
+}
+
+export function buildShiftSchedulePayload(weekly: WeeklySchedule): { weeklyPattern: WeeklyPattern } {
+  return { weeklyPattern: toWeeklyPattern(weekly) };
+}
+
+export function resolveBulkScheduleUserIds(
+  employees: Array<{ userId: string; departmentId?: string | null }>,
+  selection: { userIds?: string[]; departmentId?: string },
+): string[] {
+  if (selection.departmentId) {
+    return employees
+      .filter((employee) => employee.departmentId === selection.departmentId)
+      .map((employee) => employee.userId)
+      .filter(Boolean);
+  }
+  return (selection.userIds || []).filter(Boolean);
+}
+
+export function buildBulkShiftSchedulePayload(
+  weekly: WeeklySchedule,
+  userIds: string[],
+): { userIds: string[]; weeklyPattern: WeeklyPattern } {
+  return { userIds, weeklyPattern: toWeeklyPattern(weekly) };
+}
+
+export function buildShiftOverridePayload(body: {
+  userId: string;
+  date: string;
+  status: "on_shift" | "day_off" | "clear";
+  startTime?: string;
+  endTime?: string;
+  note?: string;
+}): Record<string, unknown> {
+  if (body.status === "clear") {
+    return { userId: body.userId, date: body.date, clear: true };
+  }
+  const payload: Record<string, unknown> = {
+    userId: body.userId,
+    date: body.date,
+    status: body.status,
+  };
+  const startTime = clockTime(body.startTime);
+  const endTime = clockTime(body.endTime);
+  if (startTime) payload.startTime = startTime;
+  if (endTime) payload.endTime = endTime;
+  if (body.note) payload.note = body.note;
+  return payload;
+}
+
 export function normalizeSchedules(payload: unknown): ShiftScheduleEmployee[] {
   const data = unwrapHrPayload(payload);
   const list = Array.isArray(data)
@@ -494,7 +609,7 @@ export function normalizeSchedules(payload: unknown): ShiftScheduleEmployee[] {
       avatarUrl: asString(row.avatarUrl || row.avatar) || null,
       departmentId: asString(row.departmentId) || null,
       departmentName: asString(row.departmentName || row.department) || null,
-      weekly: normalizeWeekly(row.weekly || row.schedule || row.days),
+      weekly: normalizeWeekly(row.weeklyPattern || row.weekly || row.schedule || row.days),
     };
   });
 }
