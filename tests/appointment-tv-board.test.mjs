@@ -1,0 +1,230 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+function load(relative) {
+  const filename = fileURLToPath(new URL(`../src/${relative}.ts`, import.meta.url));
+  const { outputText } = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const cjs = { exports: {} };
+  const require = (id) => (id.startsWith('@/') && !id.startsWith('@/types/') ? load(id.slice(2)) : {});
+  new Function('exports', 'require', 'module', outputText)(cjs.exports, require, cjs);
+  return cjs.exports;
+}
+
+const {
+  TV_ALL_LOCATIONS,
+  TV_BOARD_PATH,
+  bucketTvAppointments,
+  groupTvCardsByTime,
+  isTvToday,
+  matchesTvLocation,
+  mergeTvAppointments,
+  normalizeTvLocation,
+  sampleTvAppointments,
+  stripPrivateContactDetails,
+  toTvFloorCard,
+  parseTvMusicQuery,
+  resolveTvMusicOpen,
+  tvBoardHref,
+  tvClockParts,
+  tvCustomerName,
+  tvLocationChoices,
+  tvNoteSnippet,
+  tvPage,
+  tvStoreLabel,
+  tvTodayRange,
+} = load('lib/appointment-tv-board');
+const { mdtWallTimeToUtc } = load('lib/timezone');
+
+const STORES = [
+  { code: 'lehi', name: 'Action Auto - Lehi', address: '170 W State Street Lehi Utah, 84043' },
+  { code: 'orem', name: 'Action Auto - Orem', address: '273 S State Street Orem Utah, 84058' },
+];
+
+const denver = (hour, minute = 0, day = 23) =>
+  mdtWallTimeToUtc(2026, 12, day, hour, minute).getTime();
+
+function apt(overrides = {}) {
+  const start = overrides.startTime ?? new Date(denver(10)).toISOString();
+  return {
+    _id: 'a1',
+    title: 'Test Drive',
+    description: 'Bring license',
+    startTime: start,
+    endTime: new Date(Date.parse(start) + 60 * 60_000).toISOString(),
+    location: 'Action Auto - Orem, 273 S State Street Orem Utah, 84058',
+    storeCode: 'orem',
+    type: 'in-person',
+    status: 'scheduled',
+    entryType: 'appointment',
+    customerBooking: { firstName: 'Alex', lastName: 'Rivera', phone: '(801) 555-0142', email: 'alex@example.com' },
+    salesperson: { name: 'Taylor Kim' },
+    cars: [{ name: '2026 Demo Compact SUV', stockNumber: 'DEMO-102' }],
+    ...overrides,
+  };
+}
+
+test('Denver today uses Mountain Time, including late-evening UTC dates', () => {
+  // 11:30 PM MST on Dec 23 is 6:30 AM UTC on Dec 24.
+  const late = denver(23, 30);
+  assert.equal(isTvToday(new Date(denver(10)).toISOString(), late), true);
+  assert.equal(isTvToday(new Date(denver(10, 0, 24)).toISOString(), late), false);
+  const range = tvTodayRange(late);
+  assert.equal(range.day, '2026-12-23');
+  assert.equal(range.start, '2026-12-23T07:00:00.000Z');
+  const clock = tvClockParts(denver(17, 5));
+  assert.match(clock.date, /December 23, 2026/);
+  assert.match(clock.time, /5:05/);
+  assert.equal(clock.zone === 'MST' || clock.zone === 'MDT', true);
+});
+
+test('customer names stay on the board and phones or emails never do', () => {
+  assert.equal(tvCustomerName(apt()), 'Alex Rivera');
+  assert.equal(tvCustomerName(apt({ customerBooking: { phone: '(801) 555-0142', email: 'alex@example.com' } })), '');
+  assert.equal(tvCustomerName(apt({ customerBooking: { customerName: '8015550142' } })), '');
+  assert.equal(tvCustomerName(apt({ customerBooking: { firstName: 'Casey', lastName: 'Brooks' } })), 'Casey Brooks');
+});
+
+test('notes keep the floor snippet and drop phone numbers and emails', () => {
+  assert.equal(stripPrivateContactDetails('Call (801) 555-0142 before arriving'), 'Call before arriving');
+  assert.equal(stripPrivateContactDetails('Email alex@example.com or call (801) 555-0199'), 'Email or call');
+  assert.equal(tvNoteSnippet(apt({ description: 'Call (801) 555-0142 before arriving' })), 'Call before arriving');
+  const card = toTvFloorCard(apt({ description: 'Text 801.555.0142 when here' }));
+  assert.equal(card.note.includes('801'), false);
+  assert.equal(card.customerName, 'Alex Rivera');
+  assert.equal(JSON.stringify(card).includes('555-0142'), false);
+  assert.equal(JSON.stringify(card).includes('alex@example.com'), false);
+});
+
+test('location labels and filters keep Lehi and Orem apart', () => {
+  const orem = apt();
+  const lehi = apt({
+    _id: 'a2',
+    storeCode: 'lehi',
+    location: 'Action Auto - Lehi, 170 W State Street Lehi Utah, 84043',
+  });
+  assert.equal(tvStoreLabel(orem, STORES), 'Orem');
+  assert.equal(tvStoreLabel(lehi, STORES), 'Lehi');
+  assert.equal(normalizeTvLocation(''), TV_ALL_LOCATIONS);
+  assert.equal(normalizeTvLocation('Lehi'), 'Lehi');
+  assert.equal(matchesTvLocation(orem, 'all', STORES), true);
+  assert.equal(matchesTvLocation(orem, 'Orem', STORES), true);
+  assert.equal(matchesTvLocation(orem, 'Lehi', STORES), false);
+  assert.equal(matchesTvLocation(lehi, 'lehi', STORES), true);
+  assert.deepEqual(
+    tvLocationChoices([orem, lehi], STORES).map((choice) => choice.label),
+    ['All', 'Lehi', 'Orem'],
+  );
+  assert.equal(tvBoardHref('all'), TV_BOARD_PATH);
+  assert.equal(tvBoardHref('Lehi'), `${TV_BOARD_PATH}?location=Lehi`);
+  assert.equal(tvBoardHref('Lehi', { demo: '1', music: '1' }), `${TV_BOARD_PATH}?location=Lehi&demo=1&music=1`);
+});
+
+test('music query and remembered toggle decide whether the TV opens with the player', () => {
+  assert.equal(parseTvMusicQuery('1'), true);
+  assert.equal(parseTvMusicQuery('0'), false);
+  assert.equal(parseTvMusicQuery(''), null);
+  assert.equal(resolveTvMusicOpen('1', '0'), true);
+  assert.equal(resolveTvMusicOpen('0', '1'), false);
+  assert.equal(resolveTvMusicOpen(null, '1'), true);
+  assert.equal(resolveTvMusicOpen(undefined, null), false);
+});
+
+test('the board progresses through before-first, live, and end of day', () => {
+  const morning = apt({ _id: 'am', startTime: new Date(denver(10)).toISOString() });
+  const noon = apt({
+    _id: 'noon',
+    startTime: new Date(denver(12)).toISOString(),
+    customerBooking: { firstName: 'Alex', lastName: 'Rivera' },
+  });
+  const later = apt({
+    _id: 'pm',
+    startTime: new Date(denver(15)).toISOString(),
+    customerBooking: { firstName: 'Sam', lastName: 'Patel' },
+  });
+
+  const before = bucketTvAppointments([morning, noon, later], denver(8), STORES);
+  assert.equal(before.phase, 'before-first');
+  assert.equal(before.now.length, 0);
+  assert.equal(before.upNext.map((card) => card.id).join(','), 'am,noon');
+  assert.equal(before.comingUp.map((card) => card.id).join(','), 'pm');
+
+  const live = bucketTvAppointments([morning, noon, later], denver(10, 10), STORES);
+  assert.equal(live.phase, 'live');
+  assert.equal(live.now.map((card) => card.id).join(','), 'am');
+  assert.equal(live.upNext.length, 0);
+  assert.equal(live.comingUp.map((card) => card.id).join(','), 'noon,pm');
+
+  const imminent = bucketTvAppointments([morning, noon, later], denver(11, 40), STORES);
+  assert.equal(imminent.now.length, 0);
+  assert.equal(imminent.upNext.map((card) => card.id).join(','), 'noon');
+  assert.equal(imminent.comingUp.map((card) => card.id).join(','), 'pm');
+  assert.equal(imminent.earlier.map((card) => card.id).join(','), 'am');
+
+  const done = bucketTvAppointments(
+    [
+      { ...morning, status: 'completed' },
+      { ...noon, status: 'no-show' },
+      { ...later, status: 'cancelled' },
+    ],
+    denver(16),
+    STORES,
+  );
+  assert.equal(done.phase, 'end-of-day');
+  assert.equal(done.remainingCount, 0);
+  assert.equal(done.earlierCount, 3);
+});
+
+test('status changes move a card off the floor without dropping the rest of the day', () => {
+  const keep = apt({ _id: 'keep', startTime: new Date(denver(14)).toISOString() });
+  const cancelled = apt({ _id: 'gone', status: 'cancelled', startTime: new Date(denver(13)).toISOString() });
+  const board = bucketTvAppointments([keep, cancelled], denver(12, 50), STORES);
+  assert.equal(board.earlier.some((card) => card.id === 'gone'), true);
+  assert.equal(board.upNext.some((card) => card.id === 'keep') || board.comingUp.some((card) => card.id === 'keep'), true);
+  assert.equal(board.now.concat(board.upNext, board.comingUp).some((card) => card.id === 'gone'), false);
+});
+
+test('location filtering, grouping, paging, and merge stay stable', () => {
+  const orem = apt({ _id: 'orem' });
+  const lehi = apt({
+    _id: 'lehi',
+    storeCode: 'lehi',
+    location: 'Action Auto - Lehi, 170 W State Street Lehi Utah, 84043',
+    startTime: new Date(denver(10)).toISOString(),
+  });
+  const onlyLehi = bucketTvAppointments([orem, lehi], denver(8), STORES, 'Lehi');
+  assert.equal(onlyLehi.upNext.concat(onlyLehi.comingUp).every((card) => card.storeLabel === 'Lehi'), true);
+  assert.equal(onlyLehi.upNext.concat(onlyLehi.comingUp).some((card) => card.id === 'orem'), false);
+
+  const grouped = groupTvCardsByTime([
+    toTvFloorCard(orem, STORES),
+    toTvFloorCard(lehi, STORES),
+  ]);
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].cards.length, 2);
+
+  const paged = tvPage(['a', 'b', 'c', 'd', 'e'], 1, 2);
+  assert.deepEqual(paged.items, ['c', 'd']);
+  assert.equal(paged.pages, 3);
+  assert.deepEqual(tvPage(['a', 'b', 'c'], 1, 2).items, ['c']);
+  assert.deepEqual(tvPage(['a', 'b', 'c'], 2, 2).items, ['a', 'b']);
+
+  const merged = mergeTvAppointments([orem], [{ ...orem, status: 'confirmed' }, lehi]);
+  assert.equal(merged.length, 2);
+  assert.equal(merged.find((item) => item._id === 'orem').status, 'confirmed');
+});
+
+test('sample preview data covers both stores and hides the phone in the note', () => {
+  const samples = sampleTvAppointments(denver(10, 15));
+  assert.equal(samples.length >= 8, true);
+  const board = bucketTvAppointments(samples, denver(10, 15), STORES);
+  assert.equal(board.now.length > 0, true);
+  const phoneCard = samples.find((item) => item._id === 'demo-5');
+  assert.equal(tvNoteSnippet(phoneCard).includes('801'), false);
+  const lehi = bucketTvAppointments(samples, denver(10, 15), STORES, 'Lehi');
+  assert.equal(lehi.now.concat(lehi.upNext, lehi.comingUp, lehi.earlier).every((card) => card.storeLabel === 'Lehi'), true);
+});

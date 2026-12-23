@@ -2,6 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
+import { usePathname } from 'next/navigation'
 import * as React from 'react'
 
 export function QueryProvider({ children }: { children: React.ReactNode }) {
@@ -27,11 +28,14 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
       })
   )
 
+  const pathname = usePathname()
+  const hideDevtools = pathname === '/crm/appointments/tv'
+
   return (
     <QueryClientProvider client={queryClient}>
       {children}
-      {/* DevTools - only shows in development */}
-      {process.env.NODE_ENV === 'development' && (
+      {/* DevTools - only shows in development, and never on the showroom TV board */}
+      {process.env.NODE_ENV === 'development' && !hideDevtools && (
         <ReactQueryDevtools initialIsOpen={false} />
       )}
     </QueryClientProvider>
