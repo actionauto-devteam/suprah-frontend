@@ -410,10 +410,53 @@ export function groupTvCardsByTime(cards: TvFloorCard[]): Array<{ timeLabel: str
   return groups
 }
 
+/** Confirmed visits are ready. Anything still scheduled still needs a confirmation call. */
+export function isTvConfirmed(status: unknown): boolean {
+  return text(status).toLowerCase() === "confirmed"
+}
+
+export function tvConfirmationLabel(status: unknown): string {
+  return isTvConfirmed(status) ? "CONFIRMED" : "UNCONFIRMED"
+}
+
+export function tvUnconfirmedCount(cards: Array<{ status: string }>): number {
+  return cards.filter((card) => !isTvConfirmed(card.status)).length
+}
+
+/** Section header copy such as `12 upcoming · 4 unconfirmed`. */
+export function tvUpcomingSummary(cards: Array<{ status: string }>): string {
+  const count = cards.length
+  const upcoming = `${count} upcoming`
+  const unconfirmed = tvUnconfirmedCount(cards)
+  return unconfirmed > 0 ? `${upcoming} · ${unconfirmed} unconfirmed` : upcoming
+}
+
+/** Calm countdown for the floor: `in 35m`, `in 2h`. Empty once the visit has started. */
+export function tvCountdownLabel(startMs: number, nowMs: number): string {
+  const delta = startMs - nowMs
+  if (!(delta > 0) || !Number.isFinite(delta)) return ""
+  const minutes = Math.max(1, Math.round(delta / 60_000))
+  if (minutes < 60) return `in ${minutes}m`
+  const hours = Math.round(minutes / 60)
+  return `in ${Math.max(1, hours)}h`
+}
+
+/** Two compact columns on a wide TV once there are enough upcoming rows to scan. */
+export function tvComingColumns(count: number, wide: boolean): number {
+  if (!wide || count < 6) return 1
+  return 2
+}
+
 /** How many coming-up cards fit in the leftover TV height. */
 export function tvFitPageSize(availablePx: number, itemPx: number, gapPx = 8): number {
   if (!(availablePx > 0) || !(itemPx > 0)) return 1
   return Math.max(1, Math.floor((availablePx + gapPx) / (itemPx + gapPx)))
+}
+
+/** Page size in cards: fitted rows times the current column count. */
+export function tvComingPageSize(availablePx: number, rowPx: number, columns: number, gapPx = 8): number {
+  const cols = Math.max(1, columns)
+  return tvFitPageSize(availablePx, rowPx, gapPx) * cols
 }
 
 export function tvNowPageSize(count: number, wide: boolean): number {
@@ -465,7 +508,7 @@ export function sampleTvAppointments(now: Date | number = Date.now()): TvAppoint
   ]
 }
 
-/** Busy-day preview: 3 now, 6 coming up, 5 earlier, all fictional. */
+/** Busy-day preview: 3 now, 12 upcoming across the next ~5 hours, 5 earlier. All fictional. */
 export function sampleBusyTvAppointments(now: Date | number = Date.now()): TvAppointment[] {
   const nowMs = typeof now === "number" ? now : now.getTime()
   const atOffset = (minutes: number) => new Date(nowMs + minutes * 60_000).toISOString()
@@ -473,17 +516,23 @@ export function sampleBusyTvAppointments(now: Date | number = Date.now()): TvApp
     sample("busy-now-1", "Casey Brooks", "Test Drive", "2024 Demo SUV", "DEMO-201", "Orem", "confirmed", atOffset(-10), "Taylor Kim", ""),
     sample("busy-now-2", "Jamie Park", "Walkaround", "2023 Demo Hatchback", "DEMO-202", "Lehi", "scheduled", atOffset(-8), "Chris Diaz", ""),
     sample("busy-now-3", "Devon Ellis", "Delivery", "2025 Demo Crossover", "DEMO-203", "Orem", "scheduled", atOffset(-5), "Dana Cruz", ""),
-    sample("busy-up-1", "Quinn Hayes", "Test Drive", "2022 Demo Pickup", "DEMO-204", "Lehi", "scheduled", atOffset(50), "Blake Reed", ""),
-    sample("busy-up-2", "Alex Rivera", "Appraisal", "2019 Demo Wagon", "DEMO-205", "Orem", "confirmed", atOffset(70), "Taylor Kim", ""),
-    sample("busy-up-3", "Sam Patel", "Test Drive", "2021 Demo Sedan", "DEMO-206", "Lehi", "scheduled", atOffset(90), "Chris Diaz", ""),
-    sample("busy-up-4", "Jordan Lee", "Walkaround", "2020 Demo Minivan", "DEMO-207", "Orem", "scheduled", atOffset(110), "Dana Cruz", ""),
-    sample("busy-up-5", "Riley Chen", "Delivery", "2024 Demo Crossover", "DEMO-208", "Lehi", "confirmed", atOffset(130), "Blake Reed", ""),
-    sample("busy-up-6", "Morgan Blake", "Test Drive", "2026 Demo SUV", "DEMO-209", "Orem", "scheduled", atOffset(150), "Taylor Kim", ""),
+    sample("busy-up-1", "Quinn Hayes", "Test Drive", "2022 Demo Pickup", "DEMO-204", "Lehi", "scheduled", atOffset(40), "Blake Reed", ""),
+    sample("busy-up-2", "Alex Rivera", "Appraisal", "2019 Demo Wagon", "DEMO-205", "Orem", "confirmed", atOffset(55), "Taylor Kim", ""),
+    sample("busy-up-3", "Sam Patel", "Test Drive", "2021 Demo Sedan", "DEMO-206", "Lehi", "scheduled", atOffset(75), "Chris Diaz", ""),
+    sample("busy-up-4", "Jordan Lee", "Walkaround", "2020 Demo Minivan", "DEMO-207", "Orem", "scheduled", atOffset(95), "Dana Cruz", ""),
+    sample("busy-up-5", "Riley Chen", "Delivery", "2024 Demo Crossover", "DEMO-208", "Lehi", "confirmed", atOffset(115), "Blake Reed", ""),
+    sample("busy-up-6", "Morgan Blake", "Test Drive", "2026 Demo SUV", "DEMO-209", "Orem", "scheduled", atOffset(140), "Taylor Kim", ""),
+    sample("busy-up-7", "Avery Quinn", "Phone Call", "2023 Demo Sedan", "DEMO-215", "Lehi", "scheduled", atOffset(165), "Chris Diaz", ""),
+    sample("busy-up-8", "Parker Lane", "Walkaround", "2022 Demo Hatchback", "DEMO-216", "Orem", "confirmed", atOffset(190), "Dana Cruz", ""),
+    sample("busy-up-9", "Reese Nolan", "Appraisal", "2018 Demo Wagon", "DEMO-217", "Lehi", "scheduled", atOffset(215), "Blake Reed", ""),
+    sample("busy-up-10", "Hayden Cole", "Test Drive", "2025 Demo Pickup", "DEMO-218", "Orem", "confirmed", atOffset(240), "Taylor Kim", ""),
+    sample("busy-up-11", "Finley Drew", "Delivery", "2024 Demo Minivan", "DEMO-219", "Lehi", "scheduled", atOffset(265), "Chris Diaz", ""),
+    sample("busy-up-12", "Cameron West", "Test Drive", "2026 Demo Crossover", "DEMO-220", "Orem", "scheduled", atOffset(295), "Dana Cruz", ""),
     sample("busy-old-1", "Avery Cole", "Follow-up", "2018 Demo Sedan", "DEMO-210", "Lehi", "completed", atOffset(-180), "Chris Diaz", ""),
     sample("busy-old-2", "Parker Shaw", "Test Drive", "2017 Demo Hatchback", "DEMO-211", "Orem", "completed", atOffset(-160), "Dana Cruz", ""),
-    sample("busy-old-3", "Reese Nolan", "Walkaround", "2016 Demo Wagon", "DEMO-212", "Lehi", "no-show", atOffset(-140), "Blake Reed", ""),
-    sample("busy-old-4", "Hayden Cole", "Delivery", "2015 Demo Pickup", "DEMO-213", "Orem", "cancelled", atOffset(-120), "Taylor Kim", ""),
-    sample("busy-old-5", "Finley Drew", "Appraisal", "2014 Demo SUV", "DEMO-214", "Lehi", "completed", atOffset(-100), "Chris Diaz", ""),
+    sample("busy-old-3", "Shawn Reed", "Walkaround", "2016 Demo Wagon", "DEMO-212", "Lehi", "no-show", atOffset(-140), "Blake Reed", ""),
+    sample("busy-old-4", "Logan Price", "Delivery", "2015 Demo Pickup", "DEMO-213", "Orem", "cancelled", atOffset(-120), "Taylor Kim", ""),
+    sample("busy-old-5", "Drew Hale", "Appraisal", "2014 Demo SUV", "DEMO-214", "Lehi", "completed", atOffset(-100), "Chris Diaz", ""),
   ]
 }
 
