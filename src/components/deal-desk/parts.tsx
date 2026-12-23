@@ -8,7 +8,7 @@ import { DupStockBadge } from './DuplicateStockWarning';
 import { AutoAdvanceChip } from './AutoAdvance';
 import { useNow } from '@/lib/deal-desk/hooks';
 import { STAGE_META, SLA_TONE, slaState, clock, money, cn } from '@/lib/deal-desk/format';
-import { creditAppReceivedVisible, missingDealItems, type DealGapInput, type GapItem } from '@/lib/deal-desk/missing';
+import { creditAppMissingVisible, creditAppReceivedVisible, missingDealItems, type DealGapInput, type GapItem } from '@/lib/deal-desk/missing';
 import {
   editDealHref,
   missingLine,
@@ -118,12 +118,19 @@ export function SmsConsentBadge({ consent, className }: { consent?: DealSummary[
   );
 }
 
-/** Shown when a credit application already arrived with the deal. */
+/** Shown when a credit application already arrived, or when the server says it is still missing. */
 export function CreditAppReceivedBadge({ deal }: { deal: DealGapInput }) {
-  if (!creditAppReceivedVisible(deal)) return null;
+  if (creditAppReceivedVisible(deal)) {
+    return (
+      <span data-testid="credit-app-received" className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+        Credit app received
+      </span>
+    );
+  }
+  if (!creditAppMissingVisible(deal)) return null;
   return (
-    <span data-testid="credit-app-received" className="inline-flex items-center rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-      Credit app received
+    <span data-testid="credit-app-missing" className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
+      No credit app yet
     </span>
   );
 }
