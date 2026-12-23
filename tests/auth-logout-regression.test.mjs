@@ -9,6 +9,7 @@ test("api client uses a single-flight refresh and does not logout on retry 401",
   assert.match(apiClient, /createSingleFlight/);
   assert.match(apiClient, /withCrossTabRefreshLock/);
   assert.match(apiClient, /freshSiblingAccessToken/);
+  assert.match(apiClient, /refreshWithUnauthorizedRetry/);
   assert.match(apiClient, /shouldSkipMainAuthRefresh/);
   assert.match(apiClient, /shouldClearSessionOnRefreshError/);
   assert.match(apiClient, /A remaining 401 is an endpoint or/);

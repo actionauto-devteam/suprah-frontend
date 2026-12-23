@@ -12,6 +12,7 @@ import {
   readPersistedAccessToken,
   readPersistedRefreshToken,
   readWindowAccessToken,
+  refreshWithUnauthorizedRetry,
   shouldClearSessionOnRefreshError,
   shouldSkipMainAuthRefresh,
   withCrossTabRefreshLock,
@@ -720,33 +721,30 @@ class ApiClient {
         } as AxiosResponse;
       }
 
-      const postRefresh = () => {
-        const storedRefreshToken = readPersistedRefreshToken();
-        return axios.post(
-          `${API_URL}/api/auth/refresh-tokens`,
-          storedRefreshToken ? { refreshToken: storedRefreshToken } : {},
-          { withCredentials: true, timeout: 15000 },
-        );
-      };
+      const postRefresh = (
+        body: { refreshToken?: string } | Record<string, never>,
+      ) =>
+        axios.post(`${API_URL}/api/auth/refresh-tokens`, body, {
+          withCredentials: true,
+          timeout: 15000,
+        });
 
-      this.refreshRequest = (async () => {
-        try {
-          return await postRefresh();
-        } catch (error) {
-          const status = (error as { response?: { status?: number } })?.response?.status;
-          if (status !== 401 && status !== 403) throw error;
-          await new Promise((resolve) => setTimeout(resolve, 250));
-          const recovered = freshSiblingAccessToken(previousToken, readPersistedAccessToken());
-          if (recovered) {
-            adoptAccessToken(recovered);
-            broadcastToken(recovered);
-            return {
-              data: { data: { accessToken: recovered } },
-            } as AxiosResponse;
-          }
-          return await postRefresh();
-        }
-      })().then((response) => {
+      this.refreshRequest = refreshWithUnauthorizedRetry({
+        readRefreshToken: readPersistedRefreshToken,
+        post: postRefresh,
+        recoverSibling: () => {
+          const recovered = freshSiblingAccessToken(
+            previousToken,
+            readPersistedAccessToken(),
+          );
+          if (!recovered) return null;
+          adoptAccessToken(recovered);
+          broadcastToken(recovered);
+          return {
+            data: { data: { accessToken: recovered } },
+          } as AxiosResponse;
+        },
+      }).then((response) => {
         const token = extractAccessToken(response.data);
         const nextRefresh = extractRefreshToken(response.data);
         if (token && typeof window !== "undefined") {
