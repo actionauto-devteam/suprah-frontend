@@ -23,7 +23,7 @@ import { DcHandoffPanel } from './DcHandoffPanel';
 import { OutcomeCard } from './OutcomeCard';
 import { CustomerStatusPanel } from './CustomerStatusPanel';
 import { Linkify } from './Linkify';
-import { StageBadge, SourceBadge, CreditAppReceivedBadge, SmsConsentBadge, MissingChecklist, CompletenessChecklist, IncompleteBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
+import { StageBadge, DealSourceBadge, CreditAppReceivedBadge, SmsConsentBadge, MissingChecklist, CompletenessChecklist, IncompleteBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
 import { canEditDeal, isEditableIncompleteStage } from '@/lib/deal-desk/completeness';
 import { ClaimSalespersonButton, UnassignedBadge, UnassignedSalespersonBanner } from './ClaimSalesperson';
 import { canShowSalespersonClaim, isUnassignedDeal } from '@/lib/deal-desk/salespersonClaim';
@@ -247,7 +247,7 @@ function Header({ deal, sla, perms, onDeal, leadId, onOpenCrmChat }: { deal: Dea
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm font-semibold text-muted-foreground">#{deal.dealNumber}</span>
-            <SourceBadge source={deal.source} />
+            <DealSourceBadge deal={deal} />
             <CreditAppReceivedBadge deal={deal} />
             <SmsConsentBadge consent={deal.smsConsent} className="max-sm:hidden" />
             {deal.dead && <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><Archive className="size-3" />Dead</span>}

@@ -211,6 +211,11 @@ export interface DealSummary {
   id: string;
   dealNumber: number;
   source: DealSource;
+  /**
+   * Marketing / customer-journey source when the list payload includes it.
+   * Older summaries omit this; the badge then uses worksheet.leadSource or `source`.
+   */
+  leadSource?: string | null;
   stage: DealStage;
   stageLabel: string;
   closedAs?: DealClosedAs | null;

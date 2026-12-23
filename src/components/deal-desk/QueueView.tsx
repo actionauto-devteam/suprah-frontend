@@ -16,7 +16,7 @@ import {
   ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2, Trash2, ClipboardList,
 } from 'lucide-react';
 import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui';
-import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing, DcStatusChip, NeedsDcResultBadge, UnclaimedBadge, IncompleteBadge } from './parts';
+import { StageBadge, SlaTimer, OfferCountdown, DealSourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing, DcStatusChip, NeedsDcResultBadge, UnclaimedBadge, IncompleteBadge } from './parts';
 import { ClaimSalespersonButton, UnassignedBadge } from './ClaimSalesperson';
 import { canShowSalespersonClaim, isUnassignedDeal } from '@/lib/deal-desk/salespersonClaim';
 import { AccuracyWeekLink } from './AccuracyView';
@@ -1131,7 +1131,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
-              <SourceBadge source={deal.source} compact />
+              <DealSourceBadge deal={deal} compact />
               <CreditAppReceivedBadge deal={deal} />
               <DupStockBadge show={deal.hasDuplicateStock} />
               <VehicleSoldBadge deal={deal} />
@@ -1284,7 +1284,7 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
         <Link href={`/crm/deal-desk/${d.id}`} className="min-w-0 hover:underline">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-xs text-muted-foreground">#{d.dealNumber}</span>
-            <SourceBadge source={d.source} compact />
+            <DealSourceBadge deal={d} compact />
             <CreditAppReceivedBadge deal={d} />
             <DupStockBadge show={d.hasDuplicateStock} />
             <VehicleSoldBadge deal={d} />
@@ -1365,7 +1365,7 @@ function ListRow({ d, sla, flashAt, onClaimed }: { d: DealSummary; sla?: Record<
       <td className="px-5 py-3">
         <div className="font-mono text-xs font-semibold">#{d.dealNumber}{d.stockNumber && <span className="ml-1.5 font-normal text-muted-foreground">{d.stockNumber}</span>}</div>
         <div className="mt-1 flex flex-wrap items-center gap-1">
-          <SourceBadge source={d.source} />
+          <DealSourceBadge deal={d} />
           <CreditAppReceivedBadge deal={d} />
           <DupStockBadge show={d.hasDuplicateStock} />
           <VehicleSoldBadge deal={d} />

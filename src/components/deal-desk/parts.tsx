@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Globe, MessageSquareText, LayoutGrid, ClipboardList, Timer, AlertTriangle, ShieldAlert, FileText, RotateCw, Flame } from 'lucide-react';
+import { Timer, AlertTriangle, ShieldAlert, FileText, RotateCw, Flame } from 'lucide-react';
 import { Pill, Avatar } from './ui';
 import { DupStockBadge } from './DuplicateStockWarning';
 import { AutoAdvanceChip } from './AutoAdvance';
@@ -25,6 +25,8 @@ import { trackRecordLine } from '@/lib/deal-desk/approvalAccuracy';
 import type { LenderTrackRecord } from '@/lib/deal-desk/types';
 import type { DealStage, DealSummary } from '@/lib/deal-desk/types';
 import { readSmsConsentBadge, smsConsentBadgeLabel, smsConsentBadgeTone } from '@/lib/sms-consent';
+import { CustomerSourceIcon } from '@/components/customer-source/CustomerSourceIcon';
+import { dealCustomerSourceFields } from '@/lib/customerSource';
 
 const DC_TONE: Record<string, string> = {
   requested: 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200',
@@ -50,26 +52,39 @@ export function StageBadge({ stage, className }: { stage: DealStage; className?:
   );
 }
 
-const SOURCE_META: Record<string, { icon: typeof Globe; label: string; cls: string }> = {
-  supra: { icon: MessageSquareText, label: 'Supra', cls: 'text-primary' },
-  web: { icon: Globe, label: 'Website', cls: 'text-sky-600 dark:text-sky-400' },
-  crm: { icon: LayoutGrid, label: 'CRM', cls: 'text-violet-600 dark:text-violet-400' },
-  dealerscloud: { icon: ClipboardList, label: 'DealersCloud', cls: 'text-emerald-700 dark:text-emerald-300' },
-};
-
-export function SourceBadge({ source, compact }: { source?: string | null; compact?: boolean }) {
-  const key = (source || '').toLowerCase().replace(/[\s_-]+/g, '');
-  const map = SOURCE_META[key] || {
-    icon: LayoutGrid,
-    label: source?.trim() || 'Deal',
-    cls: 'text-muted-foreground',
-  };
-  const Icon = map.icon;
+export function SourceBadge({
+  source,
+  leadSource,
+  compact,
+}: {
+  source?: string | null;
+  leadSource?: string | null;
+  compact?: boolean;
+}) {
   return (
-    <span className={cn('inline-flex items-center gap-1 text-[11px] font-medium', map.cls)} title={`Source: ${map.label}`}>
-      <Icon className="size-3.5" />
-      {!compact && map.label}
-    </span>
+    <CustomerSourceIcon
+      source={source}
+      leadSource={leadSource}
+      showLabel={!compact}
+      fallbackLabel={source?.trim() || leadSource?.trim() || 'Deal'}
+    />
+  );
+}
+
+export function DealSourceBadge({
+  deal,
+  compact,
+}: {
+  deal: { source?: string | null; leadSource?: string | null; worksheet?: { leadSource?: string | null } | null };
+  compact?: boolean;
+}) {
+  const fields = dealCustomerSourceFields(deal);
+  return (
+    <SourceBadge
+      source={typeof fields.source === 'string' ? fields.source : null}
+      leadSource={typeof fields.leadSource === 'string' ? fields.leadSource : null}
+      compact={compact}
+    />
   );
 }
 
@@ -410,7 +425,7 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
-            <SourceBadge source={deal.source} compact />
+            <DealSourceBadge deal={deal} compact />
             <CreditAppReceivedBadge deal={deal} />
             <DupStockBadge show={deal.hasDuplicateStock} />
             <DcStatusChip status={deal.dcHandoff?.status} />
