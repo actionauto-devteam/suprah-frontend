@@ -33,12 +33,13 @@ import {
   tvEarlierPageSize,
   tvNowPageSize,
   tvPage,
-  tvShortCustomerName,
+  formatTvCustomerName,
   tvUpcomingSummary,
   tvUnconfirmedCount,
   type TvBoardBuckets,
   type TvFloorCard,
   type TvLocationChoice,
+  type TvNamesMode,
 } from "@/lib/appointment-tv-board";
 
 type AppointmentTvBoardProps = {
@@ -53,8 +54,10 @@ type AppointmentTvBoardProps = {
   demo: boolean;
   showLocation: boolean;
   musicOpen: boolean;
+  namesMode: TvNamesMode;
   onLocationChange: (location: string) => void;
   onMusicToggle: () => void;
+  onNamesToggle: () => void;
 };
 
 function statusClass(status: string): string {
@@ -66,15 +69,18 @@ function FloorCard({
   card,
   size,
   showLocation,
+  namesMode,
   compact = false,
 }: {
   card: TvFloorCard;
   size: "spotlight" | "row";
   showLocation: boolean;
+  namesMode: TvNamesMode;
   compact?: boolean;
 }) {
   const spotlight = size === "spotlight";
   const meta = [card.repName, showLocation ? card.storeLabel : "", card.typeLabel].filter(Boolean).join(" · ");
+  const customerName = formatTvCustomerName(card.customerName, namesMode);
   return (
     <article
       className={cn(
@@ -96,7 +102,7 @@ function FloorCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h3 className={cn("min-w-0 font-semibold tracking-tight text-white [overflow-wrap:anywhere]", compact ? "text-xl" : spotlight ? "text-2xl sm:text-3xl" : "text-lg sm:text-2xl")}>
-              {card.customerName}
+              {customerName}
             </h3>
             <span className={cn("rounded-full border px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider sm:text-sm", statusClass(card.status))}>
               {card.statusLabel}
@@ -125,11 +131,13 @@ function UpcomingRow({
   card,
   nowMs,
   showLocation,
+  namesMode,
   dense,
 }: {
   card: TvFloorCard;
   nowMs: number;
   showLocation: boolean;
+  namesMode: TvNamesMode;
   dense: boolean;
 }) {
   const confirmed = isTvConfirmed(card.status);
@@ -163,7 +171,7 @@ function UpcomingRow({
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h3 className={cn("min-w-0 font-semibold tracking-tight text-white sm:truncate", dense ? "text-base" : "text-lg sm:text-xl")}>
-              {card.customerName}
+              {formatTvCustomerName(card.customerName, namesMode)}
             </h3>
             <p className={cn("hidden min-w-0 truncate text-white/70 lg:block", dense ? "text-sm" : "text-sm sm:text-base")}>
               {vehicle}
@@ -192,11 +200,13 @@ function EarlierChip({
   card,
   nowMs,
   showLocation,
+  namesMode,
   dense,
 }: {
   card: TvFloorCard;
   nowMs: number;
   showLocation: boolean;
+  namesMode: TvNamesMode;
   dense: boolean;
 }) {
   const followUp = isTvNeedsFollowUp(card, nowMs);
@@ -213,7 +223,7 @@ function EarlierChip({
       )}
     >
       <span className="shrink-0 tabular-nums">{card.timeLabel}</span>
-      <span className="min-w-0 truncate">{tvShortCustomerName(card.customerName)}</span>
+      <span className="min-w-0 truncate">{formatTvCustomerName(card.customerName, namesMode)}</span>
       {showLocation && card.storeLabel ? <span className="shrink-0">{card.storeLabel}</span> : null}
       <span className={cn("shrink-0 font-semibold uppercase tracking-wider", followUp ? "text-amber-200" : "text-white/40")}>
         {badge}
@@ -236,11 +246,13 @@ function CardGrid({
   cards,
   size,
   showLocation,
+  namesMode,
   compact = false,
 }: {
   cards: TvFloorCard[];
   size: "spotlight" | "row";
   showLocation: boolean;
+  namesMode: TvNamesMode;
   compact?: boolean;
 }) {
   return (
@@ -251,7 +263,7 @@ function CardGrid({
       )}
     >
       {cards.map((card) => (
-        <FloorCard key={card.id} card={card} size={size} showLocation={showLocation} compact={compact} />
+        <FloorCard key={card.id} card={card} size={size} showLocation={showLocation} namesMode={namesMode} compact={compact} />
       ))}
     </div>
   );
@@ -269,8 +281,10 @@ export function AppointmentTvBoard({
   demo,
   showLocation,
   musicOpen,
+  namesMode,
   onLocationChange,
   onMusicToggle,
+  onNamesToggle,
 }: AppointmentTvBoardProps) {
   const [page, setPage] = React.useState(0);
   const [nowPage, setNowPage] = React.useState(0);
@@ -462,6 +476,18 @@ export function AppointmentTvBoard({
             <Music className="h-4 w-4" />
             Music
           </button>
+          <button
+            type="button"
+            onClick={onNamesToggle}
+            aria-pressed={namesMode === "full"}
+            className={cn(
+              "inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm",
+              shortScreen && "px-2 py-1 text-xs",
+              namesMode === "full" ? "border-white/20 bg-white/10 text-white" : "border-white/10 text-white/70 hover:text-white",
+            )}
+          >
+            {namesMode === "full" ? "Names: Full" : "Names: First L."}
+          </button>
           <Popover>
             <PopoverTrigger asChild>
               <button type="button" className={cn("inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-sm text-white/70 hover:text-white", shortScreen && "px-2 py-1 text-xs")}>
@@ -537,7 +563,7 @@ export function AppointmentTvBoard({
                     <p className="text-sm text-white/40">{nowPaged.page + 1} / {nowPaged.pages}</p>
                   )}
                 </div>
-                <CardGrid cards={nowPaged.items} size="spotlight" showLocation={showLocation} compact={compact} />
+                <CardGrid cards={nowPaged.items} size="spotlight" showLocation={showLocation} namesMode={namesMode} compact={compact} />
               </section>
             )}
             {buckets.upNext.length > 0 && (
@@ -550,7 +576,7 @@ export function AppointmentTvBoard({
                     <p className="text-sm text-white/50">The first visit of the day is coming up.</p>
                   )}
                 </div>
-                <CardGrid cards={buckets.upNext} size="spotlight" showLocation={showLocation} compact={compact} />
+                <CardGrid cards={buckets.upNext} size="spotlight" showLocation={showLocation} namesMode={namesMode} compact={compact} />
               </section>
             )}
 
@@ -588,6 +614,7 @@ export function AppointmentTvBoard({
                       card={card}
                       nowMs={nowMs}
                       showLocation={showLocation}
+                      namesMode={namesMode}
                       dense={shortScreen}
                     />
                   ))}
@@ -615,6 +642,7 @@ export function AppointmentTvBoard({
                   card={card}
                   nowMs={nowMs}
                   showLocation={showLocation}
+                  namesMode={namesMode}
                   dense={shortScreen}
                 />
               ))}

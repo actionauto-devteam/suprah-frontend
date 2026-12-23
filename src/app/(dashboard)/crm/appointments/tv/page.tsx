@@ -11,12 +11,15 @@ import {
   TV_ALL_LOCATIONS,
   TV_CLOCK_MS,
   TV_MUSIC_STORAGE_KEY,
+  TV_NAMES_STORAGE_KEY,
   TV_REFRESH_MS,
   bucketTvAppointments,
   isTvToday,
   mergeTvAppointments,
   normalizeTvLocation,
   resolveTvMusicOpen,
+  resolveTvNamesMode,
+  type TvNamesMode,
   sampleBusyTvAppointments,
   sampleTvAppointments,
   tvBoardHref,
@@ -46,6 +49,7 @@ function AppointmentsTvPageInner() {
   const busyDemo = demoParam === "busy";
   const location = normalizeTvLocation(searchParams.get("location"));
   const musicQuery = searchParams.get("music");
+  const namesQuery = searchParams.get("names");
   const { data: locations } = useAppointmentLocations(!demo && Boolean(isSignedIn));
   const stores = React.useMemo(() => locations?.stores ?? [], [locations?.stores]);
 
@@ -56,6 +60,7 @@ function AppointmentsTvPageInner() {
   const [loading, setLoading] = React.useState(true);
   const appointmentsRef = React.useRef<TvAppointment[]>([]);
   const [musicOpen, setMusicOpen] = React.useState(false);
+  const [namesMode, setNamesMode] = React.useState<TvNamesMode>("short");
 
   React.useEffect(() => {
     document.documentElement.classList.add("dark");
@@ -81,6 +86,31 @@ function AppointmentsTvPageInner() {
       }
     }
   }, [musicQuery]);
+
+  React.useEffect(() => {
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem(TV_NAMES_STORAGE_KEY);
+    } catch {
+      stored = null;
+    }
+    const mode = resolveTvNamesMode(namesQuery, stored);
+    setNamesMode(mode);
+    if (namesQuery !== null) {
+      try {
+        window.localStorage.setItem(TV_NAMES_STORAGE_KEY, mode);
+      } catch {
+        /* storage unavailable */
+      }
+    }
+  }, [namesQuery]);
+
+  React.useEffect(() => {
+    if (namesMode !== "full" || namesQuery === "full") return;
+    const extra: Record<string, string> = { music: musicOpen ? "1" : "0", names: "full" };
+    if (demo) extra.demo = busyDemo ? "busy" : "1";
+    router.replace(tvBoardHref(location, extra));
+  }, [busyDemo, demo, location, musicOpen, namesMode, namesQuery, router]);
 
   const loadAppointments = React.useCallback(async () => {
     if (demo) {
@@ -150,10 +180,11 @@ function AppointmentsTvPageInner() {
     [appointments, stores],
   );
 
-  const boardQuery = (nextMusic = musicOpen) => {
+  const boardQuery = (nextMusic = musicOpen, nextNames = namesMode) => {
     const extra: Record<string, string> = {};
     if (demo) extra.demo = busyDemo ? "busy" : "1";
     extra.music = nextMusic ? "1" : "0";
+    if (nextNames === "full") extra.names = "full";
     return extra;
   };
 
@@ -170,6 +201,17 @@ function AppointmentsTvPageInner() {
       /* storage unavailable */
     }
     router.replace(tvBoardHref(location, boardQuery(next)));
+  };
+
+  const toggleNames = () => {
+    const next: TvNamesMode = namesMode === "full" ? "short" : "full";
+    setNamesMode(next);
+    try {
+      window.localStorage.setItem(TV_NAMES_STORAGE_KEY, next);
+    } catch {
+      /* storage unavailable */
+    }
+    router.replace(tvBoardHref(location, boardQuery(musicOpen, next)));
   };
 
   if (loading && appointments.length === 0) {
@@ -210,8 +252,10 @@ function AppointmentsTvPageInner() {
       demo={demo}
       showLocation={location === TV_ALL_LOCATIONS}
       musicOpen={musicOpen}
+      namesMode={namesMode}
       onLocationChange={changeLocation}
       onMusicToggle={toggleMusic}
+      onNamesToggle={toggleNames}
     />
   );
 }

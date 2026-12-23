@@ -34,6 +34,9 @@ const {
   tvDaySummary,
   tvEarlierPageSize,
   tvShortCustomerName,
+  formatTvCustomerName,
+  parseTvNamesQuery,
+  resolveTvNamesMode,
   tvComingColumns,
   tvComingPageSize,
   tvConfirmationLabel,
@@ -152,6 +155,32 @@ test('music query and remembered toggle decide whether the TV opens with the pla
   assert.equal(resolveTvMusicOpen('0', '1'), false);
   assert.equal(resolveTvMusicOpen(null, '1'), true);
   assert.equal(resolveTvMusicOpen(undefined, null), false);
+});
+
+test('TV names stay private by default and can switch to full names', () => {
+  assert.equal(formatTvCustomerName('Sarah Martinez'), 'Sarah M.');
+  assert.equal(formatTvCustomerName('Noah Rash', 'short'), 'Noah R.');
+  assert.equal(formatTvCustomerName('Jordan'), 'Jordan');
+  assert.equal(formatTvCustomerName(''), 'Guest');
+  assert.equal(formatTvCustomerName('   '), 'Guest');
+  assert.equal(formatTvCustomerName(null), 'Guest');
+  assert.equal(formatTvCustomerName('Ana De La Cruz'), 'Ana C.');
+  assert.equal(formatTvCustomerName('  Sarah   Martinez  '), 'Sarah M.');
+  assert.equal(formatTvCustomerName('Alex .'), 'Alex');
+  assert.equal(formatTvCustomerName('Sam -'), 'Sam');
+  assert.equal(formatTvCustomerName('Sarah Martinez', 'full'), 'Sarah Martinez');
+  assert.equal(formatTvCustomerName('Ana De La Cruz', 'full'), 'Ana De La Cruz');
+  assert.equal(formatTvCustomerName('  Noah   Rash  ', 'full'), 'Noah Rash');
+  assert.equal(tvShortCustomerName('Avery Cole'), 'Avery C.');
+  assert.equal(parseTvNamesQuery('full'), 'full');
+  assert.equal(parseTvNamesQuery('short'), 'short');
+  assert.equal(parseTvNamesQuery(''), null);
+  assert.equal(resolveTvNamesMode('full', 'short'), 'full');
+  assert.equal(resolveTvNamesMode('short', 'full'), 'short');
+  assert.equal(resolveTvNamesMode(null, 'full'), 'full');
+  assert.equal(resolveTvNamesMode(undefined, null), 'short');
+  assert.equal(tvBoardHref('all', { demo: 'busy', music: '1' }), `${TV_BOARD_PATH}?demo=busy&music=1`);
+  assert.equal(tvBoardHref('all', { demo: 'busy', music: '1', names: 'full' }), `${TV_BOARD_PATH}?demo=busy&music=1&names=full`);
 });
 
 test('the board progresses through before-first, live, and end of day', () => {
@@ -337,7 +366,6 @@ test('isTvNeedsFollowUp flags past unmarked visits and ignores terminal ones', (
   assert.equal(isTvNeedsFollowUp(stillLive, nowMs), false);
   assert.equal(isTvTerminalStatus('completed'), true);
   assert.equal(isTvTerminalStatus('scheduled'), false);
-  assert.equal(tvShortCustomerName('Avery Cole'), 'Avery C.');
   assert.equal(tvEarlierPageSize(80, 24, 4, 6), 8);
   assert.equal(tvEarlierPageSize(200, 24, 4, 6), 12);
 });
