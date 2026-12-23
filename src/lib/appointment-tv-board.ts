@@ -21,9 +21,14 @@ export const TV_PAGE_MS = 12_000
 export const TV_IMMINENT_MS = 30 * 60_000
 export const TV_DEFAULT_DURATION_MS = 60 * 60_000
 export const TV_COMING_UP_PAGE_SIZE = 6
+export const TV_EARLIER_MAX_ROWS = 3
 export const TV_ALL_LOCATIONS = "all"
 /** Remembers whether the showroom TV should open with the music bar. Separate from Spotify's playlist key. */
 export const TV_MUSIC_STORAGE_KEY = "crm-appointments-tv-music"
+/** Remembers whether the TV shows first name + last initial, or the full customer name. */
+export const TV_NAMES_STORAGE_KEY = "crm-appointments-tv-names"
+
+export type TvNamesMode = "short" | "full"
 
 const TERMINAL_STATUSES = new Set(["cancelled", "completed", "no-show"])
 const PHONE_RE =
@@ -119,6 +124,15 @@ export function isTvTerminalStatus(status: unknown): boolean {
   return TERMINAL_STATUSES.has(text(status).toLowerCase())
 }
 
+/** Past visits still scheduled, confirmed, pending, or otherwise unmarked. */
+export function isTvNeedsFollowUp(
+  card: { status: string; endMs: number } | null | undefined,
+  nowMs: number,
+): boolean {
+  if (!card || isTvTerminalStatus(card.status)) return false
+  return Number.isFinite(card.endMs) && card.endMs <= nowMs
+}
+
 export function tvAppointmentEndMs(appointment: TvAppointment): number {
   const start = timeOf(appointment.startTime)
   const end = timeOf(appointment.endTime)
@@ -129,6 +143,27 @@ export function tvAppointmentEndMs(appointment: TvAppointment): number {
 /** Drop leftover placeholder punctuation such as "Alex ." or "Sam -". */
 export function cleanTvCustomerName(value: unknown): string {
   return text(value).replace(/(?:[\s]*[.\-–—,;:]+)+$/g, "").trim()
+}
+
+/**
+ * Showroom-safe customer name. Default `short` is first name + last initial
+ * (`Sarah Martinez` → `Sarah M.`). `full` keeps the cleaned full name.
+ */
+export function formatTvCustomerName(name: unknown, mode: TvNamesMode = "short"): string {
+  const cleaned = cleanTvCustomerName(name).replace(/\s+/g, " ").trim()
+  if (!cleaned) return "Guest"
+  const parts = cleaned.split(" ").map((part) => cleanTvCustomerName(part)).filter(Boolean)
+  if (parts.length === 0) return "Guest"
+  if (mode === "full") return parts.join(" ")
+  if (parts.length === 1) return parts[0]
+  const last = parts[parts.length - 1]
+  const initial = last.replace(/[^A-Za-z]/g, "").charAt(0) || last.charAt(0)
+  return `${parts[0]} ${initial.toUpperCase()}.`
+}
+
+/** Compact chip name: first name plus last initial. */
+export function tvShortCustomerName(name: unknown): string {
+  return formatTvCustomerName(name, "short")
 }
 
 /** First and last name only. Never falls back to a phone number or email. */
@@ -254,6 +289,18 @@ export function resolveTvMusicOpen(query: unknown, stored: unknown): boolean {
   const fromQuery = parseTvMusicQuery(query)
   if (fromQuery !== null) return fromQuery
   return text(stored) === "1"
+}
+
+/** `?names=full` / `?names=short` wins; otherwise the TV remembers the last Names toggle. Default is short. */
+export function parseTvNamesQuery(value: unknown): TvNamesMode | null {
+  const raw = text(value).toLowerCase()
+  if (raw === "full") return "full"
+  if (raw === "short") return "short"
+  return null
+}
+
+export function resolveTvNamesMode(query: unknown, stored: unknown): TvNamesMode {
+  return parseTvNamesQuery(query) ?? (text(stored).toLowerCase() === "full" ? "full" : "short")
 }
 
 export function tvBoardHref(location: unknown = TV_ALL_LOCATIONS, extra?: Record<string, string>): string {
@@ -431,6 +478,39 @@ export function tvUpcomingSummary(cards: Array<{ status: string }>): string {
   return unconfirmed > 0 ? `${upcoming} · ${unconfirmed} unconfirmed` : upcoming
 }
 
+export function tvAllDayCards(buckets: TvBoardBuckets): TvFloorCard[] {
+  return [...buckets.earlier, ...buckets.now, ...buckets.upNext, ...buckets.comingUp]
+}
+
+export type TvDaySummary = {
+  today: number
+  cancelled: number
+  left: number
+  unconfirmed: number
+  followUp: number
+  label: string
+}
+
+/**
+ * Full-day scoreboard. `today` counts non-cancelled visits, matching the
+ * appointments page Today card. Cancelled visits stay labeled separately.
+ */
+export function tvDaySummary(buckets: TvBoardBuckets, nowMs: number): TvDaySummary {
+  const cards = tvAllDayCards(buckets)
+  const cancelled = cards.filter((card) => text(card.status).toLowerCase() === "cancelled").length
+  const today = cards.length - cancelled
+  const remaining = [...buckets.now, ...buckets.upNext, ...buckets.comingUp]
+  const left = remaining.length
+  const unconfirmed = tvUnconfirmedCount(remaining)
+  const followUp = buckets.earlier.filter((card) => isTvNeedsFollowUp(card, nowMs)).length
+  const parts = [`${today} today`]
+  if (cancelled > 0) parts.push(`${cancelled} cancelled`)
+  parts.push(`${left} left`)
+  if (unconfirmed > 0) parts.push(`${unconfirmed} unconfirmed`)
+  if (followUp > 0) parts.push(`${followUp} follow-up`)
+  return { today, cancelled, left, unconfirmed, followUp, label: parts.join(" · ") }
+}
+
 /** Calm countdown for the floor: `in 35m`, `in 2h`. Empty once the visit has started. */
 export function tvCountdownLabel(startMs: number, nowMs: number): string {
   const delta = startMs - nowMs
@@ -457,6 +537,18 @@ export function tvFitPageSize(availablePx: number, itemPx: number, gapPx = 8): n
 export function tvComingPageSize(availablePx: number, rowPx: number, columns: number, gapPx = 8): number {
   const cols = Math.max(1, columns)
   return tvFitPageSize(availablePx, rowPx, gapPx) * cols
+}
+
+/** How many earlier chips fit in at most three wrapping footer rows. */
+export function tvEarlierPageSize(
+  availablePx: number,
+  chipPx: number,
+  chipsPerRow: number,
+  gapPx = 6,
+  maxRows = TV_EARLIER_MAX_ROWS,
+): number {
+  const rows = Math.min(Math.max(1, maxRows), tvFitPageSize(availablePx, chipPx, gapPx))
+  return Math.max(1, rows * Math.max(1, chipsPerRow))
 }
 
 export function tvNowPageSize(count: number, wide: boolean): number {
@@ -508,7 +600,7 @@ export function sampleTvAppointments(now: Date | number = Date.now()): TvAppoint
   ]
 }
 
-/** Busy-day preview: 3 now, 12 upcoming across the next ~5 hours, 5 earlier. All fictional. */
+/** Busy-day preview: 3 now, 12 upcoming across the next ~5 hours, 8 earlier. All fictional. */
 export function sampleBusyTvAppointments(now: Date | number = Date.now()): TvAppointment[] {
   const nowMs = typeof now === "number" ? now : now.getTime()
   const atOffset = (minutes: number) => new Date(nowMs + minutes * 60_000).toISOString()
@@ -532,7 +624,10 @@ export function sampleBusyTvAppointments(now: Date | number = Date.now()): TvApp
     sample("busy-old-2", "Parker Shaw", "Test Drive", "2017 Demo Hatchback", "DEMO-211", "Orem", "completed", atOffset(-160), "Dana Cruz", ""),
     sample("busy-old-3", "Shawn Reed", "Walkaround", "2016 Demo Wagon", "DEMO-212", "Lehi", "no-show", atOffset(-140), "Blake Reed", ""),
     sample("busy-old-4", "Logan Price", "Delivery", "2015 Demo Pickup", "DEMO-213", "Orem", "cancelled", atOffset(-120), "Taylor Kim", ""),
-    sample("busy-old-5", "Drew Hale", "Appraisal", "2014 Demo SUV", "DEMO-214", "Lehi", "completed", atOffset(-100), "Chris Diaz", ""),
+    sample("busy-old-5", "Drew Hale", "Appraisal", "2014 Demo SUV", "DEMO-214", "Lehi", "scheduled", atOffset(-100), "Chris Diaz", ""),
+    sample("busy-old-6", "Skyler Moss", "Test Drive", "2019 Demo Sedan", "DEMO-221", "Orem", "scheduled", atOffset(-90), "Dana Cruz", ""),
+    sample("busy-old-7", "Micah Ford", "Walkaround", "2020 Demo Hatchback", "DEMO-222", "Lehi", "scheduled", atOffset(-85), "Blake Reed", ""),
+    sample("busy-old-8", "Harper Quinn", "Appraisal", "2018 Demo Pickup", "DEMO-223", "Orem", "confirmed", atOffset(-80), "Taylor Kim", ""),
   ]
 }
 

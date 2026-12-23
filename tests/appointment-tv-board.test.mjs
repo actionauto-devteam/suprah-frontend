@@ -29,6 +29,14 @@ const {
   sampleTvAppointments,
   stripPrivateContactDetails,
   isTvConfirmed,
+  isTvNeedsFollowUp,
+  isTvTerminalStatus,
+  tvDaySummary,
+  tvEarlierPageSize,
+  tvShortCustomerName,
+  formatTvCustomerName,
+  parseTvNamesQuery,
+  resolveTvNamesMode,
   tvComingColumns,
   tvComingPageSize,
   tvConfirmationLabel,
@@ -149,6 +157,32 @@ test('music query and remembered toggle decide whether the TV opens with the pla
   assert.equal(resolveTvMusicOpen(undefined, null), false);
 });
 
+test('TV names stay private by default and can switch to full names', () => {
+  assert.equal(formatTvCustomerName('Sarah Martinez'), 'Sarah M.');
+  assert.equal(formatTvCustomerName('Noah Rash', 'short'), 'Noah R.');
+  assert.equal(formatTvCustomerName('Jordan'), 'Jordan');
+  assert.equal(formatTvCustomerName(''), 'Guest');
+  assert.equal(formatTvCustomerName('   '), 'Guest');
+  assert.equal(formatTvCustomerName(null), 'Guest');
+  assert.equal(formatTvCustomerName('Ana De La Cruz'), 'Ana C.');
+  assert.equal(formatTvCustomerName('  Sarah   Martinez  '), 'Sarah M.');
+  assert.equal(formatTvCustomerName('Alex .'), 'Alex');
+  assert.equal(formatTvCustomerName('Sam -'), 'Sam');
+  assert.equal(formatTvCustomerName('Sarah Martinez', 'full'), 'Sarah Martinez');
+  assert.equal(formatTvCustomerName('Ana De La Cruz', 'full'), 'Ana De La Cruz');
+  assert.equal(formatTvCustomerName('  Noah   Rash  ', 'full'), 'Noah Rash');
+  assert.equal(tvShortCustomerName('Avery Cole'), 'Avery C.');
+  assert.equal(parseTvNamesQuery('full'), 'full');
+  assert.equal(parseTvNamesQuery('short'), 'short');
+  assert.equal(parseTvNamesQuery(''), null);
+  assert.equal(resolveTvNamesMode('full', 'short'), 'full');
+  assert.equal(resolveTvNamesMode('short', 'full'), 'short');
+  assert.equal(resolveTvNamesMode(null, 'full'), 'full');
+  assert.equal(resolveTvNamesMode(undefined, null), 'short');
+  assert.equal(tvBoardHref('all', { demo: 'busy', music: '1' }), `${TV_BOARD_PATH}?demo=busy&music=1`);
+  assert.equal(tvBoardHref('all', { demo: 'busy', music: '1', names: 'full' }), `${TV_BOARD_PATH}?demo=busy&music=1&names=full`);
+});
+
 test('the board progresses through before-first, live, and end of day', () => {
   const morning = apt({ _id: 'am', startTime: new Date(denver(10)).toISOString() });
   const noon = apt({
@@ -244,7 +278,8 @@ test('busy-day paging keeps three Now cards on one TV row and fits leftover heig
   const board = bucketTvAppointments(busy, denver(11, 5), STORES);
   assert.equal(board.now.length, 3);
   assert.equal(board.comingUp.length, 12);
-  assert.equal(board.earlierCount, 5);
+  assert.equal(board.earlierCount, 8);
+  assert.equal(board.earlier.length, 8);
   assert.equal(board.comingUp.every((card) => String(card.stockNumber).startsWith('DEMO-')), true);
   assert.equal(tvUnconfirmedCount(board.comingUp) > 0, true);
   assert.equal(board.comingUp.some((card) => card.status === 'confirmed'), true);
@@ -278,6 +313,81 @@ test('upcoming confirmation, countdown, and compact paging stay TV-readable', ()
   assert.equal(tvComingColumns(12, false), 1);
   assert.equal(tvComingPageSize(342, 52, 2, 6), 12);
   assert.equal(tvComingPageSize(168, 52, 2, 6), 6);
+});
+
+test('full-day summary counts active visits, cancelled visits, and follow-up', () => {
+  const morningDone = apt({ _id: 'done', status: 'completed', startTime: new Date(denver(9)).toISOString() });
+  const morningOpen = apt({
+    _id: 'open',
+    status: 'scheduled',
+    startTime: new Date(denver(9, 30)).toISOString(),
+    customerBooking: { firstName: 'Sam', lastName: 'Patel' },
+  });
+  const cancelled = apt({ _id: 'gone', status: 'cancelled', startTime: new Date(denver(10)).toISOString() });
+  const live = apt({
+    _id: 'live',
+    status: 'confirmed',
+    startTime: new Date(denver(11)).toISOString(),
+    customerBooking: { firstName: 'Casey', lastName: 'Brooks' },
+  });
+  const later = apt({
+    _id: 'later',
+    status: 'scheduled',
+    startTime: new Date(denver(14)).toISOString(),
+    customerBooking: { firstName: 'Riley', lastName: 'Chen' },
+  });
+  const nowMs = denver(11, 10);
+  const board = bucketTvAppointments([morningDone, morningOpen, cancelled, live, later], nowMs, STORES);
+  const summary = tvDaySummary(board, nowMs);
+  assert.equal(summary.today, 4);
+  assert.equal(summary.cancelled, 1);
+  assert.equal(summary.left, 2);
+  assert.equal(summary.unconfirmed, 1);
+  assert.equal(summary.followUp, 1);
+  assert.equal(summary.label, '4 today · 1 cancelled · 2 left · 1 unconfirmed · 1 follow-up');
+  assert.equal(tvDaySummary(bucketTvAppointments([live, later], nowMs, STORES), nowMs).label.includes('cancelled'), false);
+});
+
+test('isTvNeedsFollowUp flags past unmarked visits and ignores terminal ones', () => {
+  const nowMs = denver(12);
+  const pastOpen = toTvFloorCard(apt({ status: 'scheduled', startTime: new Date(denver(10)).toISOString() }));
+  const pastPending = toTvFloorCard(apt({ status: 'pending', startTime: new Date(denver(10)).toISOString() }));
+  const pastConfirmed = toTvFloorCard(apt({ status: 'confirmed', startTime: new Date(denver(10)).toISOString() }));
+  const pastDone = toTvFloorCard(apt({ status: 'completed', startTime: new Date(denver(10)).toISOString() }));
+  const pastNoShow = toTvFloorCard(apt({ status: 'no-show', startTime: new Date(denver(10)).toISOString() }));
+  const pastCancelled = toTvFloorCard(apt({ status: 'cancelled', startTime: new Date(denver(10)).toISOString() }));
+  const stillLive = toTvFloorCard(apt({ status: 'scheduled', startTime: new Date(denver(11, 30)).toISOString() }));
+  assert.equal(isTvNeedsFollowUp(pastOpen, nowMs), true);
+  assert.equal(isTvNeedsFollowUp(pastPending, nowMs), true);
+  assert.equal(isTvNeedsFollowUp(pastConfirmed, nowMs), true);
+  assert.equal(isTvNeedsFollowUp(pastDone, nowMs), false);
+  assert.equal(isTvNeedsFollowUp(pastNoShow, nowMs), false);
+  assert.equal(isTvNeedsFollowUp(pastCancelled, nowMs), false);
+  assert.equal(isTvNeedsFollowUp(stillLive, nowMs), false);
+  assert.equal(isTvTerminalStatus('completed'), true);
+  assert.equal(isTvTerminalStatus('scheduled'), false);
+  assert.equal(tvEarlierPageSize(80, 24, 4, 6), 8);
+  assert.equal(tvEarlierPageSize(200, 24, 4, 6), 12);
+});
+
+test('busy demo keeps every earlier visit, including unmarked follow-up', () => {
+  const busy = sampleBusyTvAppointments(denver(11, 5));
+  const board = bucketTvAppointments(busy, denver(11, 5), STORES);
+  assert.equal(board.earlier.length >= 8, true);
+  assert.equal(board.earlier.length, board.earlierCount);
+  assert.equal(board.earlier.every((card) => String(card.stockNumber).startsWith('DEMO-')), true);
+  assert.equal(board.earlier.some((card) => card.status === 'completed'), true);
+  assert.equal(board.earlier.some((card) => card.status === 'no-show'), true);
+  assert.equal(board.earlier.some((card) => card.status === 'cancelled'), true);
+  const followUp = board.earlier.filter((card) => isTvNeedsFollowUp(card, denver(11, 5)));
+  assert.equal(followUp.length >= 3, true);
+  assert.equal(followUp.length <= 4, true);
+  const summary = tvDaySummary(board, denver(11, 5));
+  assert.equal(summary.cancelled, 1);
+  assert.equal(summary.today, board.now.length + board.upNext.length + board.comingUp.length + board.earlier.length - 1);
+  assert.equal(summary.followUp, followUp.length);
+  assert.equal(JSON.stringify(busy).includes('555-'), false);
+  assert.equal(JSON.stringify(busy).includes('@'), false);
 });
 
 test('sample preview data covers both stores and hides the phone in the note', () => {
