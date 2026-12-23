@@ -2,6 +2,7 @@
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import {
+  breakdownStatus,
   formatLaneVolume,
   formatPoints,
   formatScore,
@@ -61,12 +62,12 @@ export function BreakdownSheet({
                   </tr>
                 </thead>
                 <tbody>
-                  {row.breakdown.map((item) => (
-                    <tr key={item.key} className="border-t border-border/40">
+                  {row.breakdown.map((item, index) => (
+                    <tr key={`${item.key}-${index}`} className="border-t border-border/40">
                       <td className="px-3 py-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-medium">{item.label}</span>
-                          <StatusChip status={item.status || "live"} />
+                          <StatusChip status={breakdownStatus(item)} />
                         </div>
                         {item.detail ? <p className="mt-0.5 text-xs text-muted-foreground">{item.detail}</p> : null}
                       </td>

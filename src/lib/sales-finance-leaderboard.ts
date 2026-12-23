@@ -1,47 +1,48 @@
 export type LeaderboardLane = "sales" | "finance"
 export type LeaderboardPeriodKey = "today" | "week_to_date" | "month_to_date" | "last_month"
-export type TrackingStatus = "live" | "paused" | "pending"
+export type TrackingStatus = "live" | "manual" | "paused" | "unavailable" | "pending"
 
 export type SalesScoringWeights = {
   inStoreRetailSale: number
-  splitDealShare: number
   onlineApptSet: number
   onlineApptSold: number
-  speedToLead: number
-  appointmentShow: number
+  speedToLeadUnder10Min: number
+  apptShow: number
   doubleConfirmAppt: number
-  agedUnit6089: number
-  agedUnit90: number
-  reviewFiveStar: number
-  reviewFiveStarNamed: number
-  reviewFourStar: number
+  agedUnit60To89: number
+  agedUnit90Plus: number
+  review5Star: number
+  review5StarNamedBonus: number
+  review4Star: number
   dailyHustleCap: number
+  hustleCall: number
+  hustleText: number
+  hustleConversion: number
   carUnwind: number
-  negativeReviewOneStar: number
-  negativeReviewTwoStar: number
-  negativeReviewNamed: number
-  unworkedLeadsMin: number
-  unworkedLeadsMax: number
+  negativeReview1Star: number
+  negativeReview2Star: number
+  negativeReviewNamedExtra: number
+  unworkedLeadPenalty: number
 }
 
 export type FinanceScoringWeights = {
   retailDealClosed: number
   financedThroughUs: number
   cashDeal: number
-  cashPlusBackend: number
-  outOfStateFinanced: number
-  backendPer1000: number
-  avgBackendPer100: number
-  dealDeskCloseRatePerPercent: number
+  cashPlusBackendBonus: number
+  outOfStateFinancedBonus: number
+  backendNetPer1000: number
+  avgBackendPer100Pvr: number
+  dealDeskCloseRatePerPct: number
   dealDeskCloseRateCap: number
   fastDeskTurnaround: number
-  hireRetain60Days: number
+  hireAndRetain60Days: number
   frontEndDiscount: number
   weOweWritten: number
   carUnwind: number
-  negativeReviewOneStar: number
-  negativeReviewTwoStar: number
-  negativeReviewNamed: number
+  negativeReview1Star: number
+  negativeReview2Star: number
+  negativeReviewNamedExtra: number
 }
 
 export type ScoringWeights = {
@@ -64,6 +65,16 @@ export type LeaderboardBreakdownItem = {
   points: number
   detail?: string
   status?: TrackingStatus
+  trackingStatus?: TrackingStatus
+}
+
+export type RuleMetaItem = {
+  key: string
+  lane: LeaderboardLane | "shared"
+  label: string
+  weight: number | boolean
+  trackingStatus: TrackingStatus
+  detail?: string
 }
 
 export type LeaderboardRepRow = {
@@ -101,6 +112,10 @@ export type BiggestClimber = {
   name: string
   avatarUrl: string
   places: number | null
+  rankDelta: number | null
+  previousRank: number | null
+  currentRank: number | null
+  scoreDelta: number | null
 }
 
 export type PerformanceLeaderboard = {
@@ -134,6 +149,8 @@ export type PerformanceLeaderboard = {
   self: LeaderboardRepRow | null
   biggestClimber: BiggestClimber | null
   dealDeskPenaltiesPaused: boolean
+  standingsNote: string
+  ruleMeta: RuleMetaItem[]
 }
 
 export const PERFORMANCE_PATH = "/api/analytics/leaderboard/performance"
@@ -164,46 +181,90 @@ export const FALLBACK_FINANCE_STORES: Array<{ code: string; label: string }> = [
   { code: "lehi", label: "Lehi" },
 ]
 
+export const SALES_WEIGHT_KEYS = [
+  "inStoreRetailSale",
+  "onlineApptSet",
+  "onlineApptSold",
+  "speedToLeadUnder10Min",
+  "apptShow",
+  "doubleConfirmAppt",
+  "agedUnit60To89",
+  "agedUnit90Plus",
+  "review5Star",
+  "review5StarNamedBonus",
+  "review4Star",
+  "dailyHustleCap",
+  "hustleCall",
+  "hustleText",
+  "hustleConversion",
+  "carUnwind",
+  "negativeReview1Star",
+  "negativeReview2Star",
+  "negativeReviewNamedExtra",
+  "unworkedLeadPenalty",
+] as const satisfies ReadonlyArray<keyof SalesScoringWeights>
+
+export const FINANCE_WEIGHT_KEYS = [
+  "retailDealClosed",
+  "financedThroughUs",
+  "cashDeal",
+  "cashPlusBackendBonus",
+  "outOfStateFinancedBonus",
+  "backendNetPer1000",
+  "avgBackendPer100Pvr",
+  "dealDeskCloseRatePerPct",
+  "dealDeskCloseRateCap",
+  "fastDeskTurnaround",
+  "hireAndRetain60Days",
+  "frontEndDiscount",
+  "weOweWritten",
+  "carUnwind",
+  "negativeReview1Star",
+  "negativeReview2Star",
+  "negativeReviewNamedExtra",
+] as const satisfies ReadonlyArray<keyof FinanceScoringWeights>
+
 export const DEFAULT_WEIGHTS: ScoringWeights = {
   sales: {
     inStoreRetailSale: 15,
-    splitDealShare: 7.5,
     onlineApptSet: 2,
     onlineApptSold: 13,
-    speedToLead: 3,
-    appointmentShow: 2,
+    speedToLeadUnder10Min: 3,
+    apptShow: 2,
     doubleConfirmAppt: 2,
-    agedUnit6089: 3,
-    agedUnit90: 5,
-    reviewFiveStar: 5,
-    reviewFiveStarNamed: 3,
-    reviewFourStar: 2,
+    agedUnit60To89: 3,
+    agedUnit90Plus: 5,
+    review5Star: 5,
+    review5StarNamedBonus: 3,
+    review4Star: 2,
     dailyHustleCap: 80,
+    hustleCall: 1,
+    hustleText: 1,
+    hustleConversion: 1,
     carUnwind: -20,
-    negativeReviewOneStar: -10,
-    negativeReviewTwoStar: -5,
-    negativeReviewNamed: -5,
-    unworkedLeadsMin: -15,
-    unworkedLeadsMax: -25,
+    negativeReview1Star: -10,
+    negativeReview2Star: -5,
+    negativeReviewNamedExtra: -5,
+    unworkedLeadPenalty: -15,
   },
   finance: {
     retailDealClosed: 5,
     financedThroughUs: 4,
     cashDeal: 2,
-    cashPlusBackend: 5,
-    outOfStateFinanced: 5,
-    backendPer1000: 3,
-    avgBackendPer100: 1,
-    dealDeskCloseRatePerPercent: 1,
+    cashPlusBackendBonus: 5,
+    outOfStateFinancedBonus: 5,
+    backendNetPer1000: 3,
+    avgBackendPer100Pvr: 1,
+    dealDeskCloseRatePerPct: 1,
     dealDeskCloseRateCap: 30,
     fastDeskTurnaround: 10,
-    hireRetain60Days: 10,
+    hireAndRetain60Days: 10,
     frontEndDiscount: -2,
     weOweWritten: -2,
     carUnwind: -20,
-    negativeReviewOneStar: -10,
-    negativeReviewTwoStar: -5,
-    negativeReviewNamed: -5,
+    negativeReview1Star: -10,
+    negativeReview2Star: -5,
+    negativeReviewNamedExtra: -5,
   },
   dealDeskPenaltiesPaused: true,
 }
@@ -213,25 +274,26 @@ export const SALES_WEIGHT_FIELDS: Array<{
   label: string
   hint: string
 }> = [
-  { key: "inStoreRetailSale", label: "In-store retail sale", hint: "Split deals use the split share for each salesperson." },
-  { key: "splitDealShare", label: "Split deal share", hint: "Each salesperson on a split retail deal." },
+  { key: "inStoreRetailSale", label: "In-store retail sale", hint: "Split deals earn half (+7.5) automatically." },
   { key: "onlineApptSet", label: "Online appointment set", hint: "Online setter credit when the appointment is booked." },
   { key: "onlineApptSold", label: "Online appointment sold", hint: "Added when that online appointment sells. No profit points." },
-  { key: "speedToLead", label: "Speed to lead", hint: "First touch under 10 minutes." },
-  { key: "appointmentShow", label: "Appointment show", hint: "Online and in-store shows." },
+  { key: "speedToLeadUnder10Min", label: "Speed to lead", hint: "First touch under 10 minutes." },
+  { key: "apptShow", label: "Appointment show", hint: "Online and in-store shows." },
   { key: "doubleConfirmAppt", label: "Double-confirm appointment", hint: "Confirmed twice before the visit." },
-  { key: "agedUnit6089", label: "Aged unit 60–89 days", hint: "Bonus for selling an aged unit." },
-  { key: "agedUnit90", label: "Aged unit 90+ days", hint: "Bonus for selling a 90+ day unit." },
-  { key: "reviewFiveStar", label: "5-star review", hint: "Posted 5-star review." },
-  { key: "reviewFiveStarNamed", label: "Named 5-star extra", hint: "Extra points when the 5-star review names the rep." },
-  { key: "reviewFourStar", label: "4-star review", hint: "Posted 4-star review." },
+  { key: "agedUnit60To89", label: "Aged unit 60–89 days", hint: "Bonus for selling an aged unit." },
+  { key: "agedUnit90Plus", label: "Aged unit 90+ days", hint: "Bonus for selling a 90+ day unit." },
+  { key: "review5Star", label: "5-star review", hint: "Posted 5-star review." },
+  { key: "review5StarNamedBonus", label: "Named 5-star extra", hint: "Extra points when the 5-star review names the rep." },
+  { key: "review4Star", label: "4-star review", hint: "Posted 4-star review." },
   { key: "dailyHustleCap", label: "Daily hustle cap", hint: "Calls, texts, and conversion, up to this daily max." },
+  { key: "hustleCall", label: "Hustle call", hint: "Points per counted call." },
+  { key: "hustleText", label: "Hustle text", hint: "Points per counted text." },
+  { key: "hustleConversion", label: "Hustle conversion", hint: "Points per counted conversion." },
   { key: "carUnwind", label: "Car unwind", hint: "Deduction when a delivered deal unwinds." },
-  { key: "negativeReviewOneStar", label: "1-star review", hint: "Deduction for a 1-star review." },
-  { key: "negativeReviewTwoStar", label: "2-star review", hint: "Deduction for a 2-star review." },
-  { key: "negativeReviewNamed", label: "Named negative extra", hint: "Extra deduction when a negative review names the rep." },
-  { key: "unworkedLeadsMin", label: "Unworked leads minimum", hint: "Smallest lead-gobbler deduction." },
-  { key: "unworkedLeadsMax", label: "Unworked leads maximum", hint: "Largest lead-gobbler deduction." },
+  { key: "negativeReview1Star", label: "1-star review", hint: "Deduction for a 1-star review." },
+  { key: "negativeReview2Star", label: "2-star review", hint: "Deduction for a 2-star review." },
+  { key: "negativeReviewNamedExtra", label: "Named negative extra", hint: "Extra deduction when a negative review names the rep." },
+  { key: "unworkedLeadPenalty", label: "Unworked lead penalty", hint: "Must be 0 or between -15 and -25." },
 ]
 
 export const FINANCE_WEIGHT_FIELDS: Array<{
@@ -242,20 +304,20 @@ export const FINANCE_WEIGHT_FIELDS: Array<{
   { key: "retailDealClosed", label: "Retail deal closed", hint: "Each retail deal closed." },
   { key: "financedThroughUs", label: "Financed through us", hint: "Deal financed in-house." },
   { key: "cashDeal", label: "Cash deal", hint: "Cash retail deal." },
-  { key: "cashPlusBackend", label: "Cash + backend bonus", hint: "Cash deal that still carries backend." },
-  { key: "outOfStateFinanced", label: "Out-of-state financed", hint: "Bonus for out-of-state financing." },
-  { key: "backendPer1000", label: "Backend per $1,000 net", hint: "Backend profit versus cost." },
-  { key: "avgBackendPer100", label: "Average backend per $100 PVR", hint: "PVR contribution." },
-  { key: "dealDeskCloseRatePerPercent", label: "Deal Desk close rate per 1%", hint: "Paused while Deal Desk penalties are paused." },
+  { key: "cashPlusBackendBonus", label: "Cash + backend bonus", hint: "Cash deal that still carries backend." },
+  { key: "outOfStateFinancedBonus", label: "Out-of-state financed", hint: "Bonus for out-of-state financing." },
+  { key: "backendNetPer1000", label: "Backend per $1,000 net", hint: "Backend profit versus cost." },
+  { key: "avgBackendPer100Pvr", label: "Average backend per $100 PVR", hint: "PVR contribution." },
+  { key: "dealDeskCloseRatePerPct", label: "Deal Desk close rate per 1%", hint: "Paused while Deal Desk penalties are paused." },
   { key: "dealDeskCloseRateCap", label: "Deal Desk close rate cap", hint: "Maximum close-rate points." },
   { key: "fastDeskTurnaround", label: "Fast desk turnaround", hint: "Deal structured quickly." },
-  { key: "hireRetain60Days", label: "Hire and retain 60+ days", hint: "Retention bonus." },
+  { key: "hireAndRetain60Days", label: "Hire and retain 60+ days", hint: "Retention bonus." },
   { key: "frontEndDiscount", label: "Front-end discount", hint: "Paused while Deal Desk penalties are paused." },
-  { key: "weOweWritten", label: "We Owe written", hint: "Paused while Deal Desk penalties are paused." },
+  { key: "weOweWritten", label: "We Owe written", hint: "Unavailable until Deal Desk stores We Owe." },
   { key: "carUnwind", label: "Car unwind", hint: "Deduction when a delivered deal unwinds." },
-  { key: "negativeReviewOneStar", label: "1-star review", hint: "Deduction for a 1-star review." },
-  { key: "negativeReviewTwoStar", label: "2-star review", hint: "Deduction for a 2-star review." },
-  { key: "negativeReviewNamed", label: "Named negative extra", hint: "Extra deduction when a negative review names the finance manager." },
+  { key: "negativeReview1Star", label: "1-star review", hint: "Deduction for a 1-star review." },
+  { key: "negativeReview2Star", label: "2-star review", hint: "Deduction for a 2-star review." },
+  { key: "negativeReviewNamedExtra", label: "Named negative extra", hint: "Extra deduction when a negative review names the finance manager." },
 ]
 
 const STORE_ALIASES: Record<string, string> = {
@@ -389,7 +451,7 @@ export function sortRoster(rows: LeaderboardRepRow[], mode: "sales" | "performan
 
 export function topBreakdownBadges(row: LeaderboardRepRow, limit = 3): LeaderboardBreakdownItem[] {
   return [...row.breakdown]
-    .filter((item) => item.points !== 0 && item.status !== "paused")
+    .filter((item) => item.points !== 0 && breakdownStatus(item) !== "paused")
     .sort((a, b) => Math.abs(b.points) - Math.abs(a.points) || b.count - a.count)
     .slice(0, limit)
 }
@@ -415,66 +477,92 @@ function readNumber(source: Record<string, unknown>, keys: string[], fallback: n
   return fallback
 }
 
+export function isValidUnworkedLeadPenalty(value: number): boolean {
+  return value === 0 || (value <= -15 && value >= -25)
+}
+
 export function normalizeWeights(input: unknown): ScoringWeights {
   const source = (input && typeof input === "object" ? input : {}) as Record<string, unknown>
   const sales = (source.sales && typeof source.sales === "object" ? source.sales : {}) as Record<string, unknown>
   const finance = (source.finance && typeof source.finance === "object" ? source.finance : {}) as Record<string, unknown>
   const paused = source.dealDeskPenaltiesPaused
+  const unworked = readNumber(sales, ["unworkedLeadPenalty", "unworkedLeadsMin"], DEFAULT_WEIGHTS.sales.unworkedLeadPenalty)
   return {
     sales: {
       inStoreRetailSale: readNumber(sales, ["inStoreRetailSale", "soldUnit"], DEFAULT_WEIGHTS.sales.inStoreRetailSale),
-      splitDealShare: readNumber(sales, ["splitDealShare"], DEFAULT_WEIGHTS.sales.splitDealShare),
       onlineApptSet: readNumber(sales, ["onlineApptSet", "apptBooked"], DEFAULT_WEIGHTS.sales.onlineApptSet),
       onlineApptSold: readNumber(sales, ["onlineApptSold"], DEFAULT_WEIGHTS.sales.onlineApptSold),
-      speedToLead: readNumber(sales, ["speedToLead"], DEFAULT_WEIGHTS.sales.speedToLead),
-      appointmentShow: readNumber(sales, ["appointmentShow", "apptCompleted"], DEFAULT_WEIGHTS.sales.appointmentShow),
+      speedToLeadUnder10Min: readNumber(sales, ["speedToLeadUnder10Min", "speedToLead"], DEFAULT_WEIGHTS.sales.speedToLeadUnder10Min),
+      apptShow: readNumber(sales, ["apptShow", "appointmentShow", "apptCompleted"], DEFAULT_WEIGHTS.sales.apptShow),
       doubleConfirmAppt: readNumber(sales, ["doubleConfirmAppt"], DEFAULT_WEIGHTS.sales.doubleConfirmAppt),
-      agedUnit6089: readNumber(sales, ["agedUnit6089"], DEFAULT_WEIGHTS.sales.agedUnit6089),
-      agedUnit90: readNumber(sales, ["agedUnit90"], DEFAULT_WEIGHTS.sales.agedUnit90),
-      reviewFiveStar: readNumber(sales, ["reviewFiveStar"], DEFAULT_WEIGHTS.sales.reviewFiveStar),
-      reviewFiveStarNamed: readNumber(sales, ["reviewFiveStarNamed"], DEFAULT_WEIGHTS.sales.reviewFiveStarNamed),
-      reviewFourStar: readNumber(sales, ["reviewFourStar"], DEFAULT_WEIGHTS.sales.reviewFourStar),
+      agedUnit60To89: readNumber(sales, ["agedUnit60To89", "agedUnit6089"], DEFAULT_WEIGHTS.sales.agedUnit60To89),
+      agedUnit90Plus: readNumber(sales, ["agedUnit90Plus", "agedUnit90"], DEFAULT_WEIGHTS.sales.agedUnit90Plus),
+      review5Star: readNumber(sales, ["review5Star", "reviewFiveStar"], DEFAULT_WEIGHTS.sales.review5Star),
+      review5StarNamedBonus: readNumber(sales, ["review5StarNamedBonus", "reviewFiveStarNamed"], DEFAULT_WEIGHTS.sales.review5StarNamedBonus),
+      review4Star: readNumber(sales, ["review4Star", "reviewFourStar"], DEFAULT_WEIGHTS.sales.review4Star),
       dailyHustleCap: readNumber(sales, ["dailyHustleCap", "activityDailyCap"], DEFAULT_WEIGHTS.sales.dailyHustleCap),
+      hustleCall: readNumber(sales, ["hustleCall"], DEFAULT_WEIGHTS.sales.hustleCall),
+      hustleText: readNumber(sales, ["hustleText"], DEFAULT_WEIGHTS.sales.hustleText),
+      hustleConversion: readNumber(sales, ["hustleConversion"], DEFAULT_WEIGHTS.sales.hustleConversion),
       carUnwind: readNumber(sales, ["carUnwind"], DEFAULT_WEIGHTS.sales.carUnwind),
-      negativeReviewOneStar: readNumber(sales, ["negativeReviewOneStar"], DEFAULT_WEIGHTS.sales.negativeReviewOneStar),
-      negativeReviewTwoStar: readNumber(sales, ["negativeReviewTwoStar"], DEFAULT_WEIGHTS.sales.negativeReviewTwoStar),
-      negativeReviewNamed: readNumber(sales, ["negativeReviewNamed"], DEFAULT_WEIGHTS.sales.negativeReviewNamed),
-      unworkedLeadsMin: readNumber(sales, ["unworkedLeadsMin"], DEFAULT_WEIGHTS.sales.unworkedLeadsMin),
-      unworkedLeadsMax: readNumber(sales, ["unworkedLeadsMax"], DEFAULT_WEIGHTS.sales.unworkedLeadsMax),
+      negativeReview1Star: readNumber(sales, ["negativeReview1Star", "negativeReviewOneStar"], DEFAULT_WEIGHTS.sales.negativeReview1Star),
+      negativeReview2Star: readNumber(sales, ["negativeReview2Star", "negativeReviewTwoStar"], DEFAULT_WEIGHTS.sales.negativeReview2Star),
+      negativeReviewNamedExtra: readNumber(sales, ["negativeReviewNamedExtra", "negativeReviewNamed"], DEFAULT_WEIGHTS.sales.negativeReviewNamedExtra),
+      unworkedLeadPenalty: isValidUnworkedLeadPenalty(unworked) ? unworked : DEFAULT_WEIGHTS.sales.unworkedLeadPenalty,
     },
     finance: {
       retailDealClosed: readNumber(finance, ["retailDealClosed", "dealStructured"], DEFAULT_WEIGHTS.finance.retailDealClosed),
       financedThroughUs: readNumber(finance, ["financedThroughUs", "signedOrFundedDeal"], DEFAULT_WEIGHTS.finance.financedThroughUs),
       cashDeal: readNumber(finance, ["cashDeal"], DEFAULT_WEIGHTS.finance.cashDeal),
-      cashPlusBackend: readNumber(finance, ["cashPlusBackend"], DEFAULT_WEIGHTS.finance.cashPlusBackend),
-      outOfStateFinanced: readNumber(finance, ["outOfStateFinanced"], DEFAULT_WEIGHTS.finance.outOfStateFinanced),
-      backendPer1000: readNumber(finance, ["backendPer1000"], DEFAULT_WEIGHTS.finance.backendPer1000),
-      avgBackendPer100: readNumber(finance, ["avgBackendPer100", "backendPer500"], DEFAULT_WEIGHTS.finance.avgBackendPer100),
-      dealDeskCloseRatePerPercent: readNumber(finance, ["dealDeskCloseRatePerPercent"], DEFAULT_WEIGHTS.finance.dealDeskCloseRatePerPercent),
+      cashPlusBackendBonus: readNumber(finance, ["cashPlusBackendBonus", "cashPlusBackend"], DEFAULT_WEIGHTS.finance.cashPlusBackendBonus),
+      outOfStateFinancedBonus: readNumber(finance, ["outOfStateFinancedBonus", "outOfStateFinanced"], DEFAULT_WEIGHTS.finance.outOfStateFinancedBonus),
+      backendNetPer1000: readNumber(finance, ["backendNetPer1000", "backendPer1000"], DEFAULT_WEIGHTS.finance.backendNetPer1000),
+      avgBackendPer100Pvr: readNumber(finance, ["avgBackendPer100Pvr", "avgBackendPer100", "backendPer500"], DEFAULT_WEIGHTS.finance.avgBackendPer100Pvr),
+      dealDeskCloseRatePerPct: readNumber(finance, ["dealDeskCloseRatePerPct", "dealDeskCloseRatePerPercent"], DEFAULT_WEIGHTS.finance.dealDeskCloseRatePerPct),
       dealDeskCloseRateCap: readNumber(finance, ["dealDeskCloseRateCap"], DEFAULT_WEIGHTS.finance.dealDeskCloseRateCap),
       fastDeskTurnaround: readNumber(finance, ["fastDeskTurnaround", "fastTurnBonus"], DEFAULT_WEIGHTS.finance.fastDeskTurnaround),
-      hireRetain60Days: readNumber(finance, ["hireRetain60Days"], DEFAULT_WEIGHTS.finance.hireRetain60Days),
+      hireAndRetain60Days: readNumber(finance, ["hireAndRetain60Days", "hireRetain60Days"], DEFAULT_WEIGHTS.finance.hireAndRetain60Days),
       frontEndDiscount: readNumber(finance, ["frontEndDiscount"], DEFAULT_WEIGHTS.finance.frontEndDiscount),
       weOweWritten: readNumber(finance, ["weOweWritten"], DEFAULT_WEIGHTS.finance.weOweWritten),
       carUnwind: readNumber(finance, ["carUnwind"], DEFAULT_WEIGHTS.finance.carUnwind),
-      negativeReviewOneStar: readNumber(finance, ["negativeReviewOneStar"], DEFAULT_WEIGHTS.finance.negativeReviewOneStar),
-      negativeReviewTwoStar: readNumber(finance, ["negativeReviewTwoStar"], DEFAULT_WEIGHTS.finance.negativeReviewTwoStar),
-      negativeReviewNamed: readNumber(finance, ["negativeReviewNamed"], DEFAULT_WEIGHTS.finance.negativeReviewNamed),
+      negativeReview1Star: readNumber(finance, ["negativeReview1Star", "negativeReviewOneStar"], DEFAULT_WEIGHTS.finance.negativeReview1Star),
+      negativeReview2Star: readNumber(finance, ["negativeReview2Star", "negativeReviewTwoStar"], DEFAULT_WEIGHTS.finance.negativeReview2Star),
+      negativeReviewNamedExtra: readNumber(finance, ["negativeReviewNamedExtra", "negativeReviewNamed"], DEFAULT_WEIGHTS.finance.negativeReviewNamedExtra),
     },
     dealDeskPenaltiesPaused: typeof paused === "boolean" ? paused : DEFAULT_WEIGHTS.dealDeskPenaltiesPaused,
+  }
+}
+
+export function buildWeightsSavePayload(weights: ScoringWeights): {
+  scoringWeights: ScoringWeights
+} {
+  if (!isValidUnworkedLeadPenalty(weights.sales.unworkedLeadPenalty)) {
+    throw new Error("sales.unworkedLeadPenalty must be 0 or between -15 and -25")
+  }
+  const normalized = normalizeWeights(weights)
+  const sales = {} as SalesScoringWeights
+  for (const key of SALES_WEIGHT_KEYS) sales[key] = normalized.sales[key]
+  const finance = {} as FinanceScoringWeights
+  for (const key of FINANCE_WEIGHT_KEYS) finance[key] = normalized.finance[key]
+  return {
+    scoringWeights: {
+      sales,
+      finance,
+      dealDeskPenaltiesPaused: normalized.dealDeskPenaltiesPaused,
+    },
   }
 }
 
 export function salesFormulaPreview(weights: SalesScoringWeights): string {
   return [
     `${weights.inStoreRetailSale} in-store sale`,
-    `${weights.splitDealShare} split share`,
+    "split deals earn half (+7.5)",
     `${weights.onlineApptSet}+${weights.onlineApptSold} online set/sold`,
-    `${weights.speedToLead} speed to lead`,
-    `${weights.appointmentShow} show`,
+    `${weights.speedToLeadUnder10Min} speed to lead`,
+    `${weights.apptShow} show`,
     `${weights.doubleConfirmAppt} double-confirm`,
-    `${weights.agedUnit6089}/${weights.agedUnit90} aged units`,
-    `reviews ${weights.reviewFiveStar}/${weights.reviewFourStar}`,
+    `${weights.agedUnit60To89}/${weights.agedUnit90Plus} aged units`,
+    `reviews ${weights.review5Star}/${weights.review4Star}`,
     `hustle up to ${weights.dailyHustleCap}`,
     `unwind ${weights.carUnwind}`,
   ].join(" · ")
@@ -485,13 +573,21 @@ export function financeFormulaPreview(weights: FinanceScoringWeights): string {
     `${weights.retailDealClosed} retail closed`,
     `${weights.financedThroughUs} financed`,
     `${weights.cashDeal} cash`,
-    `+${weights.cashPlusBackend} cash/backend`,
-    `${weights.backendPer1000} per $1,000 backend`,
-    `${weights.avgBackendPer100} per $100 PVR`,
+    `+${weights.cashPlusBackendBonus} cash/backend`,
+    `${weights.backendNetPer1000} per $1,000 backend`,
+    `${weights.avgBackendPer100Pvr} per $100 PVR`,
     `close rate up to ${weights.dealDeskCloseRateCap}`,
     `${weights.fastDeskTurnaround} fast turn`,
     `unwind ${weights.carUnwind}`,
   ].join(" · ")
+}
+
+export function formatStoreKpi(
+  lane: LeaderboardLane,
+  store: Pick<LeaderboardStoreTotal, "units" | "dealCount">,
+): string {
+  if (store.units === store.dealCount) return formatLaneVolume(lane, lane === "finance" ? store.dealCount : store.units)
+  return `${formatUnits(store.units)} · ${store.dealCount} ${store.dealCount === 1 ? "deal" : "deals"}`
 }
 
 function asNumber(value: unknown, fallback = 0): number {
@@ -509,8 +605,11 @@ function asString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback
 }
 
-function asStatus(value: unknown): TrackingStatus | undefined {
-  return value === "live" || value === "paused" || value === "pending" ? value : undefined
+export function normalizeTrackingStatus(value: unknown): TrackingStatus | undefined {
+  if (value === "live" || value === "manual" || value === "paused" || value === "unavailable" || value === "pending") {
+    return value
+  }
+  return undefined
 }
 
 function normalizeStoreShare(input: unknown): LeaderboardStoreShare | null {
@@ -540,7 +639,8 @@ function normalizeBreakdown(input: unknown): LeaderboardBreakdownItem[] {
       count: asNumber(row.count),
       points: asNumber(row.points),
       detail: asString(row.detail) || undefined,
-      status: asStatus(row.status),
+      status: normalizeTrackingStatus(row.trackingStatus ?? row.status),
+      trackingStatus: normalizeTrackingStatus(row.trackingStatus ?? row.status),
     }]
   })
 }
@@ -611,8 +711,32 @@ function normalizeClimber(input: unknown): BiggestClimber | null {
     personKey,
     name,
     avatarUrl: asString(row.avatarUrl || row.avatar),
-    places: asNullableNumber(row.places ?? row.climb),
+    places: asNullableNumber(row.rankDelta ?? row.places ?? row.climb),
+    rankDelta: asNullableNumber(row.rankDelta ?? row.places ?? row.climb),
+    previousRank: asNullableNumber(row.previousRank),
+    currentRank: asNullableNumber(row.currentRank),
+    scoreDelta: asNullableNumber(row.scoreDelta),
   }
+}
+
+function normalizeRuleMeta(input: unknown): RuleMetaItem[] {
+  if (!Array.isArray(input)) return []
+  return input.flatMap((item) => {
+    if (!item || typeof item !== "object") return []
+    const row = item as Record<string, unknown>
+    const key = asString(row.key)
+    if (!key) return []
+    const lane = row.lane === "finance" || row.lane === "shared" ? row.lane : "sales"
+    const trackingStatus = normalizeTrackingStatus(row.trackingStatus ?? row.status) || "live"
+    return [{
+      key,
+      lane,
+      label: asString(row.label, key),
+      weight: typeof row.weight === "boolean" ? row.weight : asNumber(row.weight),
+      trackingStatus,
+      detail: asString(row.detail) || undefined,
+    }]
+  })
 }
 
 export function unwrapPayload(input: unknown): unknown {
@@ -674,6 +798,8 @@ export function normalizePerformanceBoard(input: unknown): PerformanceLeaderboar
     self: normalizeRepRow(row.self),
     biggestClimber: normalizeClimber(row.biggestClimber),
     dealDeskPenaltiesPaused: paused,
+    standingsNote: asString(row.standingsNote, STANDINGS_CAPTION),
+    ruleMeta: normalizeRuleMeta(row.ruleMeta),
   }
 }
 
@@ -700,6 +826,12 @@ export function secondaryMetricLabel(lane: LeaderboardLane, row: LeaderboardRepR
 
 export function trackingLabel(status: TrackingStatus | undefined): string {
   if (status === "paused") return "Paused"
+  if (status === "manual") return "Manual"
+  if (status === "unavailable") return "Unavailable"
   if (status === "pending") return "Pending data"
   return "Live"
+}
+
+export function breakdownStatus(item: Pick<LeaderboardBreakdownItem, "status" | "trackingStatus">): TrackingStatus {
+  return item.trackingStatus || item.status || "live"
 }

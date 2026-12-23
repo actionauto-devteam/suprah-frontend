@@ -10,6 +10,7 @@ import {
   SALES_WEIGHT_FIELDS,
   cloneWeights,
   financeFormulaPreview,
+  isValidUnworkedLeadPenalty,
   parseWeight,
   salesFormulaPreview,
   type ScoringWeights,
@@ -38,6 +39,10 @@ export function WeightsDialog({
   }, [open, weights])
 
   const save = async () => {
+    if (!isValidUnworkedLeadPenalty(draft.sales.unworkedLeadPenalty)) {
+      setError("Unworked lead penalty must be 0 or between -15 and -25.")
+      return
+    }
     setSaving(true)
     setError("")
     try {

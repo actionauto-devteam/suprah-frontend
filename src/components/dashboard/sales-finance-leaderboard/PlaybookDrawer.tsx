@@ -3,7 +3,7 @@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { playbookFromWeights, type PlaybookSection } from "@/lib/sales-finance-playbook"
-import type { ScoringWeights } from "@/lib/sales-finance-leaderboard"
+import type { RuleMetaItem, ScoringWeights } from "@/lib/sales-finance-leaderboard"
 import { StatusChip } from "./StatusChip"
 
 function PlaybookTable({ sections }: { sections: PlaybookSection[] }) {
@@ -40,12 +40,14 @@ export function PlaybookDrawer({
   open,
   onOpenChange,
   weights,
+  ruleMeta,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   weights: ScoringWeights
+  ruleMeta?: RuleMetaItem[]
 }) {
-  const playbook = playbookFromWeights(weights)
+  const playbook = playbookFromWeights(weights, ruleMeta)
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>

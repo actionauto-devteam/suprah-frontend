@@ -9,6 +9,7 @@ import {
   DEFAULT_STORE,
   PERFORMANCE_PATH,
   SETTINGS_PATH,
+  buildWeightsSavePayload,
   normalizePerformanceBoard,
   normalizeWeights,
   unwrapPayload,
@@ -90,7 +91,7 @@ export function useSalesFinanceLeaderboard(enabled = true) {
 
   const saveWeights = React.useCallback(async (scoringWeights: ScoringWeights) => {
     const headers = analyticsHeaders()
-    const res = await apiClient.put(SETTINGS_PATH, { scoringWeights }, { headers })
+    const res = await apiClient.put(SETTINGS_PATH, buildWeightsSavePayload(scoringWeights), { headers })
     const payload = unwrapPayload(res.data)
     const saved = payload && typeof payload === "object"
       ? normalizeWeights((payload as { scoringWeights?: unknown }).scoringWeights ?? scoringWeights)

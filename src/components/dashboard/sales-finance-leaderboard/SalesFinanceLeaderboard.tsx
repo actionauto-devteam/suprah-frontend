@@ -13,6 +13,7 @@ import {
   formatLaneVolume,
   formatMoney,
   formatScore,
+  formatStoreKpi,
   laneSalesTitle,
   storePills,
   type LeaderboardLane,
@@ -122,7 +123,7 @@ export function SalesFinanceLeaderboard({
             </span>
             <div className="min-w-0">
               <h2 className="text-base font-black tracking-tight sm:text-lg">Sales & Finance Leaderboard</h2>
-              <p className="text-[11px] font-semibold text-muted-foreground">{STANDINGS_CAPTION} · America/Denver</p>
+              <p className="text-[11px] font-semibold text-muted-foreground">{board?.standingsNote || STANDINGS_CAPTION} · America/Denver</p>
             </div>
             <div className="ml-auto flex items-center gap-1.5">
               <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => setPlaybookOpen(true)}>
@@ -192,7 +193,7 @@ export function SalesFinanceLeaderboard({
                 <Kpi label="Avg PVR" value={formatMoney(board.totals.avgBackendPerDeal)} />
               ) : null}
               {board.stores.map((item) => (
-                <Kpi key={item.code} label={item.label} value={`${item.units} · ${item.dealCount} deals`} />
+                <Kpi key={item.code} label={item.label} value={formatStoreKpi(lane, item)} />
               ))}
               {board.totals.dataNotes.length ? (
                 <TooltipProvider>
@@ -213,7 +214,7 @@ export function SalesFinanceLeaderboard({
             {board.biggestClimber ? (
               <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                 Biggest climber: {board.biggestClimber.name}
-                {board.biggestClimber.places ? ` · up ${board.biggestClimber.places}` : ""}
+                {(board.biggestClimber.rankDelta ?? board.biggestClimber.places) ? ` · up ${board.biggestClimber.rankDelta ?? board.biggestClimber.places}` : ""}
               </p>
             ) : null}
 
@@ -336,7 +337,7 @@ export function SalesFinanceLeaderboard({
       <BreakdownSheet row={selected} lane={lane} open={Boolean(selected)} onOpenChange={(open) => !open && setSelected(null)} />
       {weights ? (
         <>
-          <PlaybookDrawer open={playbookOpen} onOpenChange={setPlaybookOpen} weights={weights} />
+          <PlaybookDrawer open={playbookOpen} onOpenChange={setPlaybookOpen} weights={weights} ruleMeta={board?.ruleMeta} />
           <WeightsDialog open={weightsOpen} onOpenChange={setWeightsOpen} weights={weights} onSave={saveWeights} />
         </>
       ) : null}

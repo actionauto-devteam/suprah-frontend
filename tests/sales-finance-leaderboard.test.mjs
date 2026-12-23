@@ -20,15 +20,17 @@ const playbook = loadLib('sales-finance-playbook');
 
 test('playbook defaults match the official Action Auto point rules', () => {
   assert.equal(board.DEFAULT_WEIGHTS.sales.inStoreRetailSale, 15);
-  assert.equal(board.DEFAULT_WEIGHTS.sales.splitDealShare, 7.5);
   assert.equal(board.DEFAULT_WEIGHTS.sales.onlineApptSet + board.DEFAULT_WEIGHTS.sales.onlineApptSold, 15);
-  assert.equal(board.DEFAULT_WEIGHTS.sales.speedToLead, 3);
+  assert.equal(board.DEFAULT_WEIGHTS.sales.speedToLeadUnder10Min, 3);
   assert.equal(board.DEFAULT_WEIGHTS.sales.dailyHustleCap, 80);
   assert.equal(board.DEFAULT_WEIGHTS.sales.carUnwind, -20);
+  assert.equal(board.DEFAULT_WEIGHTS.sales.unworkedLeadPenalty, -15);
   assert.equal(board.DEFAULT_WEIGHTS.finance.retailDealClosed, 5);
-  assert.equal(board.DEFAULT_WEIGHTS.finance.backendPer1000, 3);
+  assert.equal(board.DEFAULT_WEIGHTS.finance.backendNetPer1000, 3);
   assert.equal(board.DEFAULT_WEIGHTS.finance.dealDeskCloseRateCap, 30);
   assert.equal(board.DEFAULT_WEIGHTS.dealDeskPenaltiesPaused, true);
+  assert.equal(board.SALES_WEIGHT_KEYS.length, 20);
+  assert.equal(board.FINANCE_WEIGHT_KEYS.length, 17);
 });
 
 test('store pills follow lane rules and keep Orem before Lehi', () => {
@@ -90,6 +92,56 @@ test('legacy weight keys still normalize onto the playbook defaults', () => {
   assert.equal(next.sales.inStoreRetailSale, 15);
   assert.equal(next.finance.retailDealClosed, 5);
   assert.equal(next.dealDeskPenaltiesPaused, true);
+});
+
+test('buildWeightsSavePayload sends only the canonical backend keys', () => {
+  const payload = board.buildWeightsSavePayload({
+    ...board.DEFAULT_WEIGHTS,
+    sales: { ...board.DEFAULT_WEIGHTS.sales, splitDealShare: 7.5, unworkedLeadsMin: -15 },
+  });
+  assert.deepEqual(Object.keys(payload.scoringWeights).sort(), ['dealDeskPenaltiesPaused', 'finance', 'sales']);
+  assert.deepEqual(Object.keys(payload.scoringWeights.sales).sort(), [...board.SALES_WEIGHT_KEYS].sort());
+  assert.deepEqual(Object.keys(payload.scoringWeights.finance).sort(), [...board.FINANCE_WEIGHT_KEYS].sort());
+  for (const banned of ['splitDealShare', 'unworkedLeadsMin', 'unworkedLeadsMax', 'negativeReviewNamed', 'speedToLead', 'appointmentShow']) {
+    assert.equal(banned in payload.scoringWeights.sales, false);
+  }
+  assert.equal(board.isValidUnworkedLeadPenalty(0), true);
+  assert.equal(board.isValidUnworkedLeadPenalty(-15), true);
+  assert.equal(board.isValidUnworkedLeadPenalty(-25), true);
+  assert.equal(board.isValidUnworkedLeadPenalty(-10), false);
+  assert.equal(board.isValidUnworkedLeadPenalty(-26), false);
+  assert.throws(() => board.buildWeightsSavePayload({
+    ...board.DEFAULT_WEIGHTS,
+    sales: { ...board.DEFAULT_WEIGHTS.sales, unworkedLeadPenalty: -10 },
+  }));
+});
+
+test('response aliases read trackingStatus, rankDelta, standingsNote, and ruleMeta', () => {
+  const next = board.normalizePerformanceBoard({
+    lane: 'finance',
+    standingsNote: 'Daily, Weekly & Monthly standings (3 PM MT)',
+    ruleMeta: [{ key: 'weOweWritten', lane: 'finance', label: 'We Owe written', weight: -2, trackingStatus: 'unavailable', detail: 'Deal Desk has no We Owe field' }],
+    biggestClimber: { personKey: 'fm-elena', name: 'Elena Rossi', previousRank: 6, currentRank: 3, rankDelta: 3, scoreDelta: 22 },
+    salesTop: [],
+    performanceTop: [],
+    rows: [],
+    self: {
+      personKey: 'fm-elena',
+      name: 'Elena Rossi',
+      units: 8,
+      score: 211,
+      stores: [],
+      breakdown: [{ key: 'weOweWritten', label: 'We Owe written', count: 0, points: 0, trackingStatus: 'unavailable' }],
+    },
+  });
+  assert.equal(next.standingsNote, 'Daily, Weekly & Monthly standings (3 PM MT)');
+  assert.equal(next.ruleMeta[0].trackingStatus, 'unavailable');
+  assert.equal(next.biggestClimber.rankDelta, 3);
+  assert.equal(next.biggestClimber.previousRank, 6);
+  assert.equal(next.self.breakdown[0].trackingStatus, 'unavailable');
+  assert.equal(board.formatStoreKpi('sales', { units: 14, dealCount: 14 }), '14 units');
+  assert.equal(board.formatStoreKpi('finance', { units: 17, dealCount: 17 }), '17 deals');
+  assert.equal(board.formatStoreKpi('sales', { units: 4.5, dealCount: 5 }), '4.5 units · 5 deals');
 });
 
 test('recognition copy never includes internal budget figures', () => {

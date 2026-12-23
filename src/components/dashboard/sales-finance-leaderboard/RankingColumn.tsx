@@ -78,8 +78,8 @@ function RepButton({
               {store.label} {store.units}
             </span>
           ))}
-          {badges.map((badge) => (
-            <span key={badge.key} className="rounded-full border border-border/50 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+          {badges.map((badge, index) => (
+            <span key={`${badge.key}-${index}`} className="rounded-full border border-border/50 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
               {badge.label}
             </span>
           ))}

@@ -37,9 +37,9 @@ const salesRows: LeaderboardRepRow[] = [
     isLagging: false,
     breakdown: [
       { key: "inStoreRetailSale", label: "In-store retail sale", count: 7, points: 105, status: "live" },
-      { key: "splitDealShare", label: "Split deal share", count: 3, points: 22.5, status: "live" },
-      { key: "appointmentShow", label: "Appointment show", count: 9, points: 18, status: "live" },
-      { key: "reviewFiveStar", label: "5-star review", count: 4, points: 20, status: "live" },
+      { key: "inStoreRetailSale", label: "Split deal share", count: 3, points: 22.5, status: "live", detail: "Split deals earn half (+7.5)" },
+      { key: "apptShow", label: "Appointment show", count: 9, points: 18, status: "live" },
+      { key: "review5Star", label: "5-star review", count: 4, points: 20, status: "live" },
       { key: "dailyHustleCap", label: "Daily hustle", count: 18, points: 48.5, status: "live" },
     ],
   }),
@@ -62,7 +62,7 @@ const salesRows: LeaderboardRepRow[] = [
     breakdown: [
       { key: "inStoreRetailSale", label: "In-store retail sale", count: 5, points: 75, status: "live" },
       { key: "onlineApptSold", label: "Online set + sold", count: 2, points: 30, status: "live" },
-      { key: "speedToLead", label: "Speed to lead", count: 11, points: 33, status: "live" },
+      { key: "speedToLeadUnder10Min", label: "Speed to lead", count: 11, points: 33, status: "live" },
       { key: "doubleConfirmAppt", label: "Double-confirm", count: 8, points: 16, status: "live" },
       { key: "dailyHustleCap", label: "Daily hustle", count: 22, points: 74, status: "live" },
     ],
@@ -82,8 +82,8 @@ const salesRows: LeaderboardRepRow[] = [
     isLagging: false,
     breakdown: [
       { key: "inStoreRetailSale", label: "In-store retail sale", count: 5, points: 75, status: "live" },
-      { key: "splitDealShare", label: "Split deal share", count: 1, points: 7.5, status: "live" },
-      { key: "agedUnit90", label: "Aged unit 90+ days", count: 2, points: 10, status: "live" },
+      { key: "inStoreRetailSale", label: "Split deal share", count: 1, points: 7.5, status: "live" },
+      { key: "agedUnit90Plus", label: "Aged unit 90+ days", count: 2, points: 10, status: "live" },
       { key: "dailyHustleCap", label: "Daily hustle", count: 16, points: 83.5, status: "live" },
     ],
   }),
@@ -106,7 +106,7 @@ const salesRows: LeaderboardRepRow[] = [
     breakdown: [
       { key: "inStoreRetailSale", label: "In-store retail sale", count: 3, points: 45, status: "live" },
       { key: "onlineApptSet", label: "Online appointment set", count: 4, points: 8, status: "live" },
-      { key: "appointmentShow", label: "Appointment show", count: 5, points: 10, status: "live" },
+      { key: "apptShow", label: "Appointment show", count: 5, points: 10, status: "live" },
       { key: "dailyHustleCap", label: "Daily hustle", count: 14, points: 68, status: "live" },
     ],
   }),
@@ -125,8 +125,8 @@ const salesRows: LeaderboardRepRow[] = [
     isLagging: false,
     breakdown: [
       { key: "inStoreRetailSale", label: "In-store retail sale", count: 2, points: 30, status: "live" },
-      { key: "speedToLead", label: "Speed to lead", count: 9, points: 27, status: "live" },
-      { key: "reviewFourStar", label: "4-star review", count: 2, points: 4, status: "live" },
+      { key: "speedToLeadUnder10Min", label: "Speed to lead", count: 9, points: 27, status: "live" },
+      { key: "review4Star", label: "4-star review", count: 2, points: 4, status: "live" },
       { key: "dailyHustleCap", label: "Daily hustle", count: 19, points: 81, status: "live" },
     ],
   }),
@@ -146,8 +146,8 @@ const salesRows: LeaderboardRepRow[] = [
     isLagging: true,
     breakdown: [
       { key: "onlineApptSold", label: "Online set + sold", count: 1, points: 15, status: "live" },
-      { key: "appointmentShow", label: "Appointment show", count: 6, points: 12, status: "live" },
-      { key: "unworkedLeadsMin", label: "Unworked leads", count: 4, points: -15, status: "pending" },
+      { key: "apptShow", label: "Appointment show", count: 6, points: 12, status: "live" },
+      { key: "unworkedLeadPenalty", label: "Unworked leads", count: 4, points: -15, status: "pending" },
       { key: "dailyHustleCap", label: "Daily hustle", count: 11, points: 62, status: "live" },
     ],
   }),
@@ -184,8 +184,8 @@ const salesRows: LeaderboardRepRow[] = [
     score: 18,
     isLagging: true,
     breakdown: [
-      { key: "splitDealShare", label: "Split deal share", count: 1, points: 7.5, status: "live", detail: "Split deal" },
-      { key: "negativeReviewOneStar", label: "1-star review", count: 1, points: -10, status: "live" },
+      { key: "inStoreRetailSale", label: "Split deal share", count: 1, points: 7.5, status: "live", detail: "Split deal" },
+      { key: "negativeReview1Star", label: "1-star review", count: 1, points: -10, status: "live" },
       { key: "dailyHustleCap", label: "Daily hustle", count: 5, points: 20.5, status: "live" },
     ],
   }),
@@ -211,10 +211,10 @@ const financeRows: LeaderboardRepRow[] = [
     breakdown: [
       { key: "retailDealClosed", label: "Retail deal closed", count: 13, points: 65, status: "live" },
       { key: "financedThroughUs", label: "Financed through us", count: 11, points: 44, status: "live" },
-      { key: "backendPer1000", label: "Backend per $1,000", count: 41, points: 123, status: "live" },
-      { key: "avgBackendPer100", label: "PVR", count: 31, points: 31, status: "live" },
+      { key: "backendNetPer1000", label: "Backend per $1,000", count: 41, points: 123, status: "live" },
+      { key: "avgBackendPer100Pvr", label: "PVR", count: 31, points: 31, status: "live" },
       { key: "fastDeskTurnaround", label: "Fast desk turnaround", count: 2, points: 20, status: "live" },
-      { key: "frontEndDiscount", label: "Front-end discount", count: 0, points: 0, status: "paused", detail: "Deal Desk Penalties: PAUSED" },
+      { key: "frontEndDiscount", label: "Front-end discount", count: 0, points: 0, status: "paused", trackingStatus: "paused", detail: "Deal Desk Penalties: PAUSED" },
     ],
   }),
   row({
@@ -234,9 +234,9 @@ const financeRows: LeaderboardRepRow[] = [
       { key: "retailDealClosed", label: "Retail deal closed", count: 10, points: 50, status: "live" },
       { key: "financedThroughUs", label: "Financed through us", count: 8, points: 32, status: "live" },
       { key: "cashDeal", label: "Cash deal", count: 2, points: 4, status: "live" },
-      { key: "backendPer1000", label: "Backend per $1,000", count: 33, points: 99, status: "live" },
-      { key: "avgBackendPer100", label: "PVR", count: 33, points: 33, status: "live" },
-      { key: "weOweWritten", label: "We Owe written", count: 0, points: 0, status: "paused" },
+      { key: "backendNetPer1000", label: "Backend per $1,000", count: 33, points: 99, status: "live" },
+      { key: "avgBackendPer100Pvr", label: "PVR", count: 33, points: 33, status: "live" },
+      { key: "weOweWritten", label: "We Owe written", count: 0, points: 0, status: "unavailable", trackingStatus: "unavailable", detail: "Deal Desk has no We Owe field" },
     ],
   }),
   row({
@@ -256,8 +256,8 @@ const financeRows: LeaderboardRepRow[] = [
       { key: "retailDealClosed", label: "Retail deal closed", count: 8, points: 40, status: "live" },
       { key: "financedThroughUs", label: "Financed through us", count: 6, points: 24, status: "live" },
       { key: "outOfStateFinanced", label: "Out-of-state financed", count: 2, points: 10, status: "live" },
-      { key: "backendPer1000", label: "Backend per $1,000", count: 24, points: 72, status: "live" },
-      { key: "avgBackendPer100", label: "PVR", count: 30, points: 30, status: "live" },
+      { key: "backendNetPer1000", label: "Backend per $1,000", count: 24, points: 72, status: "live" },
+      { key: "avgBackendPer100Pvr", label: "PVR", count: 30, points: 30, status: "live" },
     ],
   }),
   row({
@@ -276,8 +276,8 @@ const financeRows: LeaderboardRepRow[] = [
     breakdown: [
       { key: "retailDealClosed", label: "Retail deal closed", count: 5, points: 25, status: "live" },
       { key: "financedThroughUs", label: "Financed through us", count: 4, points: 16, status: "live" },
-      { key: "backendPer1000", label: "Backend per $1,000", count: 14, points: 42, status: "live" },
-      { key: "avgBackendPer100", label: "PVR", count: 28, points: 28, status: "live" },
+      { key: "backendNetPer1000", label: "Backend per $1,000", count: 14, points: 42, status: "live" },
+      { key: "avgBackendPer100Pvr", label: "PVR", count: 28, points: 28, status: "live" },
     ],
   }),
   row({
@@ -296,8 +296,8 @@ const financeRows: LeaderboardRepRow[] = [
     breakdown: [
       { key: "retailDealClosed", label: "Retail deal closed", count: 3, points: 15, status: "live" },
       { key: "cashDeal", label: "Cash deal", count: 1, points: 2, status: "live" },
-      { key: "backendPer1000", label: "Backend per $1,000", count: 6, points: 18, status: "live" },
-      { key: "hireRetain60Days", label: "Hire and retain", count: 0, points: 0, status: "pending" },
+      { key: "backendNetPer1000", label: "Backend per $1,000", count: 6, points: 18, status: "live" },
+      { key: "hireAndRetain60Days", label: "Hire and retain", count: 0, points: 0, status: "manual", trackingStatus: "manual" },
     ],
   }),
   row({
@@ -315,7 +315,7 @@ const financeRows: LeaderboardRepRow[] = [
     isLagging: true,
     breakdown: [
       { key: "retailDealClosed", label: "Retail deal closed", count: 2, points: 10, status: "live" },
-      { key: "backendPer1000", label: "Backend per $1,000", count: 4, points: 12, status: "live" },
+      { key: "backendNetPer1000", label: "Backend per $1,000", count: 4, points: 12, status: "live" },
       { key: "carUnwind", label: "Car unwind", count: 1, points: -20, status: "live" },
     ],
   }),
@@ -334,8 +334,8 @@ const financeRows: LeaderboardRepRow[] = [
     isLagging: true,
     breakdown: [
       { key: "retailDealClosed", label: "Retail deal closed", count: 1, points: 5, status: "live" },
-      { key: "negativeReviewTwoStar", label: "2-star review", count: 1, points: -5, status: "live" },
-      { key: "avgBackendPer100", label: "PVR", count: 18, points: 18, status: "live" },
+      { key: "negativeReview2Star", label: "2-star review", count: 1, points: -5, status: "live" },
+      { key: "avgBackendPer100Pvr", label: "PVR", count: 18, points: 18, status: "live" },
     ],
   }),
 ]
@@ -389,8 +389,23 @@ function boardFor(
     performanceBottom: canViewBottom ? performanceSorted.slice(-3).reverse() : [],
     rows: canViewBottom ? rows : [],
     self,
-    biggestClimber: { personKey: "rep-sam", name: lane === "finance" ? "Elena Rossi" : "Sam Patel", avatarUrl: "", places: 3 },
+    biggestClimber: {
+      personKey: "rep-sam",
+      name: lane === "finance" ? "Elena Rossi" : "Sam Patel",
+      avatarUrl: "",
+      places: 3,
+      rankDelta: 3,
+      previousRank: 8,
+      currentRank: 5,
+      scoreDelta: 18,
+    },
     dealDeskPenaltiesPaused: true,
+    standingsNote: "Daily, Weekly & Monthly standings (3 PM MT)",
+    ruleMeta: [
+      { key: "weOweWritten", lane: "finance", label: "We Owe written", weight: -2, trackingStatus: "unavailable", detail: "Deal Desk has no We Owe field" },
+      { key: "hireAndRetain60Days", lane: "finance", label: "Hire and retain 60+ days", weight: 10, trackingStatus: "manual", detail: "No hire/retain event is stored" },
+      { key: "frontEndDiscount", lane: "finance", label: "Front-end discount", weight: -2, trackingStatus: "paused", detail: "Deal Desk Penalties: PAUSED while system is being upgraded." },
+    ],
   }
 }
 
