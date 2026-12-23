@@ -27,6 +27,34 @@ export const TV_ALL_LOCATIONS = "all"
 export const TV_MUSIC_STORAGE_KEY = "crm-appointments-tv-music"
 /** Remembers whether the TV shows first name + last initial, or the full customer name. */
 export const TV_NAMES_STORAGE_KEY = "crm-appointments-tv-names"
+/** TV-only Spotify choice. Separate from the dashboard `suprah_spotify_embed` key. */
+export const TV_SPOTIFY_STORAGE_KEY = "crm-appointments-tv-spotify"
+
+export const TV_SPOTIFY_CHRISTMAS_EMBED = "https://open.spotify.com/embed/playlist/0CJhLwbVxqVHNHqLiiyZmE"
+export const TV_SPOTIFY_COZY_EMBED = "https://open.spotify.com/embed/playlist/5vVSfOsF8YRueAI1dOI0Lh"
+
+/** Clean, classy showroom playlists. Zero explicit. */
+export const TV_SPOTIFY_PRESETS = [
+  { id: "christmas-jazz", label: "Christmas Jazz", url: "https://open.spotify.com/playlist/0CJhLwbVxqVHNHqLiiyZmE" },
+  { id: "cozy-coffee-jazz", label: "Cozy Coffee Shop", url: "https://open.spotify.com/playlist/5vVSfOsF8YRueAI1dOI0Lh" },
+  { id: "lounge-jazz", label: "Lounge Jazz", url: "https://open.spotify.com/playlist/3eoPmoi5eI6BkSkPyHjx7N" },
+  { id: "luxury-cabin", label: "Luxury Cabin", url: "https://open.spotify.com/playlist/7Dq3ya2rTSrkYMcZ9xL01Q" },
+  { id: "clean-acoustic", label: "Clean Acoustic", url: "https://open.spotify.com/playlist/2OSTtYRwumm0rNP3DACPUG" },
+] as const
+
+export type TvSpotifyPreset = (typeof TV_SPOTIFY_PRESETS)[number]
+
+/** America/Denver calendar month (1–12), matching the TV board clock. */
+export function denverMonth(nowMs: number = Date.now()): number {
+  return Number(
+    new Intl.DateTimeFormat("en-US", { timeZone: MDT_TZ, month: "numeric" }).format(new Date(nowMs)),
+  )
+}
+
+/** December: Christmas Instrumental Jazz. January–November: Cozy Coffee Shop Jazz. */
+export function defaultTvSpotifyEmbed(nowMs: number): string {
+  return denverMonth(nowMs) === 12 ? TV_SPOTIFY_CHRISTMAS_EMBED : TV_SPOTIFY_COZY_EMBED
+}
 
 export type TvNamesMode = "short" | "full"
 
@@ -523,7 +551,7 @@ export function tvCountdownLabel(startMs: number, nowMs: number): string {
 
 /** Two compact columns on a wide TV once there are enough upcoming rows to scan. */
 export function tvComingColumns(count: number, wide: boolean): number {
-  if (!wide || count < 6) return 1
+  if (!wide || count < 4) return 1
   return 2
 }
 
@@ -628,6 +656,38 @@ export function sampleBusyTvAppointments(now: Date | number = Date.now()): TvApp
     sample("busy-old-6", "Skyler Moss", "Test Drive", "2019 Demo Sedan", "DEMO-221", "Orem", "scheduled", atOffset(-90), "Dana Cruz", ""),
     sample("busy-old-7", "Micah Ford", "Walkaround", "2020 Demo Hatchback", "DEMO-222", "Lehi", "scheduled", atOffset(-85), "Blake Reed", ""),
     sample("busy-old-8", "Harper Quinn", "Appraisal", "2018 Demo Pickup", "DEMO-223", "Orem", "confirmed", atOffset(-80), "Taylor Kim", ""),
+  ]
+}
+
+/**
+ * Laptop/TV fit preview: 1 now, 1 up next, 5 upcoming, 9 earlier.
+ * All names and stock numbers are fictional.
+ */
+export function sampleShowroomTvAppointments(now: Date | number = Date.now()): TvAppointment[] {
+  const nowMs = typeof now === "number" ? now : now.getTime()
+  const dayStartMs = Date.parse(mdtDayRangeUtc(todayStrMDTFrom(nowMs)).start)
+  const atOffset = (minutes: number) => {
+    const ms = nowMs + minutes * 60_000
+    const clamped = minutes < 0 ? Math.max(ms, dayStartMs + 5 * 60_000) : ms
+    return new Date(clamped).toISOString()
+  }
+  return [
+    sample("floor-now-1", "Casey Brooks", "Test Drive", "2024 Demo SUV", "DEMO-301", "Orem", "confirmed", atOffset(-12), "Taylor Kim", ""),
+    sample("floor-next-1", "Quinn Hayes", "Walkaround", "2022 Demo Pickup", "DEMO-302", "Lehi", "scheduled", atOffset(18), "Blake Reed", ""),
+    sample("floor-up-1", "Alex Rivera", "Appraisal", "2019 Demo Wagon", "DEMO-303", "Orem", "confirmed", atOffset(50), "Taylor Kim", ""),
+    sample("floor-up-2", "Sam Patel", "Test Drive", "2021 Demo Sedan", "DEMO-304", "Lehi", "scheduled", atOffset(75), "Chris Diaz", ""),
+    sample("floor-up-3", "Jordan Lee", "Delivery", "2024 Demo Crossover", "DEMO-305", "Orem", "confirmed", atOffset(100), "Dana Cruz", ""),
+    sample("floor-up-4", "Riley Chen", "Walkaround", "2020 Demo Minivan", "DEMO-306", "Lehi", "scheduled", atOffset(130), "Blake Reed", ""),
+    sample("floor-up-5", "Morgan Blake", "Test Drive", "2026 Demo SUV", "DEMO-307", "Orem", "scheduled", atOffset(160), "Taylor Kim", ""),
+    sample("floor-old-1", "Avery Cole", "Follow-up", "2018 Demo Sedan", "DEMO-308", "Lehi", "completed", atOffset(-210), "Chris Diaz", ""),
+    sample("floor-old-2", "Parker Shaw", "Test Drive", "2017 Demo Hatchback", "DEMO-309", "Orem", "completed", atOffset(-190), "Dana Cruz", ""),
+    sample("floor-old-3", "Shawn Reed", "Walkaround", "2016 Demo Wagon", "DEMO-310", "Lehi", "no-show", atOffset(-170), "Blake Reed", ""),
+    sample("floor-old-4", "Logan Price", "Delivery", "2015 Demo Pickup", "DEMO-311", "Orem", "cancelled", atOffset(-150), "Taylor Kim", ""),
+    sample("floor-old-5", "Drew Hale", "Appraisal", "2014 Demo SUV", "DEMO-312", "Lehi", "scheduled", atOffset(-130), "Chris Diaz", ""),
+    sample("floor-old-6", "Skyler Moss", "Test Drive", "2019 Demo Sedan", "DEMO-313", "Orem", "scheduled", atOffset(-115), "Dana Cruz", ""),
+    sample("floor-old-7", "Micah Ford", "Walkaround", "2020 Demo Hatchback", "DEMO-314", "Lehi", "confirmed", atOffset(-100), "Blake Reed", ""),
+    sample("floor-old-8", "Harper Quinn", "Appraisal", "2018 Demo Pickup", "DEMO-315", "Orem", "completed", atOffset(-90), "Taylor Kim", ""),
+    sample("floor-old-9", "Jamie Park", "Delivery", "2023 Demo Hatchback", "DEMO-316", "Lehi", "completed", atOffset(-80), "Chris Diaz", ""),
   ]
 }
 

@@ -21,6 +21,7 @@ import {
   resolveTvNamesMode,
   type TvNamesMode,
   sampleBusyTvAppointments,
+  sampleShowroomTvAppointments,
   sampleTvAppointments,
   tvBoardHref,
   tvClockParts,
@@ -45,8 +46,9 @@ function AppointmentsTvPageInner() {
   const searchParams = useSearchParams();
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const demoParam = searchParams.get("demo");
-  const demo = demoParam === "1" || demoParam === "busy";
+  const demo = demoParam === "1" || demoParam === "busy" || demoParam === "showroom";
   const busyDemo = demoParam === "busy";
+  const showroomDemo = demoParam === "showroom";
   const location = normalizeTvLocation(searchParams.get("location"));
   const musicQuery = searchParams.get("music");
   const namesQuery = searchParams.get("names");
@@ -108,13 +110,17 @@ function AppointmentsTvPageInner() {
   React.useEffect(() => {
     if (namesMode !== "full" || namesQuery === "full") return;
     const extra: Record<string, string> = { music: musicOpen ? "1" : "0", names: "full" };
-    if (demo) extra.demo = busyDemo ? "busy" : "1";
+    if (demo) extra.demo = busyDemo ? "busy" : showroomDemo ? "showroom" : "1";
     router.replace(tvBoardHref(location, extra));
-  }, [busyDemo, demo, location, musicOpen, namesMode, namesQuery, router]);
+  }, [busyDemo, demo, location, musicOpen, namesMode, namesQuery, router, showroomDemo]);
 
   const loadAppointments = React.useCallback(async () => {
     if (demo) {
-      const sample = busyDemo ? sampleBusyTvAppointments(Date.now()) : sampleTvAppointments(Date.now());
+      const sample = busyDemo
+        ? sampleBusyTvAppointments(Date.now())
+        : showroomDemo
+          ? sampleShowroomTvAppointments(Date.now())
+          : sampleTvAppointments(Date.now());
       appointmentsRef.current = sample;
       setAppointments(sample);
       setLastUpdated(new Date());
@@ -162,7 +168,7 @@ function AppointmentsTvPageInner() {
     } finally {
       setLoading(false);
     }
-  }, [busyDemo, demo, getToken, isSignedIn]);
+  }, [busyDemo, demo, getToken, isSignedIn, showroomDemo]);
 
   React.useEffect(() => {
     if (!demo && isLoaded && !isSignedIn) return;
@@ -182,7 +188,7 @@ function AppointmentsTvPageInner() {
 
   const boardQuery = (nextMusic = musicOpen, nextNames = namesMode) => {
     const extra: Record<string, string> = {};
-    if (demo) extra.demo = busyDemo ? "busy" : "1";
+    if (demo) extra.demo = busyDemo ? "busy" : showroomDemo ? "showroom" : "1";
     extra.music = nextMusic ? "1" : "0";
     if (nextNames === "full") extra.names = "full";
     return extra;

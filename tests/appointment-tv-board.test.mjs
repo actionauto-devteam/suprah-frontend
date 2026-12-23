@@ -26,6 +26,7 @@ const {
   normalizeTvLocation,
   cleanTvCustomerName,
   sampleBusyTvAppointments,
+  sampleShowroomTvAppointments,
   sampleTvAppointments,
   stripPrivateContactDetails,
   isTvConfirmed,
@@ -38,6 +39,8 @@ const {
   parseTvNamesQuery,
   resolveTvNamesMode,
   tvComingColumns,
+  defaultTvSpotifyEmbed,
+  TV_SPOTIFY_PRESETS,
   tvComingPageSize,
   tvConfirmationLabel,
   tvCountdownLabel,
@@ -309,7 +312,10 @@ test('upcoming confirmation, countdown, and compact paging stay TV-readable', ()
   assert.equal(tvUpcomingSummary(cards), '4 upcoming · 2 unconfirmed');
   assert.equal(tvUpcomingSummary([{ status: 'confirmed' }]), '1 upcoming');
   assert.equal(tvComingColumns(12, true), 2);
-  assert.equal(tvComingColumns(4, true), 1);
+  assert.equal(tvComingColumns(4, true), 2);
+  assert.equal(tvComingColumns(5, true), 2);
+  assert.equal(tvComingColumns(3, true), 1);
+  assert.equal(tvComingColumns(5, false), 1);
   assert.equal(tvComingColumns(12, false), 1);
   assert.equal(tvComingPageSize(342, 52, 2, 6), 12);
   assert.equal(tvComingPageSize(168, 52, 2, 6), 6);
@@ -388,6 +394,32 @@ test('busy demo keeps every earlier visit, including unmarked follow-up', () => 
   assert.equal(summary.followUp, followUp.length);
   assert.equal(JSON.stringify(busy).includes('555-'), false);
   assert.equal(JSON.stringify(busy).includes('@'), false);
+});
+
+test('seasonal TV Spotify defaults follow the America/Denver month', () => {
+  const christmas = 'https://open.spotify.com/embed/playlist/0CJhLwbVxqVHNHqLiiyZmE';
+  const cozy = 'https://open.spotify.com/embed/playlist/5vVSfOsF8YRueAI1dOI0Lh';
+  assert.equal(defaultTvSpotifyEmbed(mdtWallTimeToUtc(2026, 12, 1, 0, 0).getTime()), christmas);
+  assert.equal(defaultTvSpotifyEmbed(mdtWallTimeToUtc(2026, 12, 31, 23, 59).getTime()), christmas);
+  assert.equal(defaultTvSpotifyEmbed(mdtWallTimeToUtc(2027, 1, 1, 0, 1).getTime()), cozy);
+  assert.equal(defaultTvSpotifyEmbed(mdtWallTimeToUtc(2026, 7, 4, 12, 0).getTime()), cozy);
+  assert.equal(defaultTvSpotifyEmbed(mdtWallTimeToUtc(2026, 11, 30, 18, 0).getTime()), cozy);
+  assert.equal(TV_SPOTIFY_PRESETS.length, 5);
+  assert.equal(TV_SPOTIFY_PRESETS[0].id, 'christmas-jazz');
+  assert.equal(TV_SPOTIFY_PRESETS[1].id, 'cozy-coffee-jazz');
+});
+
+test('showroom preview keeps one now, one up next, five upcoming, and earlier chips', () => {
+  const samples = sampleShowroomTvAppointments(denver(13, 30));
+  const board = bucketTvAppointments(samples, denver(13, 30), STORES);
+  assert.equal(board.now.length, 1);
+  assert.equal(board.upNext.length, 1);
+  assert.equal(board.comingUp.length, 5);
+  assert.equal(board.earlier.length >= 8, true);
+  assert.equal(board.earlier.length <= 10, true);
+  assert.equal(JSON.stringify(samples).includes('555-'), false);
+  assert.equal(JSON.stringify(samples).includes('@'), false);
+  assert.equal(samples.every((item) => String(item.cars?.[0]?.stockNumber || '').startsWith('DEMO-')), true);
 });
 
 test('sample preview data covers both stores and hides the phone in the note', () => {
