@@ -2,16 +2,18 @@
 
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { meetSounds } from "@/lib/meet-sounds";
 import { useOptionalCrmNotificationContext } from "@/context/CrmNotificationContext";
 
 interface AlertMeeting { _id: string; code: string; title: string; scheduledAt: string | null; }
+type AlertKind = "soon" | "live";
+type OpenAlert = AlertMeeting & { kind: AlertKind };
 
 /**
- * Polls /api/crm/meet/alerts and shows an actionable, dismissible toast for
- * visible meetings that are starting soon or live now.
+ * Polls /api/crm/meet/alerts and shows an actionable meeting card.
+ * The card sits bottom-left so it never covers top-right header actions
+ * such as TV Board, or the top-right toast deck.
  * Mount once in the CRM layout so alerts appear anywhere in the app.
  */
 export function MeetAlerts() {
@@ -23,25 +25,19 @@ export function MeetAlerts() {
   const crmNotificationsLoading = crmNotifications?.isLoading;
   const notified = React.useRef<Set<string>>(new Set());
   const hydratedNoticeIds = React.useRef(false);
+  const [alerts, setAlerts] = React.useState<OpenAlert[]>([]);
+  const [index, setIndex] = React.useState(0);
 
-  const fire = React.useCallback((m: AlertMeeting, kind: "soon" | "live") => {
+  const fire = React.useCallback((m: AlertMeeting, kind: AlertKind) => {
     if (onTvBoard) return;
     const key = `${m._id}:${kind}`;
     if (notified.current.has(key)) return;
     notified.current.add(key);
     try { sessionStorage.setItem("suprah-meet-alerted", JSON.stringify([...notified.current])); } catch {}
     meetSounds.alert();
-    const when = kind === "live" ? "has an open room" : `starts at ${
-      m.scheduledAt ? new Date(m.scheduledAt).toLocaleTimeString("en-US", {
-        timeZone: "America/Denver", hour: "numeric", minute: "2-digit", timeZoneName: "short",
-      }) : "soon"}`;
-    toast(`Suprah Meet: ${m.title}`, {
-      description: `Your meeting ${when} · ${m.code}`,
-      duration: 60_000,
-      closeButton: true,
-      action: { label: kind === "live" ? "Join now" : "Open", onClick: () => router.push(`/crm/suprah-meet/room/${m.code}`) },
-    });
-  }, [router, onTvBoard]);
+    setAlerts((current) => [...current, { ...m, kind }]);
+    setIndex(0);
+  }, [onTvBoard]);
 
   React.useEffect(() => {
     try {
@@ -95,5 +91,81 @@ export function MeetAlerts() {
     });
   }, [crmNotificationsLoading, crmNoticeList, fire]);
 
-  return null;
+  React.useEffect(() => {
+    if (alerts.length === 0) return;
+    const timer = window.setTimeout(() => {
+      setAlerts((current) => current.filter((_, i) => i !== index));
+      setIndex(0);
+    }, 60_000);
+    return () => window.clearTimeout(timer);
+  }, [alerts.length, index]);
+
+  if (onTvBoard || alerts.length === 0) return null;
+
+  const current = alerts[Math.min(index, alerts.length - 1)];
+  const when = current.kind === "live" ? "has an open room" : `starts at ${
+    current.scheduledAt ? new Date(current.scheduledAt).toLocaleTimeString("en-US", {
+      timeZone: "America/Denver", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+    }) : "soon"}`;
+
+  return (
+    <aside
+      data-meet-alert=""
+      aria-live="polite"
+      className="fixed left-4 right-20 z-[65] md:left-[calc(var(--sidebar-width,16rem)+1rem)] md:right-auto md:w-[356px]"
+      style={{
+        bottom: "calc(max(var(--mobile-bottom-nav-offset, 0px), env(safe-area-inset-bottom)) + 1rem)",
+      }}
+    >
+      <div className="rounded-2xl border border-border/60 bg-card p-4 text-card-foreground shadow-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold">Suprah Meet: {current.title}</p>
+            <p className="mt-1 text-sm text-muted-foreground">Your meeting {when} · {current.code}</p>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss meeting alert"
+            className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted"
+            onClick={() => {
+              setAlerts((queue) => queue.filter((_, i) => i !== index));
+              setIndex(0);
+            }}
+          >
+            Close
+          </button>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500"
+            onClick={() => router.push(`/crm/suprah-meet/room/${current.code}`)}
+          >
+            {current.kind === "live" ? "Join now" : "Open"}
+          </button>
+          {alerts.length > 1 && (
+            <>
+              <button
+                type="button"
+                className="rounded-lg border px-3 py-1.5 text-sm"
+                onClick={() => setIndex((value) => (value + 1) % alerts.length)}
+              >
+                {index + 1} of {alerts.length}
+              </button>
+              <button
+                type="button"
+                className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted"
+                onClick={() => {
+                  setAlerts([]);
+                  setIndex(0);
+                }}
+              >
+                Clear all
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
 }
