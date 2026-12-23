@@ -41,6 +41,7 @@ import { EmailAttachmentButton, TextMessageMedia, type MessageMediaItem } from "
 import type { LeadConversationMeta, TimelineNote } from "@/lib/api/leadConversation";
 import { NO_CONTACT_HINT, NO_CONTACT_LABEL, leadHasNoContact } from "@/lib/leadContact";
 import { LeadPhoneWithConsent } from "./LeadPhoneWithConsent";
+import { CustomerSourceIcon } from "@/components/customer-source/CustomerSourceIcon";
 import { MDT_TZ, isTodayMDT, isYesterdayMDT, mdtDateKey } from "@/lib/timezone";
 
 interface ConversationViewProps {
@@ -966,6 +967,7 @@ export function ConversationView({
               <h2 className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
                 {getLeadName(lead)}
               </h2>
+              <CustomerSourceIcon source={lead?.source} sourceProvider={lead?.sourceProvider} />
               {lead?.status && (
                 <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-600 max-[359px]:hidden dark:text-emerald-400">
                   {lead.status}

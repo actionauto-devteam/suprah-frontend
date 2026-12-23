@@ -16,6 +16,7 @@ import { useRepSlots } from "@/hooks/useRepSlots";
 import { useTeamMembers } from "@/hooks/useTeamPulse";
 import { formatSmsRecipient } from "@/lib/api/leadComposer";
 import { REPORTABLE_LEAD_SOURCE_VALUES, UNMAPPED_LEAD_SOURCE_LABEL } from "@/lib/leadSource";
+import { CustomerSourceIcon } from "@/components/customer-source/CustomerSourceIcon";
 import { MY_LEADS_CLOSED_STATUSES, MY_LEADS_OPEN_STATUSES, getLeadStatusStyle, type MyLeadsBucket } from "@/lib/leadStatus";
 import { leadTypeOf } from "@/lib/leadType";
 import { fmtFullDateTimeMDT } from "@/lib/timezone";
@@ -169,17 +170,20 @@ function LeadTableRow({
         <div className="flex min-w-0 items-start gap-3">
           <Avatar first={lead.firstName} last={lead.lastName} size="md" />
           <div className="min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={(event) => {
-                stop(event);
-                onOpen(lead);
-              }}
-              className="block max-w-full truncate rounded text-left text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title={name}
-            >
-              {name}
-            </button>
+            <div className="flex min-w-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={(event) => {
+                  stop(event);
+                  onOpen(lead);
+                }}
+                className="block max-w-full truncate rounded text-left text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title={name}
+              >
+                {name}
+              </button>
+              <CustomerSourceIcon source={lead.source} sourceProvider={lead.sourceProvider} />
+            </div>
             <p className="truncate text-xs text-muted-foreground" title={vehicle || undefined}>
               {vehicle || "No vehicle listed"}
             </p>

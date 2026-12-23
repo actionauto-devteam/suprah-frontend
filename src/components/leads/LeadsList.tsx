@@ -30,6 +30,7 @@ import { liveCallLabel, type ActiveLeadCall } from "@/hooks/useActiveCalls";
 import { campaignKindLabel } from "@/lib/leadType";
 import { isOnlyTestLeadReason, isTestLeadReason, notALeadReason } from "@/lib/leadStatus";
 import { NO_CONTACT_HINT, NO_CONTACT_LABEL, leadHasNoContact } from "@/lib/leadContact";
+import { CustomerSourceIcon } from "@/components/customer-source/CustomerSourceIcon";
 
 interface LeadsListProps {
   leads: any[];
@@ -551,14 +552,21 @@ export const LeadsList = React.memo(
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline justify-between gap-2">
-                          <p
-                            className={cn(
-                              "truncate lead-text-14 text-slate-800 dark:text-slate-100",
-                              unread ? "font-semibold" : "font-medium",
-                            )}
-                          >
-                            {leadName(lead)}
-                          </p>
+                          <div className="flex min-w-0 items-center gap-1">
+                            <p
+                              className={cn(
+                                "truncate lead-text-14 text-slate-800 dark:text-slate-100",
+                                unread ? "font-semibold" : "font-medium",
+                              )}
+                            >
+                              {leadName(lead)}
+                            </p>
+                            <CustomerSourceIcon
+                              source={lead?.source}
+                              sourceProvider={lead?.sourceProvider}
+                              className="translate-y-px"
+                            />
+                          </div>
                           <time className="shrink-0 lead-text-11 text-slate-400 dark:text-slate-500">
                             {rowTime(lead, timeMode)}
                           </time>

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/leads/atomic/Avatar";
+import { CustomerSourceIcon } from "@/components/customer-source/CustomerSourceIcon";
 import { ActivityTimeline } from "./ActivityTimeline";
 import type {
   WorkspaceActivityItem,
@@ -309,10 +310,20 @@ export function ContactDetailsPanel({
         {headerAction ? (
           <div className="flex min-w-0 items-center gap-2">
             <h2 className="min-w-0 truncate text-base font-bold">{workspaceContactName(contact)}</h2>
+            <CustomerSourceIcon
+              source={contact.source}
+              sourceProvider={(contact.raw as { sourceProvider?: string } | undefined)?.sourceProvider}
+            />
             <div className="flex shrink-0 items-center">{headerAction}</div>
           </div>
         ) : (
-          <h2 className="truncate text-base font-bold">{workspaceContactName(contact)}</h2>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h2 className="truncate text-base font-bold">{workspaceContactName(contact)}</h2>
+            <CustomerSourceIcon
+              source={contact.source}
+              sourceProvider={(contact.raw as { sourceProvider?: string } | undefined)?.sourceProvider}
+            />
+          </div>
         )}
         <p className="truncate text-xs" style={{ color: "var(--text-tertiary)" }}>
           {workspaceContactSubtitle(contact)}
