@@ -13,13 +13,19 @@ import {
   Music,
   WifiOff,
 } from "lucide-react";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { SpotifyPanel } from "@/components/dashboard/SpotifyPanel";
 import { cn } from "@/lib/utils";
 import { APPOINTMENT_STATUS_CONFIG } from "@/lib/appointmentStatus";
 import {
-  TV_COMING_UP_PAGE_SIZE,
   TV_PAGE_MS,
   groupTvCardsByTime,
+  tvFitPageSize,
+  tvNowPageSize,
   tvPage,
   type TvBoardBuckets,
   type TvFloorCard,
@@ -50,17 +56,19 @@ function FloorCard({
   card,
   size,
   showLocation,
+  compact = false,
 }: {
   card: TvFloorCard;
   size: "spotlight" | "row";
   showLocation: boolean;
+  compact?: boolean;
 }) {
   const spotlight = size === "spotlight";
   return (
     <article
       className={cn(
         "relative overflow-hidden rounded-2xl border border-white/10 bg-white/5",
-        spotlight ? "px-4 py-3 sm:px-5 sm:py-4" : "px-4 py-2.5 sm:px-5 sm:py-3",
+        compact ? "px-3 py-1.5" : spotlight ? "px-4 py-3 sm:px-5 sm:py-4" : "px-4 py-2.5 sm:px-5 sm:py-3",
       )}
     >
       <div
@@ -71,30 +79,37 @@ function FloorCard({
         )}
       />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-5">
-        <p className={cn("shrink-0 font-semibold tabular-nums tracking-tight text-white", spotlight ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl")}>
+        <p className={cn("shrink-0 font-semibold tabular-nums tracking-tight text-white", compact ? "text-xl" : spotlight ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl")}>
           {card.timeLabel}
         </p>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <h3 className={cn("min-w-0 font-semibold tracking-tight text-white [overflow-wrap:anywhere]", spotlight ? "text-2xl sm:text-3xl" : "text-lg sm:text-2xl")}>
+            <h3 className={cn("min-w-0 font-semibold tracking-tight text-white [overflow-wrap:anywhere]", compact ? "text-xl" : spotlight ? "text-2xl sm:text-3xl" : "text-lg sm:text-2xl")}>
               {card.customerName}
             </h3>
             <span className={cn("rounded-full border px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider sm:text-sm", statusClass(card.status))}>
               {card.statusLabel}
             </span>
           </div>
-          <p className={cn("mt-1 text-white/80", spotlight ? "text-base sm:text-xl" : "text-sm sm:text-lg")}>
+          <p className={cn("mt-1 text-white/80", compact ? "text-sm" : spotlight ? "text-base sm:text-xl" : "text-sm sm:text-lg")}>
             {card.vehicle || card.title}
             {card.stockNumber ? <span className="whitespace-nowrap"> · Stock #{card.stockNumber}</span> : null}
           </p>
-          {card.note && (
+          {card.note && !compact && (
             <p className="mt-1 text-sm text-white/55 [overflow-wrap:anywhere] sm:text-base">{card.note}</p>
           )}
-          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-sm text-white/50">
-            {card.repName && <span>{card.repName}</span>}
-            {showLocation && card.storeLabel && <span>{card.storeLabel}</span>}
-            <span>{card.typeLabel}</span>
-          </div>
+          {!compact && (
+            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-sm text-white/50">
+              {card.repName && <span>{card.repName}</span>}
+              {showLocation && card.storeLabel && <span>{card.storeLabel}</span>}
+              <span>{card.typeLabel}</span>
+            </div>
+          )}
+          {compact && (
+            <p className="mt-0.5 truncate text-xs text-white/50">
+              {[card.repName, showLocation ? card.storeLabel : "", card.typeLabel].filter(Boolean).join(" · ")}
+            </p>
+          )}
         </div>
       </div>
     </article>
@@ -115,15 +130,22 @@ function CardGrid({
   cards,
   size,
   showLocation,
+  compact = false,
 }: {
   cards: TvFloorCard[];
   size: "spotlight" | "row";
   showLocation: boolean;
+  compact?: boolean;
 }) {
   return (
-    <div className={cn("grid gap-3", cards.length > 1 ? "xl:grid-cols-2" : "grid-cols-1")}>
+    <div
+      className={cn(
+        "grid gap-2",
+        cards.length >= 3 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : cards.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1",
+      )}
+    >
       {cards.map((card) => (
-        <FloorCard key={card.id} card={card} size={size} showLocation={showLocation} />
+        <FloorCard key={card.id} card={card} size={size} showLocation={showLocation} compact={compact} />
       ))}
     </div>
   );
@@ -144,26 +166,67 @@ export function AppointmentTvBoard({
   onMusicToggle,
 }: AppointmentTvBoardProps) {
   const [page, setPage] = React.useState(0);
+  const [nowPage, setNowPage] = React.useState(0);
   const [copied, setCopied] = React.useState(false);
   const [fullscreen, setFullscreen] = React.useState(false);
+  const [wide, setWide] = React.useState(false);
+  const [shortScreen, setShortScreen] = React.useState(false);
+  const [comingPageSize, setComingPageSize] = React.useState(1);
+  const comingBoxRef = React.useRef<HTMLElement | null>(null);
   const comingGroups = React.useMemo(() => groupTvCardsByTime(buckets.comingUp), [buckets.comingUp]);
-  const paged = tvPage(comingGroups, page, Math.max(1, Math.ceil(TV_COMING_UP_PAGE_SIZE / 2)));
+  const nowPaged = tvPage(buckets.now, nowPage, tvNowPageSize(buckets.now.length, wide));
+  const paged = tvPage(comingGroups, page, wide ? comingPageSize : Math.max(1, comingGroups.length));
+  const compact = musicOpen || (wide && shortScreen);
+
+  React.useEffect(() => {
+    const syncWide = () => {
+      setWide(window.innerWidth >= 1024);
+      setShortScreen(window.innerHeight < 800);
+    };
+    syncWide();
+    window.addEventListener("resize", syncWide);
+    return () => window.removeEventListener("resize", syncWide);
+  }, []);
 
   React.useEffect(() => {
     setPage(0);
-  }, [location, buckets.comingUp.length]);
+    setNowPage(0);
+  }, [location, buckets.comingUp.length, buckets.now.length]);
 
   React.useEffect(() => {
-    if (paged.pages <= 1) return;
-    const timer = window.setInterval(() => setPage((current) => current + 1), TV_PAGE_MS);
+    const box = comingBoxRef.current;
+    if (!box || !wide) return;
+    const measure = () => {
+      const heading = box.querySelector("[data-coming-heading]");
+      const sample = box.querySelector("[data-coming-card]");
+      const available = box.clientHeight - (heading instanceof HTMLElement ? heading.offsetHeight + 8 : 28);
+      const item = sample instanceof HTMLElement ? sample.offsetHeight : compact ? 72 : 96;
+      setComingPageSize(tvFitPageSize(available, item, 8));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [wide, compact, musicOpen, buckets.comingUp.length, paged.items.length]);
+
+  React.useEffect(() => {
+    if (paged.pages <= 1 && nowPaged.pages <= 1) return;
+    const timer = window.setInterval(() => {
+      if (paged.pages > 1) setPage((current) => current + 1);
+      if (nowPaged.pages > 1) setNowPage((current) => current + 1);
+    }, TV_PAGE_MS);
     return () => window.clearInterval(timer);
-  }, [paged.pages]);
+  }, [paged.pages, nowPaged.pages]);
 
   React.useEffect(() => {
     const sync = () => setFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener("fullscreenchange", sync);
     return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
+
+  const popOutTvWindow = () => {
+    window.open(window.location.href, "suprah-appointments-tv", "popup,width=1280,height=720");
+  };
 
   const copyLink = async () => {
     try {
@@ -189,12 +252,12 @@ export function AppointmentTvBoard({
     : null;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#070b12] text-white">
-      <header className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#070b12] px-4 py-3 sm:px-7">
+    <div className="flex min-h-dvh flex-col bg-[#070b12] text-white lg:h-dvh lg:overflow-hidden">
+      <header className={cn("sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#070b12] px-4 sm:px-7", compact ? "py-2" : "py-3")}>
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-[0.25em] text-emerald-400 sm:text-sm">Suprah · Appointments</p>
           <div className="mt-1 flex flex-wrap items-end gap-x-4 gap-y-1">
-            <p className="font-semibold tabular-nums tracking-tight text-4xl sm:text-5xl lg:text-6xl">{clock.time}</p>
+            <p className={cn("font-semibold tabular-nums tracking-tight", compact ? "text-3xl sm:text-4xl" : "text-4xl sm:text-5xl lg:text-6xl")}>{clock.time}</p>
             <p className="pb-1 text-base text-white/60 sm:text-lg">
               {clock.date} · {clock.zone}
             </p>
@@ -233,6 +296,30 @@ export function AppointmentTvBoard({
             <Music className="h-4 w-4" />
             Music
           </button>
+          <Popover>
+            <PopoverTrigger asChild>
+              <button type="button" className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-sm text-white/70 hover:text-white">
+                <Cast className="h-4 w-4" />
+                Cast
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-80 border-white/10 bg-[#101722] p-4 text-white">
+              <button
+                type="button"
+                onClick={popOutTvWindow}
+                className="mb-3 w-full rounded-xl bg-white px-3 py-2 text-sm font-semibold text-black"
+              >
+                Pop out TV window
+              </button>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">Cast while working</p>
+              <p className="mt-2 text-sm text-white/75">
+                Chrome / Edge: Choose Cast tab, not Cast screen, pick the TV, then switch back to your main window and keep working. Keep the TV window open and not minimized so updates and Spotify stay active.
+              </p>
+              <p className="mt-2 text-sm text-white/75">
+                Always-on TV: Open Copy TV link in the TV&apos;s browser and sign in once.
+              </p>
+            </PopoverContent>
+          </Popover>
           <button type="button" onClick={() => void copyLink()} className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-sm text-white/70 hover:text-white">
             {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
             {copied ? "Copied" : "Copy TV link"}
@@ -248,7 +335,7 @@ export function AppointmentTvBoard({
         </div>
       </header>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-3 px-4 py-2 text-sm text-white/45 sm:px-7">
+      <div className={cn("flex shrink-0 flex-wrap items-center gap-3 px-4 text-sm text-white/45 sm:px-7", compact && shortScreen ? "py-1" : "py-2")}>
         {demo && <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-amber-200">Sample board</span>}
         {loading && <span>Updating…</span>}
         {updatedLabel && <span>Updated {updatedLabel}</span>}
@@ -264,7 +351,7 @@ export function AppointmentTvBoard({
         </span>
       </div>
 
-      <main className="flex min-h-0 flex-1 flex-col gap-4 px-4 pb-4 sm:px-7">
+      <main className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-3 sm:px-7 lg:overflow-hidden">
         {buckets.phase === "empty" ? (
           <EmptyState title="No appointments today" body="The board will fill in as visits are booked." />
         ) : buckets.phase === "end-of-day" ? (
@@ -273,8 +360,13 @@ export function AppointmentTvBoard({
           <>
             {buckets.now.length > 0 && (
               <section className="shrink-0">
-                <h2 className="mb-2 text-xs font-bold uppercase tracking-[0.3em] text-emerald-400 sm:text-sm">Now</h2>
-                <CardGrid cards={buckets.now} size="spotlight" showLocation={showLocation} />
+                <div className="mb-2 flex items-baseline justify-between">
+                  <h2 className="text-xs font-bold uppercase tracking-[0.3em] text-emerald-400 sm:text-sm">Now</h2>
+                  {nowPaged.pages > 1 && (
+                    <p className="text-sm text-white/40">{nowPaged.page + 1} / {nowPaged.pages}</p>
+                  )}
+                </div>
+                <CardGrid cards={nowPaged.items} size="spotlight" showLocation={showLocation} compact={compact} />
               </section>
             )}
             {buckets.upNext.length > 0 && (
@@ -287,12 +379,12 @@ export function AppointmentTvBoard({
                     <p className="text-sm text-white/50">The first visit of the day is coming up.</p>
                   )}
                 </div>
-                <CardGrid cards={buckets.upNext} size="spotlight" showLocation={showLocation} />
+                <CardGrid cards={buckets.upNext} size="spotlight" showLocation={showLocation} compact={compact} />
               </section>
             )}
 
-            <section className="min-h-0 flex-1">
-              <div className="mb-2 flex items-baseline justify-between">
+            <section ref={comingBoxRef} className="flex min-h-[5.5rem] flex-1 flex-col overflow-hidden lg:min-h-[6.5rem]">
+              <div data-coming-heading className="mb-2 flex items-baseline justify-between">
                 <h2 className="text-xs font-bold uppercase tracking-[0.3em] text-white/50 sm:text-sm">Coming up today</h2>
                 {paged.pages > 1 && (
                   <p className="text-sm text-white/40">
@@ -305,11 +397,13 @@ export function AppointmentTvBoard({
                   Nothing else on the books after this.
                 </p>
               ) : (
-                <div className="grid gap-2">
+                <div className="grid min-h-0 gap-2 overflow-hidden">
                   {paged.items.map((group) => (
                     <div key={group.timeLabel} className="grid gap-2">
                       {group.cards.map((card) => (
-                        <FloorCard key={card.id} card={card} size="row" showLocation={showLocation} />
+                        <div key={card.id} data-coming-card>
+                          <FloorCard card={card} size="row" showLocation={showLocation} compact={compact} />
+                        </div>
                       ))}
                     </div>
                   ))}
@@ -333,7 +427,7 @@ export function AppointmentTvBoard({
       </main>
 
       {musicOpen && (
-        <aside className="shrink-0 border-t border-white/10 bg-[#070b12] px-4 py-3 sm:px-7" aria-label="Showroom music">
+        <aside className={cn("relative z-20 shrink-0 border-t border-white/10 bg-[#070b12] px-4 sm:px-7", shortScreen ? "py-1" : "py-2")} aria-label="Showroom music">
           <div className="mx-auto max-w-5xl">
             <SpotifyPanel compact />
           </div>

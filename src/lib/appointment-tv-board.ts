@@ -126,13 +126,18 @@ export function tvAppointmentEndMs(appointment: TvAppointment): number {
   return Number.isFinite(start) ? start + TV_DEFAULT_DURATION_MS : Number.NaN
 }
 
+/** Drop leftover placeholder punctuation such as "Alex ." or "Sam -". */
+export function cleanTvCustomerName(value: unknown): string {
+  return text(value).replace(/(?:[\s]*[.\-–—,;:]+)+$/g, "").trim()
+}
+
 /** First and last name only. Never falls back to a phone number or email. */
 export function tvCustomerName(appointment: TvAppointment | null | undefined): string {
   const customer = appointment?.customerBooking
   if (!customer) return ""
-  const named = [text(customer.firstName), text(customer.lastName)].filter(Boolean).join(" ")
+  const named = cleanTvCustomerName([cleanTvCustomerName(customer.firstName), cleanTvCustomerName(customer.lastName)].filter(Boolean).join(" "))
   if (named) return named
-  const fallback = text(customer.customerName)
+  const fallback = cleanTvCustomerName(customer.customerName)
   if (!fallback || HAS_PHONE_RE.test(fallback) || HAS_EMAIL_RE.test(fallback)) return ""
   return fallback
 }
@@ -405,6 +410,17 @@ export function groupTvCardsByTime(cards: TvFloorCard[]): Array<{ timeLabel: str
   return groups
 }
 
+/** How many coming-up cards fit in the leftover TV height. */
+export function tvFitPageSize(availablePx: number, itemPx: number, gapPx = 8): number {
+  if (!(availablePx > 0) || !(itemPx > 0)) return 1
+  return Math.max(1, Math.floor((availablePx + gapPx) / (itemPx + gapPx)))
+}
+
+export function tvNowPageSize(count: number, wide: boolean): number {
+  if (!wide) return Math.max(1, count)
+  return Math.min(3, Math.max(1, count))
+}
+
 export function tvPage<T>(items: T[], page: number, pageSize: number): { items: T[]; page: number; pages: number } {
   const size = Math.max(1, pageSize)
   const pages = Math.max(1, Math.ceil(items.length / size))
@@ -449,6 +465,28 @@ export function sampleTvAppointments(now: Date | number = Date.now()): TvAppoint
   ]
 }
 
+/** Busy-day preview: 3 now, 6 coming up, 5 earlier, all fictional. */
+export function sampleBusyTvAppointments(now: Date | number = Date.now()): TvAppointment[] {
+  const nowMs = typeof now === "number" ? now : now.getTime()
+  const atOffset = (minutes: number) => new Date(nowMs + minutes * 60_000).toISOString()
+  return [
+    sample("busy-now-1", "Casey Brooks", "Test Drive", "2024 Demo SUV", "DEMO-201", "Orem", "confirmed", atOffset(-10), "Taylor Kim", ""),
+    sample("busy-now-2", "Jamie Park", "Walkaround", "2023 Demo Hatchback", "DEMO-202", "Lehi", "scheduled", atOffset(-8), "Chris Diaz", ""),
+    sample("busy-now-3", "Devon Ellis", "Delivery", "2025 Demo Crossover", "DEMO-203", "Orem", "scheduled", atOffset(-5), "Dana Cruz", ""),
+    sample("busy-up-1", "Quinn Hayes", "Test Drive", "2022 Demo Pickup", "DEMO-204", "Lehi", "scheduled", atOffset(50), "Blake Reed", ""),
+    sample("busy-up-2", "Alex Rivera", "Appraisal", "2019 Demo Wagon", "DEMO-205", "Orem", "confirmed", atOffset(70), "Taylor Kim", ""),
+    sample("busy-up-3", "Sam Patel", "Test Drive", "2021 Demo Sedan", "DEMO-206", "Lehi", "scheduled", atOffset(90), "Chris Diaz", ""),
+    sample("busy-up-4", "Jordan Lee", "Walkaround", "2020 Demo Minivan", "DEMO-207", "Orem", "scheduled", atOffset(110), "Dana Cruz", ""),
+    sample("busy-up-5", "Riley Chen", "Delivery", "2024 Demo Crossover", "DEMO-208", "Lehi", "confirmed", atOffset(130), "Blake Reed", ""),
+    sample("busy-up-6", "Morgan Blake", "Test Drive", "2026 Demo SUV", "DEMO-209", "Orem", "scheduled", atOffset(150), "Taylor Kim", ""),
+    sample("busy-old-1", "Avery Cole", "Follow-up", "2018 Demo Sedan", "DEMO-210", "Lehi", "completed", atOffset(-180), "Chris Diaz", ""),
+    sample("busy-old-2", "Parker Shaw", "Test Drive", "2017 Demo Hatchback", "DEMO-211", "Orem", "completed", atOffset(-160), "Dana Cruz", ""),
+    sample("busy-old-3", "Reese Nolan", "Walkaround", "2016 Demo Wagon", "DEMO-212", "Lehi", "no-show", atOffset(-140), "Blake Reed", ""),
+    sample("busy-old-4", "Hayden Cole", "Delivery", "2015 Demo Pickup", "DEMO-213", "Orem", "cancelled", atOffset(-120), "Taylor Kim", ""),
+    sample("busy-old-5", "Finley Drew", "Appraisal", "2014 Demo SUV", "DEMO-214", "Lehi", "completed", atOffset(-100), "Chris Diaz", ""),
+  ]
+}
+
 function sample(
   id: string,
   name: string,
@@ -475,7 +513,7 @@ function sample(
     type: title.toLowerCase().includes("phone") ? "phone" : "in-person",
     status,
     entryType: "appointment",
-    customerBooking: { firstName, lastName: rest.join(" ") },
+    customerBooking: { firstName: cleanTvCustomerName(firstName), lastName: cleanTvCustomerName(rest.join(" ")) },
     salesperson: { name: rep },
     cars: [{ name: vehicle, stockNumber: stock }],
   }

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { meetSounds } from "@/lib/meet-sounds";
@@ -16,6 +16,8 @@ interface AlertMeeting { _id: string; code: string; title: string; scheduledAt: 
  */
 export function MeetAlerts() {
   const router = useRouter();
+  const pathname = usePathname();
+  const onTvBoard = pathname === "/crm/appointments/tv";
   const crmNotifications = useOptionalCrmNotificationContext();
   const crmNoticeList = crmNotifications?.notifications;
   const crmNotificationsLoading = crmNotifications?.isLoading;
@@ -23,6 +25,7 @@ export function MeetAlerts() {
   const hydratedNoticeIds = React.useRef(false);
 
   const fire = React.useCallback((m: AlertMeeting, kind: "soon" | "live") => {
+    if (onTvBoard) return;
     const key = `${m._id}:${kind}`;
     if (notified.current.has(key)) return;
     notified.current.add(key);
@@ -38,7 +41,7 @@ export function MeetAlerts() {
       closeButton: true,
       action: { label: kind === "live" ? "Join now" : "Open", onClick: () => router.push(`/crm/suprah-meet/room/${m.code}`) },
     });
-  }, [router]);
+  }, [router, onTvBoard]);
 
   React.useEffect(() => {
     try {

@@ -24,8 +24,12 @@ const {
   matchesTvLocation,
   mergeTvAppointments,
   normalizeTvLocation,
+  cleanTvCustomerName,
+  sampleBusyTvAppointments,
   sampleTvAppointments,
   stripPrivateContactDetails,
+  tvFitPageSize,
+  tvNowPageSize,
   toTvFloorCard,
   parseTvMusicQuery,
   resolveTvMusicOpen,
@@ -87,6 +91,10 @@ test('customer names stay on the board and phones or emails never do', () => {
   assert.equal(tvCustomerName(apt({ customerBooking: { phone: '(801) 555-0142', email: 'alex@example.com' } })), '');
   assert.equal(tvCustomerName(apt({ customerBooking: { customerName: '8015550142' } })), '');
   assert.equal(tvCustomerName(apt({ customerBooking: { firstName: 'Casey', lastName: 'Brooks' } })), 'Casey Brooks');
+  assert.equal(cleanTvCustomerName('Alex .'), 'Alex');
+  assert.equal(cleanTvCustomerName('Sam -'), 'Sam');
+  assert.equal(tvCustomerName(apt({ customerBooking: { firstName: 'Alex .', lastName: '' } })), 'Alex');
+  assert.equal(tvCustomerName(apt({ customerBooking: { firstName: 'Sam', lastName: '-' } })), 'Sam');
 });
 
 test('notes keep the floor snippet and drop phone numbers and emails', () => {
@@ -216,6 +224,23 @@ test('location filtering, grouping, paging, and merge stay stable', () => {
   const merged = mergeTvAppointments([orem], [{ ...orem, status: 'confirmed' }, lehi]);
   assert.equal(merged.length, 2);
   assert.equal(merged.find((item) => item._id === 'orem').status, 'confirmed');
+});
+
+test('busy-day paging keeps three Now cards on one TV row and fits leftover height', () => {
+  assert.equal(tvFitPageSize(200, 96, 8), 2);
+  assert.equal(tvFitPageSize(40, 96, 8), 1);
+  assert.equal(tvFitPageSize(0, 96, 8), 1);
+  assert.equal(tvNowPageSize(3, true), 3);
+  assert.equal(tvNowPageSize(5, true), 3);
+  assert.equal(tvNowPageSize(5, false), 5);
+  const busy = sampleBusyTvAppointments(denver(11, 5));
+  const board = bucketTvAppointments(busy, denver(11, 5), STORES);
+  assert.equal(board.now.length, 3);
+  assert.equal(board.comingUp.length, 6);
+  assert.equal(board.earlierCount, 5);
+  const pages = tvPage(board.comingUp, 0, tvFitPageSize(180, 80, 8));
+  assert.equal(pages.pages > 1, true);
+  assert.equal(pages.items.length <= 2, true);
 });
 
 test('sample preview data covers both stores and hides the phone in the note', () => {

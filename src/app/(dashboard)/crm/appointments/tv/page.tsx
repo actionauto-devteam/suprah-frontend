@@ -17,6 +17,7 @@ import {
   mergeTvAppointments,
   normalizeTvLocation,
   resolveTvMusicOpen,
+  sampleBusyTvAppointments,
   sampleTvAppointments,
   tvBoardHref,
   tvClockParts,
@@ -24,6 +25,7 @@ import {
   tvTodayRange,
   type TvAppointment,
 } from "@/lib/appointment-tv-board";
+import { toast } from "sonner";
 import { useAuth } from "@/providers/AuthProvider";
 import type { Appointment } from "@/types/appointment";
 
@@ -39,7 +41,9 @@ function AppointmentsTvPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { getToken, isLoaded, isSignedIn } = useAuth();
-  const demo = searchParams.get("demo") === "1";
+  const demoParam = searchParams.get("demo");
+  const demo = demoParam === "1" || demoParam === "busy";
+  const busyDemo = demoParam === "busy";
   const location = normalizeTvLocation(searchParams.get("location"));
   const musicQuery = searchParams.get("music");
   const { data: locations } = useAppointmentLocations(!demo && Boolean(isSignedIn));
@@ -55,6 +59,7 @@ function AppointmentsTvPageInner() {
 
   React.useEffect(() => {
     document.documentElement.classList.add("dark");
+    toast.dismiss();
     const timer = window.setInterval(() => setNow(Date.now()), TV_CLOCK_MS);
     return () => window.clearInterval(timer);
   }, []);
@@ -79,7 +84,7 @@ function AppointmentsTvPageInner() {
 
   const loadAppointments = React.useCallback(async () => {
     if (demo) {
-      const sample = sampleTvAppointments(Date.now());
+      const sample = busyDemo ? sampleBusyTvAppointments(Date.now()) : sampleTvAppointments(Date.now());
       appointmentsRef.current = sample;
       setAppointments(sample);
       setLastUpdated(new Date());
@@ -127,7 +132,7 @@ function AppointmentsTvPageInner() {
     } finally {
       setLoading(false);
     }
-  }, [demo, getToken, isSignedIn]);
+  }, [busyDemo, demo, getToken, isSignedIn]);
 
   React.useEffect(() => {
     if (!demo && isLoaded && !isSignedIn) return;
@@ -147,7 +152,7 @@ function AppointmentsTvPageInner() {
 
   const boardQuery = (nextMusic = musicOpen) => {
     const extra: Record<string, string> = {};
-    if (demo) extra.demo = "1";
+    if (demo) extra.demo = busyDemo ? "busy" : "1";
     extra.music = nextMusic ? "1" : "0";
     return extra;
   };
