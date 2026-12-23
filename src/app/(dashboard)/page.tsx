@@ -69,6 +69,7 @@ import { WhoIsOut } from "./components/WhoIsOut";
 import { TeamShiftsWidget } from "@/components/hr/TeamShiftsWidget";
 import { InventorySnapshot } from "./components/InventorySnapshot";
 import { StoriesRail } from "@/components/dashboard/StoriesRail";
+import { SalesFinanceLeaderboard } from "@/components/dashboard/sales-finance-leaderboard/SalesFinanceLeaderboard";
 import { YouTubeMusicPanel } from "@/components/dashboard/YouTubeMusicPanel";
 import { EmployeeOfMonthPanel } from "./components/EmployeeOfMonthPanel";
 // Suprah YapLine — live PTT channels + recent voice activity, embedded
@@ -941,6 +942,8 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      <SalesFinanceLeaderboard />
 
       {/* ── Social strip: Stories + Notes ── */}
       <StoriesRail me={rawUser} />
