@@ -144,6 +144,17 @@ test('response aliases read trackingStatus, rankDelta, standingsNote, and ruleMe
   assert.equal(board.formatStoreKpi('sales', { units: 4.5, dealCount: 5 }), '4.5 units · 5 deals');
 });
 
+test('podium helpers keep the top 3 and the rest of the field separate', () => {
+  const top = [
+    { personKey: 'a', name: 'Ann', units: 5, score: 50, salesRank: 1, performanceRank: 1, stores: [], breakdown: [] },
+    { personKey: 'b', name: 'Bea', units: 4, score: 40, salesRank: 2, performanceRank: 2, stores: [], breakdown: [] },
+    { personKey: 'c', name: 'Cal', units: 3, score: 30, salesRank: 3, performanceRank: 3, stores: [], breakdown: [] },
+  ];
+  const rest = { personKey: 'd', name: 'Dee', units: 2, score: 20, salesRank: 4, performanceRank: 4, stores: [], breakdown: [] };
+  assert.deepEqual(board.podiumRows({ salesTop: top, performanceTop: top }, 'performance').map((row) => row.personKey), ['a', 'b', 'c']);
+  assert.deepEqual(board.restOfField([...top, rest], 'sales').map((row) => row.personKey), ['d']);
+});
+
 test('recognition copy never includes internal budget figures', () => {
   const text = JSON.stringify(playbook.RECOGNITION_TIERS);
   for (const banned of ['4948', '4,948', '6000', '6,000', '10800', '10,800', 'Topgolf']) {

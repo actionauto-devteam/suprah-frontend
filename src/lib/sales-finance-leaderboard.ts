@@ -811,6 +811,20 @@ export function laneSalesTitle(lane: LeaderboardLane): string {
   return lane === "finance" ? "Deals & PVR" : "Sales"
 }
 
+export function podiumRows(
+  board: Pick<PerformanceLeaderboard, "salesTop" | "performanceTop">,
+  mode: "sales" | "performance",
+): LeaderboardRepRow[] {
+  return (mode === "sales" ? board.salesTop : board.performanceTop).slice(0, 3)
+}
+
+export function restOfField(
+  rows: LeaderboardRepRow[],
+  mode: "sales" | "performance",
+): LeaderboardRepRow[] {
+  return sortRoster(rows, mode).slice(3)
+}
+
 export function laneBoardTitle(lane: LeaderboardLane): string {
   return lane === "finance" ? "F&I" : "Sales & Online"
 }

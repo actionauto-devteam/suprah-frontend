@@ -15,6 +15,8 @@ import {
   formatScore,
   formatStoreKpi,
   laneSalesTitle,
+  podiumRows,
+  restOfField,
   storePills,
   type LeaderboardLane,
   type LeaderboardPeriodKey,
@@ -24,6 +26,7 @@ import {
 } from "@/lib/sales-finance-leaderboard"
 import { useSalesFinanceLeaderboard } from "@/hooks/useSalesFinanceLeaderboard"
 import { BreakdownSheet } from "./BreakdownSheet"
+import { ChampionsPodium, type PodiumMode } from "./ChampionsPodium"
 import { PlaybookDrawer } from "./PlaybookDrawer"
 import { RankingColumn } from "./RankingColumn"
 import { WeightsDialog } from "./WeightsDialog"
@@ -95,6 +98,7 @@ export function SalesFinanceLeaderboard({
   const error = preview ? "" : live.error
 
   const [mobileMode, setMobileMode] = React.useState<"sales" | "performance">("sales")
+  const [podiumMode, setPodiumMode] = React.useState<PodiumMode>("performance")
   const [selected, setSelected] = React.useState<LeaderboardRepRow | null>(null)
   const [playbookOpen, setPlaybookOpen] = React.useState(false)
   const [weightsOpen, setWeightsOpen] = React.useState(false)
@@ -211,19 +215,25 @@ export function SalesFinanceLeaderboard({
               ) : null}
             </div>
 
-            {board.biggestClimber ? (
-              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                Biggest climber: {board.biggestClimber.name}
-                {(board.biggestClimber.rankDelta ?? board.biggestClimber.places) ? ` · up ${board.biggestClimber.rankDelta ?? board.biggestClimber.places}` : ""}
-              </p>
-            ) : null}
-
             {board.dealDeskPenaltiesPaused && lane === "finance" ? (
               <p className="inline-flex rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">
                 Deal Desk Penalties: PAUSED
               </p>
             ) : null}
 
+            <ChampionsPodium
+              lane={lane}
+              mode={podiumMode}
+              onModeChange={setPodiumMode}
+              rows={podiumRows(board, podiumMode)}
+              climberLabel={board.biggestClimber
+                ? `Biggest climber: ${board.biggestClimber.name}${(board.biggestClimber.rankDelta ?? board.biggestClimber.places) ? ` · up ${board.biggestClimber.rankDelta ?? board.biggestClimber.places}` : ""}`
+                : undefined}
+              onSelect={setSelected}
+            />
+
+            {board.canViewBottom ? (
+            <>
             <div className="flex gap-2 lg:hidden">
               <Pill active={mobileMode === "sales"} onClick={() => setMobileMode("sales")}>{laneSalesTitle(lane)}</Pill>
               <Pill active={mobileMode === "performance"} onClick={() => setMobileMode("performance")}>Performance</Pill>
@@ -234,20 +244,22 @@ export function SalesFinanceLeaderboard({
                 title={laneSalesTitle(lane)}
                 lane={lane}
                 mode="sales"
-                top={board.salesTop}
+                top={board.canViewBottom ? restOfField(board.rows, "sales") : []}
                 bottom={board.salesBottom}
                 canViewBottom={board.canViewBottom}
                 climberKey={board.biggestClimber?.personKey}
+                leaderValue={board.salesTop[0]?.units || 0}
                 onSelect={setSelected}
               />
               <RankingColumn
                 title="Performance"
                 lane={lane}
                 mode="performance"
-                top={board.performanceTop}
+                top={board.canViewBottom ? restOfField(board.rows, "performance") : []}
                 bottom={board.performanceBottom}
                 canViewBottom={board.canViewBottom}
                 climberKey={board.biggestClimber?.personKey}
+                leaderValue={board.performanceTop[0]?.score || 0}
                 onSelect={setSelected}
               />
             </div>
@@ -258,10 +270,11 @@ export function SalesFinanceLeaderboard({
                   title={laneSalesTitle(lane)}
                   lane={lane}
                   mode="sales"
-                  top={board.salesTop}
+                  top={board.canViewBottom ? restOfField(board.rows, "sales") : []}
                   bottom={board.salesBottom}
                   canViewBottom={board.canViewBottom}
                   climberKey={board.biggestClimber?.personKey}
+                  leaderValue={board.salesTop[0]?.units || 0}
                   onSelect={setSelected}
                 />
               ) : (
@@ -269,14 +282,17 @@ export function SalesFinanceLeaderboard({
                   title="Performance"
                   lane={lane}
                   mode="performance"
-                  top={board.performanceTop}
+                  top={board.canViewBottom ? restOfField(board.rows, "performance") : []}
                   bottom={board.performanceBottom}
                   canViewBottom={board.canViewBottom}
                   climberKey={board.biggestClimber?.personKey}
+                  leaderValue={board.performanceTop[0]?.score || 0}
                   onSelect={setSelected}
                 />
               )}
             </div>
+            </>
+            ) : null}
 
             {!board.canViewBottom && board.self ? (
               <button

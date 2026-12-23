@@ -109,6 +109,7 @@ export function RankingColumn({
   bottom,
   canViewBottom,
   climberKey,
+  leaderValue,
   onSelect,
 }: {
   title: string
@@ -118,37 +119,36 @@ export function RankingColumn({
   bottom: LeaderboardRepRow[]
   canViewBottom: boolean
   climberKey?: string
+  leaderValue?: number
   onSelect: (row: LeaderboardRepRow) => void
 }) {
-  const leaderValue = mode === "sales" ? top[0]?.units || 0 : top[0]?.score || 0
+  const barLeader = leaderValue ?? (mode === "sales" ? top[0]?.units || 0 : top[0]?.score || 0)
 
   return (
     <section className="min-w-0 rounded-2xl border border-border/40 bg-card/30 p-3 sm:p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h3 className="text-xs font-black uppercase tracking-[0.16em] text-foreground/80">{title}</h3>
-        <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Top 3</p>
+        <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">#4+</p>
       </div>
-      <div className="space-y-2">
-        {top.length ? top.map((row, index) => (
-          <RepButton
-            key={row.personKey}
-            row={row}
-            rank={mode === "sales" ? row.salesRank ?? index + 1 : row.performanceRank ?? index + 1}
-            lane={lane}
-            mode={mode}
-            leaderValue={leaderValue}
-            climberKey={climberKey}
-            onSelect={onSelect}
-          />
-        )) : (
-          <p className="rounded-xl border border-dashed border-border/60 px-3 py-6 text-center text-sm text-muted-foreground">
-            No ranked activity in this view.
-          </p>
-        )}
-      </div>
+      {top.length ? (
+        <div className="space-y-2">
+          {top.map((row, index) => (
+            <RepButton
+              key={row.personKey}
+              row={row}
+              rank={mode === "sales" ? row.salesRank ?? index + 4 : row.performanceRank ?? index + 4}
+              lane={lane}
+              mode={mode}
+              leaderValue={barLeader}
+              climberKey={climberKey}
+              onSelect={onSelect}
+            />
+          ))}
+        </div>
+      ) : null}
       {canViewBottom ? (
         <>
-          <div className="my-3 h-px bg-border/50" />
+          {top.length ? <div className="my-3 h-px bg-border/50" /> : null}
           <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300">Needs attention</p>
           <div className="space-y-2">
             {bottom.length ? bottom.map((row) => (
@@ -158,7 +158,7 @@ export function RankingColumn({
                 rank={mode === "sales" ? row.salesRank : row.performanceRank}
                 lane={lane}
                 mode={mode}
-                leaderValue={leaderValue}
+                leaderValue={barLeader}
                 climberKey={climberKey}
                 attention
                 onSelect={onSelect}
