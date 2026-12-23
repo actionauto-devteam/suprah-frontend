@@ -14,7 +14,7 @@ function loadLib(name) {
   return cjs.exports;
 }
 
-const { missingDealItems, isCreditAppSource, creditAppReceivedVisible, formatApiFailure, stageGateFailure } = loadLib('deal-desk/missing');
+const { missingDealItems, isCreditAppSource, creditAppReceivedVisible, creditAppMissingVisible, formatApiFailure, stageGateFailure } = loadLib('deal-desk/missing');
 
 const later = (label) => ({ label, blocksSubmit: false, blocksFi: true });
 
@@ -108,6 +108,37 @@ test('the credit-app badge follows creditAppReceived, then the source', () => {
   assert.equal(creditAppReceivedVisible({ source: 'crm' }), false);
   assert.equal(creditAppReceivedVisible({}), false);
   assert.equal(creditAppReceivedVisible(null), false);
+});
+
+test('a finance deal with creditAppReceived false shows the missing credit-app label', () => {
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false, purchaseType: 'finance' }), true);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false, fourSquare: { purchaseType: 'finance' } }), true);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false }), true);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false, purchaseType: 'cash' }), false);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false, fourSquare: { purchaseType: 'cash' } }), false);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false, purchaseType: 'purchase_contract' }), false);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false, fourSquare: { purchaseType: 'purchase_contract' } }), false);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: true, purchaseType: 'finance' }), false);
+  assert.equal(creditAppMissingVisible({ purchaseType: 'finance' }), false);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: null, purchaseType: 'finance' }), false);
+  assert.equal(creditAppMissingVisible(null), false);
+});
+
+test('the credit-app chips stay labels on the card, queue, and workspace', () => {
+  const parts = fs.readFileSync(fileURLToPath(new URL('../src/components/deal-desk/parts.tsx', import.meta.url)), 'utf8');
+  const queue = fs.readFileSync(fileURLToPath(new URL('../src/components/deal-desk/QueueView.tsx', import.meta.url)), 'utf8');
+  const workspace = fs.readFileSync(fileURLToPath(new URL('../src/components/deal-desk/DealWorkspace.tsx', import.meta.url)), 'utf8');
+  assert.match(parts, /data-testid="credit-app-received"/);
+  assert.match(parts, /Credit app received/);
+  assert.match(parts, /data-testid="credit-app-missing"/);
+  assert.match(parts, /No credit app yet/);
+  assert.match(parts, /inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-amber-500\/15 px-1\.5 py-0\.5 text-\[10px\] font-semibold text-amber-800 dark:text-amber-200/);
+  assert.match(parts, /flex flex-wrap items-center gap-1\.5/);
+  assert.match(queue, /flex flex-wrap items-center gap-1\.5/);
+  assert.match(queue, /<CreditAppReceivedBadge deal=\{deal\} \/>/);
+  assert.match(queue, /<CreditAppReceivedBadge deal=\{d\} \/>/);
+  assert.match(workspace, /flex flex-wrap items-center gap-2/);
+  assert.match(workspace, /<CreditAppReceivedBadge deal=\{deal\} \/>/);
 });
 
 test('DealersCloud is a credit app, and a missing source is not', () => {

@@ -216,6 +216,22 @@ export function creditAppReceivedVisible(deal: {
   return isCreditAppSource(deal.source);
 }
 
+/**
+ * Amber "No credit app yet" when the server says the application is missing.
+ * Cash and purchase-contract deals skip it. An omitted flag stays hidden so
+ * older payloads keep today's layout. This is a label only.
+ */
+export function creditAppMissingVisible(deal: {
+  creditAppReceived?: boolean | null;
+  source?: unknown;
+  purchaseType?: string | null;
+  fourSquare?: { purchaseType?: string | null } | null;
+} | null | undefined): boolean {
+  if (!deal || deal.creditAppReceived !== false) return false;
+  const purchaseType = deal.purchaseType || deal.fourSquare?.purchaseType;
+  return purchaseType !== 'cash' && purchaseType !== 'purchase_contract';
+}
+
 /** DealersCloud (and the same value with spaces or punctuation) is a credit app. */
 export function isCreditAppSource(source: unknown): boolean {
   if (typeof source !== 'string' || !source.trim()) return false;
