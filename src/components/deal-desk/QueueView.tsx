@@ -28,7 +28,7 @@ import { InsightsView } from './InsightsView';
 import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap, useBootstrap } from '@/lib/deal-desk/hooks';
 import { queueTradeLabel, readFeatures } from '@/lib/deal-desk/trades';
 import { dealDeskApi } from '@/lib/deal-desk/api';
-import { OPEN_STAGES, STAGE_META, duration, money, cn, slaState } from '@/lib/deal-desk/format';
+import { OPEN_STAGES, CORE_COLUMNS, STAGE_META, duration, money, cn, slaState, countLateDeals } from '@/lib/deal-desk/format';
 import { isDcEntryRequested } from '@/lib/deal-desk/dcHandoff';
 import { isOutcomePending } from '@/lib/deal-desk/approvalAccuracy';
 import { configuredBotReviewerIds, countUnclaimedDeals, isUnclaimedDeal } from '@/lib/deal-desk/unclaimed';
@@ -803,8 +803,6 @@ function MiniSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boo
 
 /* ───────────────────────── board ───────────────────────── */
 
-const CORE_COLUMNS: DealStage[] = ['submitted', 'picked_up', 'structured', 'ready_for_fi', 'working', 'in_fi'];
-
 const STAGE_HELP: Partial<Record<DealStage, string>> = {
   submitted: 'Pick these up — oldest waits longest',
   picked_up: 'Being reviewed by the desk',
@@ -875,7 +873,7 @@ function Board({ deals, sla, flash, meId, isReviewer, isFm, prefs, update, onCla
   const info = (stage: DealStage) => {
     const raw = byStage.get(stage) || [];
     const list = sortDeals(raw, prefs.sort, sla, now);
-    const late = raw.filter((d) => slaState(d.stage, d.stageEnteredAt, sla, now) === 'late').length;
+    const late = countLateDeals(raw, sla, now);
     return { list, late };
   };
   const toggleCollapse = (stage: DealStage) =>
