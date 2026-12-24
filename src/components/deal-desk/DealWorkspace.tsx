@@ -718,7 +718,6 @@ function DealModals({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modal]);
   const earlierStages = earlierMoveBackStages(deal);
-  const signedProblem = dcDealNumberError(dcNumber);
   const signedFormatWarning = dcDealNumberFormatWarning(dcNumber);
   const run = async (key: string, fn: () => Promise<{ deal: DealDetail }>, success?: string) => {
     setBusy(key);
