@@ -4,12 +4,13 @@ import * as React from "react"
 import Link from "next/link"
 import { BarChart3, BookOpen, Info, Settings2, Trophy } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import {
   BOARD_PERIODS,
   STANDINGS_CAPTION,
   boardHasActivity,
+  leaderboardDataNotes,
   financeDealsPvrBottom,
   financeDealsPvrCaption,
   financeDealsPvrField,
@@ -72,10 +73,45 @@ function Pill({
 
 function Kpi({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="min-w-[7.5rem] rounded-2xl border border-border/40 bg-background/40 px-3 py-2">
-      <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{label}</p>
+    <div className="min-w-0 rounded-2xl border border-border/40 bg-background/40 px-3 py-2 sm:min-w-[7.5rem]">
+      <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground [overflow-wrap:anywhere]">{label}</p>
       <p className="mt-0.5 text-base font-black tabular-nums text-foreground">{value}</p>
     </div>
+  )
+}
+
+function DataNotesButton({ notes }: { notes: string[] }) {
+  const notesId = React.useId()
+  if (!notes.length) return null
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="flex size-10 shrink-0 items-center justify-center rounded-full border border-border/50 text-muted-foreground hover:border-primary/30 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Data notes"
+          aria-controls={notesId}
+        >
+          <Info className="size-4" aria-hidden="true" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        id={notesId}
+        align="end"
+        sideOffset={8}
+        collisionPadding={12}
+        aria-label="Data notes"
+        className="w-[min(22rem,calc(100vw-1.5rem))] max-w-[calc(100vw-1.5rem)] p-3"
+      >
+        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Data notes</p>
+        <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-foreground">
+          {notes.map((note) => (
+            <li key={note} className="[overflow-wrap:anywhere]">{note}</li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -246,35 +282,24 @@ export function SalesFinanceLeaderboard({
 
         {!loading && !error && board && boardHasActivity(board) ? (
           <>
-            <div className="flex min-w-0 max-w-full gap-2 overflow-x-auto pb-1 no-scrollbar">
-              <Kpi
-                label={lane === "finance" ? "Deals" : "Cars Sold"}
-                value={formatLaneCount(lane, board.totals.units)}
-              />
-              {lane !== "finance" && formatMoney(board.totals.revenue) ? <Kpi label="Revenue" value={formatMoney(board.totals.revenue)} /> : null}
-              {lane === "finance" ? (
-                <Kpi label="Total back-end" value={formatFinanceKpiMoney(board.totals.backendTotal, board.totals.units)} />
-              ) : null}
-              {lane === "finance" ? (
-                <Kpi label="Avg PVR" value={formatFinanceKpiMoney(board.totals.avgBackendPerDeal, board.totals.units)} />
-              ) : null}
-              {board.stores.map((item) => (
-                <Kpi key={item.code} label={storeLabel(item.code, item.label)} value={formatStoreKpi(lane, item)} />
-              ))}
-              {board.totals.dataNotes.length ? (
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button type="button" className="flex size-10 items-center justify-center rounded-full border border-border/50 text-muted-foreground" aria-label="Data notes">
-                        <Info className="size-4" />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent className="max-w-xs">
-                      {board.totals.dataNotes.join(" ")}
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              ) : null}
+            <div className="flex min-w-0 max-w-full items-start gap-2 sm:items-center">
+              <div className="grid min-w-0 flex-1 grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-none sm:overflow-x-auto sm:pb-1 sm:no-scrollbar">
+                <Kpi
+                  label={lane === "finance" ? "Deals" : "Cars Sold"}
+                  value={formatLaneCount(lane, board.totals.units)}
+                />
+                {lane !== "finance" && formatMoney(board.totals.revenue) ? <Kpi label="Revenue" value={formatMoney(board.totals.revenue)} /> : null}
+                {lane === "finance" ? (
+                  <Kpi label="Total back-end" value={formatFinanceKpiMoney(board.totals.backendTotal, board.totals.units)} />
+                ) : null}
+                {lane === "finance" ? (
+                  <Kpi label="Avg PVR" value={formatFinanceKpiMoney(board.totals.avgBackendPerDeal, board.totals.units)} />
+                ) : null}
+                {board.stores.map((item) => (
+                  <Kpi key={item.code} label={storeLabel(item.code, item.label)} value={formatStoreKpi(lane, item)} />
+                ))}
+              </div>
+              <DataNotesButton notes={leaderboardDataNotes(board, lane)} />
             </div>
 
             {board.dealDeskPenaltiesPaused && lane === "finance" ? (

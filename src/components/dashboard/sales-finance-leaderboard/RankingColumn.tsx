@@ -175,7 +175,9 @@ export function RankingColumn({
       {canViewBottom ? (
         <>
           {top.length ? <div className="my-3 h-px bg-border/50" /> : null}
-          <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300">Needs attention</p>
+          <p className="mb-2 max-w-full text-[10px] font-bold uppercase tracking-[0.12em] text-amber-700 [overflow-wrap:anywhere] dark:text-amber-300">
+            Needs attention · {title}
+          </p>
           <div className="space-y-2">
             {bottom.length ? bottom.map((row, index) => (
               <RepButton
