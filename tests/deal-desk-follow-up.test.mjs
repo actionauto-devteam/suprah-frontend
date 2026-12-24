@@ -24,6 +24,7 @@ const {
   FOLLOW_UP_LABEL,
   isFollowUpStage,
   canMoveToFollowUp,
+  followUpInMoreMenu,
   followUpReturnStage,
   followUpBackLabel,
   followUpPickerStages,
@@ -42,11 +43,21 @@ test('Follow Up has a label and a calm slate chip, and unknown stages do not cra
 });
 
 test('Move to Follow Up is offered from every status except Follow Up itself', () => {
-  for (const stage of ['draft', 'submitted', 'picked_up', 'structured', 'working', 'in_fi', 'signed', 'funded', 'cancelled']) {
-    assert.equal(canMoveToFollowUp({ stage }), true);
+  for (const stage of ['draft', 'submitted', 'picked_up', 'processing', 'needs_info', 'structured', 'ready_for_fi', 'offered', 'working', 'in_fi', 'signed', 'funded', 'cancelled']) {
+    assert.equal(canMoveToFollowUp({ stage }), true, stage);
   }
   assert.equal(canMoveToFollowUp({ stage: 'follow_up' }), false);
   assert.equal(canMoveToFollowUp({ stage: 'in_fi', dead: { at: '2026-12-01' } }), false);
+  assert.equal(canMoveToFollowUp({ stage: 'funded', dead: { at: '2026-12-01' } }), false);
+});
+
+test('Signed, Funded, and Cancelled also list Move to Follow Up in the banner More menu', () => {
+  assert.equal(followUpInMoreMenu({ stage: 'signed' }), true);
+  assert.equal(followUpInMoreMenu({ stage: 'funded' }), true);
+  assert.equal(followUpInMoreMenu({ stage: 'cancelled' }), true);
+  assert.equal(followUpInMoreMenu({ stage: 'in_fi' }), false);
+  assert.equal(followUpInMoreMenu({ stage: 'follow_up' }), false);
+  assert.equal(followUpInMoreMenu({ stage: 'funded', dead: { at: '2026-12-01' } }), false);
 });
 
 test('Back to previous status uses followUpFromStatus and falls back to a picker list', () => {
@@ -75,8 +86,19 @@ test('workspace and queue wire the one-click Follow Up actions', () => {
   assert.match(workspace, /changeStage\(deal\.id, 'follow_up'\)/);
   assert.match(workspace, /followUpBackLabel/);
   assert.match(workspace, /followUpPickerStages/);
+  assert.match(workspace, /followUpInMoreMenu\(deal\)/);
+  assert.match(workspace, /if \(canMoveToFollowUp\(deal\) && !main\.some\(\(a\) => a\.key === 'followUp'\)\)/);
+  for (const stage of ['draft', 'submitted', 'picked_up', 'processing', 'needs_info', 'structured', 'ready_for_fi', 'offered', 'working', 'in_fi', 'signed', 'funded', 'cancelled']) {
+    assert.match(workspace, new RegExp(`case '${stage}'`), stage);
+  }
   assert.match(queue, /value: 'follow_up', label: 'Follow Up'/);
   assert.match(queue, /FollowUpQueueButton/);
   assert.match(queue, /scope === 'follow_up'/);
+  assert.match(queue, /value: 'closed', label: 'Closed'/);
+  assert.match(queue, /const boardable = scope === 'open' \|\| scope === 'needs_me' \|\| scope === 'mine'/);
+  const deadRow = queue.slice(queue.indexOf('function DeadRow'), queue.indexOf('function DealList'));
+  assert.equal(deadRow.includes('FollowUpQueueButton'), false);
+  assert.match(queue.slice(queue.indexOf('function QueueCard'), queue.indexOf('function FollowUpQueueButton')), /<FollowUpQueueButton/);
+  assert.match(queue.slice(queue.indexOf('function ListRow')), /<FollowUpQueueButton/);
   assert.match(parts, /STAGE_META\[stage\] \|\|/);
 });

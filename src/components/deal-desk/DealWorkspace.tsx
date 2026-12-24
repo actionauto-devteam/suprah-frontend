@@ -42,7 +42,7 @@ import { useDeal, useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { STEPPER, STAGE_META, money, duration, shortTime, cn } from '@/lib/deal-desk/format';
 import { stageGateFailure } from '@/lib/deal-desk/missing';
-import { canMoveToFollowUp, followUpBackLabel, followUpPickerStages, followUpReturnStage, isFollowUpStage } from '@/lib/deal-desk/followUp';
+import { canMoveToFollowUp, followUpBackLabel, followUpInMoreMenu, followUpPickerStages, followUpReturnStage, isFollowUpStage } from '@/lib/deal-desk/followUp';
 import { doesntQualifyList, eligibilityStatus, lenderReasonLine } from '@/lib/deal-desk/lenderRules';
 import { LenderEligibilityBlock, UnknownChip } from './LenderEligibility';
 import { readFeatures, summaryTradeLines, type TradeLine, type TradeTotals } from '@/lib/deal-desk/trades';
@@ -624,6 +624,14 @@ function NextStep({
       },
     });
   if (perms.downloadSummary) more.push({ label: 'Open summary PDF', icon: <FileDown />, hint: 'Opens in a new tab to print', onClick: () => dealDeskApi.downloadSummary(deal.id, deal.dealNumber, true).catch((e) => toast({ title: 'Couldn’t build the PDF', body: e.message, tone: 'error' })) });
+  if (followUpInMoreMenu(deal)) {
+    more.push({
+      label: 'Move to Follow Up',
+      icon: <Hourglass />,
+      hint: 'Park it until the customer responds',
+      onClick: () => run({ key: 'followUp', label: 'Move to Follow Up', icon: null, run: () => dealDeskApi.changeStage(deal.id, 'follow_up'), ok: 'Moved to Follow Up' }),
+    });
+  }
   if (perms.returnToQueue) more.push({ label: 'Put back in queue', icon: <Undo2 />, onClick: () => run({ key: 'return', label: '', icon: null, run: () => dealDeskApi.returnToQueue(deal.id), ok: 'Back in the queue' }) });
   if (perms.release) more.push({ label: 'Release to F&I queue', icon: <LogOut />, onClick: () => openModal('release') });
   if (perms.revealSsn) more.push({ label: 'View SSN', icon: <Eye />, hint: 'Logged', onClick: () => openModal('ssn') });
