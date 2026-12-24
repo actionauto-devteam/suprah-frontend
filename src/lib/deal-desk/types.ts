@@ -9,6 +9,7 @@ export type DealStage =
   | 'offered'
   | 'working'
   | 'in_fi'
+  | 'follow_up'
   | 'signed'
   | 'funded'
   | 'cancelled';
@@ -332,6 +333,10 @@ export interface DealSummary {
   turnCar?: TurnCarState | null;
   /** Customer tapped “I like this one”. Does not change `vehicle`. */
   customerPick?: CustomerPick | null;
+  /** Stage the deal left when it moved to Follow Up. Optional on older payloads. */
+  followUpFromStatus?: DealStage | string | null;
+  followUpAt?: string | null;
+  followUpBy?: PersonRef | null;
   /** Staff view of the customer cars link. Token is never returned after create. */
   turnCarsLink?: TurnCarsLink | null;
 }
@@ -1100,4 +1105,4 @@ export interface RateGuide {
   assumptions: string;
 }
 
-export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts' | 'dead';
+export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts' | 'dead' | 'follow_up';

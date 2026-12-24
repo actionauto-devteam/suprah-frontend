@@ -15,7 +15,7 @@ import {
   ShieldAlert, Sparkles, AlertTriangle, Info, CircleAlert, Eye, Lock, User, Users, Car, ClipboardList,
   FileStack, History, MessagesSquare, BarChart3, Repeat, CheckCircle2, Loader2, FileDown, MoreHorizontal, UserPlus,
   ChevronDown, Landmark, Search, StepBack, Star, Tag, Wallet, CalendarClock, LayoutGrid, ArrowRight, Trash2, Truck,
-  Archive, ArchiveRestore, ScrollText, PiggyBank,
+  Archive, ArchiveRestore, ScrollText, PiggyBank, Hourglass,
 } from 'lucide-react';
 import { Button, Card, CardHeader, Kicker, Modal, Textarea, Tabs, Avatar, Pill, Skeleton, ErrorBanner, Checkbox, Menu, Input, Segmented, Select, Field } from './ui';
 import { DealMeetingLink } from './DealMeetingLink';
@@ -42,6 +42,7 @@ import { useDeal, useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { dealDeskApi } from '@/lib/deal-desk/api';
 import { STEPPER, STAGE_META, money, duration, shortTime, cn } from '@/lib/deal-desk/format';
 import { stageGateFailure } from '@/lib/deal-desk/missing';
+import { canMoveToFollowUp, followUpBackLabel, followUpPickerStages, followUpReturnStage, isFollowUpStage } from '@/lib/deal-desk/followUp';
 import { doesntQualifyList, eligibilityStatus, lenderReasonLine } from '@/lib/deal-desk/lenderRules';
 import { LenderEligibilityBlock, UnknownChip } from './LenderEligibility';
 import { readFeatures, summaryTradeLines, type TradeLine, type TradeTotals } from '@/lib/deal-desk/trades';
@@ -68,7 +69,7 @@ type ModalKind = null | 'info' | 'cancel' | 'delete' | 'undoFunded' | 'dead' | '
 type AssignRole = 'fm' | 'reviewer' | 'salesperson';
 
 const STAGE_NAME: Record<string, string> = {
-  submitted: 'Waiting pickup', picked_up: 'In review', structured: 'Structured', ready_for_fi: 'Ready for F&I', in_fi: 'In F&I', signed: 'Signed',
+  submitted: 'Waiting pickup', picked_up: 'In review', structured: 'Structured', ready_for_fi: 'Ready for F&I', in_fi: 'In F&I', follow_up: 'Follow Up', signed: 'Signed',
 };
 
 export function DealWorkspace({ id }: { id: string }) {
@@ -358,6 +359,7 @@ function NextStep({
   const [blocked, setBlocked] = React.useState<{ title: string; body?: string } | null>(null);
   const [soldBlock, setSoldBlock] = React.useState<ReturnType<typeof parseVehicleUnavailable>>(null);
   const [soldOverride, setSoldOverride] = React.useState(false);
+  const [followUpPick, setFollowUpPick] = React.useState('');
   const blocking = (deal.analysis?.flags || []).filter((f) => f.level === 'block');
   React.useEffect(() => { setBlocked(null); setSoldBlock(null); setSoldOverride(false); }, [deal.id, deal.stage]);
   const run = async (a: Act) => {
@@ -559,9 +561,40 @@ function NextStep({
       title = 'Cancelled';
       body = deal.cancelReason || '';
       break;
+    case 'follow_up': {
+      tone = 'muted';
+      icon = <Hourglass className="size-5" />;
+      title = 'Follow Up — waiting on the customer';
+      const backTo = followUpReturnStage(deal);
+      body = backTo
+        ? `Parked here until the customer responds. One click puts it back in ${STAGE_META[backTo]?.label || backTo}.`
+        : 'Parked here until the customer responds. Pick the status to return to.';
+      if (backTo) {
+        main.push({
+          key: backTo === 'structured' || backTo === 'ready_for_fi' || backTo === 'in_fi' ? (backTo === 'in_fi' ? 'startFi' : backTo === 'ready_for_fi' ? 'approve' : 'analyze') : 'followUpBack',
+          label: followUpBackLabel(deal),
+          icon: <Undo2 className="size-4" />,
+          variant: 'success',
+          gate: backTo === 'structured' || backTo === 'ready_for_fi' || backTo === 'in_fi',
+          run: () => dealDeskApi.changeStage(deal.id, backTo),
+          ok: `Back to ${STAGE_META[backTo]?.label || backTo}`,
+        });
+      }
+      break;
+    }
   }
   if (canShowMarkSigned({ markSigned: perms.markSigned, stage: deal.stage, dead: deal.dead }) && !main.some((a) => a.key === 'signed')) {
     main.push({ key: 'signed', label: 'Mark signed', icon: <PenLine className="size-4" />, variant: deal.stage === 'in_fi' ? 'success' : 'outline', onClick: () => openModal('signed') });
+  }
+  if (canMoveToFollowUp(deal) && !main.some((a) => a.key === 'followUp')) {
+    main.push({
+      key: 'followUp',
+      label: 'Move to Follow Up',
+      icon: <Hourglass className="size-4" />,
+      variant: 'outline',
+      run: () => dealDeskApi.changeStage(deal.id, 'follow_up'),
+      ok: 'Moved to Follow Up',
+    });
   }
   if (!title) return null;
 
@@ -662,6 +695,33 @@ function NextStep({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {deal.stage === 'offered' && <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} big={perms.acceptOffer} />}
+          {isFollowUpStage(deal.stage) && !followUpReturnStage(deal) && (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Select value={followUpPick} onChange={(e) => setFollowUpPick(e.target.value)} aria-label="Status to return to" className="h-11 min-w-[12rem]">
+                <option value="">Pick a status</option>
+                {followUpPickerStages().map((option) => (
+                  <option key={option.stage} value={option.stage}>{option.label}</option>
+                ))}
+              </Select>
+              <Button
+                size="lg"
+                variant="success"
+                disabled={!followUpPick}
+                loading={busy === 'followUpBack'}
+                icon={<Undo2 className="size-4" />}
+                onClick={() => run({
+                  key: followUpPick === 'structured' || followUpPick === 'ready_for_fi' || followUpPick === 'in_fi' ? (followUpPick === 'in_fi' ? 'startFi' : followUpPick === 'ready_for_fi' ? 'approve' : 'analyze') : 'followUpBack',
+                  label: 'Back',
+                  icon: null,
+                  gate: followUpPick === 'structured' || followUpPick === 'ready_for_fi' || followUpPick === 'in_fi',
+                  run: () => dealDeskApi.changeStage(deal.id, followUpPick),
+                  ok: `Back to ${STAGE_META[followUpPick as keyof typeof STAGE_META]?.label || followUpPick}`,
+                })}
+              >
+                Back
+              </Button>
+            </div>
+          )}
           {main.map((a) =>
             a.href ? (
               <Link key={a.key} href={a.href}><Button size="lg" icon={a.icon}>{a.label}</Button></Link>
@@ -1732,7 +1792,7 @@ function Timeline({ deal, events, sla }: { deal: DealDetail; events: { id: strin
         <Kicker className="mb-3">Time in each stage</Kicker>
         <div className="flex h-3 overflow-hidden rounded-full bg-muted">
           {deal.stageHistory.filter((h) => h.durationMs).map((h, i) => (
-            <div key={i} title={`${h.label}: ${duration(h.durationMs)}`} className={cn(STAGE_META[h.stage].dot, i > 0 && 'border-l-2 border-card')} style={{ width: `${((h.durationMs || 0) / totalMs) * 100}%` }} />
+            <div key={i} title={`${h.label}: ${duration(h.durationMs)}`} className={cn(STAGE_META[h.stage]?.dot || 'bg-muted-foreground', i > 0 && 'border-l-2 border-card')} style={{ width: `${((h.durationMs || 0) / totalMs) * 100}%` }} />
           ))}
         </div>
         <ul className="mt-4 space-y-2">
@@ -1742,7 +1802,7 @@ function Timeline({ deal, events, sla }: { deal: DealDetail; events: { id: strin
             const live = !h.exitedAt && i === deal.stageHistory.length - 1;
             return (
               <li key={i} className="grid grid-cols-[auto_1fr_auto] items-center gap-3 text-sm">
-                <span className={cn('size-2.5 rounded-full', STAGE_META[h.stage].dot, live && 'animate-pulse')} />
+                <span className={cn('size-2.5 rounded-full', STAGE_META[h.stage]?.dot || 'bg-muted-foreground', live && 'animate-pulse')} />
                 <span className="min-w-0 truncate">
                   <b className="font-medium">{h.label}</b>
                   <span className="text-muted-foreground"> · {h.actorName || 'System'} · {shortTime(h.enteredAt)}</span>

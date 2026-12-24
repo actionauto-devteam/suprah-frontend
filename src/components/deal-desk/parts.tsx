@@ -44,7 +44,7 @@ export function DcStatusChip({ status, className, prefix = 'DC' }: { status?: st
 }
 
 export function StageBadge({ stage, className }: { stage: DealStage; className?: string }) {
-  const m = STAGE_META[stage];
+  const m = STAGE_META[stage] || { label: String(stage || 'Unknown'), short: String(stage || 'Unknown'), tone: 'bg-muted text-muted-foreground border-border', dot: 'bg-muted-foreground' };
   return (
     <Pill className={cn(m.tone, className)}>
       <span className={cn('size-1.5 rounded-full', m.dot, stage === 'processing' && 'animate-pulse')} />

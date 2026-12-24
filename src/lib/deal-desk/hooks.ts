@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { dealDeskApi, type DealBundle } from './api';
 import { retainDealDeskSocket, releaseDealDeskSocket, onSocketStatus } from './socket';
 import { OPEN_STAGES, CLOSED_STAGES } from './format';
+import { dealFitsQueueScope, isFollowUpStage } from './followUp';
 import { outcomePendingNotice } from './approvalAccuracy';
 import type { Bootstrap, DealMessage, DealScope, DealSummary, FmPresence, QueueMetrics } from './types';
 
@@ -131,6 +132,8 @@ function matchesScope(d: DealSummary, f: DealFilters, boot: Bootstrap | null): b
   // Dead deals only ever show on the Dead tab
   if (f.scope === 'dead') return !!d.dead;
   if (d.dead) return false;
+  if (!dealFitsQueueScope(d.stage, f.scope)) return false;
+  if (f.scope === 'follow_up') return isFollowUpStage(d.stage);
   if (f.q) {
     const q = f.q.toLowerCase();
     const hay = `${d.dealNumber} ${d.customerName} ${d.vehicleLabel}`.toLowerCase();
@@ -180,9 +183,20 @@ export function useDeals(filters: DealFilters) {
     async (signal?: AbortSignal) => {
       try {
         setError(null);
-        const res = await dealDeskApi.listDeals({ scope: filters.scope, q: filters.q, source: filters.source, stock: filters.stock, member: filters.member, vehicleSold: filters.vehicleSold ? 'true' : undefined, limit: 500 }, signal);
-        setDeals(res.deals);
-        setTotal(res.total);
+        const followUpTab = filters.scope === 'follow_up';
+        const res = await dealDeskApi.listDeals({
+          scope: followUpTab ? undefined : filters.scope,
+          stage: followUpTab ? 'follow_up' : undefined,
+          q: filters.q,
+          source: filters.source,
+          stock: filters.stock,
+          member: filters.member,
+          vehicleSold: filters.vehicleSold ? 'true' : undefined,
+          limit: 500,
+        }, signal);
+        const deals = res.deals.filter((deal) => matchesScope(deal, filtersRef.current, bootCache));
+        setDeals(deals);
+        setTotal(followUpTab ? deals.length : res.total);
       } catch (e: any) {
         if (e?.name !== 'AbortError') setError(e.message);
       } finally {
