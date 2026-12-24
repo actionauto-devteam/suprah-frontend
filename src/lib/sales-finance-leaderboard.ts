@@ -1,5 +1,5 @@
-export type LeaderboardLane = "sales" | "finance"
-export type PreferredLane = "auto" | "sales" | "finance"
+export type LeaderboardLane = "sales" | "online" | "finance"
+export type PreferredLane = "auto" | "sales" | "online" | "finance"
 export type LeaderboardPeriodKey =
   | "pay_period"
   | "last_pay_period"
@@ -90,6 +90,10 @@ export type LeaderboardRepRow = {
   avatarUrl: string
   roleLabel: string
   department: string
+  title?: string
+  isSalesRep?: boolean | null
+  isFinanceRep?: boolean | null
+  isOnlineRep?: boolean | null
   stores: LeaderboardStoreShare[]
   primaryMetric: number
   units: number
@@ -169,7 +173,13 @@ export const SETTINGS_PATH = "/api/analytics/leaderboard/settings"
 export const PREFERENCE_PATH = "/api/analytics/leaderboard/preference"
 export const PREFERRED_LANE_OPTIONS: Array<{ key: PreferredLane; label: string }> = [
   { key: "auto", label: "Auto (my department)" },
-  { key: "sales", label: "Sales & Online" },
+  { key: "sales", label: "In-Person Sales" },
+  { key: "online", label: "Online Sales" },
+  { key: "finance", label: "F&I" },
+]
+export const LANE_PILLS: Array<{ key: LeaderboardLane; label: string }> = [
+  { key: "sales", label: "In-Person Sales" },
+  { key: "online", label: "Online Sales" },
   { key: "finance", label: "F&I" },
 ]
 export const STANDINGS_CAPTION = "Daily, Weekly & Monthly standings at 3 PM MT"
@@ -193,8 +203,9 @@ export const FALLBACK_SALES_STORES: Array<{ code: string; label: string }> = [
   { code: "all", label: "All" },
   { code: "orem", label: "Orem" },
   { code: "lehi", label: "Lehi" },
-  { code: "online", label: "Online" },
 ]
+
+export const FALLBACK_ONLINE_STORES: Array<{ code: string; label: string }> = []
 
 export const FALLBACK_FINANCE_STORES: Array<{ code: string; label: string }> = [
   { code: "all", label: "All" },
@@ -351,14 +362,18 @@ const STORE_ALIASES: Record<string, string> = {
   m: "orem",
 }
 
-const STORE_ORDER = ["all", "orem", "lehi", "online"]
+const STORE_ORDER = ["all", "orem", "lehi", "unassigned", "online"]
 
 export function isLane(value: unknown): value is LeaderboardLane {
-  return value === "sales" || value === "finance"
+  return value === "sales" || value === "online" || value === "finance"
 }
 
 export function isPreferredLane(value: unknown): value is PreferredLane {
-  return value === "auto" || value === "sales" || value === "finance"
+  return value === "auto" || value === "sales" || value === "online" || value === "finance"
+}
+
+export function isSalesVolumeLane(lane: LeaderboardLane): boolean {
+  return lane === "sales" || lane === "online"
 }
 
 export function resolvePreferredLane(
@@ -367,9 +382,12 @@ export function resolvePreferredLane(
   role?: string | null,
   backendDefaultLane?: LeaderboardLane | null,
 ): LeaderboardLane {
-  if (preferredLane === "sales" || preferredLane === "finance") return preferredLane
+  if (preferredLane === "sales" || preferredLane === "online" || preferredLane === "finance") return preferredLane
+  if (isLane(backendDefaultLane) && backendDefaultLane !== "sales") return backendDefaultLane
+  const fromDepartment = defaultLaneForDepartment(department, role)
+  if (fromDepartment !== "sales") return fromDepartment
   if (isLane(backendDefaultLane)) return backendDefaultLane
-  return defaultLaneForDepartment(department, role)
+  return fromDepartment
 }
 
 export function defaultLaneForDepartment(
@@ -381,7 +399,9 @@ export function defaultLaneForDepartment(
   const spaced = source
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .toLowerCase()
-  if (/\bsales\b/.test(spaced) || spaced.replace(/[^a-z]/g, "").includes("sales")) return "sales"
+  const compact = spaced.replace(/[^a-z]/g, "")
+  if (compact === "onlineteam" || /\bonline\b/.test(spaced)) return "online"
+  if (/\bsales\b/.test(spaced) || compact.includes("sales")) return "sales"
   if (
     /\bfinance\b/.test(spaced)
     || /\bf\s*&\s*i\b/.test(spaced)
@@ -476,10 +496,22 @@ export function isUnassignedStore(code?: string | null, label?: string | null): 
   return canonicalStoreKey(code, label) === "unassigned" || storeLabel(String(code ?? ""), label ?? undefined) === "Unassigned"
 }
 
+export function storeAllowedForLane(lane: LeaderboardLane, store: string | null | undefined): boolean {
+  const key = canonicalStoreKey(store, store)
+  if (lane === "online") return key === "all" || key === "online"
+  if (key === "online") return false
+  return true
+}
+
+export function resetStoreForLane(lane: LeaderboardLane, store: string | null | undefined): string {
+  return storeAllowedForLane(lane, store) ? (normalizeStoreCode(store) || DEFAULT_STORE) : DEFAULT_STORE
+}
+
 export function storePills(
   lane: LeaderboardLane,
   stores: Array<{ code?: string; label?: string }> | null | undefined,
 ): Array<{ code: string; label: string }> {
+  if (lane === "online") return FALLBACK_ONLINE_STORES
   const fallback = lane === "finance" ? FALLBACK_FINANCE_STORES : FALLBACK_SALES_STORES
   if (!stores?.length) return fallback
 
@@ -488,21 +520,30 @@ export function storePills(
   for (const store of stores) {
     const key = canonicalStoreKey(store.code, store.label)
     if (!key || key === "all" || seen.has(key)) continue
-    if (lane === "finance" && key === "online") continue
+    if (key === "online") continue
+    if (lane === "finance" && key === "unassigned") continue
     seen.add(key)
     pills.push({
       code: preserveStoreCode(store.code, store.label),
       label: storeLabel(String(store.code ?? ""), store.label),
     })
   }
-  if (lane === "sales" && !seen.has("online")) {
-    pills.push({ code: "online", label: "Online" })
-  }
   return pills.sort((a, b) => {
     const left = STORE_ORDER.indexOf(canonicalStoreKey(a.code, a.label))
     const right = STORE_ORDER.indexOf(canonicalStoreKey(b.code, b.label))
     return (left === -1 ? 99 : left) - (right === -1 ? 99 : right)
   })
+}
+
+export function visibleStoreTotals(
+  lane: LeaderboardLane,
+  stores: LeaderboardStoreTotal[] | null | undefined,
+): LeaderboardStoreTotal[] {
+  const rows = Array.isArray(stores) ? stores : []
+  if (lane === "online") {
+    return rows.filter((store) => canonicalStoreKey(store.code, store.label) === "online")
+  }
+  return rows.filter((store) => canonicalStoreKey(store.code, store.label) !== "online")
 }
 
 export function formatUnits(value: number | null | undefined): string {
@@ -518,6 +559,153 @@ export function formatLaneVolume(lane: LeaderboardLane, value: number | null | u
   const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
   if (lane === "finance") return `${text} ${rounded === 1 ? "deal" : "deals"}`
   return `${text} ${rounded === 1 ? "car sold" : "cars sold"}`
+}
+
+function departmentKey(value?: string | null): string {
+  return String(value ?? "")
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+}
+
+function compactKey(value?: string | null): string {
+  return departmentKey(value).replace(/[^a-z0-9]/g, "")
+}
+
+export function isOnlineSalesRow(
+  row: Pick<LeaderboardRepRow, "roleLabel" | "department" | "isOnlineRep">,
+): boolean {
+  if (row.isOnlineRep === true) return true
+  const role = compactKey(row.roleLabel)
+  const department = compactKey(row.department)
+  return role === "online" || department === "onlineteam" || department === "online" || /\bonline\b/.test(departmentKey(row.department))
+}
+
+export function isFinanceRosterRow(
+  row: Pick<LeaderboardRepRow, "roleLabel" | "department" | "title" | "isFinanceRep" | "isOnlineRep">,
+): boolean {
+  if (row.isFinanceRep === true && row.isOnlineRep !== true) {
+    const department = compactKey(row.department)
+    if (department !== "salesandfinance") return true
+  }
+  const hay = `${departmentKey(row.department)} ${departmentKey(row.roleLabel)} ${departmentKey(row.title)}`
+  if (/\bsales\b/.test(hay) && !/\bfinance\b/.test(compactKey(row.department))) return false
+  return (
+    compactKey(row.roleLabel) === "finance"
+    || compactKey(row.department) === "finance"
+    || compactKey(row.department) === "fundingteam"
+    || compactKey(row.department) === "fi"
+    || (/\b(finance|funding|f\s*&\s*i)\b/.test(hay) && !/\bsales\b/.test(hay))
+  )
+}
+
+const NON_SALES_KEYS = [
+  "admin",
+  "administrator",
+  "owner",
+  "recon",
+  "reconditioning",
+  "wholesale",
+  "webdev",
+  "webdeveloper",
+  "developer",
+  "service",
+  "detail",
+  "detailer",
+  "assistant",
+  "bot",
+  "system",
+  "test",
+  "accounting",
+  "office",
+  "hr",
+]
+
+export function isNonSalesRosterRow(
+  row: Pick<LeaderboardRepRow, "roleLabel" | "department" | "title" | "isSalesRep" | "isFinanceRep" | "isOnlineRep">,
+): boolean {
+  if (isOnlineSalesRow(row)) return false
+  if (row.isSalesRep === false) return true
+  const department = compactKey(row.department)
+  const role = compactKey(row.roleLabel)
+  if (department === "salesandfinance" || department === "sales" || role === "sales") {
+    return isFinanceRosterRow(row) && department !== "salesandfinance"
+  }
+  if (isFinanceRosterRow(row)) return true
+  const hay = `${departmentKey(row.department)} ${departmentKey(row.roleLabel)} ${departmentKey(row.title)}`
+  return NON_SALES_KEYS.some((key) => compactKey(hay).includes(key) || new RegExp(`\\b${key}\\b`).test(hay))
+}
+
+export function rowBelongsOnLane(
+  row: Pick<LeaderboardRepRow, "roleLabel" | "department" | "title" | "isSalesRep" | "isFinanceRep" | "isOnlineRep">,
+  lane: LeaderboardLane,
+): boolean {
+  if (lane === "finance") return true
+  if (isNonSalesRosterRow(row)) return false
+  if (lane === "online") return isOnlineSalesRow(row)
+  return !isOnlineSalesRow(row) && !isFinanceRosterRow(row)
+}
+
+function withLaneRanks(rows: LeaderboardRepRow[], lane: LeaderboardLane): LeaderboardRepRow[] {
+  const salesSorted = sortRoster(rows, "sales", lane)
+  const performanceSorted = sortRoster(rows, "performance", lane)
+  const salesRank = new Map(salesSorted.map((row, index) => [row.personKey, index + 1]))
+  const performanceRank = new Map(performanceSorted.map((row, index) => [row.personKey, index + 1]))
+  return rows.map((row) => ({
+    ...row,
+    salesRank: salesRank.get(row.personKey) ?? row.salesRank,
+    performanceRank: performanceRank.get(row.personKey) ?? row.performanceRank,
+  }))
+}
+
+export function scopeBoardToLane(board: PerformanceLeaderboard, lane: LeaderboardLane): PerformanceLeaderboard {
+  if (lane === "finance") {
+    return {
+      ...board,
+      lane,
+      stores: visibleStoreTotals(lane, board.stores),
+    }
+  }
+
+  const keep = (row: LeaderboardRepRow | null | undefined) => Boolean(row && rowBelongsOnLane(row, lane))
+  const sourceRows = board.rows.length
+    ? board.rows
+    : [...board.salesTop, ...board.performanceTop, ...board.salesBottom, ...board.performanceBottom, ...(board.self ? [board.self] : [])]
+  const unique = new Map<string, LeaderboardRepRow>()
+  for (const row of sourceRows) {
+    if (keep(row) && !unique.has(row.personKey)) unique.set(row.personKey, row)
+  }
+  const scopedRows = withLaneRanks(Array.from(unique.values()), lane)
+  const salesSorted = sortRoster(scopedRows, "sales", lane)
+  const performanceSorted = sortRoster(scopedRows, "performance", lane)
+  const stores = visibleStoreTotals(lane, board.stores)
+  const scopedUnits = stores.length ? stores.reduce((sum, store) => sum + store.units, 0) : board.totals.units
+  const scopedRevenue = stores.length
+    ? stores.reduce((sum, store) => sum + (store.revenue ?? 0), 0)
+    : board.totals.revenue
+  const self = keep(board.self) ? scopedRows.find((row) => row.personKey === board.self?.personKey) ?? board.self : null
+  const climber = board.biggestClimber && scopedRows.some((row) => row.personKey === board.biggestClimber?.personKey)
+    ? board.biggestClimber
+    : null
+
+  return {
+    ...board,
+    lane,
+    stores,
+    totals: {
+      ...board.totals,
+      units: stores.length ? scopedUnits : board.totals.units,
+      revenue: stores.length ? scopedRevenue : board.totals.revenue,
+      activeRepCount: scopedRows.length || board.totals.activeRepCount,
+    },
+    salesTop: salesSorted.slice(0, 3),
+    salesBottom: board.canViewBottom ? salesSorted.slice(-3).reverse() : [],
+    performanceTop: performanceSorted.slice(0, 3),
+    performanceBottom: board.canViewBottom ? performanceSorted.slice(-3).reverse() : [],
+    rows: board.canViewBottom ? scopedRows : [],
+    self,
+    biggestClimber: climber,
+  }
 }
 
 export function formatLaneCount(_lane: LeaderboardLane, value: number | null | undefined): string {
@@ -930,6 +1118,10 @@ export function normalizeRepRow(input: unknown): LeaderboardRepRow | null {
     avatarUrl: asString(row.avatarUrl || row.avatar),
     roleLabel: asString(row.roleLabel || row.role),
     department: asString(row.department),
+    title: asString(row.title) || undefined,
+    isSalesRep: typeof row.isSalesRep === "boolean" ? row.isSalesRep : null,
+    isFinanceRep: typeof row.isFinanceRep === "boolean" ? row.isFinanceRep : null,
+    isOnlineRep: typeof row.isOnlineRep === "boolean" ? row.isOnlineRep : null,
     stores: Array.isArray(row.stores)
       ? row.stores.flatMap((store) => {
           const next = normalizeStoreShare(store)
@@ -1003,7 +1195,7 @@ function normalizeRuleMeta(input: unknown): RuleMetaItem[] {
     const row = item as Record<string, unknown>
     const key = asString(row.key)
     if (!key) return []
-    const lane = row.lane === "finance" || row.lane === "shared" ? row.lane : "sales"
+    const lane = row.lane === "finance" || row.lane === "online" || row.lane === "shared" ? row.lane : "sales"
     const trackingStatus = normalizeTrackingStatus(row.trackingStatus ?? row.status) || "live"
     return [{
       key,
@@ -1140,7 +1332,9 @@ export function financeDealsPvrRank(
 }
 
 export function laneBoardTitle(lane: LeaderboardLane): string {
-  return lane === "finance" ? "F&I" : "Sales & Online"
+  if (lane === "finance") return "F&I"
+  if (lane === "online") return "Online Sales"
+  return "In-Person Sales"
 }
 
 export function secondaryMetricLabel(lane: LeaderboardLane, row: LeaderboardRepRow): string | null {

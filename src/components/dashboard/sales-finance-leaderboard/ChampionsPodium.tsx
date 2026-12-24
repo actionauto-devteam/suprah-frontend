@@ -34,7 +34,9 @@ function initials(name: string): string {
 
 function championEyebrow(lane: LeaderboardLane, mode: PodiumMode): string {
   if (mode === "performance") return "Top Producer"
-  return lane === "finance" ? "F&I Champion" : "Sales Champion"
+  if (lane === "finance") return "F&I Champion"
+  if (lane === "online") return "Online Champion"
+  return "Sales Champion"
 }
 
 function isFinanceDealsPvr(lane: LeaderboardLane, mode: PodiumMode): boolean {

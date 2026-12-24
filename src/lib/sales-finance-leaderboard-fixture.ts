@@ -153,6 +153,22 @@ const salesRows: LeaderboardRepRow[] = [
     ],
   }),
   row({
+    personKey: "staff-wholesale",
+    name: "Wholesale Desk",
+    roleLabel: "Wholesale",
+    department: "Wholesale",
+    stores: [{ code: "orem", label: "Orem", units: 3, revenue: 0 }],
+    units: 3,
+    revenue: 0,
+    backendTotal: null,
+    avgBackendPerDeal: null,
+    salesRank: 9,
+    performanceRank: 9,
+    score: 12,
+    isLagging: true,
+    breakdown: [],
+  }),
+  row({
     personKey: "rep-casey",
     name: "Casey Nguyen",
     roleLabel: "Sales",
@@ -188,6 +204,123 @@ const salesRows: LeaderboardRepRow[] = [
       { key: "inStoreRetailSale", label: "Split deal share", count: 1, points: 7.5, status: "live", detail: "Split deal" },
       { key: "negativeReview1Star", label: "1-star review", count: 1, points: -10, status: "live" },
       { key: "dailyHustleCap", label: "Daily hustle", count: 5, points: 20.5, status: "live" },
+    ],
+  }),
+]
+
+const onlineRows: LeaderboardRepRow[] = [
+  row({
+    personKey: "online-beth",
+    name: "Beth Reyes",
+    roleLabel: "Online",
+    department: "OnlineTeam",
+    stores: [{ code: "online", label: "Online", units: 4, revenue: 118400 }],
+    units: 4,
+    revenue: 118400,
+    backendTotal: null,
+    avgBackendPerDeal: null,
+    salesRank: 1,
+    performanceRank: 2,
+    score: 188,
+    isLagging: false,
+    breakdown: [
+      { key: "onlineApptSold", label: "Online set + sold", count: 4, points: 60, status: "live" },
+      { key: "speedToLeadUnder10Min", label: "Speed to lead", count: 10, points: 30, status: "live" },
+      { key: "dailyHustleCap", label: "Daily hustle", count: 20, points: 72, status: "live" },
+    ],
+  }),
+  row({
+    personKey: "online-omar",
+    name: "Omar Singh",
+    roleLabel: "Online",
+    department: "OnlineTeam",
+    stores: [{ code: "online", label: "Online", units: 3, revenue: 90200 }],
+    units: 3,
+    revenue: 90200,
+    backendTotal: null,
+    avgBackendPerDeal: null,
+    salesRank: 2,
+    performanceRank: 1,
+    score: 201,
+    isLagging: false,
+    breakdown: [
+      { key: "onlineApptSold", label: "Online set + sold", count: 3, points: 45, status: "live" },
+      { key: "apptShow", label: "Appointment show", count: 8, points: 16, status: "live" },
+      { key: "dailyHustleCap", label: "Daily hustle", count: 18, points: 70, status: "live" },
+    ],
+  }),
+  row({
+    personKey: "online-nina",
+    name: "Nina Cho",
+    roleLabel: "Online",
+    department: "OnlineTeam",
+    stores: [{ code: "online", label: "Online", units: 2.5, revenue: 76400 }],
+    units: 2.5,
+    revenue: 76400,
+    backendTotal: null,
+    avgBackendPerDeal: null,
+    salesRank: 3,
+    performanceRank: 3,
+    score: 154,
+    isLagging: false,
+    breakdown: [
+      { key: "onlineApptSold", label: "Online set + sold", count: 2, points: 30, status: "live" },
+      { key: "doubleConfirmAppt", label: "Double-confirm", count: 6, points: 12, status: "live" },
+    ],
+  }),
+  row({
+    personKey: "rep-riley",
+    name: "Riley Brooks",
+    roleLabel: "Online",
+    department: "OnlineTeam",
+    stores: [{ code: "online", label: "Online", units: 1.5, revenue: 44200 }],
+    units: 1.5,
+    revenue: 44200,
+    backendTotal: null,
+    avgBackendPerDeal: null,
+    salesRank: 4,
+    performanceRank: 4,
+    score: 74,
+    isLagging: true,
+    breakdown: [
+      { key: "onlineApptSold", label: "Online set + sold", count: 1, points: 15, status: "live" },
+      { key: "unworkedLeadPenalty", label: "Unworked leads", count: 4, points: -15, status: "pending" },
+    ],
+  }),
+  row({
+    personKey: "online-self",
+    name: "Alex Rivera",
+    roleLabel: "Online",
+    department: "OnlineTeam",
+    stores: [{ code: "online", label: "Online", units: 1, revenue: 28400 }],
+    units: 1,
+    revenue: 28400,
+    backendTotal: null,
+    avgBackendPerDeal: null,
+    salesRank: 5,
+    performanceRank: 5,
+    score: 61,
+    isLagging: true,
+    breakdown: [
+      { key: "onlineApptSet", label: "Online appointment set", count: 5, points: 10, status: "live" },
+    ],
+  }),
+  row({
+    personKey: "online-cole",
+    name: "Cole Bennett",
+    roleLabel: "Online",
+    department: "OnlineTeam",
+    stores: [{ code: "online", label: "Online", units: 0.5, revenue: 14600 }],
+    units: 0.5,
+    revenue: 14600,
+    backendTotal: null,
+    avgBackendPerDeal: null,
+    salesRank: 6,
+    performanceRank: 6,
+    score: 22,
+    isLagging: true,
+    breakdown: [
+      { key: "apptShow", label: "Appointment show", count: 3, points: 6, status: "live" },
     ],
   }),
 ]
@@ -334,7 +467,7 @@ function boardFor(
   const performanceSorted = [...rows].sort((a, b) => (a.performanceRank ?? 99) - (b.performanceRank ?? 99))
   const self = rows.find((item) => item.personKey.endsWith("self")) ?? null
   const units = rows.reduce((sum, item) => sum + item.units, 0)
-  const revenue = lane === "sales" ? rows.reduce((sum, item) => sum + (item.revenue ?? 0), 0) : null
+  const revenue = lane === "finance" ? null : rows.reduce((sum, item) => sum + (item.revenue ?? 0), 0)
   const backendTotal = lane === "finance" ? rows.reduce((sum, item) => sum + (item.backendTotal ?? 0), 0) : null
   return {
     lane,
@@ -351,18 +484,22 @@ function boardFor(
           { code: "aa-orem", label: "Action Auto - Orem", units: 17, dealCount: 17, revenue: 21145, backendTotal: 42450, avgBackendPerDeal: 2497 },
           { code: "aa-lehi", label: "Action Auto - Lehi", units: 24, dealCount: 24, revenue: 0, backendTotal: 59900, avgBackendPerDeal: 2496 },
         ]
-      : [
-          { code: "aa-orem", label: "Action Auto - Orem", units: 14, dealCount: 14, revenue: 421400, backendTotal: null, avgBackendPerDeal: null },
-          { code: "aa-lehi", label: "Action Auto - Lehi", units: 18, dealCount: 18, revenue: 540900, backendTotal: null, avgBackendPerDeal: null },
-          { code: "online", label: "Online", units: 9, dealCount: 9, revenue: 268200, backendTotal: null, avgBackendPerDeal: null },
-        ],
+      : lane === "online"
+        ? [
+            { code: "online", label: "Online", units: 12.5, dealCount: 12, revenue: 372200, backendTotal: null, avgBackendPerDeal: null },
+          ]
+        : [
+            { code: "aa-orem", label: "Action Auto - Orem", units: 14, dealCount: 14, revenue: 421400, backendTotal: null, avgBackendPerDeal: null },
+            { code: "aa-lehi", label: "Action Auto - Lehi", units: 18, dealCount: 18, revenue: 540900, backendTotal: null, avgBackendPerDeal: null },
+            { code: "unassigned", label: "Unassigned", units: 1, dealCount: 1, revenue: 0, backendTotal: null, avgBackendPerDeal: null },
+          ],
     totals: {
       units,
       revenue: lane === "finance" ? 21145 : revenue,
       backendTotal,
       avgBackendPerDeal: backendTotal && units ? Math.round(backendTotal / units) : null,
       activeRepCount: rows.length,
-      dealDeskLinkedCount: lane === "sales" ? 22 : 18,
+      dealDeskLinkedCount: lane === "finance" ? 18 : 22,
       dataNotes: ["Split deals count half for each salesperson.", "Unworked-lead deductions stay pending until lead aging data is complete."],
     },
     weights: DEFAULT_WEIGHTS,
@@ -375,8 +512,8 @@ function boardFor(
     rows: canViewBottom ? rows : [],
     self,
     biggestClimber: {
-      personKey: "rep-sam",
-      name: lane === "finance" ? "Nick Cable" : "Sam Patel",
+      personKey: lane === "online" ? "rep-riley" : "rep-sam",
+      name: lane === "finance" ? "Nick Cable" : lane === "online" ? "Riley Brooks" : "Sam Patel",
       avatarUrl: "",
       places: 3,
       rankDelta: 3,
@@ -397,5 +534,6 @@ function boardFor(
 }
 
 export const SALES_LEADERBOARD_FIXTURE = boardFor("sales", salesRows, true)
+export const ONLINE_LEADERBOARD_FIXTURE = boardFor("online", onlineRows, true)
 export const FINANCE_LEADERBOARD_FIXTURE = boardFor("finance", financeRows, true)
 export const SALES_REP_LEADERBOARD_FIXTURE = boardFor("sales", salesRows, false)

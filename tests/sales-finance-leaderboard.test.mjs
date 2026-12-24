@@ -34,10 +34,15 @@ test('playbook defaults match the official Action Auto point rules', () => {
 });
 
 test('store pills follow lane rules and keep Orem before Lehi', () => {
-  assert.deepEqual(board.storePills('sales', []).map((pill) => pill.label), ['All', 'Orem', 'Lehi', 'Online']);
+  assert.deepEqual(board.storePills('sales', []).map((pill) => pill.label), ['All', 'Orem', 'Lehi']);
+  assert.deepEqual(board.storePills('online', []).map((pill) => pill.label), []);
   assert.deepEqual(board.storePills('finance', []).map((pill) => pill.label), ['All', 'Orem', 'Lehi']);
   assert.equal(board.normalizeStoreCode('M'), 'orem');
   assert.equal(board.normalizeStoreCode('remote'), 'online');
+  assert.equal(board.resetStoreForLane('sales', 'online'), 'all');
+  assert.equal(board.resetStoreForLane('finance', 'online'), 'all');
+  assert.equal(board.resetStoreForLane('online', 'lehi'), 'all');
+  assert.equal(board.resetStoreForLane('sales', 'orem'), 'orem');
 });
 
 test('store pills keep API codes, shorten Action Auto names, and skip duplicate fallbacks', () => {
@@ -46,8 +51,8 @@ test('store pills keep API codes, shorten Action Auto names, and skip duplicate 
     { code: 'loc-lehi-17', label: 'Action Auto - Lehi' },
     { code: 'orem', label: 'Orem' },
   ]);
-  assert.deepEqual(pills.map((pill) => pill.label), ['All', 'Orem', 'Lehi', 'Online']);
-  assert.deepEqual(pills.map((pill) => pill.code), ['all', 'loc-orem-42', 'loc-lehi-17', 'online']);
+  assert.deepEqual(pills.map((pill) => pill.label), ['All', 'Orem', 'Lehi']);
+  assert.deepEqual(pills.map((pill) => pill.code), ['all', 'loc-orem-42', 'loc-lehi-17']);
   assert.equal(pills.some((pill) => pill.code === 'orem' || pill.code === 'lehi'), false);
   const finance = board.storePills('finance', [
     { code: 'loc-orem-42', label: 'Action Auto - Orem' },
@@ -306,7 +311,7 @@ test('defaultLaneForDepartment opens F&I for finance departments and sales other
   assert.equal(board.defaultLaneForDepartment('fi'), 'finance');
   assert.equal(board.defaultLaneForDepartment('Sales'), 'sales');
   assert.equal(board.defaultLaneForDepartment('SalesAndFinance'), 'sales');
-  assert.equal(board.defaultLaneForDepartment('OnlineTeam'), 'sales');
+  assert.equal(board.defaultLaneForDepartment('OnlineTeam'), 'online');
   assert.equal(board.defaultLaneForDepartment('BDC'), 'sales');
   assert.equal(board.defaultLaneForDepartment(null, 'admin'), 'sales');
   assert.equal(board.defaultLaneForDepartment(undefined, 'super_admin'), 'sales');
@@ -329,14 +334,18 @@ test('normalizePerformanceBoard keeps an additive defaultLane when present', () 
   assert.equal(next.preferredLane, 'auto');
 });
 
-test('preferred dashboard options stay auto, sales, and finance without changing weight payloads', () => {
-  assert.deepEqual(board.PREFERRED_LANE_OPTIONS.map((option) => option.key), ['auto', 'sales', 'finance']);
+test('preferred dashboard options stay auto, sales, online, and finance without changing weight payloads', () => {
+  assert.deepEqual(board.PREFERRED_LANE_OPTIONS.map((option) => option.key), ['auto', 'sales', 'online', 'finance']);
+  assert.deepEqual(board.LANE_PILLS.map((pill) => pill.label), ['In-Person Sales', 'Online Sales', 'F&I']);
   assert.equal(board.isPreferredLane('auto'), true);
   assert.equal(board.isPreferredLane('sales'), true);
+  assert.equal(board.isPreferredLane('online'), true);
   assert.equal(board.isPreferredLane('finance'), true);
   assert.equal(board.isPreferredLane('month_to_date'), false);
   assert.equal(board.resolvePreferredLane('finance', 'Sales', 'admin'), 'finance');
+  assert.equal(board.resolvePreferredLane('online', 'Sales', 'admin'), 'online');
   assert.equal(board.resolvePreferredLane('auto', 'Finance', 'user'), 'finance');
+  assert.equal(board.resolvePreferredLane('auto', 'OnlineTeam', 'user'), 'online');
   assert.equal(board.resolvePreferredLane('auto', 'SalesAndFinance', 'admin', 'sales'), 'sales');
   const payload = board.buildWeightsSavePayload(board.DEFAULT_WEIGHTS);
   assert.equal('preferredLane' in payload, false);
@@ -414,7 +423,47 @@ test('leaderboard UI copy names Deals & PVR ranking, clickable data notes, and v
   assert.match(boardUi, /PopoverTrigger/);
   assert.match(boardUi, /aria-label="Data notes"/);
   assert.match(boardUi, /leaderboardDataNotes\(board, lane\)/);
+  assert.match(boardUi, /LANE_PILLS/);
+  assert.match(boardUi, /scopeBoardToLane/);
+  assert.doesNotMatch(boardUi, /Sales & Online/);
   assert.doesNotMatch(boardUi, /TooltipTrigger/);
+});
+
+test('in-person and online ranking lists drop the other team and non-salespeople', () => {
+  const candice = { personKey: 'candice', name: 'Candice Saligumba', roleLabel: 'Sales', department: 'SalesAndFinance', units: 5, revenue: 100, score: 720, salesRank: 1, performanceRank: 1, stores: [], breakdown: [] };
+  const keaton = { personKey: 'keaton', name: 'Keaton Pierce', roleLabel: 'Sales', department: 'SalesAndFinance', units: 8, revenue: 90, score: 653, salesRank: 2, performanceRank: 2, stores: [], breakdown: [] };
+  const beth = { personKey: 'beth', name: 'Beth Reyes', roleLabel: 'Online', department: 'OnlineTeam', units: 1, revenue: 40, score: 634, salesRank: 3, performanceRank: 3, stores: [], breakdown: [] };
+  const wholesale = { personKey: 'whole', name: 'Wholesale Desk', roleLabel: 'Wholesale', department: 'Wholesale', units: 3, revenue: 0, score: 12, salesRank: 4, performanceRank: 4, stores: [], breakdown: [] };
+  const finance = { personKey: 'fm', name: 'Dakota Dollar', roleLabel: 'Finance', department: 'Finance', units: 18, revenue: null, score: 286, salesRank: 5, performanceRank: 5, stores: [], breakdown: [] };
+  const mixed = {
+    lane: 'sales',
+    canViewBottom: true,
+    stores: [
+      { code: 'orem', label: 'Orem', units: 14, dealCount: 14, revenue: 100, backendTotal: null, avgBackendPerDeal: null },
+      { code: 'online', label: 'Online', units: 9, dealCount: 9, revenue: 50, backendTotal: null, avgBackendPerDeal: null },
+    ],
+    totals: { units: 23, revenue: 150, backendTotal: null, avgBackendPerDeal: null, activeRepCount: 5, dealDeskLinkedCount: 5, dataNotes: [] },
+    salesTop: [keaton, candice, beth],
+    salesBottom: [wholesale, finance, beth],
+    performanceTop: [candice, keaton, beth],
+    performanceBottom: [wholesale],
+    rows: [candice, keaton, beth, wholesale, finance],
+    self: beth,
+    biggestClimber: { personKey: 'beth', name: 'Beth Reyes' },
+  };
+  const inPerson = board.scopeBoardToLane(mixed, 'sales');
+  assert.deepEqual(inPerson.rows.map((row) => row.personKey).sort(), ['candice', 'keaton']);
+  assert.equal(inPerson.salesTop.some((row) => row.personKey === 'beth' || row.personKey === 'whole' || row.personKey === 'fm'), false);
+  assert.equal(inPerson.stores.some((store) => store.code === 'online'), false);
+  assert.equal(inPerson.self, null);
+  const online = board.scopeBoardToLane({ ...mixed, lane: 'online' }, 'online');
+  assert.deepEqual(online.rows.map((row) => row.personKey), ['beth']);
+  assert.equal(online.salesTop[0].name, 'Beth Reyes');
+  assert.equal(board.rowBelongsOnLane(wholesale, 'sales'), false);
+  assert.equal(board.rowBelongsOnLane(beth, 'sales'), false);
+  assert.equal(board.rowBelongsOnLane(beth, 'online'), true);
+  assert.equal(board.rowBelongsOnLane(candice, 'online'), false);
+  assert.equal(board.isLane('online'), true);
 });
 
 test('recognition copy never includes internal budget figures', () => {
