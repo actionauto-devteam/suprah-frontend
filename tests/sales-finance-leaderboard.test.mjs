@@ -40,6 +40,35 @@ test('store pills follow lane rules and keep Orem before Lehi', () => {
   assert.equal(board.normalizeStoreCode('remote'), 'online');
 });
 
+test('store pills keep API codes, shorten Action Auto names, and skip duplicate fallbacks', () => {
+  const pills = board.storePills('sales', [
+    { code: 'loc-orem-42', label: 'Action Auto - Orem' },
+    { code: 'loc-lehi-17', label: 'Action Auto - Lehi' },
+    { code: 'orem', label: 'Orem' },
+  ]);
+  assert.deepEqual(pills.map((pill) => pill.label), ['All', 'Orem', 'Lehi', 'Online']);
+  assert.deepEqual(pills.map((pill) => pill.code), ['all', 'loc-orem-42', 'loc-lehi-17', 'online']);
+  assert.equal(pills.some((pill) => pill.code === 'orem' || pill.code === 'lehi'), false);
+  const finance = board.storePills('finance', [
+    { code: 'loc-orem-42', label: 'Action Auto - Orem' },
+    { code: 'loc-lehi-17', label: 'Action Auto - Lehi' },
+  ]);
+  assert.deepEqual(finance.map((pill) => pill.label), ['All', 'Orem', 'Lehi']);
+  assert.deepEqual(finance.map((pill) => pill.code), ['all', 'loc-orem-42', 'loc-lehi-17']);
+});
+
+test('normalizeStoreShare maps unknown stores and shortens Action Auto labels', () => {
+  assert.deepEqual(board.normalizeStoreShare({ code: 'unknown', label: 'unknown', units: 4 }), {
+    code: 'unknown',
+    label: 'Unassigned',
+    units: 4,
+    revenue: null,
+  });
+  assert.equal(board.normalizeStoreShare({ code: 'loc-orem-42', label: 'Action Auto - Orem', units: 1 }).label, 'Orem');
+  assert.equal(board.storeLabel('aa-orem', 'Action Auto - Orem 1'), 'Orem 1');
+  assert.equal(board.storeLabel('aa-lehi', 'Action Auto - Lehi 2'), 'Lehi 2');
+});
+
 test('sales ranking ties break on revenue, performance ranking ties break on units', () => {
   const rows = [
     { personKey: 'a', name: 'Ann', units: 4, revenue: 100, score: 40, stores: [], breakdown: [] },
@@ -66,6 +95,10 @@ test('formatters keep split units and signed points readable', () => {
   assert.equal(board.formatPoints(7.5), '+7.5');
   assert.equal(board.formatPoints(-20), '-20');
   assert.equal(board.formatScore(214), '214 pts');
+  assert.equal(board.formatScore(1), '1 pt');
+  assert.equal(board.formatScore(-1), '-1 pt');
+  assert.equal(board.formatScore(0), '0 pts');
+  assert.equal(board.formatScore(228), '228 pts');
   assert.equal(board.formatMoney(null), null);
   assert.equal(board.shareOfLeader(5, 10), 50);
 });
@@ -210,6 +243,32 @@ test('preferred dashboard options stay auto, sales, and finance without changing
   assert.deepEqual(Object.keys(payload.scoringWeights.finance).sort(), [...board.FINANCE_WEIGHT_KEYS].sort());
   assert.equal(board.SALES_WEIGHT_KEYS.length, 20);
   assert.equal(board.FINANCE_WEIGHT_KEYS.length, 17);
+});
+
+test('standings caption fallback stays short and does not repeat the reset line', () => {
+  assert.equal(board.STANDINGS_CAPTION, 'Daily, Weekly & Monthly standings at 3 PM MT');
+  assert.equal(
+    board.formatStandingsCaption('Pay period resets 1st & 16th · Daily, Weekly & Monthly standings at 3 PM MT'),
+    'Daily, Weekly & Monthly standings at 3 PM MT',
+  );
+  assert.equal(
+    board.formatStandingsCaption('3 PM MT standings · Pay periods reset on the 1st and 16th · America/Denver'),
+    '3 PM MT standings',
+  );
+  assert.equal(board.formatStandingsCaption('Daily, Weekly & Monthly standings at 3 PM MT · America/Denver').includes('America/Denver'), false);
+  assert.equal(/resets 1st & 16th/i.test(board.formatStandingsCaption('Pay period resets 1st & 16th · Daily, Weekly & Monthly standings at 3 PM MT')), false);
+  const next = board.normalizePerformanceBoard({
+    lane: 'sales',
+    standingsNote: 'Pay period resets 1st & 16th · Daily, Weekly & Monthly standings at 3 PM MT · America/Denver',
+    totals: { units: 1, activeRepCount: 1, dataNotes: [] },
+    salesTop: [],
+    performanceTop: [],
+    rows: [],
+  });
+  assert.equal(next.standingsNote, 'Daily, Weekly & Monthly standings at 3 PM MT');
+  assert.equal(board.formatFinanceKpiMoney(null, 3), '$0');
+  assert.equal(board.formatFinanceKpiMoney(0, 3), '$0');
+  assert.equal(board.formatFinanceKpiMoney(null, 0), '—');
 });
 
 test('recognition copy never includes internal budget figures', () => {

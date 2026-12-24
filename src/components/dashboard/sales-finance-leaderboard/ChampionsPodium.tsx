@@ -6,8 +6,10 @@ import { cn, resolveImageUrl } from "@/lib/utils"
 import {
   formatLaneVolume,
   formatScore,
+  isUnassignedStore,
   laneSalesTitle,
   secondaryMetricLabel,
+  storeLabel,
   topBreakdownBadges,
   type LeaderboardLane,
   type LeaderboardRepRow,
@@ -90,7 +92,7 @@ function PodiumCard({
       type="button"
       onClick={() => onSelect(row)}
       className={cn(
-        "relative flex w-full flex-col items-center rounded-3xl border px-3 pb-3 pt-4 text-center transition-colors",
+        "relative flex w-full min-w-0 max-w-full flex-col items-center rounded-3xl border px-3 pb-3 pt-4 text-center transition-colors",
         "hover:bg-background/50 motion-reduce:transition-none",
         style.card,
         featured ? "md:-mt-2 md:min-h-[22rem] md:pb-5 md:pt-6" : place === 2 ? "md:mt-8 md:min-h-[18.5rem]" : "md:mt-12 md:min-h-[17rem]",
@@ -117,14 +119,22 @@ function PodiumCard({
         </p>
       )}
       <p className={cn("relative mt-1 max-w-full truncate px-1 font-black text-foreground", style.name)}>{row.name}</p>
-      <div className="relative mt-1.5 flex max-w-full flex-wrap justify-center gap-1">
+      <div className="relative mt-1.5 flex max-w-full min-w-0 flex-wrap justify-center gap-1">
         {row.stores.map((store) => (
-          <span key={store.code} className="rounded-full bg-muted/60 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-            {store.label} {store.units}
+          <span
+            key={store.code}
+            className={cn(
+              "max-w-full rounded-full px-1.5 py-0.5 text-[10px] font-semibold whitespace-normal",
+              isUnassignedStore(store.code, store.label)
+                ? "bg-muted/40 text-muted-foreground/70"
+                : "bg-muted/60 text-muted-foreground",
+            )}
+          >
+            {storeLabel(store.code, store.label)} {store.units}
           </span>
         ))}
         {tags.map((tag, index) => (
-          <span key={`${tag.key}-${index}`} className="rounded-full border border-border/50 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+          <span key={`${tag.key}-${index}`} className="max-w-full rounded-full border border-border/50 px-1.5 py-0.5 text-[10px] font-semibold whitespace-normal text-muted-foreground">
             {tag.label}
           </span>
         ))}
@@ -144,7 +154,7 @@ function PodiumCard({
 
 function OpenSpot({ place }: { place: 2 | 3 }) {
   return (
-    <div className="flex min-h-[12rem] flex-col items-center justify-center rounded-3xl border border-dashed border-border/60 bg-background/20 px-3 py-6 text-center md:mt-6">
+    <div className="flex min-h-[12rem] min-w-0 max-w-full flex-col items-center justify-center rounded-3xl border border-dashed border-border/60 bg-background/20 px-3 py-6 text-center md:mt-6">
       <p className="text-[10px] font-black uppercase tracking-[0.16em] text-muted-foreground">Open podium spot</p>
       <p className="mt-1 text-xs text-muted-foreground">{place === 2 ? "Second" : "Third"} place is still open.</p>
     </div>
@@ -171,8 +181,8 @@ export function ChampionsPodium({
   const third = rows[2]
 
   return (
-    <section className="rounded-3xl border border-border/40 bg-background/25 p-3 sm:p-4" data-testid="champions-podium">
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+    <section className="min-w-0 max-w-full rounded-3xl border border-border/40 bg-background/25 p-3 sm:p-4" data-testid="champions-podium">
+      <div className="mb-3 flex min-w-0 max-w-full flex-wrap items-center gap-2">
         <h3 className="text-xs font-black uppercase tracking-[0.16em] text-foreground/80">Top Performers</h3>
         <div className="flex rounded-full border border-border/50 bg-background/40 p-0.5">
           <button
@@ -197,7 +207,7 @@ export function ChampionsPodium({
           </button>
         </div>
         {climberLabel ? (
-          <span className="ml-auto rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+          <span className="ml-auto max-w-full whitespace-normal rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
             {climberLabel}
           </span>
         ) : null}
@@ -208,19 +218,19 @@ export function ChampionsPodium({
           No ranked activity in this view.
         </p>
       ) : rows.length === 1 ? (
-        <div className="mx-auto max-w-sm">
+        <div className="mx-auto w-full min-w-0 max-w-sm">
           <PodiumCard row={first} place={1} lane={lane} mode={mode} featured onSelect={onSelect} />
         </div>
       ) : (
         <>
-          <div className="md:hidden">
+          <div className="min-w-0 max-w-full md:hidden">
             <PodiumCard row={first} place={1} lane={lane} mode={mode} featured onSelect={onSelect} />
-            <div className="mt-3 grid grid-cols-2 gap-2">
+            <div className="mt-3 grid min-w-0 max-w-full grid-cols-2 gap-2">
               {second ? <PodiumCard row={second} place={2} lane={lane} mode={mode} onSelect={onSelect} /> : <OpenSpot place={2} />}
               {third ? <PodiumCard row={third} place={3} lane={lane} mode={mode} onSelect={onSelect} /> : <OpenSpot place={3} />}
             </div>
           </div>
-          <div className="hidden items-end gap-3 md:grid md:grid-cols-3">
+          <div className="hidden min-w-0 max-w-full items-end gap-3 md:grid md:grid-cols-3">
             {second ? <PodiumCard row={second} place={2} lane={lane} mode={mode} onSelect={onSelect} /> : <OpenSpot place={2} />}
             <PodiumCard row={first} place={1} lane={lane} mode={mode} featured onSelect={onSelect} />
             {third ? <PodiumCard row={third} place={3} lane={lane} mode={mode} onSelect={onSelect} /> : <OpenSpot place={3} />}

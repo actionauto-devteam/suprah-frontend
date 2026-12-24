@@ -11,14 +11,17 @@ import {
   STANDINGS_CAPTION,
   boardHasActivity,
   formatBoardPeriodRange,
+  formatFinanceKpiMoney,
   formatLaneCount,
   formatLaneVolume,
   formatMoney,
   formatScore,
+  formatStandingsCaption,
   formatStoreKpi,
   laneSalesTitle,
   podiumRows,
   restOfField,
+  storeLabel,
   storePills,
   type LeaderboardLane,
   type LeaderboardPeriodKey,
@@ -142,18 +145,18 @@ export function SalesFinanceLeaderboard({
   return (
     <section
       data-testid="sales-finance-leaderboard"
-      className="relative overflow-hidden rounded-3xl border border-border/40 bg-card/40 shadow-sm backdrop-blur-xl"
+      className="relative min-w-0 max-w-full overflow-hidden rounded-3xl border border-border/40 bg-card/40 shadow-sm backdrop-blur-xl"
     >
       <div className="h-1 bg-linear-to-r from-emerald-500/80 via-cyan-400/45 to-amber-400/35" />
-      <div className="space-y-4 p-4 sm:p-5">
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+      <div className="min-w-0 max-w-full space-y-4 p-4 sm:p-5">
+        <div className="flex min-w-0 max-w-full flex-col gap-3">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             <span className="flex size-8 items-center justify-center rounded-xl border border-emerald-500/20 bg-emerald-500/10 text-emerald-600">
               <Trophy className="size-4" />
             </span>
             <div className="min-w-0">
               <h2 className="text-base font-black tracking-tight sm:text-lg">Sales & Finance Leaderboard</h2>
-              <p className="text-[11px] font-semibold text-muted-foreground">{board?.standingsNote || STANDINGS_CAPTION} · America/Denver</p>
+              <p className="text-[11px] font-semibold text-muted-foreground">{formatStandingsCaption(board?.standingsNote || STANDINGS_CAPTION)} · America/Denver</p>
               {board?.period.from && board.period.to ? (
                 <p className="text-[11px] font-semibold text-foreground/80">
                   {formatBoardPeriodRange(board.period.from, board.period.to, board.period.key)}
@@ -175,7 +178,7 @@ export function SalesFinanceLeaderboard({
             </div>
           </div>
 
-          <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+          <div className="flex min-w-0 max-w-full gap-2 overflow-x-auto pb-1 no-scrollbar">
             <Pill active={lane === "sales"} onClick={() => (preview ? setPreviewLane("sales") : live.setLane("sales"))}>Sales & Online</Pill>
             <Pill active={lane === "finance"} onClick={() => (preview ? setPreviewLane("finance") : live.setLane("finance"))}>F&I</Pill>
             <span className="mx-1 hidden h-8 w-px bg-border/60 sm:block" />
@@ -185,7 +188,7 @@ export function SalesFinanceLeaderboard({
               </Pill>
             ))}
           </div>
-          <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+          <div className="flex min-w-0 max-w-full gap-2 overflow-x-auto pb-1 no-scrollbar">
             {BOARD_PERIODS.map((item) => (
               <Pill key={item.key} active={period === item.key} onClick={() => !preview && live.setPeriod(item.key)}>
                 {item.label}
@@ -214,20 +217,20 @@ export function SalesFinanceLeaderboard({
 
         {!loading && !error && board && boardHasActivity(board) ? (
           <>
-            <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+            <div className="flex min-w-0 max-w-full gap-2 overflow-x-auto pb-1 no-scrollbar">
               <Kpi
                 label={lane === "finance" ? "Deals" : "Cars Sold"}
                 value={formatLaneCount(lane, board.totals.units)}
               />
-              {formatMoney(board.totals.revenue) ? <Kpi label="Revenue" value={formatMoney(board.totals.revenue)} /> : null}
-              {lane === "finance" && formatMoney(board.totals.backendTotal) ? (
-                <Kpi label="Total back-end" value={formatMoney(board.totals.backendTotal)} />
+              {lane !== "finance" && formatMoney(board.totals.revenue) ? <Kpi label="Revenue" value={formatMoney(board.totals.revenue)} /> : null}
+              {lane === "finance" ? (
+                <Kpi label="Total back-end" value={formatFinanceKpiMoney(board.totals.backendTotal, board.totals.units)} />
               ) : null}
-              {lane === "finance" && formatMoney(board.totals.avgBackendPerDeal) ? (
-                <Kpi label="Avg PVR" value={formatMoney(board.totals.avgBackendPerDeal)} />
+              {lane === "finance" ? (
+                <Kpi label="Avg PVR" value={formatFinanceKpiMoney(board.totals.avgBackendPerDeal, board.totals.units)} />
               ) : null}
               {board.stores.map((item) => (
-                <Kpi key={item.code} label={item.label} value={formatStoreKpi(lane, item)} />
+                <Kpi key={item.code} label={storeLabel(item.code, item.label)} value={formatStoreKpi(lane, item)} />
               ))}
               {board.totals.dataNotes.length ? (
                 <TooltipProvider>

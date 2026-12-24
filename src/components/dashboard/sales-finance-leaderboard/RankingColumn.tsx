@@ -5,8 +5,10 @@ import { cn, resolveImageUrl } from "@/lib/utils"
 import {
   formatLaneVolume,
   formatScore,
+  isUnassignedStore,
   secondaryMetricLabel,
   shareOfLeader,
+  storeLabel,
   topBreakdownBadges,
   type LeaderboardLane,
   type LeaderboardRepRow,
@@ -74,12 +76,20 @@ function RepButton({
         </div>
         <div className="mt-1 flex flex-wrap gap-1">
           {row.stores.map((store) => (
-            <span key={store.code} className="rounded-full bg-muted/60 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-              {store.label} {store.units}
+            <span
+              key={store.code}
+              className={cn(
+                "max-w-full rounded-full px-1.5 py-0.5 text-[10px] font-semibold whitespace-normal",
+                isUnassignedStore(store.code, store.label)
+                  ? "bg-muted/40 text-muted-foreground/70"
+                  : "bg-muted/60 text-muted-foreground",
+              )}
+            >
+              {storeLabel(store.code, store.label)} {store.units}
             </span>
           ))}
           {badges.map((badge, index) => (
-            <span key={`${badge.key}-${index}`} className="rounded-full border border-border/50 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+            <span key={`${badge.key}-${index}`} className="max-w-full rounded-full border border-border/50 px-1.5 py-0.5 text-[10px] font-semibold whitespace-normal text-muted-foreground">
               {badge.label}
             </span>
           ))}

@@ -170,7 +170,7 @@ export const PREFERRED_LANE_OPTIONS: Array<{ key: PreferredLane; label: string }
   { key: "sales", label: "Sales & Online" },
   { key: "finance", label: "F&I" },
 ]
-export const STANDINGS_CAPTION = "3 PM MT standings · Pay periods reset on the 1st and 16th"
+export const STANDINGS_CAPTION = "Daily, Weekly & Monthly standings at 3 PM MT"
 
 export const BOARD_PERIODS: Array<{ key: LeaderboardPeriodKey; label: string }> = [
   { key: "pay_period", label: "Pay Period" },
@@ -412,13 +412,64 @@ export function normalizeStoreCode(value: unknown): string {
   return STORE_ALIASES[raw] || raw.replace(/[^a-z0-9_-]+/g, "-")
 }
 
+function storeHaystack(code?: string | null, label?: string | null): string {
+  return `${code ?? ""} ${label ?? ""}`.trim().toLowerCase()
+}
+
+export function canonicalStoreKey(code?: string | null, label?: string | null): string {
+  const rawCode = String(code ?? "").trim()
+  const rawLabel = String(label ?? "").trim()
+  const hay = storeHaystack(rawCode, rawLabel)
+  if (!hay) return DEFAULT_STORE
+  const alias = STORE_ALIASES[rawCode.toLowerCase()] || STORE_ALIASES[rawLabel.toLowerCase()]
+  if (alias) return alias
+  if (hay === "all") return "all"
+  if (/\bunknown\b/.test(hay) || /\bunassigned\b/.test(hay)) return "unassigned"
+  if (/\bonline\b/.test(hay) || /\bremote\b/.test(hay)) return "online"
+  if (hay.includes("orem")) return "orem"
+  if (hay.includes("lehi")) return "lehi"
+  return rawCode || rawLabel
+}
+
+export function preserveStoreCode(code?: string | null, label?: string | null): string {
+  const rawCode = String(code ?? "").trim()
+  if (rawCode) {
+    const alias = STORE_ALIASES[rawCode.toLowerCase()]
+    return alias || rawCode
+  }
+  const rawLabel = String(label ?? "").trim()
+  if (!rawLabel) return DEFAULT_STORE
+  const alias = STORE_ALIASES[rawLabel.toLowerCase()]
+  return alias || rawLabel
+}
+
 export function storeLabel(code: string, fallback?: string): string {
-  const normalized = normalizeStoreCode(code)
+  const rawCode = String(code ?? "").trim()
+  const rawLabel = fallback?.trim() || ""
+  const hay = storeHaystack(rawCode, rawLabel)
+  if (
+    rawCode.toLowerCase() === "unknown"
+    || rawLabel.toLowerCase() === "unknown"
+    || rawCode.toLowerCase() === "unassigned"
+    || rawLabel.toLowerCase() === "unassigned"
+  ) {
+    return "Unassigned"
+  }
+  const source = rawLabel || rawCode
+  const numbered = /(?:^|\s)(\d+)$/.exec(source)
+  const suffix = numbered ? ` ${numbered[1]}` : ""
+  if (hay.includes("orem")) return `Orem${suffix}`
+  if (hay.includes("lehi")) return `Lehi${suffix}`
+  const normalized = normalizeStoreCode(rawCode || rawLabel)
   if (normalized === "all") return "All"
   if (normalized === "online") return "Online"
   if (normalized === "lehi") return "Lehi"
   if (normalized === "orem") return "Orem"
-  return fallback?.trim() || code
+  return rawLabel || rawCode
+}
+
+export function isUnassignedStore(code?: string | null, label?: string | null): boolean {
+  return canonicalStoreKey(code, label) === "unassigned" || storeLabel(String(code ?? ""), label ?? undefined) === "Unassigned"
 }
 
 export function storePills(
@@ -426,25 +477,26 @@ export function storePills(
   stores: Array<{ code?: string; label?: string }> | null | undefined,
 ): Array<{ code: string; label: string }> {
   const fallback = lane === "finance" ? FALLBACK_FINANCE_STORES : FALLBACK_SALES_STORES
-  const seen = new Set<string>()
-  const pills: Array<{ code: string; label: string }> = []
-  const source = stores?.length ? [{ code: "all", label: "All" }, ...stores] : fallback
-  for (const store of source) {
-    const code = normalizeStoreCode(store.code || store.label)
-    if (!code || seen.has(code)) continue
-    if (lane === "finance" && code === "online") continue
-    seen.add(code)
-    pills.push({ code, label: storeLabel(code, store.label) })
+  if (!stores?.length) return fallback
+
+  const seen = new Set<string>(["all"])
+  const pills: Array<{ code: string; label: string }> = [{ code: "all", label: "All" }]
+  for (const store of stores) {
+    const key = canonicalStoreKey(store.code, store.label)
+    if (!key || key === "all" || seen.has(key)) continue
+    if (lane === "finance" && key === "online") continue
+    seen.add(key)
+    pills.push({
+      code: preserveStoreCode(store.code, store.label),
+      label: storeLabel(String(store.code ?? ""), store.label),
+    })
   }
-  for (const store of fallback) {
-    if (!seen.has(store.code)) {
-      seen.add(store.code)
-      pills.push(store)
-    }
+  if (lane === "sales" && !seen.has("online")) {
+    pills.push({ code: "online", label: "Online" })
   }
   return pills.sort((a, b) => {
-    const left = STORE_ORDER.indexOf(a.code)
-    const right = STORE_ORDER.indexOf(b.code)
+    const left = STORE_ORDER.indexOf(canonicalStoreKey(a.code, a.label))
+    const right = STORE_ORDER.indexOf(canonicalStoreKey(b.code, b.label))
     return (left === -1 ? 99 : left) - (right === -1 ? 99 : right)
   })
 }
@@ -496,7 +548,32 @@ export function formatMoney(value: number | null | undefined): string | null {
 export function formatScore(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—"
   const rounded = Math.round(value * 10) / 10
-  return `${Number.isInteger(rounded) ? rounded.toLocaleString("en-US") : rounded.toFixed(1)} pts`
+  const text = Number.isInteger(rounded) ? rounded.toLocaleString("en-US") : rounded.toFixed(1)
+  return `${text} ${Math.abs(rounded) === 1 ? "pt" : "pts"}`
+}
+
+export function formatStandingsCaption(note?: string | null): string {
+  let text = String(note ?? "").trim() || STANDINGS_CAPTION
+  text = text
+    .replace(/pay periods? resets?(?: on the)? 1st\s*(?:&|and)\s*16th(?:\s*\(mt\))?/gi, " ")
+    .replace(/resets?\s+1st\s*(?:&|and)\s*16th(?:\s*\(mt\))?/gi, " ")
+    .replace(/america\/denver/gi, " ")
+    .replace(/\s*[·•]\s*/g, " · ")
+    .replace(/\s+/g, " ")
+    .replace(/^(?:\s*·\s*)+|(?:\s*·\s*)+$/g, "")
+    .trim()
+  return text || STANDINGS_CAPTION
+}
+
+export function formatFinanceKpiMoney(
+  value: number | null | undefined,
+  units: number,
+): string {
+  const formatted = formatMoney(value)
+  if (formatted) return formatted
+  if (value === 0) return formatMoney(0) || "$0"
+  if (units > 0) return "$0"
+  return "—"
 }
 
 export function formatPoints(value: number | null | undefined): string {
@@ -703,14 +780,16 @@ export function normalizeTrackingStatus(value: unknown): TrackingStatus | undefi
   return undefined
 }
 
-function normalizeStoreShare(input: unknown): LeaderboardStoreShare | null {
+export function normalizeStoreShare(input: unknown): LeaderboardStoreShare | null {
   if (!input || typeof input !== "object") return null
   const row = input as Record<string, unknown>
-  const code = normalizeStoreCode(row.code || row.label)
-  if (!code || code === "all") return null
+  const rawCode = asString(row.code)
+  const rawLabel = asString(row.label)
+  const code = preserveStoreCode(rawCode, rawLabel)
+  if (!code || canonicalStoreKey(rawCode, rawLabel) === "all") return null
   return {
     code,
-    label: storeLabel(code, asString(row.label)),
+    label: storeLabel(rawCode || code, rawLabel),
     units: asNumber(row.units),
     revenue: asNullableNumber(row.revenue),
   }
@@ -771,11 +850,13 @@ export function normalizeRepRow(input: unknown): LeaderboardRepRow | null {
 function normalizeStoreTotal(input: unknown): LeaderboardStoreTotal | null {
   if (!input || typeof input !== "object") return null
   const row = input as Record<string, unknown>
-  const code = normalizeStoreCode(row.code || row.label)
-  if (!code || code === "all") return null
+  const rawCode = asString(row.code)
+  const rawLabel = asString(row.label)
+  const code = preserveStoreCode(rawCode, rawLabel)
+  if (!code || canonicalStoreKey(rawCode, rawLabel) === "all") return null
   return {
     code,
-    label: storeLabel(code, asString(row.label)),
+    label: storeLabel(rawCode || code, rawLabel),
     units: asNumber(row.units),
     dealCount: asNumber(row.dealCount),
     revenue: asNullableNumber(row.revenue),
@@ -865,7 +946,7 @@ export function normalizePerformanceBoard(input: unknown): PerformanceLeaderboar
       to: asString(period.to),
       timezone: asString(period.timezone, "America/Denver"),
     },
-    storeFilter: normalizeStoreCode(row.storeFilter || DEFAULT_STORE),
+    storeFilter: preserveStoreCode(asString(row.storeFilter), "") || DEFAULT_STORE,
     stores,
     totals: {
       units: asNumber(totals.units),
@@ -889,7 +970,7 @@ export function normalizePerformanceBoard(input: unknown): PerformanceLeaderboar
     self: normalizeRepRow(row.self),
     biggestClimber: normalizeClimber(row.biggestClimber),
     dealDeskPenaltiesPaused: paused,
-    standingsNote: asString(row.standingsNote, STANDINGS_CAPTION),
+    standingsNote: formatStandingsCaption(asString(row.standingsNote, STANDINGS_CAPTION)),
     ruleMeta: normalizeRuleMeta(row.ruleMeta),
     defaultLane: isLane(row.defaultLane) ? row.defaultLane : undefined,
     preferredLane: isPreferredLane(row.preferredLane) ? row.preferredLane : undefined,
