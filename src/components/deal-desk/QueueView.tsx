@@ -16,7 +16,7 @@ import {
   ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2, Trash2, ClipboardList,
 } from 'lucide-react';
 import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui';
-import { StageBadge, SlaTimer, OfferCountdown, DealSourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing, DcStatusChip, NeedsDcResultBadge, UnclaimedBadge, IncompleteBadge } from './parts';
+import { StageBadge, SlaTimer, OfferCountdown, DealSourceBadge, CreditAppReceivedBadge, DealWarningChips, MissingChecklist, ReadinessRing, DcStatusChip, NeedsDcResultBadge, UnclaimedBadge, IncompleteBadge } from './parts';
 import { ClaimSalespersonButton, UnassignedBadge } from './ClaimSalesperson';
 import { canShowSalespersonClaim, isUnassignedDeal } from '@/lib/deal-desk/salespersonClaim';
 import { AccuracyWeekLink } from './AccuracyView';
@@ -1131,6 +1131,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
               <DealSourceBadge deal={deal} compact />
               <CreditAppReceivedBadge deal={deal} />
+              <DealWarningChips deal={deal} />
               <DupStockBadge show={deal.hasDuplicateStock} />
               <VehicleSoldBadge deal={deal} />
               <DcStatusChip status={deal.dcHandoff?.status} />
@@ -1284,6 +1285,7 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
             <span className="font-mono text-xs text-muted-foreground">#{d.dealNumber}</span>
             <DealSourceBadge deal={d} compact />
             <CreditAppReceivedBadge deal={d} />
+            <DealWarningChips deal={d} />
             <DupStockBadge show={d.hasDuplicateStock} />
             <VehicleSoldBadge deal={d} />
             <DcStatusChip status={d.dcHandoff?.status} />
@@ -1365,6 +1367,7 @@ function ListRow({ d, sla, flashAt, onClaimed }: { d: DealSummary; sla?: Record<
         <div className="mt-1 flex flex-wrap items-center gap-1">
           <DealSourceBadge deal={d} />
           <CreditAppReceivedBadge deal={d} />
+          <DealWarningChips deal={d} />
           <DupStockBadge show={d.hasDuplicateStock} />
           <VehicleSoldBadge deal={d} />
           <DcStatusChip status={d.dcHandoff?.status} />

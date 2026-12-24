@@ -253,6 +253,11 @@ export interface DealSummary {
   selectedLender?: { name: string; rate?: number; term?: number; payment?: number } | null;
   blockingFlags: number;
   warningFlags: number;
+  /**
+   * Soft cash-deal warnings. Missing on older payloads — no chip then.
+   * These never block submit or F&I.
+   */
+  warnings?: { code: string; label?: string; message: string; blocksSubmit?: boolean; blocksFi?: boolean }[];
   docCount: number;
   /**
    * Present only while multi-trade is on. `value` is the credit: allowance
@@ -432,6 +437,10 @@ export interface LenderMatch {
   processingFee?: number;
   estimateOnly?: boolean;
   notes?: string[];
+  /** True when this lender is on the unverified-rates list. */
+  ratesUnverified?: boolean;
+  /** Set when Cyprus is suggested after America First cuts the deal back for DTI. */
+  fallbackFor?: string;
   /**
    * How this lender has matched DealersCloud on similar deals.
    * Missing when approval tracking is off — the row stays as it was.
@@ -637,6 +646,8 @@ export interface DealDetail extends DealSummary {
     estPayment?: number;
     readiness: number;
     flags: DealFlag[];
+    /** Ranking / fallback warnings. Missing on older payloads. */
+    warnings?: { code: string; message: string }[];
     aiSummary?: string;
     aiProvider?: string;
     hasExtraction?: boolean;
@@ -1076,6 +1087,8 @@ export interface QuoteResult {
   fitCount: number;
   total: number;
   topReasons?: string[];
+  /** Ranking / fallback warnings. Missing when ranking v2 is off. */
+  warnings?: { code: string; message: string }[];
   /** Lenders a program rule removed. Missing when rules are off. */
   doesntQualify?: LenderMatch[];
 }
