@@ -8,6 +8,20 @@ import { apiClient } from "@/lib/api-client";
 import { readAppointmentList } from "@/lib/appointment-follow-up";
 import { ALL_STAFF, readAllParts, staffParams } from "@/lib/appointment-staff-filter";
 import {
+  TV_PIPELINE_DEMO_SLA,
+  TV_PIPELINE_DEMO_STORES,
+  buildTvPipelineSnapshot,
+  sampleTvPipelineDeals,
+  sanitizeTvPipelineDeals,
+  shouldShowTvPipelineStrip,
+  type TvPipelineDeal,
+  type TvPipelineLoadState,
+  type TvPipelineStore,
+} from "@/lib/appointment-tv-pipeline";
+import { dealDeskApi } from "@/lib/deal-desk/api";
+import { setDealDeskTokenGetter } from "@/lib/deal-desk/http";
+import type { CrmLocationList } from "@/lib/crmLocations";
+import {
   TV_ALL_LOCATIONS,
   TV_CLOCK_MS,
   TV_MUSIC_STORAGE_KEY,
@@ -63,6 +77,10 @@ function AppointmentsTvPageInner() {
   const appointmentsRef = React.useRef<TvAppointment[]>([]);
   const [musicOpen, setMusicOpen] = React.useState(false);
   const [namesMode, setNamesMode] = React.useState<TvNamesMode>("short");
+  const [pipelineDeals, setPipelineDeals] = React.useState<TvPipelineDeal[]>([]);
+  const [pipelineSla, setPipelineSla] = React.useState<Record<string, number> | undefined>(undefined);
+  const [pipelineStores, setPipelineStores] = React.useState<TvPipelineStore[]>([]);
+  const [pipelineState, setPipelineState] = React.useState<TvPipelineLoadState>("idle");
 
   React.useEffect(() => {
     document.documentElement.classList.add("dark");
@@ -70,6 +88,11 @@ function AppointmentsTvPageInner() {
     const timer = window.setInterval(() => setNow(Date.now()), TV_CLOCK_MS);
     return () => window.clearInterval(timer);
   }, []);
+
+  React.useEffect(() => {
+    setDealDeskTokenGetter(() => getToken());
+    return () => setDealDeskTokenGetter(null);
+  }, [getToken]);
 
   React.useEffect(() => {
     let stored: string | null = null;
@@ -113,6 +136,50 @@ function AppointmentsTvPageInner() {
     if (demo) extra.demo = busyDemo ? "busy" : showroomDemo ? "showroom" : "1";
     router.replace(tvBoardHref(location, extra));
   }, [busyDemo, demo, location, musicOpen, namesMode, namesQuery, router, showroomDemo]);
+
+  const loadPipeline = React.useCallback(async () => {
+    if (demo) {
+      setPipelineDeals(sampleTvPipelineDeals(Date.now()));
+      setPipelineSla(TV_PIPELINE_DEMO_SLA);
+      setPipelineStores(TV_PIPELINE_DEMO_STORES);
+      setPipelineState("ready");
+      return;
+    }
+    if (!isSignedIn) {
+      setPipelineState("hidden");
+      return;
+    }
+
+    try {
+      const token = await getToken();
+      const [boot, list, locations] = await Promise.all([
+        dealDeskApi.bootstrap(),
+        dealDeskApi.listDeals({ scope: "open", limit: 500 }),
+        apiClient
+          .get("/api/crm/locations", {
+            headers: { Authorization: `Bearer ${token}` },
+            params: { status: "active" },
+          })
+          .then((response) => (response.data?.data || response.data) as CrmLocationList)
+          .catch(() => null),
+      ]);
+      setPipelineDeals(sanitizeTvPipelineDeals(list.deals));
+      setPipelineSla(boot?.settings?.sla);
+      setPipelineStores(
+        (locations?.locations ?? []).map((store) => ({
+          code: store.code,
+          name: store.name,
+          stockPrefixes: store.stockPrefixes,
+        })),
+      );
+      setPipelineState("ready");
+    } catch {
+      setPipelineDeals([]);
+      setPipelineSla(undefined);
+      setPipelineStores([]);
+      setPipelineState("hidden");
+    }
+  }, [demo, getToken, isSignedIn]);
 
   const loadAppointments = React.useCallback(async () => {
     if (demo) {
@@ -173,9 +240,13 @@ function AppointmentsTvPageInner() {
   React.useEffect(() => {
     if (!demo && isLoaded && !isSignedIn) return;
     void loadAppointments();
-    const timer = window.setInterval(() => void loadAppointments(), TV_REFRESH_MS);
+    void loadPipeline();
+    const timer = window.setInterval(() => {
+      void loadAppointments();
+      void loadPipeline();
+    }, TV_REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [demo, isLoaded, isSignedIn, loadAppointments]);
+  }, [demo, isLoaded, isSignedIn, loadAppointments, loadPipeline]);
 
   const buckets = React.useMemo(
     () => bucketTvAppointments(appointments, now, stores, location),
@@ -185,6 +256,19 @@ function AppointmentsTvPageInner() {
     () => tvLocationChoices(appointments, stores),
     [appointments, stores],
   );
+  const pipeline = React.useMemo(() => {
+    if (!shouldShowTvPipelineStrip({ loadState: pipelineState, location, deals: pipelineDeals, stores: pipelineStores })) {
+      return null;
+    }
+    return buildTvPipelineSnapshot({
+      buckets,
+      nowMs: now,
+      deals: pipelineDeals,
+      sla: pipelineSla,
+      location,
+      stores: pipelineStores,
+    });
+  }, [buckets, location, now, pipelineDeals, pipelineSla, pipelineState, pipelineStores]);
 
   const boardQuery = (nextMusic = musicOpen, nextNames = namesMode) => {
     const extra: Record<string, string> = {};
@@ -259,6 +343,7 @@ function AppointmentsTvPageInner() {
       showLocation={location === TV_ALL_LOCATIONS}
       musicOpen={musicOpen}
       namesMode={namesMode}
+      pipeline={pipeline}
       onLocationChange={changeLocation}
       onMusicToggle={toggleMusic}
       onNamesToggle={toggleNames}

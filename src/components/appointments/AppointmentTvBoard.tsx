@@ -19,7 +19,9 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { SpotifyPanel } from "@/components/dashboard/SpotifyPanel";
+import { AppointmentTvPipelineStrip } from "@/components/appointments/AppointmentTvPipelineStrip";
 import { cn } from "@/lib/utils";
+import type { TvPipelineSnapshot } from "@/lib/appointment-tv-pipeline";
 import { APPOINTMENT_STATUS_CONFIG } from "@/lib/appointmentStatus";
 import {
   TV_PAGE_MS,
@@ -58,6 +60,7 @@ type AppointmentTvBoardProps = {
   showLocation: boolean;
   musicOpen: boolean;
   namesMode: TvNamesMode;
+  pipeline?: TvPipelineSnapshot | null;
   onLocationChange: (location: string) => void;
   onMusicToggle: () => void;
   onNamesToggle: () => void;
@@ -294,6 +297,7 @@ export function AppointmentTvBoard({
   showLocation,
   musicOpen,
   namesMode,
+  pipeline,
   onLocationChange,
   onMusicToggle,
   onNamesToggle,
@@ -540,6 +544,16 @@ export function AppointmentTvBoard({
           </Link>
         </div>
       </header>
+
+      {pipeline && (
+        <div className={cn("shrink-0 px-4 sm:px-7", tight ? "pt-1" : "pt-1.5")}>
+          <AppointmentTvPipelineStrip
+            appointments={pipeline.appointments}
+            stages={pipeline.stages}
+            tight={tight || shortScreen}
+          />
+        </div>
+      )}
 
       <div className={cn("flex shrink-0 flex-wrap items-center gap-3 px-4 text-sm text-white/45 sm:px-7", tight ? "py-0" : shortScreen ? "py-0.5" : compact ? "py-1.5" : "py-2")}>
         {demo && <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-amber-200">Sample board</span>}
