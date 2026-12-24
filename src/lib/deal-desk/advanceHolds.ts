@@ -45,6 +45,7 @@ const STAGE_RANK: Record<string, number> = {
   offered: 7,
   working: 8,
   in_fi: 9,
+  follow_up: 9,
   signed: 10,
   funded: 11,
   cancelled: 12,
@@ -61,6 +62,7 @@ const STAGE_LABEL: Record<string, string> = {
   offered: 'Offered to FM',
   working: 'Working / Deposit',
   in_fi: 'In F&I',
+  follow_up: 'Follow Up',
   signed: 'Signed',
   funded: 'Funded',
   cancelled: 'Cancelled',
@@ -254,7 +256,7 @@ export function canMarkSignedFromStage(stage: unknown): boolean {
   const key = plain(stage);
   if (!key) return false;
   if (key === 'signed' || key === 'funded' || key === 'cancelled') return false;
-  return OPEN_STAGES.has(key) || key === 'draft';
+  return OPEN_STAGES.has(key) || key === 'draft' || key === 'follow_up';
 }
 
 export function canShowMarkSigned(opts: { markSigned?: boolean | null; stage?: string | null; dead?: unknown }): boolean {

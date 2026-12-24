@@ -13,7 +13,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Plus, Search, LayoutGrid, List, Settings2, BarChart3, Inbox, WifiOff, Power, Timer, Hourglass, Rocket, Handshake,
   Flame, Layers, X, AlertTriangle, FileText, ShieldAlert, ChevronRight, Star, SlidersHorizontal, RotateCcw, Rows3, Rows4,
-  ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2, Trash2, ClipboardList,
+  ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2, Trash2, ClipboardList, Undo2,
 } from 'lucide-react';
 import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui';
 import { StageBadge, SlaTimer, OfferCountdown, DealSourceBadge, CreditAppReceivedBadge, DealWarningChips, MissingChecklist, ReadinessRing, DcStatusChip, NeedsDcResultBadge, UnclaimedBadge, IncompleteBadge } from './parts';
@@ -33,6 +33,7 @@ import { isDcEntryRequested } from '@/lib/deal-desk/dcHandoff';
 import { isOutcomePending } from '@/lib/deal-desk/approvalAccuracy';
 import { configuredBotReviewerIds, countUnclaimedDeals, isUnclaimedDeal } from '@/lib/deal-desk/unclaimed';
 import type { DealScope, DealSummary, DealStage } from '@/lib/deal-desk/types';
+import { canMoveToFollowUp, followUpBackLabel, followUpReturnStage, isFollowUpStage } from '@/lib/deal-desk/followUp';
 
 type View = 'board' | 'list';
 
@@ -137,6 +138,7 @@ export function QueueView() {
         { value: 'mine', label: 'My deals' },
         { value: 'drafts', label: 'Drafts' },
         { value: 'closed', label: 'Closed' },
+        { value: 'follow_up', label: 'Follow Up' },
         { value: 'dead', label: 'Dead deals' },
       ]
     : [
@@ -145,10 +147,12 @@ export function QueueView() {
         { value: 'open', label: 'All open' },
         { value: 'drafts', label: 'Drafts' },
         { value: 'closed', label: 'Closed' },
+        { value: 'follow_up', label: 'Follow Up' },
         { value: 'dead', label: 'Dead deals' },
       ];
 
   const boardable = scope === 'open' || scope === 'needs_me' || scope === 'mine';
+  const followUpCount = metrics?.live.byStage.find((s) => s.stage === 'follow_up')?.count;
   const showBoard = view === 'board' && boardable;
 
   return (
@@ -229,7 +233,7 @@ export function QueueView() {
                       scope === o.value ? 'bg-primary text-primary-foreground shadow-md shadow-primary/30' : 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground',
                     )}
                   >
-                    {o.label}
+                    {o.label}{o.value === 'follow_up' && followUpCount ? ` · ${followUpCount}` : ''}
                   </button>
                 ))}
               </div>
@@ -397,8 +401,8 @@ export function QueueView() {
               <div className={glass}>
                 <EmptyState
                   icon={<Inbox className="size-5" />}
-                  title={unclaimed ? 'No unclaimed deals' : vehicleSold ? 'No deals need a vehicle reassigned' : needsDcResult ? 'No deals need a DealersCloud result' : dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
-                  body={unclaimed ? 'This filter lists deals past pickup that no desk owner or Finance Manager has claimed. Search still applies across every stage in this tab.' : vehicleSold ? 'This filter only lists deals whose stock sold on another deal or left inventory.' : needsDcResult ? 'This filter only lists deals the desk has predicted and the FM has not recorded yet.' : dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
+                  title={unclaimed ? 'No unclaimed deals' : vehicleSold ? 'No deals need a vehicle reassigned' : needsDcResult ? 'No deals need a DealersCloud result' : dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : scope === 'follow_up' ? 'No Follow Up deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
+                  body={unclaimed ? 'This filter lists deals past pickup that no desk owner or Finance Manager has claimed. Search still applies across every stage in this tab.' : vehicleSold ? 'This filter only lists deals whose stock sold on another deal or left inventory.' : needsDcResult ? 'This filter only lists deals the desk has predicted and the FM has not recorded yet.' : dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : scope === 'follow_up' ? 'Deals waiting on the customer sit here, apart from the deals being worked.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
                   action={
                     unclaimed || vehicleSold || needsDcResult || dcRequested ? (
                       <Button variant="outline" onClick={() => { setUnclaimed(false); setVehicleSold(false); setNeedsDcResult(false); setDcRequested(false); }}>Show all in this tab</Button>
@@ -412,6 +416,8 @@ export function QueueView() {
               </div>
             ) : scope === 'dead' ? (
               <DeadList deals={shownDeals} onRestored={() => reload()} />
+            ) : scope === 'follow_up' ? (
+              <ManagerCtx.Provider value={!!roles?.isManager}><DealList deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} onClaimed={() => reload()} /></ManagerCtx.Provider>
             ) : showBoard ? (
               <ManagerCtx.Provider value={!!roles?.isManager}><Board deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} update={updatePrefs} onClaimed={() => reload()} /></ManagerCtx.Provider>
             ) : (
@@ -836,6 +842,8 @@ function nextStep(d: DealSummary, meId?: string, purchaseContract = false): stri
       return d.financeManager?.id === meId ? 'Take the deposit, then start F&I' : `Deposit with ${d.financeManager?.name?.split(' ')[0] || 'FM'}`;
     case 'in_fi':
       return `In F&I with ${d.financeManager?.name?.split(' ')[0] || 'FM'}`;
+    case 'follow_up':
+      return 'Waiting on the customer';
     default:
       return '';
   }
@@ -1182,7 +1190,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
         )}
       </div>
 
-      {(prefs.show.next || prefs.show.people || quick || canDelete || canShowSalespersonClaim(deal)) && (
+      {(prefs.show.next || prefs.show.people || quick || canDelete || canShowSalespersonClaim(deal) || canMoveToFollowUp(deal) || isFollowUpStage(deal.stage)) && (
         <div className={cn('relative flex items-center justify-between gap-2', compact ? 'mt-1.5' : 'mt-3 border-t border-dashed border-black/10 pt-2.5 dark:border-white/10')}>
           <div className="pointer-events-none flex min-w-0 items-center gap-2">
             {prefs.show.people && !compact && (
@@ -1240,9 +1248,44 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               <ChevronRight className="size-3.5 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
             </span>
           )}
+          <FollowUpQueueButton deal={deal} onDone={() => onClaimed?.()} />
         </div>
       )}
     </article>
+  );
+}
+
+function FollowUpQueueButton({ deal, onDone }: { deal: DealSummary; onDone?: () => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const backTo = followUpReturnStage(deal);
+  const movingToFollowUp = canMoveToFollowUp(deal);
+  const movingBack = isFollowUpStage(deal.stage) && !!backTo;
+  if (!movingToFollowUp && !movingBack) return null;
+  const label = movingBack ? followUpBackLabel(deal) : 'Follow Up';
+  const onClick = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setBusy(true);
+    try {
+      await dealDeskApi.changeStage(deal.id, movingBack && backTo ? backTo : 'follow_up');
+      toast({ title: movingBack ? label : `Deal #${deal.dealNumber} moved to Follow Up`, tone: 'success' }, 3000);
+      onDone?.();
+    } catch (err: unknown) {
+      toast({ title: 'That didn’t work', body: err instanceof Error ? err.message : 'Couldn’t update the deal.', tone: 'error' }, 8000);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      className="relative z-10 inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-slate-500/30 bg-slate-500/10 px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-500/15 disabled:opacity-60 dark:text-slate-200"
+    >
+      {busy ? <Loader2 className="size-3.5 animate-spin" /> : movingBack ? <Undo2 className="size-3.5" /> : <Hourglass className="size-3.5" />}
+      {label}
+    </button>
   );
 }
 
@@ -1421,6 +1464,7 @@ function ListRow({ d, sla, flashAt, onClaimed }: { d: DealSummary; sla?: Record<
               onConflict={() => onClaimed?.()}
             />
           )}
+          <FollowUpQueueButton deal={d} onDone={() => onClaimed?.()} />
           <ReadinessRing value={d.readiness} size={32} />
         </div>
       </td>
