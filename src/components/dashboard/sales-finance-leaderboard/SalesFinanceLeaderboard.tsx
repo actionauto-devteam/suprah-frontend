@@ -8,8 +8,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils"
 import {
   BOARD_PERIODS,
+  LANE_PILLS,
   STANDINGS_CAPTION,
   boardHasActivity,
+  isSalesVolumeLane,
   leaderboardDataNotes,
   financeDealsPvrBottom,
   financeDealsPvrCaption,
@@ -28,6 +30,7 @@ import {
   laneSalesTitle,
   podiumRows,
   restOfField,
+  scopeBoardToLane,
   storeLabel,
   storePills,
   type LeaderboardLane,
@@ -150,7 +153,8 @@ export function SalesFinanceLeaderboard({
   const preferredLane = preview ? previewPreferredLane : live.preferredLane
   const period = preview ? ((previewBoards?.[lane] || previewBoards?.sales)?.period.key as LeaderboardPeriodKey) : live.period
   const store = preview ? (previewBoards?.[lane] || previewBoards?.sales)?.storeFilter || "all" : live.store
-  const board = preview ? previewBoards?.[lane] || previewBoards?.sales || null : live.board
+  const rawBoard = preview ? previewBoards?.[lane] || previewBoards?.sales || null : live.board
+  const board = rawBoard ? scopeBoardToLane(rawBoard, lane) : null
   const loading = preview ? false : live.loading
   const error = preview ? "" : live.error
 
@@ -197,7 +201,7 @@ export function SalesFinanceLeaderboard({
     if (preview) {
       setPreviewPreferredLane(next)
       setPreviewPreferenceError("")
-      if (next === "sales" || next === "finance") setPreviewLane(next)
+      if (next === "sales" || next === "online" || next === "finance") setPreviewLane(next)
       return
     }
     try {
@@ -244,9 +248,16 @@ export function SalesFinanceLeaderboard({
           </div>
 
           <div className="flex min-w-0 max-w-full gap-2 overflow-x-auto pb-1 no-scrollbar">
-            <Pill active={lane === "sales"} onClick={() => (preview ? setPreviewLane("sales") : live.setLane("sales"))}>Sales & Online</Pill>
-            <Pill active={lane === "finance"} onClick={() => (preview ? setPreviewLane("finance") : live.setLane("finance"))}>F&I</Pill>
-            <span className="mx-1 hidden h-8 w-px bg-border/60 sm:block" />
+            {LANE_PILLS.map((pill) => (
+              <Pill
+                key={pill.key}
+                active={lane === pill.key}
+                onClick={() => (preview ? setPreviewLane(pill.key) : live.setLane(pill.key))}
+              >
+                {pill.label}
+              </Pill>
+            ))}
+            {pills.length ? <span className="mx-1 hidden h-8 w-px bg-border/60 sm:block" /> : null}
             {pills.map((pill) => (
               <Pill key={pill.code} active={store === pill.code} onClick={() => !preview && live.setStore(pill.code)}>
                 {pill.label}
@@ -288,7 +299,7 @@ export function SalesFinanceLeaderboard({
                   label={lane === "finance" ? "Deals" : "Cars Sold"}
                   value={formatLaneCount(lane, board.totals.units)}
                 />
-                {lane !== "finance" && formatMoney(board.totals.revenue) ? <Kpi label="Revenue" value={formatMoney(board.totals.revenue)} /> : null}
+                {isSalesVolumeLane(lane) && formatMoney(board.totals.revenue) ? <Kpi label="Revenue" value={formatMoney(board.totals.revenue)} /> : null}
                 {lane === "finance" ? (
                   <Kpi label="Total back-end" value={formatFinanceKpiMoney(board.totals.backendTotal, board.totals.units)} />
                 ) : null}

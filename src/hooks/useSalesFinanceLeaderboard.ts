@@ -15,7 +15,9 @@ import {
   isPreferredLane,
   normalizePerformanceBoard,
   normalizeWeights,
+  resetStoreForLane,
   resolvePreferredLane,
+  scopeBoardToLane,
   unwrapPayload,
   type LeaderboardLane,
   type LeaderboardPeriodKey,
@@ -59,9 +61,7 @@ export function useSalesFinanceLeaderboard(
   const applyDefaultLane = React.useCallback((next: LeaderboardLane) => {
     if (userPickedLane.current) return
     setLaneState((current) => (current === next ? current : next))
-    if (next === "finance") {
-      setStoreState((current) => (current === "online" ? DEFAULT_STORE : current))
-    }
+    setStoreState((current) => resetStoreForLane(next, current))
   }, [])
 
   React.useEffect(() => {
@@ -77,10 +77,22 @@ export function useSalesFinanceLeaderboard(
     if (!quiet) setLoading(true)
     try {
       const headers = analyticsHeaders()
-      const res = await apiClient.get(PERFORMANCE_PATH, {
-        headers,
-        params: { lane, period, store },
-      })
+      let res
+      try {
+        res = await apiClient.get(PERFORMANCE_PATH, {
+          headers,
+          params: { lane, period, store: lane === "online" ? "all" : store },
+        })
+      } catch (err) {
+        const status = (err as { response?: { status?: number } })?.response?.status
+        if (lane !== "online" || status !== 400) throw err
+        // Current production still accepts only sales|finance. Fall back to the
+        // combined sales payload filtered to the Online store until lane=online ships.
+        res = await apiClient.get(PERFORMANCE_PATH, {
+          headers,
+          params: { lane: "sales", period, store: "online" },
+        })
+      }
       if (id !== requestRef.current) return
       const next = normalizePerformanceBoard(res.data)
       if (!next) {
@@ -88,9 +100,10 @@ export function useSalesFinanceLeaderboard(
         setError("The leaderboard returned an unexpected response.")
         return
       }
+      const scoped = scopeBoardToLane(next, lane)
       if (isLane(next.defaultLane)) backendDefaultLane.current = next.defaultLane
       if (!preferenceSavingRef.current && isPreferredLane(next.preferredLane)) setPreferredLane(next.preferredLane)
-      setBoard(next)
+      setBoard(scoped)
       setError("")
       if (!userPickedLane.current) {
         applyDefaultLane(resolvePreferredLane(next.preferredLane ?? preferredLane, department, role, next.defaultLane))
@@ -118,9 +131,7 @@ export function useSalesFinanceLeaderboard(
   const setLane = React.useCallback((next: LeaderboardLane) => {
     userPickedLane.current = true
     setLaneState(next)
-    if (next === "finance") {
-      setStoreState((current) => (current === "online" ? DEFAULT_STORE : current))
-    }
+    setStoreState((current) => resetStoreForLane(next, current))
   }, [])
 
   const saveWeights = React.useCallback(async (scoringWeights: ScoringWeights) => {
@@ -178,7 +189,7 @@ export function useSalesFinanceLeaderboard(
     period,
     setPeriod,
     store,
-    setStore: setStoreState,
+    setStore: (next: string) => setStoreState(resetStoreForLane(lane, next)),
     board,
     loading,
     error,
