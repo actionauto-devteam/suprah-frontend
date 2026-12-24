@@ -373,6 +373,50 @@ test('standings caption fallback stays short and does not repeat the reset line'
   assert.equal(board.formatFinanceKpiMoney(null, 0), '—');
 });
 
+test('F&I data notes keep period, ranking, and paused Deal Desk context without inventing copy', () => {
+  assert.equal(board.FINANCE_DEALS_PVR_RANKING_CAPTION, 'Ranked by total back-end gross · ties broken by PVR, then deals');
+  const notes = board.leaderboardDataNotes({
+    lane: 'finance',
+    period: { key: 'pay_period', from: '2026-12-16', to: '2026-12-23' },
+    totals: { dataNotes: ['Split deals count half for each salesperson.'] },
+    dealDeskPenaltiesPaused: true,
+  }, 'finance');
+  assert.deepEqual(notes, [
+    'Dec 16, 2026 – Dec 23, 2026 · Resets 1st & 16th (MT)',
+    'Split deals count half for each salesperson.',
+    'Ranked by total back-end gross · ties broken by PVR, then deals',
+    'Deal Desk Penalties: PAUSED',
+  ]);
+  const alreadyCovered = board.leaderboardDataNotes({
+    lane: 'finance',
+    period: { key: 'pay_period', from: '2026-12-16', to: '2026-12-23' },
+    totals: { dataNotes: [
+      'Dec 16, 2026 – Dec 23, 2026 · Resets 1st & 16th (MT)',
+      'Ranked by total back-end gross · ties broken by PVR, then deals',
+      'Deal Desk Penalties: PAUSED while system is being upgraded.',
+    ] },
+    dealDeskPenaltiesPaused: true,
+  }, 'finance');
+  assert.deepEqual(alreadyCovered, [
+    'Dec 16, 2026 – Dec 23, 2026 · Resets 1st & 16th (MT)',
+    'Ranked by total back-end gross · ties broken by PVR, then deals',
+    'Deal Desk Penalties: PAUSED while system is being upgraded.',
+  ]);
+});
+
+test('leaderboard UI copy names Deals & PVR ranking, clickable data notes, and view-specific Needs attention', () => {
+  const podium = fs.readFileSync(fileURLToPath(new URL('../src/components/dashboard/sales-finance-leaderboard/ChampionsPodium.tsx', import.meta.url)), 'utf8');
+  const ranking = fs.readFileSync(fileURLToPath(new URL('../src/components/dashboard/sales-finance-leaderboard/RankingColumn.tsx', import.meta.url)), 'utf8');
+  const boardUi = fs.readFileSync(fileURLToPath(new URL('../src/components/dashboard/sales-finance-leaderboard/SalesFinanceLeaderboard.tsx', import.meta.url)), 'utf8');
+  assert.match(podium, /FINANCE_DEALS_PVR_RANKING_CAPTION/);
+  assert.match(podium, /lane === "finance" && mode === "sales"/);
+  assert.match(ranking, /Needs attention · \{title\}/);
+  assert.match(boardUi, /PopoverTrigger/);
+  assert.match(boardUi, /aria-label="Data notes"/);
+  assert.match(boardUi, /leaderboardDataNotes\(board, lane\)/);
+  assert.doesNotMatch(boardUi, /TooltipTrigger/);
+});
+
 test('recognition copy never includes internal budget figures', () => {
   const text = JSON.stringify(playbook.RECOGNITION_TIERS);
   for (const banned of ['4948', '4,948', '6000', '6,000', '10800', '10,800', 'Topgolf']) {

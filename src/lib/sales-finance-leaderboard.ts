@@ -173,6 +173,8 @@ export const PREFERRED_LANE_OPTIONS: Array<{ key: PreferredLane; label: string }
   { key: "finance", label: "F&I" },
 ]
 export const STANDINGS_CAPTION = "Daily, Weekly & Monthly standings at 3 PM MT"
+export const FINANCE_DEALS_PVR_RANKING_CAPTION = "Ranked by total back-end gross · ties broken by PVR, then deals"
+export const DEAL_DESK_PENALTIES_PAUSED_NOTE = "Deal Desk Penalties: PAUSED"
 
 export const BOARD_PERIODS: Array<{ key: LeaderboardPeriodKey; label: string }> = [
   { key: "pay_period", label: "Pay Period" },
@@ -552,6 +554,35 @@ export function formatScore(value: number | null | undefined): string {
   const rounded = Math.round(value * 10) / 10
   const text = Number.isInteger(rounded) ? rounded.toLocaleString("en-US") : rounded.toFixed(1)
   return `${text} ${Math.abs(rounded) === 1 ? "pt" : "pts"}`
+}
+
+function noteAlreadyCovered(notes: string[], candidate: string): boolean {
+  const needle = candidate.trim().toLowerCase()
+  if (!needle) return true
+  return notes.some((note) => {
+    const hay = note.trim().toLowerCase()
+    return hay === needle || hay.includes(needle)
+  })
+}
+
+export function leaderboardDataNotes(
+  board: Pick<PerformanceLeaderboard, "period" | "totals" | "dealDeskPenaltiesPaused" | "lane">,
+  lane: LeaderboardLane = board.lane ?? "sales",
+): string[] {
+  const notes: string[] = []
+  const add = (value: string) => {
+    const text = value.trim()
+    if (!text || noteAlreadyCovered(notes, text)) return
+    notes.push(text)
+  }
+
+  if (board.period?.from && board.period?.to) {
+    add(formatBoardPeriodRange(board.period.from, board.period.to, board.period.key))
+  }
+  for (const note of board.totals?.dataNotes ?? []) add(note)
+  if (lane === "finance") add(FINANCE_DEALS_PVR_RANKING_CAPTION)
+  if (lane === "finance" && board.dealDeskPenaltiesPaused) add(DEAL_DESK_PENALTIES_PAUSED_NOTE)
+  return notes
 }
 
 export function formatStandingsCaption(note?: string | null): string {

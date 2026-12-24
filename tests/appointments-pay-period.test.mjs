@@ -131,8 +131,10 @@ test('duplicate create 409s are recognized without treating a salesperson confli
 
 test('the appointments page keeps calendar month dates and adds the pay-period switcher', () => {
   const page = read('app/(dashboard)/crm/appointments/page.tsx');
-  assert.match(page, /This pay period|PERIOD_CHOICES/);
-  assert.match(page, /aria-label="Pay period"/);
+  const payPeriodControls = read('components/appointments/PayPeriodControls.tsx');
+  assert.match(page, /PayPeriodSwitcher/);
+  assert.match(payPeriodControls, /This pay period|PERIOD_CHOICES/);
+  assert.match(payPeriodControls, /aria-label="Pay period"/);
   assert.match(page, /appointmentPeriodParams\(periodChoice\)/);
   assert.match(page, /startDate: calendarRange\.startDate, endDate: calendarRange\.endDate/);
   assert.doesNotMatch(page, /calendarRange[\s\S]{0,80}periodChoice/);

@@ -4,6 +4,7 @@ import { Crown } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { cn, resolveImageUrl } from "@/lib/utils"
 import {
+  FINANCE_DEALS_PVR_RANKING_CAPTION,
   financeBackEndGross,
   financeDealCount,
   financeGrossLabel,
@@ -209,10 +210,11 @@ export function ChampionsPodium({
   const second = rows[1]
   const third = rows[2]
   const leaderGross = first ? financeBackEndGross(first) : 0
+  const [rankingLead, rankingTie] = FINANCE_DEALS_PVR_RANKING_CAPTION.split(" · ")
 
   return (
     <section className="min-w-0 max-w-full rounded-3xl border border-border/40 bg-background/25 p-3 sm:p-4" data-testid="champions-podium">
-      <div className="mb-3 flex min-w-0 max-w-full flex-wrap items-center gap-2">
+      <div className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-2", lane === "finance" && mode === "sales" ? "mb-1.5" : "mb-3")}>
         <h3 className="text-xs font-black uppercase tracking-[0.16em] text-foreground/80">Top Performers</h3>
         <div className="flex rounded-full border border-border/50 bg-background/40 p-0.5">
           <button
@@ -242,6 +244,12 @@ export function ChampionsPodium({
           </span>
         ) : null}
       </div>
+      {lane === "finance" && mode === "sales" ? (
+        <p className="mb-3 max-w-full text-[11px] font-semibold leading-snug text-muted-foreground">
+          <span className="block sm:inline">{rankingLead} ·</span>{" "}
+          <span className="block sm:inline">{rankingTie}</span>
+        </p>
+      ) : null}
 
       {!first ? (
         <p className="rounded-2xl border border-dashed border-border/60 px-3 py-8 text-center text-sm text-muted-foreground">
