@@ -447,7 +447,7 @@ function EmptyState({ hasFilters }: { hasFilters: boolean }) {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export function BookedTab() {
+export function BookedTab({ period }: { period?: string } = {}) {
   const [searchQuery, setSearchQuery] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("all");
   const [selectedDate, setSelectedDate] = React.useState<string>("");
@@ -478,9 +478,11 @@ export function BookedTab() {
       const range = mdtDayRangeUtc(selectedDate);
       filters.startDate = range.start;
       filters.endDate = range.end;
+    } else if (period) {
+      filters.period = period;
     }
     return filters;
-  }, [statusFilter, selectedDate]);
+  }, [statusFilter, selectedDate, period]);
 
   React.useEffect(() => {
     if (!isAuthLoaded || !isSignedIn) return;

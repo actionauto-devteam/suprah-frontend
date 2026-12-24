@@ -125,8 +125,8 @@ test('every list on the page follows the choice, and the picker sits in both lay
   const page = read('app/(dashboard)/crm/appointments/page.tsx');
   assert.match(page, /params: \{ \.\.\.params, \.\.\.staffParams\(checkedChoice\), \.\.\.part \}/);
   assert.equal((page.match(/loadAppointments\(/g) || []).length, 4, 'upcoming, past, calendar and history');
-  assert.match(page, /queryKey: \["customer-bookings-history-source", checkedChoice\]/);
-  assert.match(page, /loadAppointments\(\{ history: "true" \}\)/);
+  assert.match(page, /queryKey: \["customer-bookings-history-source", checkedChoice, periodChoice\]/);
+  assert.match(page, /loadAppointments\(\{ history: "true", \.\.\.appointmentPeriodParams\(periodChoice\) \}\)/);
   assert.equal((page.match(/staffFilter\(/g) || []).length, 2);
   // The past list always reaches the days Follow up shows.
   assert.match(page, /todayStart - \(FOLLOW_UP_DAYS \+ 1\) \* 24 \* 60 \* 60 \* 1000/);
@@ -422,7 +422,7 @@ test('the search is on the four appointment tabs and in full screen, and the cou
   assert.match(page, /\["calendar", "upcoming", "follow-up", "history"\] satisfies CarSearchTab\[\]/);
   assert.equal((page.match(/\{(searchTab && )?carSearchBar\}/g) || []).length, 2);
   assert.equal((page.match(/matchesCarSearch\(apt\.cars, listSearch\)/g) || []).length, 5, 'upcoming, history, follow up, calendar and the closest date');
-  assert.match(page, /upcomingCount=\{upcomingAppointments\.length\}/);
+  assert.match(page, /upcomingCount=\{liveOpenCount\(overviewCounts, upcomingAppointments\.length\)\}/);
   // The cards at the top still count everything.
   assert.match(page, /label="Upcoming"\n\s*value=\{stats\.upcoming\}/);
   assert.equal((page.match(/<NoCarMatches \/>/g) || []).length, 3);

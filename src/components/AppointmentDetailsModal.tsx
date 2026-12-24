@@ -57,6 +57,7 @@ import {
 } from "@/lib/appointment-place"
 import { appointmentLeadLink } from "@/lib/appointment-lead-link"
 import { editMessageFields } from "@/lib/appointment-messages"
+import { silentCloseFields } from "@/lib/appointment-pay-period"
 import {
   getAppointmentStatusStyle,
   getEntryTypeStyle,
@@ -485,6 +486,7 @@ export function AppointmentDetailsModal({
         ...(guestsChanged ? { guestEmails: formattedGuestEmails } : {}),
         ...(salespersonChanged ? { salespersonUserId: editData.salespersonId || null } : {}),
         ...(isCustomerAppointment ? editMessageFields({ wasOff: messagesOff, messagesOn, mayBeTold, tellCustomer }) : {}),
+        ...silentCloseFields(editData.status, appointment.startTime),
         ...(allowDoubleBooking ? { allowDoubleBooking: true } : {}),
       })
       const store = stores.find((item) => item.code === placeFields.storeCode)
