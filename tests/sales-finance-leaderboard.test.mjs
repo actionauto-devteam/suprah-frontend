@@ -197,6 +197,108 @@ test('podium helpers keep the top 3 and the rest of the field separate', () => {
   assert.deepEqual(board.restOfField([...top, rest], 'sales').map((row) => row.personKey), ['d']);
 });
 
+test('F&I Deals & PVR ranks Dakota $1,716 PVR ahead of Andre 19 deals at $0 PVR', () => {
+  const andre = {
+    personKey: 'fm-andre',
+    name: 'Andre Mendes',
+    units: 19,
+    backendTotal: 0,
+    avgBackendPerDeal: 0,
+    salesRank: 1,
+    score: 168,
+    stores: [],
+    breakdown: [],
+  };
+  const dakota = {
+    personKey: 'fm-dakota',
+    name: 'Dakota Dollar',
+    units: 18,
+    backendTotal: 30888,
+    avgBackendPerDeal: 1716,
+    salesRank: 2,
+    score: 286,
+    stores: [],
+    breakdown: [],
+  };
+  const nick = {
+    personKey: 'fm-nick',
+    name: 'Nick Cable',
+    units: 18,
+    backendTotal: 11412,
+    avgBackendPerDeal: 634,
+    salesRank: 3,
+    score: 254,
+    stores: [],
+    breakdown: [],
+  };
+  const chris = {
+    personKey: 'fm-chris',
+    name: 'Chris Clymore',
+    units: 17,
+    backendTotal: 4454,
+    avgBackendPerDeal: 262,
+    salesRank: 4,
+    score: 211,
+    stores: [],
+    breakdown: [],
+  };
+  const rows = [andre, dakota, nick, chris];
+  assert.equal(board.financeBackEndGross(andre), 0);
+  assert.equal(board.financePvr(dakota), 1716);
+  assert.deepEqual(board.sortFinanceDealsPvr(rows).map((row) => row.personKey), [
+    'fm-dakota',
+    'fm-nick',
+    'fm-chris',
+    'fm-andre',
+  ]);
+  assert.deepEqual(
+    board.podiumRows({
+      lane: 'finance',
+      salesTop: [andre, dakota, nick],
+      salesBottom: [chris],
+      performanceTop: [],
+      rows,
+      self: andre,
+    }, 'sales', 'finance').map((row) => row.name),
+    ['Dakota Dollar', 'Nick Cable', 'Chris Clymore'],
+  );
+  assert.equal(board.financeGrossLabel(dakota), '$30,888');
+  assert.equal(board.financePvrLabel(dakota), '$1,716 PVR');
+  assert.equal(board.financeDealsPvrCaption(andre), '$0 PVR · 19 deals');
+  assert.equal(board.shareOfLeader(board.financeBackEndGross(dakota), board.financeBackEndGross(dakota)), 100);
+  assert.equal(board.shareOfLeader(board.financeBackEndGross(andre), board.financeBackEndGross(dakota)), 0);
+});
+
+test('F&I gross falls back to deals times PVR and optional backend aliases', () => {
+  assert.equal(board.financeBackEndGross({ units: 18, avgBackendPerDeal: 1716, backendTotal: null }), 30888);
+  assert.equal(board.financeBackEndGross({ units: 18, pvr: 1716 }), 30888);
+  assert.equal(board.financePvr({ units: 18, backendTotal: 30888 }), 1716);
+  const normalized = board.normalizeRepRow({
+    personKey: 'fm-dakota',
+    name: 'Dakota Dollar',
+    units: 18,
+    backEndGross: 30888,
+    pvr: 1716,
+  });
+  assert.equal(normalized.backEndGross, 30888);
+  assert.equal(normalized.pvr, 1716);
+  assert.equal(board.financeBackEndGross(normalized), 30888);
+  assert.deepEqual(
+    board.sortRoster([
+      { personKey: 'a', name: 'Andre Mendes', units: 19, backendTotal: 0, avgBackendPerDeal: 0, score: 1, stores: [], breakdown: [] },
+      { personKey: 'b', name: 'Dakota Dollar', units: 18, backendTotal: 30888, avgBackendPerDeal: 1716, score: 1, stores: [], breakdown: [] },
+    ], 'sales', 'finance').map((row) => row.personKey),
+    ['b', 'a'],
+  );
+  assert.deepEqual(
+    board.sortRoster([
+      { personKey: 'a', name: 'Ann', units: 4, revenue: 100, score: 40, stores: [], breakdown: [] },
+      { personKey: 'c', name: 'Cal', units: 5, revenue: 90, score: 20, stores: [], breakdown: [] },
+    ], 'sales', 'sales').map((row) => row.personKey),
+    ['c', 'a'],
+  );
+});
+
 test('defaultLaneForDepartment opens F&I for finance departments and sales otherwise', () => {
   assert.equal(board.defaultLaneForDepartment('Finance'), 'finance');
   assert.equal(board.defaultLaneForDepartment('F&I'), 'finance');

@@ -97,6 +97,8 @@ export type LeaderboardRepRow = {
   revenue: number | null
   backendTotal: number | null
   avgBackendPerDeal: number | null
+  backEndGross?: number | null
+  pvr?: number | null
   salesRank: number | null
   performanceRank: number | null
   score: number
@@ -601,6 +603,70 @@ export function compareSales(a: LeaderboardRepRow, b: LeaderboardRepRow): number
   return a.name.localeCompare(b.name, "en", { sensitivity: "base" })
 }
 
+function finiteMetric(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null
+  const next = typeof value === "number" ? value : Number(value)
+  return Number.isFinite(next) ? next : null
+}
+
+export function financeDealCount(row: Pick<LeaderboardRepRow, "units">): number {
+  return Number.isFinite(row.units) ? row.units : 0
+}
+
+export function financePvr(
+  row: Pick<LeaderboardRepRow, "units" | "backendTotal" | "avgBackendPerDeal" | "backEndGross" | "pvr">,
+): number {
+  const explicit = finiteMetric(row.pvr) ?? finiteMetric(row.avgBackendPerDeal)
+  if (explicit !== null) return explicit
+  const gross = finiteMetric(row.backEndGross) ?? finiteMetric(row.backendTotal)
+  const deals = financeDealCount(row)
+  if (gross !== null && deals > 0) return gross / deals
+  return 0
+}
+
+export function financeBackEndGross(
+  row: Pick<LeaderboardRepRow, "units" | "backendTotal" | "avgBackendPerDeal" | "backEndGross" | "pvr">,
+): number {
+  const explicit = finiteMetric(row.backEndGross) ?? finiteMetric(row.backendTotal)
+  if (explicit !== null) return explicit
+  const pvr = finiteMetric(row.pvr) ?? finiteMetric(row.avgBackendPerDeal)
+  if (pvr !== null) return financeDealCount(row) * pvr
+  return 0
+}
+
+export function compareFinanceDealsPvr(a: LeaderboardRepRow, b: LeaderboardRepRow): number {
+  const grossDiff = financeBackEndGross(b) - financeBackEndGross(a)
+  if (grossDiff) return grossDiff
+  const pvrDiff = financePvr(b) - financePvr(a)
+  if (pvrDiff) return pvrDiff
+  const dealDiff = financeDealCount(b) - financeDealCount(a)
+  if (dealDiff) return dealDiff
+  return a.name.localeCompare(b.name, "en", { sensitivity: "base" })
+}
+
+export function sortFinanceDealsPvr(rows: LeaderboardRepRow[]): LeaderboardRepRow[] {
+  return [...rows].sort(compareFinanceDealsPvr)
+}
+
+export function financeGrossLabel(row: LeaderboardRepRow): string {
+  return formatMoney(financeBackEndGross(row)) || "$0"
+}
+
+export function financePvrLabel(row: LeaderboardRepRow): string {
+  return `${formatMoney(financePvr(row)) || "$0"} PVR`
+}
+
+export function financeDealsPvrCaption(row: LeaderboardRepRow): string {
+  return `${financePvrLabel(row)} · ${formatLaneVolume("finance", financeDealCount(row))}`
+}
+
+export function laneSalesMetricValue(
+  lane: LeaderboardLane,
+  row: LeaderboardRepRow,
+): number {
+  return lane === "finance" ? financeBackEndGross(row) : row.units
+}
+
 export function comparePerformance(a: LeaderboardRepRow, b: LeaderboardRepRow): number {
   if (b.score !== a.score) return b.score - a.score
   if (b.units !== a.units) return b.units - a.units
@@ -610,8 +676,14 @@ export function comparePerformance(a: LeaderboardRepRow, b: LeaderboardRepRow): 
   return a.name.localeCompare(b.name, "en", { sensitivity: "base" })
 }
 
-export function sortRoster(rows: LeaderboardRepRow[], mode: "sales" | "performance"): LeaderboardRepRow[] {
-  return [...rows].sort(mode === "sales" ? compareSales : comparePerformance)
+export function sortRoster(
+  rows: LeaderboardRepRow[],
+  mode: "sales" | "performance",
+  lane: LeaderboardLane = "sales",
+): LeaderboardRepRow[] {
+  if (mode === "performance") return [...rows].sort(comparePerformance)
+  if (lane === "finance") return sortFinanceDealsPvr(rows)
+  return [...rows].sort(compareSales)
 }
 
 export function topBreakdownBadges(row: LeaderboardRepRow, limit = 3): LeaderboardBreakdownItem[] {
@@ -837,8 +909,10 @@ export function normalizeRepRow(input: unknown): LeaderboardRepRow | null {
     units: asNumber(row.units),
     rawDeals: asNumber(row.rawDeals),
     revenue: asNullableNumber(row.revenue),
-    backendTotal: asNullableNumber(row.backendTotal),
-    avgBackendPerDeal: asNullableNumber(row.avgBackendPerDeal),
+    backendTotal: asNullableNumber(row.backendTotal ?? row.backEndGross ?? row.backendGross ?? row.totalBackEndGross ?? row.totalBackendGross),
+    avgBackendPerDeal: asNullableNumber(row.avgBackendPerDeal ?? row.pvr ?? row.avgPvr),
+    backEndGross: asNullableNumber(row.backEndGross ?? row.backendGross ?? row.totalBackEndGross ?? row.totalBackendGross ?? row.backendTotal),
+    pvr: asNullableNumber(row.pvr ?? row.avgPvr ?? row.avgBackendPerDeal),
     salesRank: asNullableNumber(row.salesRank),
     performanceRank: asNullableNumber(row.performanceRank),
     score: asNumber(row.score),
@@ -985,18 +1059,53 @@ export function laneSalesTitle(lane: LeaderboardLane): string {
   return lane === "finance" ? "Deals & PVR" : "Sales"
 }
 
-export function podiumRows(
-  board: Pick<PerformanceLeaderboard, "salesTop" | "performanceTop">,
-  mode: "sales" | "performance",
+export function financeDealsPvrField(
+  board: Pick<PerformanceLeaderboard, "rows" | "salesTop" | "salesBottom" | "self">,
 ): LeaderboardRepRow[] {
-  return (mode === "sales" ? board.salesTop : board.performanceTop).slice(0, 3)
+  const seen = new Set<string>()
+  const rows = Array.isArray(board.rows) ? board.rows : []
+  const source = [
+    ...(rows.length ? rows : []),
+    ...(Array.isArray(board.salesTop) ? board.salesTop : []),
+    ...(Array.isArray(board.salesBottom) ? board.salesBottom : []),
+    ...(board.self ? [board.self] : []),
+  ]
+  const unique = source.filter((row) => {
+    if (seen.has(row.personKey)) return false
+    seen.add(row.personKey)
+    return true
+  })
+  return sortFinanceDealsPvr(unique)
+}
+
+export function podiumRows(
+  board: Pick<PerformanceLeaderboard, "salesTop" | "performanceTop" | "rows" | "salesBottom" | "self" | "lane">,
+  mode: "sales" | "performance",
+  lane: LeaderboardLane = board.lane ?? "sales",
+): LeaderboardRepRow[] {
+  if (mode === "performance") return board.performanceTop.slice(0, 3)
+  if (lane === "finance") return financeDealsPvrField(board).slice(0, 3)
+  return board.salesTop.slice(0, 3)
 }
 
 export function restOfField(
   rows: LeaderboardRepRow[],
   mode: "sales" | "performance",
+  lane: LeaderboardLane = "sales",
 ): LeaderboardRepRow[] {
-  return sortRoster(rows, mode).slice(3)
+  return sortRoster(rows, mode, lane).slice(3)
+}
+
+export function financeDealsPvrBottom(rows: LeaderboardRepRow[], limit = 3): LeaderboardRepRow[] {
+  return sortFinanceDealsPvr(rows).slice(-limit).reverse()
+}
+
+export function financeDealsPvrRank(
+  board: Pick<PerformanceLeaderboard, "rows" | "salesTop" | "salesBottom" | "self">,
+  personKey: string,
+): number | null {
+  const index = financeDealsPvrField(board).findIndex((row) => row.personKey === personKey)
+  return index >= 0 ? index + 1 : null
 }
 
 export function laneBoardTitle(lane: LeaderboardLane): string {
@@ -1005,9 +1114,7 @@ export function laneBoardTitle(lane: LeaderboardLane): string {
 
 export function secondaryMetricLabel(lane: LeaderboardLane, row: LeaderboardRepRow): string | null {
   if (lane === "finance") {
-    const avg = formatMoney(row.avgBackendPerDeal)
-    if (avg) return `${avg} PVR`
-    return formatMoney(row.backendTotal)
+    return financeDealsPvrCaption(row)
   }
   return formatMoney(row.revenue)
 }

@@ -4,11 +4,16 @@ import { Crown } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { cn, resolveImageUrl } from "@/lib/utils"
 import {
+  financeBackEndGross,
+  financeDealCount,
+  financeGrossLabel,
+  financePvrLabel,
   formatLaneVolume,
   formatScore,
   isUnassignedStore,
   laneSalesTitle,
   secondaryMetricLabel,
+  shareOfLeader,
   storeLabel,
   topBreakdownBadges,
   type LeaderboardLane,
@@ -31,8 +36,14 @@ function championEyebrow(lane: LeaderboardLane, mode: PodiumMode): string {
   return lane === "finance" ? "F&I Champion" : "Sales Champion"
 }
 
+function isFinanceDealsPvr(lane: LeaderboardLane, mode: PodiumMode): boolean {
+  return lane === "finance" && mode === "sales"
+}
+
 function heroMetric(lane: LeaderboardLane, mode: PodiumMode, row: LeaderboardRepRow): string {
-  return mode === "performance" ? formatScore(row.score) : formatLaneVolume(lane, row.units)
+  if (mode === "performance") return formatScore(row.score)
+  if (isFinanceDealsPvr(lane, mode)) return financeGrossLabel(row)
+  return formatLaneVolume(lane, row.units)
 }
 
 function secondaryMetric(lane: LeaderboardLane, mode: PodiumMode, row: LeaderboardRepRow): string | null {
@@ -75,6 +86,7 @@ function PodiumCard({
   lane,
   mode,
   featured,
+  leaderGross,
   onSelect,
 }: {
   row: LeaderboardRepRow
@@ -82,10 +94,13 @@ function PodiumCard({
   lane: LeaderboardLane
   mode: PodiumMode
   featured?: boolean
+  leaderGross?: number
   onSelect: (row: LeaderboardRepRow) => void
 }) {
   const style = PLACE_STYLE[place]
   const tags = mode === "performance" ? topBreakdownBadges(row, 3) : []
+  const financeScale = isFinanceDealsPvr(lane, mode)
+  const scaleShare = financeScale ? shareOfLeader(financeBackEndGross(row), leaderGross ?? financeBackEndGross(row)) : 100
 
   return (
     <button
@@ -144,10 +159,24 @@ function PodiumCard({
         <p className="relative mt-1.5 inline-flex rounded-full border border-border/50 bg-background/60 px-2 py-0.5 text-sm font-semibold tabular-nums text-foreground/90">
           {formatLaneVolume(lane, row.units)}
         </p>
+      ) : financeScale ? (
+        <div className="relative mt-0.5 space-y-0.5">
+          <p className="text-sm font-semibold tabular-nums text-foreground/90">{financePvrLabel(row)}</p>
+          <p className="text-xs font-semibold tabular-nums text-muted-foreground">{formatLaneVolume("finance", financeDealCount(row))}</p>
+        </div>
       ) : secondaryMetric(lane, mode, row) ? (
         <p className="relative mt-0.5 text-sm font-semibold tabular-nums text-foreground/90">{secondaryMetric(lane, mode, row)}</p>
       ) : null}
-      <div className={cn("relative mt-3 h-2 w-full rounded-full bg-linear-to-r", style.plinth, place === 1 ? "md:h-8" : place === 2 ? "md:h-5" : "md:h-3")} />
+      {financeScale ? (
+        <div className={cn("relative mt-3 w-full overflow-hidden rounded-full bg-muted/50", place === 1 ? "h-2 md:h-8" : place === 2 ? "h-2 md:h-5" : "h-2 md:h-3")}>
+          <div
+            className={cn("h-full rounded-full bg-linear-to-r", style.plinth)}
+            style={{ width: `${scaleShare}%` }}
+          />
+        </div>
+      ) : (
+        <div className={cn("relative mt-3 h-2 w-full rounded-full bg-linear-to-r", style.plinth, place === 1 ? "md:h-8" : place === 2 ? "md:h-5" : "md:h-3")} />
+      )}
     </button>
   )
 }
@@ -179,6 +208,7 @@ export function ChampionsPodium({
   const first = rows[0]
   const second = rows[1]
   const third = rows[2]
+  const leaderGross = first ? financeBackEndGross(first) : 0
 
   return (
     <section className="min-w-0 max-w-full rounded-3xl border border-border/40 bg-background/25 p-3 sm:p-4" data-testid="champions-podium">
@@ -219,21 +249,21 @@ export function ChampionsPodium({
         </p>
       ) : rows.length === 1 ? (
         <div className="mx-auto w-full min-w-0 max-w-sm">
-          <PodiumCard row={first} place={1} lane={lane} mode={mode} featured onSelect={onSelect} />
+          <PodiumCard row={first} place={1} lane={lane} mode={mode} featured leaderGross={leaderGross} onSelect={onSelect} />
         </div>
       ) : (
         <>
           <div className="min-w-0 max-w-full md:hidden">
-            <PodiumCard row={first} place={1} lane={lane} mode={mode} featured onSelect={onSelect} />
+            <PodiumCard row={first} place={1} lane={lane} mode={mode} featured leaderGross={leaderGross} onSelect={onSelect} />
             <div className="mt-3 grid min-w-0 max-w-full grid-cols-2 gap-2">
-              {second ? <PodiumCard row={second} place={2} lane={lane} mode={mode} onSelect={onSelect} /> : <OpenSpot place={2} />}
-              {third ? <PodiumCard row={third} place={3} lane={lane} mode={mode} onSelect={onSelect} /> : <OpenSpot place={3} />}
+              {second ? <PodiumCard row={second} place={2} lane={lane} mode={mode} leaderGross={leaderGross} onSelect={onSelect} /> : <OpenSpot place={2} />}
+              {third ? <PodiumCard row={third} place={3} lane={lane} mode={mode} leaderGross={leaderGross} onSelect={onSelect} /> : <OpenSpot place={3} />}
             </div>
           </div>
           <div className="hidden min-w-0 max-w-full items-end gap-3 md:grid md:grid-cols-3">
-            {second ? <PodiumCard row={second} place={2} lane={lane} mode={mode} onSelect={onSelect} /> : <OpenSpot place={2} />}
-            <PodiumCard row={first} place={1} lane={lane} mode={mode} featured onSelect={onSelect} />
-            {third ? <PodiumCard row={third} place={3} lane={lane} mode={mode} onSelect={onSelect} /> : <OpenSpot place={3} />}
+            {second ? <PodiumCard row={second} place={2} lane={lane} mode={mode} leaderGross={leaderGross} onSelect={onSelect} /> : <OpenSpot place={2} />}
+            <PodiumCard row={first} place={1} lane={lane} mode={mode} featured leaderGross={leaderGross} onSelect={onSelect} />
+            {third ? <PodiumCard row={third} place={3} lane={lane} mode={mode} leaderGross={leaderGross} onSelect={onSelect} /> : <OpenSpot place={3} />}
           </div>
         </>
       )}

@@ -10,6 +10,11 @@ import {
   BOARD_PERIODS,
   STANDINGS_CAPTION,
   boardHasActivity,
+  financeDealsPvrBottom,
+  financeDealsPvrCaption,
+  financeDealsPvrField,
+  financeDealsPvrRank,
+  financeGrossLabel,
   formatBoardPeriodRange,
   formatFinanceKpiMoney,
   formatLaneCount,
@@ -18,6 +23,7 @@ import {
   formatScore,
   formatStandingsCaption,
   formatStoreKpi,
+  laneSalesMetricValue,
   laneSalesTitle,
   podiumRows,
   restOfField,
@@ -122,6 +128,29 @@ export function SalesFinanceLeaderboard({
 
   const pills = storePills(lane, board?.stores)
   const weights = board?.weights
+  const financeSalesRows = board && lane === "finance" ? financeDealsPvrField(board) : []
+  const salesRest = board
+    ? (lane === "finance"
+      ? financeSalesRows.slice(3)
+      : (board.canViewBottom ? restOfField(board.rows, "sales", lane) : []))
+    : []
+  const salesBottomRows = board
+    ? (lane === "finance" && board.canViewBottom
+      ? financeDealsPvrBottom(financeSalesRows)
+      : board.salesBottom)
+    : []
+  const salesLeaderValue = board
+    ? (lane === "finance"
+      ? (financeSalesRows[0] ? laneSalesMetricValue(lane, financeSalesRows[0]) : 0)
+      : board.salesTop[0]?.units || 0)
+    : 0
+  const selectRow = (row: LeaderboardRepRow) => {
+    if (lane === "finance" && board) {
+      setSelected({ ...row, salesRank: financeDealsPvrRank(board, row.personKey) })
+      return
+    }
+    setSelected(row)
+  }
 
   const saveWeights = async (next: ScoringWeights) => {
     if (preview) return
@@ -258,11 +287,11 @@ export function SalesFinanceLeaderboard({
               lane={lane}
               mode={podiumMode}
               onModeChange={setPodiumMode}
-              rows={podiumRows(board, podiumMode)}
+              rows={podiumRows(board, podiumMode, lane)}
               climberLabel={board.biggestClimber
                 ? `Biggest climber: ${board.biggestClimber.name}${(board.biggestClimber.rankDelta ?? board.biggestClimber.places) ? ` · up ${board.biggestClimber.rankDelta ?? board.biggestClimber.places}` : ""}`
                 : undefined}
-              onSelect={setSelected}
+              onSelect={selectRow}
             />
 
             {board.canViewBottom ? (
@@ -277,12 +306,13 @@ export function SalesFinanceLeaderboard({
                 title={laneSalesTitle(lane)}
                 lane={lane}
                 mode="sales"
-                top={board.canViewBottom ? restOfField(board.rows, "sales") : []}
-                bottom={board.salesBottom}
+                top={salesRest}
+                bottom={salesBottomRows}
                 canViewBottom={board.canViewBottom}
                 climberKey={board.biggestClimber?.personKey}
-                leaderValue={board.salesTop[0]?.units || 0}
-                onSelect={setSelected}
+                leaderValue={salesLeaderValue}
+                fieldSize={lane === "finance" ? financeSalesRows.length : undefined}
+                onSelect={selectRow}
               />
               <RankingColumn
                 title="Performance"
@@ -293,7 +323,7 @@ export function SalesFinanceLeaderboard({
                 canViewBottom={board.canViewBottom}
                 climberKey={board.biggestClimber?.personKey}
                 leaderValue={board.performanceTop[0]?.score || 0}
-                onSelect={setSelected}
+                onSelect={selectRow}
               />
             </div>
 
@@ -303,12 +333,13 @@ export function SalesFinanceLeaderboard({
                   title={laneSalesTitle(lane)}
                   lane={lane}
                   mode="sales"
-                  top={board.canViewBottom ? restOfField(board.rows, "sales") : []}
-                  bottom={board.salesBottom}
+                  top={salesRest}
+                  bottom={salesBottomRows}
                   canViewBottom={board.canViewBottom}
                   climberKey={board.biggestClimber?.personKey}
-                  leaderValue={board.salesTop[0]?.units || 0}
-                  onSelect={setSelected}
+                  leaderValue={salesLeaderValue}
+                  fieldSize={lane === "finance" ? financeSalesRows.length : undefined}
+                  onSelect={selectRow}
                 />
               ) : (
                 <RankingColumn
@@ -320,7 +351,7 @@ export function SalesFinanceLeaderboard({
                   canViewBottom={board.canViewBottom}
                   climberKey={board.biggestClimber?.personKey}
                   leaderValue={board.performanceTop[0]?.score || 0}
-                  onSelect={setSelected}
+                  onSelect={selectRow}
                 />
               )}
             </div>
@@ -330,14 +361,14 @@ export function SalesFinanceLeaderboard({
             {!board.canViewBottom && board.self ? (
               <button
                 type="button"
-                onClick={() => setSelected(board.self)}
+                onClick={() => board.self && selectRow(board.self)}
                 className="w-full rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 text-left"
               >
                 <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-primary">Your standing</p>
                 <div className="mt-1 flex flex-wrap items-end justify-between gap-2">
                   <p className="text-sm font-black">{board.self.name}</p>
                   <p className="text-sm font-black tabular-nums">
-                    Sales #{board.self.salesRank ?? "—"} · Performance #{board.self.performanceRank ?? "—"} · {formatScore(board.self.score)} · {formatLaneVolume(lane, board.self.units)}
+                    Sales #{(lane === "finance" ? financeDealsPvrRank(board, board.self.personKey) : board.self.salesRank) ?? "—"} · Performance #{board.self.performanceRank ?? "—"} · {formatScore(board.self.score)} · {lane === "finance" ? `${financeGrossLabel(board.self)} · ${financeDealsPvrCaption(board.self)}` : formatLaneVolume(lane, board.self.units)}
                   </p>
                 </div>
               </button>
@@ -355,22 +386,32 @@ export function SalesFinanceLeaderboard({
                       <Pill active={rosterMode === "performance"} onClick={() => setRosterMode("performance")}>Performance</Pill>
                     </div>
                     <div className="divide-y divide-border/40">
-                      {[...board.rows]
-                        .sort((a, b) => rosterMode === "sales"
+                      {(rosterMode === "sales" && lane === "finance"
+                        ? financeSalesRows
+                        : [...board.rows].sort((a, b) => rosterMode === "sales"
                           ? (a.salesRank ?? 99) - (b.salesRank ?? 99)
-                          : (a.performanceRank ?? 99) - (b.performanceRank ?? 99))
-                        .map((row) => (
+                          : (a.performanceRank ?? 99) - (b.performanceRank ?? 99)))
+                        .map((row, index) => (
                           <button
                             key={row.personKey}
                             type="button"
-                            onClick={() => setSelected(row)}
+                            onClick={() => selectRow(row)}
                             className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-muted/30"
                           >
                             <span className="min-w-0 truncate text-sm font-semibold">
-                              #{rosterMode === "sales" ? row.salesRank : row.performanceRank} {row.name}
+                              #{rosterMode === "sales" && lane === "finance" ? index + 1 : rosterMode === "sales" ? row.salesRank : row.performanceRank} {row.name}
                             </span>
-                            <span className="shrink-0 text-sm font-black tabular-nums">
-                              {rosterMode === "sales" ? formatLaneVolume(lane, row.units) : formatScore(row.score)}
+                            <span className="shrink-0 text-right text-sm font-black tabular-nums">
+                              {rosterMode === "performance"
+                                ? formatScore(row.score)
+                                : lane === "finance"
+                                  ? (
+                                    <>
+                                      <span className="block">{financeGrossLabel(row)}</span>
+                                      <span className="block text-[11px] font-semibold text-foreground/80">{financeDealsPvrCaption(row)}</span>
+                                    </>
+                                  )
+                                  : formatLaneVolume(lane, row.units)}
                             </span>
                           </button>
                         ))}

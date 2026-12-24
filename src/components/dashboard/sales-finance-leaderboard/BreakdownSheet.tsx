@@ -3,6 +3,8 @@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import {
   breakdownStatus,
+  financeDealsPvrCaption,
+  financeGrossLabel,
   formatLaneVolume,
   formatPoints,
   formatScore,
@@ -36,7 +38,7 @@ export function BreakdownSheet({
           <div className="space-y-4 px-4 pb-6">
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded-xl border border-border/40 bg-muted/30 p-2.5">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Sales rank</p>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{lane === "finance" ? "Deals & PVR" : "Sales rank"}</p>
                 <p className="text-lg font-black tabular-nums">{row.salesRank ?? "—"}</p>
               </div>
               <div className="rounded-xl border border-border/40 bg-muted/30 p-2.5">
@@ -49,8 +51,9 @@ export function BreakdownSheet({
               </div>
             </div>
             <p className="text-sm text-muted-foreground">
-              {formatLaneVolume(lane, row.units)}
-              {secondaryMetricLabel(lane, row) ? ` · ${secondaryMetricLabel(lane, row)}` : ""}
+              {lane === "finance"
+                ? `${financeGrossLabel(row)} · ${financeDealsPvrCaption(row)}`
+                : `${formatLaneVolume(lane, row.units)}${secondaryMetricLabel(lane, row) ? ` · ${secondaryMetricLabel(lane, row)}` : ""}`}
             </p>
             <div className="overflow-hidden rounded-2xl border border-border/50">
               <table className="w-full text-sm">
