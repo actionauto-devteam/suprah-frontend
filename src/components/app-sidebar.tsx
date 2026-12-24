@@ -136,6 +136,11 @@ const data = {
   // Core workspace — the day-to-day CRM surfaces.
   navMain: [
     {
+      title: "Dashboard",
+      url: "/",
+      icon: LayoutDashboard,
+    },
+    {
       title: "CRM",
       url: "/crm",
       icon: Users,
@@ -185,11 +190,6 @@ const data = {
       title: "Time Off",
       url: "/crm/time-off",
       icon: CalendarOff,
-    },
-    {
-      title: "Dashboard",
-      url: "/",
-      icon: LayoutDashboard,
     },
   ] satisfies SidebarNavItem[],
 
