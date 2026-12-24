@@ -48,10 +48,14 @@ import { participantPeople } from '@/lib/deal-desk/mentions';
 import {
   canShowMarkSigned,
   canShowMoveBack,
+  DC_DEAL_ID_HELPER,
+  DC_DEAL_ID_LABEL,
   dcDealNumberError,
+  dcDealNumberFormatWarning,
   dcDealNumberPrefill,
   earlierMoveBackStages,
   markSignedBody,
+  stripDcDealNumberInput,
   moveBackBody,
   previousMoveBackStage,
   stageDisplayLabel,
@@ -533,14 +537,18 @@ function NextStep({
       tone = 'emerald';
       icon = <CheckCircle2 className="size-5" />;
       title = 'Signed — waiting for funding';
-      body = 'Mark it funded when the lender pays.';
+      body = deal.dcDealNumber
+        ? `${DC_DEAL_ID_LABEL} ${deal.dcDealNumber}. Mark it funded when the lender pays.`
+        : 'Mark it funded when the lender pays.';
       if (perms.markFunded) main.push({ key: 'funded', label: 'Mark funded', icon: <BadgeDollarSign className="size-4" />, variant: 'success', run: () => dealDeskApi.changeStage(deal.id, 'funded'), ok: 'Marked funded' });
       break;
     case 'funded':
       tone = 'emerald';
       icon = <BadgeDollarSign className="size-5" />;
       title = 'Funded';
-      body = perms.undoFunded ? 'This deal is complete. Marked funded by mistake? Use More → Undo Funded.' : 'This deal is complete.';
+      body = deal.dcDealNumber
+        ? `${DC_DEAL_ID_LABEL} ${deal.dcDealNumber}. ${perms.undoFunded ? 'This deal is complete. Marked funded by mistake? Use More → Undo Funded.' : 'This deal is complete.'}`
+        : perms.undoFunded ? 'This deal is complete. Marked funded by mistake? Use More → Undo Funded.' : 'This deal is complete.';
       break;
     case 'cancelled':
       tone = 'rose';
@@ -710,7 +718,7 @@ function DealModals({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modal]);
   const earlierStages = earlierMoveBackStages(deal);
-  const signedProblem = dcDealNumberError(dcNumber);
+  const signedFormatWarning = dcDealNumberFormatWarning(dcNumber);
   const run = async (key: string, fn: () => Promise<{ deal: DealDetail }>, success?: string) => {
     setBusy(key);
     try {
@@ -812,14 +820,14 @@ function DealModals({
         open={modal === 'signed'}
         onClose={close}
         title={`Mark deal #${deal.dealNumber} signed?`}
-        description="Enter the DealersCloud deal number. It has to be digits only."
+        description="Enter the DealersCloud Deal ID from the signed deal. Numbers only."
         footer={
           <>
             <Button variant="outline" onClick={close}>Cancel</Button>
             <Button
               variant="success"
               loading={busy === 'signed'}
-              disabled={!!signedProblem}
+              disabled={!dcNumber.trim()}
               icon={<PenLine className="size-4" />}
               onClick={async () => {
                 const body = markSignedBody(dcNumber);
@@ -848,20 +856,29 @@ function DealModals({
           </>
         }
       >
-        <Field label="DealersCloud deal #" required error={signedError || (dcNumber && signedProblem) || undefined} hint="Digits only, from DealersCloud.">
+        <Field
+          label={DC_DEAL_ID_LABEL}
+          required
+          error={signedError || undefined}
+        >
           <Input
             value={dcNumber}
             onChange={(e) => {
-              setDcNumber(e.target.value);
+              setDcNumber(stripDcDealNumberInput(e.target.value));
               setSignedError(null);
             }}
             inputMode="numeric"
+            pattern="[0-9]*"
             autoComplete="off"
-            placeholder="DealersCloud deal number"
-            aria-label="DealersCloud deal number"
+            placeholder="919674"
+            aria-label={DC_DEAL_ID_LABEL}
             autoFocus
           />
         </Field>
+        <p className="mt-1.5 text-xs text-muted-foreground">{DC_DEAL_ID_HELPER}</p>
+        {signedFormatWarning && !signedError && (
+          <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300" role="status">{signedFormatWarning}</p>
+        )}
       </Modal>
 
       <Modal open={modal === 'cancel'} onClose={close} title={`Cancel deal #${deal.dealNumber}?`} description="This closes the deal for everyone. It stays in history." footer={<><Button variant="outline" onClick={close}>Keep deal</Button><Button variant="danger" loading={busy === 'cancel'} disabled={note.trim().length < 3} onClick={() => run('cancel', () => dealDeskApi.changeStage(deal.id, 'cancelled', note.trim()), 'Deal cancelled')}>Cancel deal</Button></>}>
@@ -1105,6 +1122,9 @@ function Overview({ deal, perms, openAssign }: { deal: DealDetail; perms: DealPe
           <dl className="px-4 py-2 sm:px-5">
             <KV k="Buying" v={[deal.vehicleLabel, v.color].filter(Boolean).join(' · ') || '—'} />
             <KV k="VIN · stock · VTR" v={[v.vin, v.stockNumber, v.vtrNumber].filter(Boolean).join(' · ') || '—'} mono />
+            {deal.dcDealNumber != null && deal.dcDealNumber > 0 && (deal.stage === 'signed' || deal.stage === 'funded' || deal.stage === 'in_fi') && (
+              <KV k={DC_DEAL_ID_LABEL} v={String(deal.dcDealNumber)} mono />
+            )}
             <KV k="Miles · condition" v={`${v.mileage != null ? `${v.mileage.toLocaleString()} mi` : '—'} · ${v.condition || '—'}`} />
             <KV k="Book value" v={v.bookValue ? `${money(v.bookValue)}${v.bookSource ? ` (${v.bookSource})` : ''}` : '—'} />
             {tradeList ? (

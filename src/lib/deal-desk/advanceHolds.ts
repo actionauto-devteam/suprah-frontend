@@ -263,29 +263,55 @@ export function canShowMarkSigned(opts: { markSigned?: boolean | null; stage?: s
   return canMarkSignedFromStage(opts.stage);
 }
 
+/** UI copy for the Signed / F&I DealersCloud deal number. Data field stays `dcDealNumber`. */
+export const DC_DEAL_ID_LABEL = 'DealersCloud Deal ID';
+export const DC_DEAL_ID_HELPER =
+  'The deal number from DealersCloud (6 digits, starts with 9). Not the VIN or stock #.';
+/** Matches backend PR #77. Shown as a warning until that check is live. */
+export const DC_DEAL_NUMBER_FORMAT_MESSAGE =
+  'DealersCloud deal number must be exactly 6 digits starting with 9 (for example 919674).';
+export const DC_DEAL_NUMBER_PATTERN = /^9\d{5}$/;
+
+/** Keep digits only so a pasted VIN suffix or stock # cannot sneak letters in. */
+export function stripDcDealNumberInput(value: unknown): string {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(Math.trunc(value)).replace(/\D/g, '');
+  return String(value ?? '').replace(/\D/g, '');
+}
+
 /** Prefill for the Mark signed dialog. Empty when the deal has no number yet. */
 export function dcDealNumberPrefill(value: unknown): string {
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) return String(Math.trunc(value));
-  const raw = plain(value);
-  if (!raw) return '';
-  return /^\d+$/.test(raw) ? raw : '';
+  const raw = stripDcDealNumberInput(value);
+  return raw || '';
 }
 
 /**
- * Client check: required, digits only.
+ * Hard client check matching the live Signed endpoint: required, digits, positive.
  * Null means the value is safe to send. The server still owns the final say.
  */
 export function dcDealNumberError(value: unknown): string | null {
-  const raw = typeof value === 'number' && Number.isFinite(value) ? String(value) : plain(value);
-  if (!raw) return 'Enter the DealersCloud deal number.';
-  if (!/^\d+$/.test(raw)) return 'DealersCloud deal number must be digits only.';
+  const raw = stripDcDealNumberInput(value);
+  if (!raw) return 'Enter the DealersCloud Deal ID.';
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n) || n <= 0) return 'DealersCloud deal number must be a positive number.';
   return null;
 }
 
-/** Parsed number, or null when the client check fails. */
+/**
+ * Soft format check aligned with backend PR #77 (6 digits starting with 9).
+ * Does not block submit: the live Signed endpoint still accepts other positive numbers.
+ */
+export function dcDealNumberFormatWarning(value: unknown): string | null {
+  const raw = stripDcDealNumberInput(value);
+  if (!raw) return null;
+  if (DC_DEAL_NUMBER_PATTERN.test(raw)) return null;
+  return DC_DEAL_NUMBER_FORMAT_MESSAGE;
+}
+
+/** Parsed number, or null when the hard client check fails. */
 export function parseDcDealNumber(value: unknown): number | null {
   if (dcDealNumberError(value)) return null;
-  const raw = typeof value === 'number' && Number.isFinite(value) ? String(Math.trunc(value)) : String(value).trim();
+  const raw = stripDcDealNumberInput(value);
   const n = Number(raw);
   return Number.isSafeInteger(n) ? n : null;
 }
