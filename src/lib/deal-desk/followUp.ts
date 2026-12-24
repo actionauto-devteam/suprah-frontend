@@ -13,9 +13,19 @@ export function isFollowUpStage(stage: unknown): boolean {
   return String(stage || '').trim() === FOLLOW_UP_STAGE;
 }
 
+/**
+ * Dead is not a stage. The live backend freezes a dead deal (`followUp: false`)
+ * and `changeStage` rejects `follow_up` until the deal is restored.
+ */
 export function canMoveToFollowUp(deal: { stage?: string | null; dead?: unknown } | null | undefined): boolean {
   if (!deal || deal.dead) return false;
   return !isFollowUpStage(deal.stage);
+}
+
+/** Closed banners keep the stage action up front, and repeat Follow Up under More. */
+export function followUpInMoreMenu(deal: { stage?: string | null; dead?: unknown } | null | undefined): boolean {
+  if (!canMoveToFollowUp(deal)) return false;
+  return deal?.stage === 'signed' || deal?.stage === 'funded' || deal?.stage === 'cancelled';
 }
 
 export function followUpReturnStage(deal: { followUpFromStatus?: string | null } | null | undefined): DealStage | null {
