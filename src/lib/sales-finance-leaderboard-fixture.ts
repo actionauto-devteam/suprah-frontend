@@ -24,8 +24,8 @@ const salesRows: LeaderboardRepRow[] = [
     name: "Maya Chen",
     roleLabel: "Sales",
     stores: [
-      { code: "lehi", label: "Lehi", units: 6, revenue: 186400 },
-      { code: "orem", label: "Orem", units: 2.5, revenue: 74200 },
+      { code: "aa-lehi", label: "Action Auto - Lehi", units: 6, revenue: 186400 },
+      { code: "aa-orem", label: "Action Auto - Orem", units: 2.5, revenue: 74200 },
     ],
     units: 8.5,
     revenue: 260600,
@@ -48,8 +48,9 @@ const salesRows: LeaderboardRepRow[] = [
     name: "Jordan Hale",
     roleLabel: "Sales",
     stores: [
-      { code: "orem", label: "Orem", units: 5, revenue: 151200 },
+      { code: "aa-orem", label: "Action Auto - Orem", units: 5, revenue: 151200 },
       { code: "online", label: "Online", units: 2, revenue: 61800 },
+      { code: "unknown", label: "unknown", units: 1, revenue: 0 },
     ],
     units: 7,
     revenue: 213000,
@@ -181,7 +182,7 @@ const salesRows: LeaderboardRepRow[] = [
     avgBackendPerDeal: null,
     salesRank: 8,
     performanceRank: 8,
-    score: 18,
+    score: 1,
     isLagging: true,
     breakdown: [
       { key: "inStoreRetailSale", label: "Split deal share", count: 1, points: 7.5, status: "live", detail: "Split deal" },
@@ -363,17 +364,17 @@ function boardFor(
     storeFilter: "all",
     stores: lane === "finance"
       ? [
-          { code: "orem", label: "Orem", units: 17, dealCount: 17, revenue: null, backendTotal: 42450, avgBackendPerDeal: 2497 },
-          { code: "lehi", label: "Lehi", units: 24, dealCount: 24, revenue: null, backendTotal: 59900, avgBackendPerDeal: 2496 },
+          { code: "aa-orem", label: "Action Auto - Orem", units: 17, dealCount: 17, revenue: 21145, backendTotal: 42450, avgBackendPerDeal: 2497 },
+          { code: "aa-lehi", label: "Action Auto - Lehi", units: 24, dealCount: 24, revenue: 0, backendTotal: 59900, avgBackendPerDeal: 2496 },
         ]
       : [
-          { code: "orem", label: "Orem", units: 14, dealCount: 14, revenue: 421400, backendTotal: null, avgBackendPerDeal: null },
-          { code: "lehi", label: "Lehi", units: 18, dealCount: 18, revenue: 540900, backendTotal: null, avgBackendPerDeal: null },
+          { code: "aa-orem", label: "Action Auto - Orem", units: 14, dealCount: 14, revenue: 421400, backendTotal: null, avgBackendPerDeal: null },
+          { code: "aa-lehi", label: "Action Auto - Lehi", units: 18, dealCount: 18, revenue: 540900, backendTotal: null, avgBackendPerDeal: null },
           { code: "online", label: "Online", units: 9, dealCount: 9, revenue: 268200, backendTotal: null, avgBackendPerDeal: null },
         ],
     totals: {
       units,
-      revenue,
+      revenue: lane === "finance" ? 21145 : revenue,
       backendTotal,
       avgBackendPerDeal: backendTotal && units ? Math.round(backendTotal / units) : null,
       activeRepCount: rows.length,
@@ -400,7 +401,7 @@ function boardFor(
       scoreDelta: 18,
     },
     dealDeskPenaltiesPaused: true,
-    standingsNote: "3 PM MT standings · Pay periods reset on the 1st and 16th",
+    standingsNote: "Pay period resets 1st & 16th · Daily, Weekly & Monthly standings at 3 PM MT",
     preferredLane: "auto",
     defaultLane: lane,
     ruleMeta: [

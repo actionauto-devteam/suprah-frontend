@@ -8,8 +8,8 @@ import {
 
 export function LeaderboardPreviewClient() {
   return (
-    <div className="min-h-dvh bg-background p-3 sm:p-6">
-      <div className="mx-auto max-w-7xl">
+    <div className="min-h-dvh min-w-0 max-w-full overflow-x-hidden bg-background p-3 sm:p-6">
+      <div className="mx-auto min-w-0 max-w-7xl">
         <SalesFinanceLeaderboard
           previewBoards={{
             sales: SALES_LEADERBOARD_FIXTURE,
