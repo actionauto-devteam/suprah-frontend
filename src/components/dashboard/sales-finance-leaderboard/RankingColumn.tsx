@@ -3,9 +3,12 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { cn, resolveImageUrl } from "@/lib/utils"
 import {
+  financeDealsPvrCaption,
+  financeGrossLabel,
   formatLaneVolume,
   formatScore,
   isUnassignedStore,
+  laneSalesMetricValue,
   secondaryMetricLabel,
   shareOfLeader,
   storeLabel,
@@ -43,8 +46,11 @@ function RepButton({
   attention?: boolean
   onSelect: (row: LeaderboardRepRow) => void
 }) {
-  const value = mode === "sales" ? row.units : row.score
-  const secondary = mode === "sales" ? secondaryMetricLabel(lane, row) : formatLaneVolume(lane, row.units)
+  const financeSales = lane === "finance" && mode === "sales"
+  const value = mode === "sales" ? laneSalesMetricValue(lane, row) : row.score
+  const secondary = mode === "sales"
+    ? (financeSales ? financeDealsPvrCaption(row) : secondaryMetricLabel(lane, row))
+    : formatLaneVolume(lane, row.units)
   const badges = mode === "performance" ? topBreakdownBadges(row) : []
 
   return (
@@ -67,7 +73,7 @@ function RepButton({
       </Avatar>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <p className="truncate text-sm font-bold text-foreground">{row.name}</p>
+          <p className="min-w-0 text-sm font-bold leading-tight text-foreground [overflow-wrap:anywhere]">{row.name}</p>
           {climberKey === row.personKey ? (
             <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
               Biggest climber
@@ -103,9 +109,11 @@ function RepButton({
       </div>
       <div className="shrink-0 text-right">
         <p className="text-sm font-black tabular-nums text-foreground">
-          {mode === "sales" ? formatLaneVolume(lane, row.units) : formatScore(row.score)}
+          {mode === "sales"
+            ? (financeSales ? financeGrossLabel(row) : formatLaneVolume(lane, row.units))
+            : formatScore(row.score)}
         </p>
-        {secondary ? <p className="mt-0.5 text-[11px] font-semibold tabular-nums text-foreground/80">{secondary}</p> : null}
+        {secondary ? <p className="mt-0.5 max-w-[9.5rem] text-[11px] font-semibold tabular-nums text-foreground/80 sm:max-w-none">{secondary}</p> : null}
       </div>
     </button>
   )
@@ -120,6 +128,7 @@ export function RankingColumn({
   canViewBottom,
   climberKey,
   leaderValue,
+  fieldSize,
   onSelect,
 }: {
   title: string
@@ -130,9 +139,14 @@ export function RankingColumn({
   canViewBottom: boolean
   climberKey?: string
   leaderValue?: number
+  fieldSize?: number
   onSelect: (row: LeaderboardRepRow) => void
 }) {
-  const barLeader = leaderValue ?? (mode === "sales" ? top[0]?.units || 0 : top[0]?.score || 0)
+  const barLeader = leaderValue ?? (
+    mode === "sales"
+      ? (top[0] ? laneSalesMetricValue(lane, top[0]) : 0)
+      : top[0]?.score || 0
+  )
 
   return (
     <section className="min-w-0 rounded-2xl border border-border/40 bg-card/30 p-3 sm:p-4">
@@ -146,7 +160,9 @@ export function RankingColumn({
             <RepButton
               key={row.personKey}
               row={row}
-              rank={mode === "sales" ? row.salesRank ?? index + 4 : row.performanceRank ?? index + 4}
+              rank={mode === "sales"
+                ? (lane === "finance" ? index + 4 : row.salesRank ?? index + 4)
+                : row.performanceRank ?? index + 4}
               lane={lane}
               mode={mode}
               leaderValue={barLeader}
@@ -161,11 +177,13 @@ export function RankingColumn({
           {top.length ? <div className="my-3 h-px bg-border/50" /> : null}
           <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300">Needs attention</p>
           <div className="space-y-2">
-            {bottom.length ? bottom.map((row) => (
+            {bottom.length ? bottom.map((row, index) => (
               <RepButton
                 key={row.personKey}
                 row={row}
-                rank={mode === "sales" ? row.salesRank : row.performanceRank}
+                rank={mode === "sales"
+                  ? (lane === "finance" && fieldSize ? fieldSize - index : row.salesRank)
+                  : row.performanceRank}
                 lane={lane}
                 mode={mode}
                 leaderValue={barLeader}
