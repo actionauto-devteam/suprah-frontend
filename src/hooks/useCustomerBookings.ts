@@ -163,6 +163,10 @@ export const useCustomerBookings = () => {
     if (filters.endDate) {
       params.append('endDate', new Date(filters.endDate).toISOString())
     }
+    // Explicit calendar days win; otherwise scope to the selected pay period.
+    if (!filters.startDate && !filters.endDate && filters.period) {
+      params.append('period', String(filters.period))
+    }
 
     const queryString = params.toString()
     const url = queryString

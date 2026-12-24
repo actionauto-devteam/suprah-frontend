@@ -353,7 +353,9 @@ function isExpectedAppointmentSchedulingConflict(
 
   return (
     /^double-booking conflict:/i.test(message) ||
-    /time slot is no longer available/i.test(message)
+    /time slot is no longer available/i.test(message) ||
+    /already exists|already booked|duplicate/i.test(message) ||
+    !message
   );
 }
 

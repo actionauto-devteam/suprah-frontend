@@ -2901,7 +2901,11 @@ export function LeadsTab({
 
       if (status === 401) {
         message = "Google Calendar not connected. Please go to Settings.";
-      } else if (status === 409 || status === 400) {
+      } else if (status === 409) {
+        message =
+          backendMessage ||
+          "An appointment for this customer at that time already exists.";
+      } else if (status === 400) {
         message =
           backendMessage ||
           "Time Slot Unavailable: You have a conflicting appointment.";
