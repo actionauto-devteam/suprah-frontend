@@ -9,6 +9,7 @@ import { AutoAdvanceChip } from './AutoAdvance';
 import { useNow } from '@/lib/deal-desk/hooks';
 import { STAGE_META, SLA_TONE, slaState, clock, money, cn } from '@/lib/deal-desk/format';
 import { creditAppMissingVisible, creditAppReceivedVisible, missingDealItems, type DealGapInput, type GapItem } from '@/lib/deal-desk/missing';
+import { dealWarnings } from '@/lib/deal-desk/cashWarnings';
 import {
   editDealHref,
   missingLine,
@@ -133,6 +134,39 @@ export function SmsConsentBadge({ consent, className }: { consent?: DealSummary[
   );
 }
 
+const AMBER_CHIP =
+  'inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200';
+
+/** Soft cash-deal warnings. Hidden when the payload has none. */
+export function DealWarningChips({ deal }: { deal: { warnings?: unknown; missingItems?: unknown; missing?: unknown } | null | undefined }) {
+  const items = dealWarnings(deal);
+  if (!items.length) return null;
+  return (
+    <>
+      {items.map((item) => (
+        <span key={item.code} data-testid={`deal-warning-${item.code}`} className={AMBER_CHIP} title={item.message}>
+          {item.label}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** Full sentences for the deal workspace. Hidden when there is nothing to check. */
+export function DealWarningNotes({ deal, className }: { deal: { warnings?: unknown; missingItems?: unknown; missing?: unknown } | null | undefined; className?: string }) {
+  const items = dealWarnings(deal);
+  if (!items.length) return null;
+  return (
+    <ul data-testid="deal-warning-notes" className={cn('space-y-1', className)}>
+      {items.map((item) => (
+        <li key={item.code} className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-100">
+          <span className="font-semibold">{item.label}.</span> {item.message !== item.label ? item.message : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Shown when a credit application already arrived, or when the server says it is still missing. */
 export function CreditAppReceivedBadge({ deal }: { deal: DealGapInput }) {
   if (creditAppReceivedVisible(deal)) {
@@ -144,7 +178,7 @@ export function CreditAppReceivedBadge({ deal }: { deal: DealGapInput }) {
   }
   if (!creditAppMissingVisible(deal)) return null;
   return (
-    <span data-testid="credit-app-missing" className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
+    <span data-testid="credit-app-missing" className={AMBER_CHIP}>
       No credit app yet
     </span>
   );
@@ -434,6 +468,7 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
             <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
             <DealSourceBadge deal={deal} compact />
             <CreditAppReceivedBadge deal={deal} />
+            <DealWarningChips deal={deal} />
             <DupStockBadge show={deal.hasDuplicateStock} />
             <DcStatusChip status={deal.dcHandoff?.status} />
             <IncompleteBadge deal={deal} />

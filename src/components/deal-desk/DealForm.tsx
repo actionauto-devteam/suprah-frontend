@@ -40,6 +40,7 @@ import { DealDeskError } from '@/lib/deal-desk/http';
 import { useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { estimate, money, toNum, cn } from '@/lib/deal-desk/format';
 import { doesntQualifyList, eligibilityWrite, lenderReasonLine } from '@/lib/deal-desk/lenderRules';
+import { afcuDtiFallbackNotice, cyprusFallbackVisible, ratesUnverifiedVisible, RATES_UNVERIFIED_LABEL } from '@/lib/deal-desk/cashWarnings';
 import { LenderEligibilityBlock } from './LenderEligibility';
 import {
   MAX_TRADES, draftsFromDeal, emptyTrade, readFeatures, tradeCredit, tradeTotals, withDeskFeatures,
@@ -1713,15 +1714,21 @@ function LenderPreview({ quote, loading, hasScore, hasPrice, onAddScore }: { quo
       ) : loading && !quote ? (
         <div className="mt-3 space-y-2"><Skeleton className="h-10" /><Skeleton className="h-10" /></div>
       ) : quote && quote.matches.length ? (
+        <>
+        {afcuDtiFallbackNotice(quote) && (
+          <p data-testid="afcu-dti-fallback" className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-100">
+            {afcuDtiFallbackNotice(quote)}
+          </p>
+        )}
         <ul className={cn('mt-3 space-y-2 transition-opacity', loading && 'opacity-60')}>
           {quote.matches.slice(0, 4).map((m, i) => (
-            <li key={m.name} className={cn('rounded-lg border px-3 py-2', i === 0 ? 'border-primary/40 bg-primary/5' : 'border-border')}>
+            <li key={m.name} className={cn('rounded-lg border px-3 py-2', cyprusFallbackVisible(m) ? 'border-amber-500/50 bg-amber-500/10' : i === 0 ? 'border-primary/40 bg-primary/5' : 'border-border')}>
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-sm font-medium">{m.name}</span>
                 <span className="shrink-0 text-sm font-bold tabular-nums">{m.rate}%</span>
               </div>
               <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                <span className="truncate">{m.tierLabel}{m.estimateOnly ? ' · as low as' : ''}</span>
+                <span className="truncate">{m.tierLabel}{m.estimateOnly ? ' · as low as' : ''}{ratesUnverifiedVisible(m) ? ` · ${RATES_UNVERIFIED_LABEL}` : ''}{cyprusFallbackVisible(m) ? ' · AFCU DTI fallback' : ''}</span>
                 <span className="shrink-0 tabular-nums">{money(m.payment)}/mo · {m.term} mo</span>
               </div>
               <LenderEligibilityBlock match={m} notesLimit={1} />
@@ -1729,6 +1736,7 @@ function LenderPreview({ quote, loading, hasScore, hasPrice, onAddScore }: { quo
             </li>
           ))}
         </ul>
+        </>
       ) : (
         <div className="mt-2 space-y-1 text-xs text-muted-foreground">
           <p>No lender fits as entered.</p>

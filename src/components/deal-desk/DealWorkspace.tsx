@@ -23,7 +23,8 @@ import { DcHandoffPanel } from './DcHandoffPanel';
 import { OutcomeCard } from './OutcomeCard';
 import { CustomerStatusPanel } from './CustomerStatusPanel';
 import { Linkify } from './Linkify';
-import { StageBadge, DealSourceBadge, CreditAppReceivedBadge, SmsConsentBadge, MissingChecklist, CompletenessChecklist, IncompleteBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
+import { StageBadge, DealSourceBadge, CreditAppReceivedBadge, DealWarningChips, DealWarningNotes, SmsConsentBadge, MissingChecklist, CompletenessChecklist, IncompleteBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
+import { afcuDtiFallbackNotice, cyprusFallbackVisible, ratesUnverifiedVisible, signedResponseWarnings, RATES_UNVERIFIED_LABEL } from '@/lib/deal-desk/cashWarnings';
 import { canEditDeal, isEditableIncompleteStage } from '@/lib/deal-desk/completeness';
 import { ClaimSalespersonButton, UnassignedBadge, UnassignedSalespersonBanner } from './ClaimSalesperson';
 import { canShowSalespersonClaim, isUnassignedDeal } from '@/lib/deal-desk/salespersonClaim';
@@ -253,6 +254,7 @@ function Header({ deal, sla, perms, onDeal, leadId, onOpenCrmChat }: { deal: Dea
             <span className="font-mono text-sm font-semibold text-muted-foreground">#{deal.dealNumber}</span>
             <DealSourceBadge deal={deal} />
             <CreditAppReceivedBadge deal={deal} />
+            <DealWarningChips deal={deal} />
             <SmsConsentBadge consent={deal.smsConsent} className="max-sm:hidden" />
             {deal.dead && <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><Archive className="size-3" />Dead</span>}
             <StageBadge stage={deal.stage} />
@@ -277,6 +279,7 @@ function Header({ deal, sla, perms, onDeal, leadId, onOpenCrmChat }: { deal: Dea
             <CompletenessChecklist deal={deal} dealId={deal.id} className="mt-2 max-w-3xl" />
           )}
           <MissingChecklist deal={deal} className="mt-2" />
+          <DealWarningNotes deal={deal} className="mt-2 max-w-3xl" />
           <DuplicateStockWarning className="mt-2 max-w-3xl" stockNumber={deal.vehicle?.stockNumber || deal.stockNumber} hits={deal.duplicateStock} excludeDealId={deal.id} />
         </div>
         <div className="flex items-center gap-3 sm:gap-4">
@@ -840,7 +843,9 @@ function DealModals({
                 try {
                   const res = await dealDeskApi.changeStage(deal.id, 'signed', undefined, body.dcDealNumber);
                   onDeal(res.deal);
-                  toast({ title: 'Marked signed', tone: 'success' }, 3000);
+                  const notices = signedResponseWarnings(res);
+                  if (notices.length) toast({ title: 'Marked signed', body: notices.join(' '), tone: 'warn' }, 10000);
+                  else toast({ title: 'Marked signed', tone: 'success' }, 3000);
                   close();
                 } catch (e: unknown) {
                   const message = e instanceof Error ? e.message : 'Couldn’t mark the deal signed.';
@@ -1361,6 +1366,11 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
             <p className="text-xs text-muted-foreground">{fits.length} ranked{blocked.length ? ` · ${blocked.length} don’t qualify` : ''} · lowest rate first · priced from each lender’s rate sheet</p>
           </div>
         </div>
+        {afcuDtiFallbackNotice(deal) && (
+          <p data-testid="afcu-dti-fallback" className="mb-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-100">
+            {afcuDtiFallbackNotice(deal)}
+          </p>
+        )}
         {fits.length ? (
           <div className="grid gap-3 md:grid-cols-2">
             {fits.map((m, i) => (
@@ -1467,7 +1477,7 @@ function LenderCard({ m, deal, perms, onDeal, best, chosen, isSelected }: { m: L
     }
   };
   return (
-    <Card className={cn('overflow-hidden transition-all', chosen ? 'border-primary ring-2 ring-primary/20' : isSelected ? 'border-primary/50' : best ? 'border-emerald-500/40' : '')}>
+    <Card className={cn('overflow-hidden transition-all', chosen ? 'border-primary ring-2 ring-primary/20' : cyprusFallbackVisible(m) ? 'border-amber-500/50 ring-2 ring-amber-500/25' : isSelected ? 'border-primary/50' : best ? 'border-emerald-500/40' : '')}>
       <div className={cn('p-4', chosen && 'bg-primary/5')}>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -1478,6 +1488,8 @@ function LenderCard({ m, deal, perms, onDeal, best, chosen, isSelected }: { m: L
               <FitPill fit={m.fit} />
               {eligibilityStatus(m) === 'unknown' && <UnknownChip />}
               {m.estimateOnly && <Pill className="border-border text-muted-foreground">“As low as”</Pill>}
+              {ratesUnverifiedVisible(m) && <Pill className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">{RATES_UNVERIFIED_LABEL}</Pill>}
+              {cyprusFallbackVisible(m) && <Pill className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">AFCU DTI fallback</Pill>}
             </div>
             <div className="mt-1.5 truncate text-base font-semibold">{m.name}</div>
             <div className="truncate text-xs text-muted-foreground">{m.tierLabel || (m.type || '').replace('_', ' ')}</div>
