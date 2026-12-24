@@ -1,0 +1,220 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+function loadLib(name) {
+  const filename = fileURLToPath(new URL(`../src/lib/${name}.ts`, import.meta.url));
+  const { outputText } = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const cjs = { exports: {} };
+  const require = (id) => (id.startsWith('@/lib/') ? loadLib(id.slice('@/lib/'.length)) : {});
+  new Function('exports', 'require', 'module', outputText)(cjs.exports, require, cjs);
+  return cjs.exports;
+}
+
+const board = loadLib('sales-finance-leaderboard');
+const playbook = loadLib('sales-finance-playbook');
+
+test('playbook defaults match the official Action Auto point rules', () => {
+  assert.equal(board.DEFAULT_WEIGHTS.sales.inStoreRetailSale, 15);
+  assert.equal(board.DEFAULT_WEIGHTS.sales.onlineApptSet + board.DEFAULT_WEIGHTS.sales.onlineApptSold, 15);
+  assert.equal(board.DEFAULT_WEIGHTS.sales.speedToLeadUnder10Min, 3);
+  assert.equal(board.DEFAULT_WEIGHTS.sales.dailyHustleCap, 80);
+  assert.equal(board.DEFAULT_WEIGHTS.sales.carUnwind, -20);
+  assert.equal(board.DEFAULT_WEIGHTS.sales.unworkedLeadPenalty, -15);
+  assert.equal(board.DEFAULT_WEIGHTS.finance.retailDealClosed, 5);
+  assert.equal(board.DEFAULT_WEIGHTS.finance.backendNetPer1000, 3);
+  assert.equal(board.DEFAULT_WEIGHTS.finance.dealDeskCloseRateCap, 30);
+  assert.equal(board.DEFAULT_WEIGHTS.dealDeskPenaltiesPaused, true);
+  assert.equal(board.SALES_WEIGHT_KEYS.length, 20);
+  assert.equal(board.FINANCE_WEIGHT_KEYS.length, 17);
+});
+
+test('store pills follow lane rules and keep Orem before Lehi', () => {
+  assert.deepEqual(board.storePills('sales', []).map((pill) => pill.label), ['All', 'Orem', 'Lehi', 'Online']);
+  assert.deepEqual(board.storePills('finance', []).map((pill) => pill.label), ['All', 'Orem', 'Lehi']);
+  assert.equal(board.normalizeStoreCode('M'), 'orem');
+  assert.equal(board.normalizeStoreCode('remote'), 'online');
+});
+
+test('sales ranking ties break on revenue, performance ranking ties break on units', () => {
+  const rows = [
+    { personKey: 'a', name: 'Ann', units: 4, revenue: 100, score: 40, stores: [], breakdown: [] },
+    { personKey: 'b', name: 'Bea', units: 4, revenue: 180, score: 40, stores: [], breakdown: [] },
+    { personKey: 'c', name: 'Cal', units: 5, revenue: 90, score: 20, stores: [], breakdown: [] },
+  ];
+  assert.deepEqual(board.sortRoster(rows, 'sales').map((row) => row.personKey), ['c', 'b', 'a']);
+  assert.deepEqual(board.sortRoster(rows, 'performance').map((row) => row.personKey), ['b', 'a', 'c']);
+});
+
+test('formatters keep split units and signed points readable', () => {
+  assert.equal(board.formatUnits(4.5), '4.5 units');
+  assert.equal(board.formatLaneVolume('finance', 13), '13 deals');
+  assert.equal(board.formatLaneVolume('sales', 8.5), '8.5 cars sold');
+  assert.equal(board.formatLaneVolume('sales', 7), '7 cars sold');
+  assert.equal(board.formatLaneVolume('sales', 1), '1 car sold');
+  assert.equal(board.formatLaneVolume('sales', 0.5), '0.5 cars sold');
+  assert.equal(board.formatLaneVolume('sales', 0), '0 cars sold');
+  assert.equal(board.formatUnits(1), '1 unit');
+  assert.equal(board.DEFAULT_PERIOD, 'pay_period');
+  assert.equal(board.BOARD_PERIODS.some((period) => period.key === 'pay_period' && period.label === 'Pay Period'), true);
+  assert.equal(board.BOARD_PERIODS.some((period) => period.key === 'last_pay_period' && period.label === 'Last Pay'), true);
+  assert.equal(board.formatBoardPeriodRange('2026-12-16', '2026-12-23', 'pay_period'), 'Dec 16, 2026 – Dec 23, 2026 · Resets 1st & 16th (MT)');
+  assert.equal(board.formatPoints(7.5), '+7.5');
+  assert.equal(board.formatPoints(-20), '-20');
+  assert.equal(board.formatScore(214), '214 pts');
+  assert.equal(board.formatMoney(null), null);
+  assert.equal(board.shareOfLeader(5, 10), 50);
+});
+
+test('normalizePerformanceBoard hides bottom ranks unless leadership can view them', () => {
+  const payload = {
+    data: {
+      lane: 'sales',
+      period: { key: 'month_to_date', label: 'Monthly', from: '2026-12-01', to: '2026-12-23', timezone: 'America/Denver' },
+      storeFilter: 'all',
+      stores: [{ code: 'lehi', label: 'Lehi', units: 3, dealCount: 3, revenue: 90000, backendTotal: null, avgBackendPerDeal: null }],
+      totals: { units: 3, revenue: 90000, backendTotal: null, avgBackendPerDeal: null, activeRepCount: 1, dealDeskLinkedCount: 1, dataNotes: [] },
+      weights: board.DEFAULT_WEIGHTS,
+      canViewBottom: false,
+      canEditWeights: false,
+      salesTop: [{ personKey: 'a', name: 'Ann', units: 3, score: 40, stores: [], breakdown: [] }],
+      salesBottom: [{ personKey: 'z', name: 'Zed', units: 0, score: 1, stores: [], breakdown: [] }],
+      performanceTop: [],
+      performanceBottom: [],
+      rows: [{ personKey: 'a', name: 'Ann', units: 3, score: 40, stores: [], breakdown: [] }],
+      self: { personKey: 'a', name: 'Ann', units: 3, score: 40, stores: [], breakdown: [] },
+    },
+  };
+  const next = board.normalizePerformanceBoard(payload);
+  assert.equal(next.canViewBottom, false);
+  assert.equal(next.salesBottom.length, 0);
+  assert.equal(next.rows.length, 0);
+  assert.equal(next.self.name, 'Ann');
+});
+
+test('legacy weight keys still normalize onto the playbook defaults', () => {
+  const next = board.normalizeWeights({ sales: { soldUnit: 15 }, finance: { dealStructured: 5 } });
+  assert.equal(next.sales.inStoreRetailSale, 15);
+  assert.equal(next.finance.retailDealClosed, 5);
+  assert.equal(next.dealDeskPenaltiesPaused, true);
+});
+
+test('buildWeightsSavePayload sends only the canonical backend keys', () => {
+  const payload = board.buildWeightsSavePayload({
+    ...board.DEFAULT_WEIGHTS,
+    sales: { ...board.DEFAULT_WEIGHTS.sales, splitDealShare: 7.5, unworkedLeadsMin: -15 },
+  });
+  assert.deepEqual(Object.keys(payload.scoringWeights).sort(), ['dealDeskPenaltiesPaused', 'finance', 'sales']);
+  assert.deepEqual(Object.keys(payload.scoringWeights.sales).sort(), [...board.SALES_WEIGHT_KEYS].sort());
+  assert.deepEqual(Object.keys(payload.scoringWeights.finance).sort(), [...board.FINANCE_WEIGHT_KEYS].sort());
+  for (const banned of ['splitDealShare', 'unworkedLeadsMin', 'unworkedLeadsMax', 'negativeReviewNamed', 'speedToLead', 'appointmentShow']) {
+    assert.equal(banned in payload.scoringWeights.sales, false);
+  }
+  assert.equal(board.isValidUnworkedLeadPenalty(0), true);
+  assert.equal(board.isValidUnworkedLeadPenalty(-15), true);
+  assert.equal(board.isValidUnworkedLeadPenalty(-25), true);
+  assert.equal(board.isValidUnworkedLeadPenalty(-10), false);
+  assert.equal(board.isValidUnworkedLeadPenalty(-26), false);
+  assert.throws(() => board.buildWeightsSavePayload({
+    ...board.DEFAULT_WEIGHTS,
+    sales: { ...board.DEFAULT_WEIGHTS.sales, unworkedLeadPenalty: -10 },
+  }));
+});
+
+test('response aliases read trackingStatus, rankDelta, standingsNote, and ruleMeta', () => {
+  const next = board.normalizePerformanceBoard({
+    lane: 'finance',
+    standingsNote: 'Daily, Weekly & Monthly standings (3 PM MT)',
+    ruleMeta: [{ key: 'weOweWritten', lane: 'finance', label: 'We Owe written', weight: -2, trackingStatus: 'unavailable', detail: 'Deal Desk has no We Owe field' }],
+    biggestClimber: { personKey: 'fm-elena', name: 'Elena Rossi', previousRank: 6, currentRank: 3, rankDelta: 3, scoreDelta: 22 },
+    salesTop: [],
+    performanceTop: [],
+    rows: [],
+    self: {
+      personKey: 'fm-elena',
+      name: 'Elena Rossi',
+      units: 8,
+      score: 211,
+      stores: [],
+      breakdown: [{ key: 'weOweWritten', label: 'We Owe written', count: 0, points: 0, trackingStatus: 'unavailable' }],
+    },
+  });
+  assert.equal(next.standingsNote, 'Daily, Weekly & Monthly standings (3 PM MT)');
+  assert.equal(next.ruleMeta[0].trackingStatus, 'unavailable');
+  assert.equal(next.biggestClimber.rankDelta, 3);
+  assert.equal(next.biggestClimber.previousRank, 6);
+  assert.equal(next.self.breakdown[0].trackingStatus, 'unavailable');
+  assert.equal(board.formatStoreKpi('sales', { units: 14, dealCount: 14 }), '14 cars');
+  assert.equal(board.formatStoreKpi('finance', { units: 17, dealCount: 17 }), '17 deals');
+  assert.equal(board.formatStoreKpi('sales', { units: 4.5, dealCount: 5 }), '4.5 cars sold · 5 deals');
+});
+
+test('podium helpers keep the top 3 and the rest of the field separate', () => {
+  const top = [
+    { personKey: 'a', name: 'Ann', units: 5, score: 50, salesRank: 1, performanceRank: 1, stores: [], breakdown: [] },
+    { personKey: 'b', name: 'Bea', units: 4, score: 40, salesRank: 2, performanceRank: 2, stores: [], breakdown: [] },
+    { personKey: 'c', name: 'Cal', units: 3, score: 30, salesRank: 3, performanceRank: 3, stores: [], breakdown: [] },
+  ];
+  const rest = { personKey: 'd', name: 'Dee', units: 2, score: 20, salesRank: 4, performanceRank: 4, stores: [], breakdown: [] };
+  assert.deepEqual(board.podiumRows({ salesTop: top, performanceTop: top }, 'performance').map((row) => row.personKey), ['a', 'b', 'c']);
+  assert.deepEqual(board.restOfField([...top, rest], 'sales').map((row) => row.personKey), ['d']);
+});
+
+test('defaultLaneForDepartment opens F&I for finance departments and sales otherwise', () => {
+  assert.equal(board.defaultLaneForDepartment('Finance'), 'finance');
+  assert.equal(board.defaultLaneForDepartment('F&I'), 'finance');
+  assert.equal(board.defaultLaneForDepartment('F & I'), 'finance');
+  assert.equal(board.defaultLaneForDepartment('fi'), 'finance');
+  assert.equal(board.defaultLaneForDepartment('Sales'), 'sales');
+  assert.equal(board.defaultLaneForDepartment('SalesAndFinance'), 'sales');
+  assert.equal(board.defaultLaneForDepartment('OnlineTeam'), 'sales');
+  assert.equal(board.defaultLaneForDepartment('BDC'), 'sales');
+  assert.equal(board.defaultLaneForDepartment(null, 'admin'), 'sales');
+  assert.equal(board.defaultLaneForDepartment(undefined, 'super_admin'), 'sales');
+  assert.equal(board.defaultLaneForDepartment(null, null), 'sales');
+  assert.equal(board.departmentFromAuthUser({ personalInfo: { department: 'Finance' } }), 'Finance');
+});
+
+test('normalizePerformanceBoard keeps an additive defaultLane when present', () => {
+  const next = board.normalizePerformanceBoard({
+    lane: 'sales',
+    defaultLane: 'finance',
+    preferredLane: 'auto',
+    period: { key: 'pay_period', label: 'Pay Period', from: '2026-12-16', to: '2026-12-23', timezone: 'America/Denver' },
+    totals: { units: 1, activeRepCount: 1, dataNotes: [] },
+    salesTop: [],
+    performanceTop: [],
+    rows: [],
+  });
+  assert.equal(next.defaultLane, 'finance');
+  assert.equal(next.preferredLane, 'auto');
+});
+
+test('preferred dashboard options stay auto, sales, and finance without changing weight payloads', () => {
+  assert.deepEqual(board.PREFERRED_LANE_OPTIONS.map((option) => option.key), ['auto', 'sales', 'finance']);
+  assert.equal(board.isPreferredLane('auto'), true);
+  assert.equal(board.isPreferredLane('sales'), true);
+  assert.equal(board.isPreferredLane('finance'), true);
+  assert.equal(board.isPreferredLane('month_to_date'), false);
+  assert.equal(board.resolvePreferredLane('finance', 'Sales', 'admin'), 'finance');
+  assert.equal(board.resolvePreferredLane('auto', 'Finance', 'user'), 'finance');
+  assert.equal(board.resolvePreferredLane('auto', 'SalesAndFinance', 'admin', 'sales'), 'sales');
+  const payload = board.buildWeightsSavePayload(board.DEFAULT_WEIGHTS);
+  assert.equal('preferredLane' in payload, false);
+  assert.equal('defaultLane' in payload, false);
+  assert.deepEqual(Object.keys(payload.scoringWeights.sales).sort(), [...board.SALES_WEIGHT_KEYS].sort());
+  assert.deepEqual(Object.keys(payload.scoringWeights.finance).sort(), [...board.FINANCE_WEIGHT_KEYS].sort());
+  assert.equal(board.SALES_WEIGHT_KEYS.length, 20);
+  assert.equal(board.FINANCE_WEIGHT_KEYS.length, 17);
+});
+
+test('recognition copy never includes internal budget figures', () => {
+  const text = JSON.stringify(playbook.RECOGNITION_TIERS);
+  for (const banned of ['4948', '4,948', '6000', '6,000', '10800', '10,800', 'Topgolf']) {
+    assert.equal(text.includes(banned), false);
+  }
+});

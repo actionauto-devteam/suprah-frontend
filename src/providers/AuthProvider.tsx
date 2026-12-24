@@ -109,6 +109,8 @@ const PUBLIC_ROUTES = [
   // Sample TV board preview (`?demo=1`) shows no live customer data. The live
   // board still asks for a staff session before it loads appointments.
   "/crm/appointments/tv",
+  // Local visual QA for the dashboard leaderboard. The page itself 404s in production.
+  "/dev/leaderboard-preview",
 ];
 
 const isPublicRoute = (path: string) => {

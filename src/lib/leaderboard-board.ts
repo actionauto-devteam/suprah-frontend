@@ -50,6 +50,7 @@ export interface BoardSettings {
   timezone: string
   columns: Record<BoardTab, string[]>
   catalog: BoardMetric[]
+  scoringWeights?: unknown
   updatedBy?: { name?: string } | null
   updatedAt?: string | null
 }
