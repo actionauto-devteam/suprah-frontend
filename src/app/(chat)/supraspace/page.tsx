@@ -63,6 +63,7 @@ import { isSoundEnabled, setSoundEnabled } from '@/lib/notification-sound';
 import { useCrmWebPush } from '@/hooks/useCrmWebPush';
 import { unregisterStoredNativePush } from '@/lib/native-push-client';
 import { CrmPushPrompt } from '@/components/crm/CrmPushPrompt';
+import { SupraSpacePushStatus } from '@/components/supraspace/SupraSpacePushStatus';
 import { HideInNativeApp } from '@/components/mobile/HideInNativeApp';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { usePersistentPromptDismissal } from '@/hooks/usePersistentPromptDismissal';
@@ -9066,6 +9067,7 @@ function SupraSpaceSettingsPanel({ me, allUsers, presence, uid, isStandaloneApp 
             </div>
           </div>
         </div>
+        <SupraSpacePushStatus />
         <div className="ss4-settings-row flex items-center justify-between gap-3 py-3.5" style={{ borderBottom: '1px solid var(--border-1)' }}>
           <div className="flex items-center gap-3 min-w-0">
             {soundOn ? <Volume2 className="h-4 w-4 shrink-0" style={{ color: 'var(--text-secondary)' }} /> : <VolumeX className="h-4 w-4 shrink-0" style={{ color: 'var(--text-secondary)' }} />}

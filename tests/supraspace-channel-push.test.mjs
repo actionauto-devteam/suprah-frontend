@@ -17,3 +17,33 @@ test('service worker showNotification fallback preserves tag and channel click d
   assert.match(fallbackMatch[0], /tag:\s*notificationTag/);
   assert.match(fallbackMatch[0], /data:\s*options\.data/);
 });
+
+test('space.suprah-app.com remaps /crm/supra-space tap links to / and keeps query params', async () => {
+  const ts = await import('typescript');
+  const source = fs.readFileSync(new URL('../src/lib/supraspace-routing.ts', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const module = { exports: {} };
+  new Function('module', 'exports', compiled)(module, module.exports);
+  const routing = module.exports;
+
+  assert.equal(routing.remapSupraSpaceSubdomainPath('/crm/supra-space'), '/');
+  assert.equal(routing.remapSupraSpaceSubdomainPath('/crm/supra-space/share-target'), '/share-target');
+  assert.equal(
+    routing.remapSupraSpaceSubdomainHref(
+      'https://space.suprah-app.com/crm/supra-space?conversationId=general&messageId=message-1',
+      'https://space.suprah-app.com',
+    ),
+    'https://space.suprah-app.com/?conversationId=general&messageId=message-1',
+  );
+
+  const proxySrc = fs.readFileSync(new URL('../src/proxy.ts', import.meta.url), 'utf8');
+  assert.match(proxySrc, /isSupraSpaceEmbeddedPath\(url\.pathname\)/);
+  assert.match(proxySrc, /remapSupraSpaceSubdomainPath\(url\.pathname\)/);
+  assert.match(proxySrc, /NextResponse\.redirect\(url\)/);
+
+  const swSrc = fs.readFileSync(new URL('../src/sw.ts', import.meta.url), 'utf8');
+  assert.match(swSrc, /isSupraSpaceEmbeddedPath\(urlToOpen\.pathname\)/);
+  assert.match(swSrc, /remapSupraSpaceSubdomainPath\(urlToOpen\.pathname\)/);
+});

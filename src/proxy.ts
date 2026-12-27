@@ -1,4 +1,5 @@
 import { NextResponse, NextRequest } from "next/server";
+import { isSupraSpaceEmbeddedPath, remapSupraSpaceSubdomainPath } from "@/lib/supraspace-routing";
 
 const publicRoutes = [
     '/sign-in',
@@ -45,6 +46,13 @@ export async function proxy(request: NextRequest) {
         // files, or the shared public routes like /sign-in — a visitor with
         // no session on this origin yet still needs a real, working sign-in
         // page, not a 404.
+        // Embedded main-app links still use /crm/supra-space. On this host
+        // that path 404s after the rewrite below, so send it to / and keep
+        // conversationId / messageId (and any other query) intact.
+        if (isSupraSpaceEmbeddedPath(url.pathname)) {
+            url.pathname = remapSupraSpaceSubdomainPath(url.pathname);
+            return NextResponse.redirect(url);
+        }
         if (
             !url.pathname.startsWith('/api')
             && !url.pathname.startsWith('/supraspace')

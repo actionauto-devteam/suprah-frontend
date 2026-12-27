@@ -17,6 +17,8 @@ export const LEGACY_CRM_PUSH_PROMPT_DISMISSAL_KEY = "crm_push_prompt_disabled";
 /** Same key and value IOSInstallHint already persists. */
 export const IOS_INSTALL_HINT_DISMISSAL_KEY = "ios_install_hint_dismissed";
 export const IOS_INSTALL_HINT_DISMISSAL_VALUE = "true";
+/** One-time recovery for devices whose December "Not now" wrote the legacy keys. */
+export const PUSH_REMINDER_NAG_RECOVERY_KEY = "push_reminder_dec_2026_nags_recovered";
 
 export type PushReminderPermission = "default" | "granted" | "denied" | "unsupported";
 export type PushReminderMode = "hidden" | "enable" | "blocked" | "ios-home-screen";
@@ -108,20 +110,54 @@ export function legacyPushPromptSuppressed(campaignDismissed: boolean | null): b
   return campaignDismissed !== true;
 }
 
+type PushNagStorage = {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+};
+
 /**
- * "Not now" on this campaign also retires the older push cards and the iOS
- * Home Screen sheet, so answering once does not reveal a second nag.
- * Successful subscribe does not call this — those prompts already hide while
- * the device is subscribed.
+ * "Not now" on this campaign used to retire the older push cards and the iOS
+ * Home Screen sheet. That left unsubscribed devices with no remaining way to
+ * enable notifications. The campaign still hides itself; the older prompts
+ * and the install hint stay available until the device is subscribed or the
+ * user dismisses those prompts on their own.
  */
 export function dismissSupersededPushNags(
   storage: { setItem(key: string, value: string): void },
   dismissLegacyPush: () => void,
   dismissLegacyCrm: () => void,
 ): void {
-  dismissLegacyPush();
-  dismissLegacyCrm();
-  storage.setItem(IOS_INSTALL_HINT_DISMISSAL_KEY, IOS_INSTALL_HINT_DISMISSAL_VALUE);
+  // Keep the old signature so existing callers stay valid. Do not write the
+  // legacy dismissal keys: unsubscribed devices still need a way to enable.
+  void storage;
+  void dismissLegacyPush;
+  void dismissLegacyCrm;
+}
+
+/**
+ * Devices that already dismissed the December reminder still have the legacy
+ * keys written by the old campaign. Clear those keys once so CrmPushPrompt
+ * and the iOS install hint can appear again while the device is unsubscribed.
+ */
+export function recoverSupersededPushNags(storage: PushNagStorage): boolean {
+  try {
+    if (storage.getItem(PUSH_REMINDER_DISMISSAL_KEY) !== "1") return false;
+    if (storage.getItem(PUSH_REMINDER_NAG_RECOVERY_KEY) === "1") return false;
+    storage.removeItem(LEGACY_PUSH_PROMPT_DISMISSAL_KEY);
+    storage.removeItem(LEGACY_CRM_PUSH_PROMPT_DISMISSAL_KEY);
+    storage.removeItem(IOS_INSTALL_HINT_DISMISSAL_KEY);
+    storage.setItem(PUSH_REMINDER_NAG_RECOVERY_KEY, "1");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function crmPushPromptPermissionAllowsAsk(
+  permission: string | null | undefined,
+): boolean {
+  return permission === "default" || permission === "granted";
 }
 
 /** Matches the iOS check used by IOSInstallHint / usePWAInstall (MSStream excludes old IE). */

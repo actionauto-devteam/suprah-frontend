@@ -114,10 +114,34 @@ test('a prior legacy dismissal does not hide this reminder, and legacy prompts s
     () => calls.push('push'),
     () => calls.push('crm'),
   );
-  assert.deepEqual(calls, ['push', 'crm']);
-  assert.equal(stored.get(api.IOS_INSTALL_HINT_DISMISSAL_KEY), api.IOS_INSTALL_HINT_DISMISSAL_VALUE);
+  assert.deepEqual(calls, []);
+  assert.equal(stored.get(api.IOS_INSTALL_HINT_DISMISSAL_KEY), undefined);
   assert.equal(api.IOS_INSTALL_HINT_DISMISSAL_KEY, 'ios_install_hint_dismissed');
   assert.equal(api.IOS_INSTALL_HINT_DISMISSAL_VALUE, 'true');
+});
+
+test('dismissing the December reminder does not permanently dead-end later enable prompts', () => {
+  const stored = new Map([
+    [api.PUSH_REMINDER_DISMISSAL_KEY, '1'],
+    [api.LEGACY_PUSH_PROMPT_DISMISSAL_KEY, '1'],
+    [api.LEGACY_CRM_PUSH_PROMPT_DISMISSAL_KEY, '1'],
+    [api.IOS_INSTALL_HINT_DISMISSAL_KEY, api.IOS_INSTALL_HINT_DISMISSAL_VALUE],
+  ]);
+  const storage = {
+    getItem: (key) => stored.get(key) ?? null,
+    setItem: (key, value) => stored.set(key, value),
+    removeItem: (key) => stored.delete(key),
+  };
+  assert.equal(api.recoverSupersededPushNags(storage), true);
+  assert.equal(stored.has(api.LEGACY_PUSH_PROMPT_DISMISSAL_KEY), false);
+  assert.equal(stored.has(api.LEGACY_CRM_PUSH_PROMPT_DISMISSAL_KEY), false);
+  assert.equal(stored.has(api.IOS_INSTALL_HINT_DISMISSAL_KEY), false);
+  assert.equal(stored.get(api.PUSH_REMINDER_NAG_RECOVERY_KEY), '1');
+  assert.equal(api.recoverSupersededPushNags(storage), false);
+  assert.equal(api.legacyPushPromptSuppressed(true), false);
+  assert.equal(api.crmPushPromptPermissionAllowsAsk('default'), true);
+  assert.equal(api.crmPushPromptPermissionAllowsAsk('granted'), true);
+  assert.equal(api.crmPushPromptPermissionAllowsAsk('denied'), false);
 });
 
 test('the reminder outranks legacy push prompts and yields to install prompts', () => {
@@ -274,7 +298,8 @@ test('the reminder is mounted once for signed-in web users and coordinates with 
   assert.match(reminder, /if \(isNativeApp\) \{\s*await native\.requestAndRegister\(\);\s*return;\s*\}/);
   assert.match(reminder, /pushReminderCopy\(mode, surface, \{ nativeIos: isNativeApp \}\)/);
   assert.match(reminder, /target === "crm" \? crm\.subscribe : web\.subscribe/);
-  assert.match(reminder, /dismissSupersededPushNags\(window\.localStorage, dismissLegacyPush, dismissLegacyCrm\)/);
+  assert.match(reminder, /recoverSupersededPushNags\(window\.localStorage\)/);
+  assert.doesNotMatch(reminder, /dismissSupersededPushNags/);
   assert.match(reminder, /if \(result === "subscribed"\) \{\s*dismissCampaign\(\);\s*hide\(\);\s*\}/);
   assert.match(reminder, /active\.hasChecked/);
   assert.match(reminder, /Turn On Notifications|copy\.actionLabel/);
@@ -285,6 +310,11 @@ test('the reminder is mounted once for signed-in web users and coordinates with 
 
   assert.match(prompt, /usePwaNagSlot\("push", 1\)/);
   assert.match(crmPrompt, /usePwaNagSlot\("crm-push", 1\)/);
+  assert.match(crmPrompt, /crmPushPromptPermissionAllowsAsk\(permission\)/);
+  assert.match(crmPrompt, /grantedButUnsubscribed/);
+  assert.match(crmPrompt, /Re-sync Notifications/);
+  assert.match(crmPrompt, /recoverSupersededPushNags\(window\.localStorage\)/);
+  assert.match(iosHint, /recoverSupersededPushNags\(window\.localStorage\)/);
   for (const source of [prompt, crmPrompt]) {
     const suppressAt = source.indexOf('legacyPushPromptSuppressed(campaignDismissed)');
     const showAt = source.indexOf('setShowPrompt(true)');
@@ -306,5 +336,5 @@ test('the reminder is mounted once for signed-in web users and coordinates with 
   assert.ok(crmCheck.indexOf('if (disabled)') < crmCheck.indexOf('getServiceWorkerRegistration()'));
   assert.match(crmPush, /disabled\?: boolean/);
   assert.match(crmPush, /if \(disabled\) return "failed"/);
-  assert.match(crmPush, /if \(disabled\) \{\s*setIsSupported\(false\);\s*setIsSubscribed\(false\);\s*setIsLoading\(false\);\s*setHasChecked\(false\);\s*return;\s*\}/);
+  assert.match(crmPush, /if \(disabled\) \{\s*setIsSupported\(false\);\s*setIsSubscribed\(false\);\s*setServerSubscriptionCount\(null\);\s*setIsLoading\(false\);\s*setHasChecked\(false\);\s*return;\s*\}/);
 });
