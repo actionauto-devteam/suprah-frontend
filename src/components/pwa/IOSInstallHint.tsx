@@ -11,6 +11,7 @@ import {
     IOS_INSTALL_HINT_DISMISSAL_VALUE,
     legacyPushPromptSuppressed,
     PUSH_REMINDER_DISMISSAL_KEY,
+    recoverSupersededPushNags,
 } from "@/lib/push-reminder";
 
 /**
@@ -30,13 +31,15 @@ export function IOSInstallHint() {
 
     useEffect(() => {
         // The Dec 2026 reminder already explains Add to Home Screen. This
-        // sheet stays down until that reminder is dismissed, and a "Not now"
-        // on the reminder writes this hint's own dismissal key.
+        // sheet stays down until that reminder is dismissed. A "Not now" on
+        // the reminder no longer writes this hint's dismissal key, so iOS
+        // Safari users can still see Add to Home Screen instructions.
         if (legacyPushPromptSuppressed(campaignDismissed)) {
             setShow(false);
             slot.release();
             return;
         }
+        if (campaignDismissed === true) recoverSupersededPushNags(window.localStorage);
         // SupraSpace has its own iOS install hint (different manifest/copy) —
         // skip this one there so the two don't stack. Covers every surface
         // SupraSpace's page.tsx is reached from — see the matching comment

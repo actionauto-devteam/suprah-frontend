@@ -30,6 +30,7 @@ import {
   type SystemSettings,
 } from "./settings-constants";
 import { SettingNavItem } from "./SettingNavItem";
+import { AdminPushHealth } from "./AdminPushHealth";
 
 const SETTINGS_NAV_ITEMS: Array<{
   id: SettingsSection;
@@ -406,6 +407,8 @@ export function SystemSettingsTab() {
               </CardContent>
             </Card>
           )}
+
+          {activeSettingsSection === "notifications" && <AdminPushHealth />}
 
           {activeSettingsSection === "integrations" && (
             <Card className="border-none shadow-sm overflow-hidden">

@@ -12,6 +12,7 @@ import {
     isCrmOrSupraSpacePushContext,
     legacyPushPromptSuppressed,
     PUSH_REMINDER_DISMISSAL_KEY,
+    recoverSupersededPushNags,
 } from "@/lib/push-reminder";
 
 // SupraSpace already registers its own SW and handles its own push
@@ -32,7 +33,7 @@ export function PushPrompt() {
     );
     const { isSupported, isSubscribed, subscribe, isLoading } = useWebPush({ disabled: isSupraSpaceContext });
     const [showPrompt, setShowPrompt] = useState(false);
-    const { isDismissed: isPermanentlyDismissed, dismiss: dismissPermanently } = usePersistentPromptDismissal(PUSH_PROMPT_DISABLED_KEY);
+    const { isDismissed: isPermanentlyDismissed, dismiss: dismissPermanently, undismiss } = usePersistentPromptDismissal(PUSH_PROMPT_DISABLED_KEY);
     const { isDismissed: campaignDismissed } = usePersistentPromptDismissal(PUSH_REMINDER_DISMISSAL_KEY);
     // Lower priority than InstallPrompt/IOSInstallHint (2) — the ability to
     // add-to-home-screen is more actionable/rarer than a re-askable push
@@ -46,6 +47,10 @@ export function PushPrompt() {
             setShowPrompt(false);
             slot.release();
             return;
+        }
+        if (campaignDismissed === true) {
+            recoverSupersededPushNags(window.localStorage);
+            if (window.localStorage.getItem(PUSH_PROMPT_DISABLED_KEY) !== "1") undismiss();
         }
         // If not supported, already subscribed, or loading, do nothing
         if (
@@ -72,7 +77,7 @@ export function PushPrompt() {
             slot.request();
         }, 4000);
         return () => clearTimeout(timer);
-    }, [isSupported, isSubscribed, isLoading, isPermanentlyDismissed, campaignDismissed, pathname, isSupraSpaceContext, slot.request, slot.release]);
+    }, [isSupported, isSubscribed, isLoading, isPermanentlyDismissed, campaignDismissed, pathname, isSupraSpaceContext, slot.request, slot.release, undismiss]);
 
     useEffect(() => {
         if (isSubscribed) slot.release();

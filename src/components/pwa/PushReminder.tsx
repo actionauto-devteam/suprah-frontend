@@ -19,11 +19,9 @@ import {
   PUSH_REMINDER_SHOW_DELAY_MS,
   detectIosBrowser,
   detectStandaloneDisplay,
-  dismissSupersededPushNags,
   isCrmOrSupraSpacePushContext,
-  LEGACY_CRM_PUSH_PROMPT_DISMISSAL_KEY,
-  LEGACY_PUSH_PROMPT_DISMISSAL_KEY,
   pushReminderCopy,
+  recoverSupersededPushNags,
   pushReminderSurface,
   pushSubscribeTarget,
   resolvePushReminderMode,
@@ -60,8 +58,6 @@ export function PushReminder() {
   const active = target === "crm" ? crm : web;
 
   const { isDismissed, dismiss: dismissCampaign } = usePersistentPromptDismissal(PUSH_REMINDER_DISMISSAL_KEY);
-  const { dismiss: dismissLegacyPush } = usePersistentPromptDismissal(LEGACY_PUSH_PROMPT_DISMISSAL_KEY);
-  const { dismiss: dismissLegacyCrm } = usePersistentPromptDismissal(LEGACY_CRM_PUSH_PROMPT_DISMISSAL_KEY);
   const slot = usePwaNagSlot(PUSH_REMINDER_NAG_ID, PUSH_REMINDER_NAG_PRIORITY);
 
   const [envReady, setEnvReady] = useState(false);
@@ -134,8 +130,11 @@ export function PushReminder() {
     slot.release();
   };
 
+  useEffect(() => {
+    if (isDismissed === true) recoverSupersededPushNags(window.localStorage);
+  }, [isDismissed]);
+
   const dismiss = () => {
-    dismissSupersededPushNags(window.localStorage, dismissLegacyPush, dismissLegacyCrm);
     dismissCampaign();
     hide();
   };
