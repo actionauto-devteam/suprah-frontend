@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version_code:
-        description: Android versionCode (integer). Defaults to 1.
+        description: Android versionCode (integer). Defaults to 2.
         required: false
-        default: "1"
+        default: "2"
         type: string
       version_name:
         description: Android versionName. Defaults to 1.0.
@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      VERSION_CODE: ${{ inputs.version_code || '1' }}
+      VERSION_CODE: ${{ inputs.version_code || '2' }}
       VERSION_NAME: ${{ inputs.version_name || '1.0' }}
     steps:
       - name: Check out repository
