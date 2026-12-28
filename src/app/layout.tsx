@@ -74,6 +74,7 @@ import { AppMain } from "@/components/layout/AppMain";
 // ── iOS app (Capacitor) support ─────────────────────────────────
 import { NativeAppGate } from "@/components/mobile/NativeAppGate";
 import { HideInNativeApp } from "@/components/mobile/HideInNativeApp";
+import { NativeDeepLinkHandler } from "@/components/mobile/NativeDeepLinkHandler";
 // ────────────────────────────────────────────────────────────────
 
 export default function RootLayout({
@@ -104,6 +105,7 @@ export default function RootLayout({
           <ThemeProvider>
             {/* Keeps native-app (iOS) users inside the v1 routes; no-op on the website */}
             <NativeAppGate />
+            <NativeDeepLinkHandler />
 
             <HideOnEmbed>
               <SplashScreen />
