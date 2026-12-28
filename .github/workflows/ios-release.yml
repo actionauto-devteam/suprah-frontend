@@ -127,8 +127,9 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
-          python3 -m pip install --quiet 'PyJWT[crypto]'
-          python3 scripts/asc-verify-app.py
+          python3 -m venv "$RUNNER_TEMP/asc-venv"
+          "$RUNNER_TEMP/asc-venv/bin/pip" install --quiet 'PyJWT[crypto]'
+          "$RUNNER_TEMP/asc-venv/bin/python" scripts/asc-verify-app.py
 
       - name: Resolve Apple team ID
         env:
