@@ -71,6 +71,23 @@ def main() -> None:
         )
     print("App Store Connect credentials can read the Suprah AI app record.")
 
+    bundle_payload = asc_get(
+        token,
+        f"/v1/bundleIds?filter[identifier]={expected_bundle}&fields[bundleIds]=identifier,seedId,name",
+    )
+    bundle_rows = bundle_payload.get("data") or []
+    if not bundle_rows:
+        raise SystemExit(f"No App Store Connect bundle ID found for {expected_bundle}")
+    seed_id = ((bundle_rows[0].get("attributes") or {}).get("seedId") or "").strip()
+    if len(seed_id) != 10:
+        raise SystemExit(f"Bundle ID {expected_bundle} did not return a 10-character seedId/team ID")
+    print(f"Derived Apple team ID from bundle seedId: {seed_id}")
+
+    github_env = os.environ.get("GITHUB_ENV")
+    if github_env:
+        with open(github_env, "a", encoding="utf-8") as handle:
+            handle.write(f"ASC_DERIVED_TEAM_ID={seed_id}\n")
+
 
 if __name__ == "__main__":
     main()
