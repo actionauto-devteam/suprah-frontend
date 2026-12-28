@@ -33,6 +33,9 @@ export const metadata: Metadata = {
   formatDetection: {
     telephone: false,
   },
+  verification: {
+    google: "BU6tt3HK3207rdzGTmhXSvHPO1iMcpZRWVJs-DkJFKA",
+  },
 };
 
 export const viewport: Viewport = {
