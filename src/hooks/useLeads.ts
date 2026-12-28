@@ -69,6 +69,9 @@ export interface Lead {
   aiAutoPausedUntil?: string;
   opportunityValue?: number;
   appointment?: any;
+  appointmentAt?: string | null;
+  appointmentBookedAt?: string | null;
+  appointmentStatus?: string | null;
   statusHistory?: {
     from: string;
     to: string;
@@ -81,6 +84,8 @@ export interface Lead {
   identityEmailExcluded?: boolean | null;
   assignmentUnseenBy?: string | null;
   splitRep?: SplitRep | null;
+  onlineRep?: string | null;
+  soldCredit?: { sellerId?: string | null; partnerId?: string | null; savedAt?: string } | null;
   openedBy?: Array<{ userId: string; name?: string; at: string }> | null;
   firstContactBy?: "customer" | "team" | null;
   firstContactVia?: "team_text" | "team_call" | "added_by_team" | null;
@@ -126,6 +131,8 @@ interface UseLeadsOptions {
   statusGroup?: string | null
   sortBy?: "latest_activity" | "customer_activity" | "newest" | "oldest" | "waiting_longest" | "last_attempt"
   assignedTo?: string | null
+  salesRep?: string | null
+  onlineRep?: string | null
   handledBy?: string | null
   customerArea?: string | null
   stockLetter?: string | null
@@ -135,7 +142,12 @@ interface UseLeadsOptions {
   leadType?: string | null
   dateFrom?: string | null
   dateTo?: string | null
+  appointmentFrom?: string | null
+  appointmentTo?: string | null
+  bookedFrom?: string | null
+  bookedTo?: string | null
   liveRefreshMs?: number
+  listScope?: LeadListScope | null
 }
 
 const delay = (ms: number) => new Promise((res) => setTimeout(res, ms));
@@ -144,6 +156,9 @@ const delay = (ms: number) => new Promise((res) => setTimeout(res, ms));
 // The default apiClient timeout (30s) is too tight when the DB query is slow
 // on first load or after a sync. 60s gives the backend enough headroom.
 const LEADS_FETCH_TIMEOUT_MS = 60_000;
+export const LEAD_INBOX_SCOPE = "inbox" as const;
+export type LeadListScope = typeof LEAD_INBOX_SCOPE;
+const scopeParams = (listScope: LeadListScope | null | undefined) => (listScope ? { listScope } : {});
 
 export const useLeads = (options: UseLeadsOptions = {}) => {
   const {
@@ -154,6 +169,8 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
   statusGroup = null,
   sortBy = 'latest_activity',
   assignedTo = null,
+  salesRep = null,
+  onlineRep = null,
   handledBy = null,
   customerArea = null,
   stockLetter = null,
@@ -163,7 +180,12 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
   leadType = null,
   dateFrom = null,
   dateTo = null,
+  appointmentFrom = null,
+  appointmentTo = null,
+  bookedFrom = null,
+  bookedTo = null,
   liveRefreshMs = 0,
+  listScope = null,
   } = options
   const { getToken } = useAuth();
   const queryClient = useQueryClient();
@@ -207,6 +229,18 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
       params.append("assignedTo", assignedTo);
     }
 
+    if (salesRep) {
+      params.append("salesRep", salesRep);
+    }
+
+    if (onlineRep) {
+      params.append("onlineRep", onlineRep);
+    }
+
+    if (listScope) {
+      params.append("listScope", listScope);
+    }
+
     if (handledBy) {
       params.append("handledBy", handledBy);
     }
@@ -241,6 +275,22 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
 
     if (dateTo) {
       params.append("dateTo", dateTo);
+    }
+
+    if (appointmentFrom) {
+      params.append("appointmentFrom", appointmentFrom);
+    }
+
+    if (appointmentTo) {
+      params.append("appointmentTo", appointmentTo);
+    }
+
+    if (bookedFrom) {
+      params.append("bookedFrom", bookedFrom);
+    }
+
+    if (bookedTo) {
+      params.append("bookedTo", bookedTo);
     }
 
     const response = await apiClient.get(
@@ -279,15 +329,22 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
       statusGroup,
       sortBy,
       assignedTo,
+      salesRep,
+      onlineRep,
       handledBy,
       location,
       source,
       leadType,
       dateFrom,
       dateTo,
+      appointmentFrom,
+      appointmentTo,
+      bookedFrom,
+      bookedTo,
       customerArea,
       stockLetter,
       needsReply,
+      listScope,
     ],
 
     queryFn: ({ signal }) => fetchLeadsPage(page, signal),
@@ -402,14 +459,37 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
     mutationFn: async ({
       id,
       assignedTo,
+      expectedAssignedTo,
     }: {
       id: string;
       assignedTo: string | null;
+      expectedAssignedTo?: string | null;
     }) => {
       const headers = await getAuthHeaders();
       const response = await apiClient.patch(
         `/api/leads/${id}/assign`,
-        { assignedTo },
+        expectedAssignedTo === undefined ? { assignedTo } : { assignedTo, expectedAssignedTo },
+        headers,
+      );
+      return response.data;
+    },
+    onSuccess: () => invalidateAndRefetch(0),
+  });
+
+  const setOnlineRepMutation = useMutation({
+    mutationFn: async ({
+      id,
+      userId,
+      expectedUserId,
+    }: {
+      id: string;
+      userId: string | null;
+      expectedUserId?: string | null;
+    }) => {
+      const headers = await getAuthHeaders();
+      const response = await apiClient.patch(
+        `/api/leads/${id}/online-rep`,
+        expectedUserId === undefined ? { userId } : { userId, expectedUserId },
         headers,
       );
       return response.data;
@@ -531,6 +611,9 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
     assignLead:
       assignLeadMutation.mutateAsync,
 
+    setOnlineRep:
+      setOnlineRepMutation.mutateAsync,
+
     markAsRead:
       markAsReadMutation.mutateAsync,
 
@@ -562,21 +645,22 @@ export const useLeads = (options: UseLeadsOptions = {}) => {
   };
 };
 
-export const useLeadStatusCounts = (liveRefreshMs = 0, options: { mine?: boolean; enabled?: boolean } = {}) => {
+export const useLeadStatusCounts = (liveRefreshMs = 0, options: { mine?: boolean; enabled?: boolean; listScope?: LeadListScope | null } = {}) => {
   const { getToken } = useAuth();
   const mine = options.mine === true;
   const enabled = options.enabled !== false;
 
   const { data, isLoading } = useQuery({
-    queryKey: ["leads", "status-counts", mine ? "mine" : "all"],
+    queryKey: ["leads", "status-counts", mine ? "mine" : "all", options.listScope || "all"],
     enabled,
 
     queryFn: async ({ signal }) => {
       const token = await getToken();
 
-      const response = await apiClient.get(mine ? "/api/leads/status-counts?mine=true" : "/api/leads/status-counts", {
+      const response = await apiClient.get("/api/leads/status-counts", {
         headers: { Authorization: `Bearer ${token}` },
         signal,
+        params: { ...(mine ? { mine: "true" } : {}), ...scopeParams(options.listScope) },
       });
 
       const resData = response.data?.data || response.data;
@@ -591,11 +675,11 @@ export const useLeadStatusCounts = (liveRefreshMs = 0, options: { mine?: boolean
   return { counts: data || {}, isLoading };
 };
 
-export const useLeadLocationCounts = (liveRefreshMs = 0) => {
+export const useLeadLocationCounts = (liveRefreshMs = 0, listScope: LeadListScope | null = null) => {
   const { getToken } = useAuth();
 
   const { data, isLoading } = useQuery({
-    queryKey: ["leads", "location-counts"],
+    queryKey: ["leads", "location-counts", listScope || "all"],
 
     queryFn: async ({ signal }) => {
       const token = await getToken();
@@ -603,6 +687,7 @@ export const useLeadLocationCounts = (liveRefreshMs = 0) => {
       const response = await apiClient.get("/api/leads/location-counts", {
         headers: { Authorization: `Bearer ${token}` },
         signal,
+        params: scopeParams(listScope),
       });
 
       const resData = response.data?.data || response.data;
@@ -617,11 +702,11 @@ export const useLeadLocationCounts = (liveRefreshMs = 0) => {
   return { counts: data || {}, isLoading };
 };
 
-export const useLeadTypeCounts = (liveRefreshMs = 0) => {
+export const useLeadTypeCounts = (liveRefreshMs = 0, listScope: LeadListScope | null = null) => {
   const { getToken } = useAuth();
 
   const { data, isLoading } = useQuery({
-    queryKey: ["leads", "lead-type-counts"],
+    queryKey: ["leads", "lead-type-counts", listScope || "all"],
 
     queryFn: async ({ signal }) => {
       const token = await getToken();
@@ -629,6 +714,7 @@ export const useLeadTypeCounts = (liveRefreshMs = 0) => {
       const response = await apiClient.get("/api/leads/lead-type-counts", {
         headers: { Authorization: `Bearer ${token}` },
         signal,
+        params: scopeParams(listScope),
       });
 
       const resData = response.data?.data || response.data;
@@ -643,11 +729,11 @@ export const useLeadTypeCounts = (liveRefreshMs = 0) => {
   return { counts: data || {}, isLoading };
 };
 
-export const useLeadStockCounts = (liveRefreshMs = 0) => {
+export const useLeadStockCounts = (liveRefreshMs = 0, listScope: LeadListScope | null = null) => {
   const { getToken } = useAuth();
 
   const { data, isLoading } = useQuery({
-    queryKey: ["leads", "stock-counts"],
+    queryKey: ["leads", "stock-counts", listScope || "all"],
 
     queryFn: async ({ signal }) => {
       const token = await getToken();
@@ -655,6 +741,7 @@ export const useLeadStockCounts = (liveRefreshMs = 0) => {
       const response = await apiClient.get("/api/leads/stock-counts", {
         headers: { Authorization: `Bearer ${token}` },
         signal,
+        params: scopeParams(listScope),
       });
 
       const resData = response.data?.data || response.data;

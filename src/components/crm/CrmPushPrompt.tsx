@@ -4,7 +4,13 @@ import React, { useState, useEffect } from "react";
 import { useCrmWebPush } from "@/hooks/useCrmWebPush";
 import { usePwaNagSlot } from "@/hooks/usePwaNagSlot";
 import { usePersistentPromptDismissal } from "@/hooks/usePersistentPromptDismissal";
-import { legacyPushPromptSuppressed, PUSH_REMINDER_DISMISSAL_KEY } from "@/lib/push-reminder";
+import {
+  crmPushPromptPermissionAllowsAsk,
+  LEGACY_CRM_PUSH_PROMPT_DISMISSAL_KEY,
+  legacyPushPromptSuppressed,
+  PUSH_REMINDER_DISMISSAL_KEY,
+  recoverSupersededPushNags,
+} from "@/lib/push-reminder";
 import { Bell, X, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { motion, AnimatePresence } from "framer-motion";
@@ -13,12 +19,11 @@ interface CrmPushPromptProps {
   role: string;
 }
 
-const CRM_PUSH_PROMPT_DISABLED_KEY = "crm_push_prompt_disabled";
-
 export function CrmPushPrompt({ role }: CrmPushPromptProps) {
-  const { isSupported, isSubscribed, subscribe, isLoading } = useCrmWebPush();
+  const { isSupported, isSubscribed, subscribe, isLoading, serverSubscriptionCount } = useCrmWebPush();
   const [showPrompt, setShowPrompt] = useState(false);
-  const { isDismissed: isPermanentlyDismissed, dismiss: dismissPermanently } = usePersistentPromptDismissal(CRM_PUSH_PROMPT_DISABLED_KEY);
+  const permission = typeof Notification !== "undefined" ? Notification.permission : "default";
+  const { isDismissed: isPermanentlyDismissed, dismiss: dismissPermanently, undismiss } = usePersistentPromptDismissal(LEGACY_CRM_PUSH_PROMPT_DISMISSAL_KEY);
   const { isDismissed: campaignDismissed } = usePersistentPromptDismissal(PUSH_REMINDER_DISMISSAL_KEY);
   // Same shared mutex as DashboardNotifications/AutrixWelcomeGate/InstallPrompt/
   // PushPrompt/IOSInstallHint — this was previously the one nag that could
@@ -26,6 +31,15 @@ export function CrmPushPrompt({ role }: CrmPushPromptProps) {
   // Priority 1 loses to the Dec 2026 reminder (1.5), and this prompt also
   // stays quiet until that reminder is dismissed.
   const slot = usePwaNagSlot("crm-push", 1);
+
+  useEffect(() => {
+    if (campaignDismissed !== true) return;
+    recoverSupersededPushNags(window.localStorage);
+    if (window.localStorage.getItem(LEGACY_CRM_PUSH_PROMPT_DISMISSAL_KEY) !== "1") undismiss();
+  }, [campaignDismissed, undismiss]);
+
+  const needsEnable = !isSubscribed || serverSubscriptionCount === 0;
+  const grantedButUnsubscribed = permission === "granted" && needsEnable;
 
   useEffect(() => {
     if (legacyPushPromptSuppressed(campaignDismissed)) {
@@ -36,22 +50,33 @@ export function CrmPushPrompt({ role }: CrmPushPromptProps) {
     if (
       !role ||
       !isSupported ||
-      isSubscribed ||
+      !needsEnable ||
       isLoading ||
       isPermanentlyDismissed !== false ||
-      Notification.permission !== "default"
+      !crmPushPromptPermissionAllowsAsk(permission)
     ) return;
 
     const timer = setTimeout(() => {
       setShowPrompt(true);
       slot.request();
-    }, 5000);
+    }, grantedButUnsubscribed ? 1200 : 5000);
     return () => clearTimeout(timer);
-  }, [role, isSupported, isSubscribed, isLoading, isPermanentlyDismissed, campaignDismissed, slot.request, slot.release]);
+  }, [
+    role,
+    isSupported,
+    needsEnable,
+    isLoading,
+    isPermanentlyDismissed,
+    campaignDismissed,
+    permission,
+    grantedButUnsubscribed,
+    slot.request,
+    slot.release,
+  ]);
 
   useEffect(() => {
-    if (isSubscribed) slot.release();
-  }, [isSubscribed, slot.release]);
+    if (isSubscribed && serverSubscriptionCount !== 0) slot.release();
+  }, [isSubscribed, serverSubscriptionCount, slot.release]);
 
   const handleDismiss = () => {
     dismissPermanently();
@@ -73,6 +98,12 @@ export function CrmPushPrompt({ role }: CrmPushPromptProps) {
   };
 
   if (!showPrompt || !slot.isActive) return null;
+
+  const title = grantedButUnsubscribed ? "Finish enabling notifications" : "Enable Notifications";
+  const body = grantedButUnsubscribed
+    ? "This device already allowed notifications, but it is not subscribed on the server. Re-sync to start receiving alerts again."
+    : "Get notified on any device when you receive messages or are mentioned — even when the app is closed.";
+  const actionLabel = grantedButUnsubscribed ? "Re-sync Notifications" : "Enable";
 
   return (
     <AnimatePresence>
@@ -100,10 +131,10 @@ export function CrmPushPrompt({ role }: CrmPushPromptProps) {
 
             <div className="flex-1 pr-4">
               <h3 className="text-sm font-bold tracking-tight text-zinc-100">
-                Enable Notifications
+                {title}
               </h3>
               <p className="mt-1 text-xs text-zinc-400 leading-normal">
-                Get notified on any device when you receive messages or are mentioned — even when the app is closed.
+                {body}
               </p>
             </div>
           </div>
@@ -129,7 +160,7 @@ export function CrmPushPrompt({ role }: CrmPushPromptProps) {
                 disabled={isLoading}
                 className="text-xs h-8 px-4 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold shadow-lg shadow-amber-500/20 active:scale-95 transition-all"
               >
-                Enable
+                {actionLabel}
               </Button>
               </div>
             </div>

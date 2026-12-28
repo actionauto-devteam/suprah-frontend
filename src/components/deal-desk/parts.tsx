@@ -2,18 +2,32 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Globe, MessageSquareText, LayoutGrid, ClipboardList, Timer, AlertTriangle, ShieldAlert, FileText, RotateCw, Flame } from 'lucide-react';
+import { Timer, AlertTriangle, ShieldAlert, FileText, RotateCw, Flame } from 'lucide-react';
 import { Pill, Avatar } from './ui';
 import { DupStockBadge } from './DuplicateStockWarning';
 import { AutoAdvanceChip } from './AutoAdvance';
 import { useNow } from '@/lib/deal-desk/hooks';
 import { STAGE_META, SLA_TONE, slaState, clock, money, cn } from '@/lib/deal-desk/format';
-import { creditAppReceivedVisible, missingDealItems, type DealGapInput, type GapItem } from '@/lib/deal-desk/missing';
+import { creditAppMissingVisible, creditAppReceivedVisible, missingDealItems, type DealGapInput, type GapItem } from '@/lib/deal-desk/missing';
+import { dealWarnings } from '@/lib/deal-desk/cashWarnings';
+import {
+  editDealHref,
+  missingLine,
+  readMissingItems,
+  remainingMissing,
+  showIncompleteBadge,
+  snapshotFromDeal,
+  filledKeys,
+  type CompletenessDeal,
+  type MissingItem,
+} from '@/lib/deal-desk/completeness';
 import { dcStatusLabel } from '@/lib/deal-desk/dcHandoff';
 import { trackRecordLine } from '@/lib/deal-desk/approvalAccuracy';
 import type { LenderTrackRecord } from '@/lib/deal-desk/types';
 import type { DealStage, DealSummary } from '@/lib/deal-desk/types';
 import { readSmsConsentBadge, smsConsentBadgeLabel, smsConsentBadgeTone } from '@/lib/sms-consent';
+import { CustomerSourceIcon } from '@/components/customer-source/CustomerSourceIcon';
+import { dealCustomerSourceFields } from '@/lib/customerSource';
 
 const DC_TONE: Record<string, string> = {
   requested: 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200',
@@ -30,7 +44,7 @@ export function DcStatusChip({ status, className, prefix = 'DC' }: { status?: st
 }
 
 export function StageBadge({ stage, className }: { stage: DealStage; className?: string }) {
-  const m = STAGE_META[stage];
+  const m = STAGE_META[stage] || { label: String(stage || 'Unknown'), short: String(stage || 'Unknown'), tone: 'bg-muted text-muted-foreground border-border', dot: 'bg-muted-foreground' };
   return (
     <Pill className={cn(m.tone, className)}>
       <span className={cn('size-1.5 rounded-full', m.dot, stage === 'processing' && 'animate-pulse')} />
@@ -39,26 +53,39 @@ export function StageBadge({ stage, className }: { stage: DealStage; className?:
   );
 }
 
-const SOURCE_META: Record<string, { icon: typeof Globe; label: string; cls: string }> = {
-  supra: { icon: MessageSquareText, label: 'Supra', cls: 'text-primary' },
-  web: { icon: Globe, label: 'Website', cls: 'text-sky-600 dark:text-sky-400' },
-  crm: { icon: LayoutGrid, label: 'CRM', cls: 'text-violet-600 dark:text-violet-400' },
-  dealerscloud: { icon: ClipboardList, label: 'DealersCloud', cls: 'text-emerald-700 dark:text-emerald-300' },
-};
-
-export function SourceBadge({ source, compact }: { source?: string | null; compact?: boolean }) {
-  const key = (source || '').toLowerCase().replace(/[\s_-]+/g, '');
-  const map = SOURCE_META[key] || {
-    icon: LayoutGrid,
-    label: source?.trim() || 'Deal',
-    cls: 'text-muted-foreground',
-  };
-  const Icon = map.icon;
+export function SourceBadge({
+  source,
+  leadSource,
+  compact,
+}: {
+  source?: string | null;
+  leadSource?: string | null;
+  compact?: boolean;
+}) {
   return (
-    <span className={cn('inline-flex items-center gap-1 text-[11px] font-medium', map.cls)} title={`Source: ${map.label}`}>
-      <Icon className="size-3.5" />
-      {!compact && map.label}
-    </span>
+    <CustomerSourceIcon
+      source={source}
+      leadSource={leadSource}
+      showLabel={!compact}
+      fallbackLabel={source?.trim() || leadSource?.trim() || 'Deal'}
+    />
+  );
+}
+
+export function DealSourceBadge({
+  deal,
+  compact,
+}: {
+  deal: { source?: string | null; leadSource?: string | null; worksheet?: { leadSource?: string | null } | null };
+  compact?: boolean;
+}) {
+  const fields = dealCustomerSourceFields(deal);
+  return (
+    <SourceBadge
+      source={typeof fields.source === 'string' ? fields.source : null}
+      leadSource={typeof fields.leadSource === 'string' ? fields.leadSource : null}
+      compact={compact}
+    />
   );
 }
 
@@ -107,12 +134,52 @@ export function SmsConsentBadge({ consent, className }: { consent?: DealSummary[
   );
 }
 
-/** Shown when a credit application already arrived with the deal. */
-export function CreditAppReceivedBadge({ deal }: { deal: DealGapInput }) {
-  if (!creditAppReceivedVisible(deal)) return null;
+const AMBER_CHIP =
+  'inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200';
+
+/** Soft cash-deal warnings. Hidden when the payload has none. */
+export function DealWarningChips({ deal }: { deal: { warnings?: unknown; missingItems?: unknown; missing?: unknown } | null | undefined }) {
+  const items = dealWarnings(deal);
+  if (!items.length) return null;
   return (
-    <span data-testid="credit-app-received" className="inline-flex items-center rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-      Credit app received
+    <>
+      {items.map((item) => (
+        <span key={item.code} data-testid={`deal-warning-${item.code}`} className={AMBER_CHIP} title={item.message}>
+          {item.label}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** Full sentences for the deal workspace. Hidden when there is nothing to check. */
+export function DealWarningNotes({ deal, className }: { deal: { warnings?: unknown; missingItems?: unknown; missing?: unknown } | null | undefined; className?: string }) {
+  const items = dealWarnings(deal);
+  if (!items.length) return null;
+  return (
+    <ul data-testid="deal-warning-notes" className={cn('space-y-1', className)}>
+      {items.map((item) => (
+        <li key={item.code} className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-100">
+          <span className="font-semibold">{item.label}.</span> {item.message !== item.label ? item.message : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Shown when a credit application already arrived, or when the server says it is still missing. */
+export function CreditAppReceivedBadge({ deal }: { deal: DealGapInput }) {
+  if (creditAppReceivedVisible(deal)) {
+    return (
+      <span data-testid="credit-app-received" className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+        Credit app received
+      </span>
+    );
+  }
+  if (!creditAppMissingVisible(deal)) return null;
+  return (
+    <span data-testid="credit-app-missing" className={AMBER_CHIP}>
+      No credit app yet
     </span>
   );
 }
@@ -126,6 +193,119 @@ function GapChips({ items }: { items: GapItem[] }) {
         </span>
       ))}
     </>
+  );
+}
+
+/** Small Incomplete chip for deals already past Submitted that still carry the flag. */
+export function IncompleteBadge({ deal, className }: { deal: CompletenessDeal; className?: string }) {
+  if (!showIncompleteBadge(deal)) return null;
+  return (
+    <span
+      data-testid="incomplete-badge"
+      title="This deal is on the desk but still missing required items"
+      className={cn(
+        'inline-flex max-w-full min-w-0 items-start rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold leading-4 text-amber-800 dark:text-amber-200',
+        'whitespace-normal break-words sm:items-center',
+        className,
+      )}
+    >
+      Incomplete
+    </span>
+  );
+}
+
+/** Submit-gate checklist. Hidden when the server list is absent or empty. */
+export function CompletenessChecklist({
+  deal,
+  items,
+  dealId,
+  onJump,
+  className,
+}: {
+  deal?: CompletenessDeal | null;
+  items?: MissingItem[] | null;
+  dealId?: string;
+  onJump?: (key: string) => void;
+  className?: string;
+}) {
+  const source = items ?? (deal ? readMissingItems(deal) : null);
+  const live = source && deal
+    ? remainingMissing(source, filledKeys(snapshotFromDeal(deal as Parameters<typeof snapshotFromDeal>[0])))
+    : source;
+  if (!live?.length) return null;
+  const line = missingLine(live);
+  return (
+    <div
+      data-testid="completeness-checklist"
+      className={cn('rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2', className)}
+      role="status"
+    >
+      <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">{line}</p>
+      <ul className="mt-1.5 flex flex-wrap gap-1.5">
+        {live.map((item) => {
+          const jump = onJump
+            ? () => onJump(item.key)
+            : undefined;
+          const href = !onJump && dealId ? editDealHref(dealId, item.key) : undefined;
+          const cls = 'rounded-full bg-background/70 px-2 py-0.5 text-xs font-medium text-amber-900 hover:underline dark:text-amber-100';
+          return (
+            <li key={item.key}>
+              {href ? (
+                <Link href={href} className={cls}>{item.label}</Link>
+              ) : jump ? (
+                <button type="button" onClick={jump} className={cls}>{item.label}</button>
+              ) : (
+                <span className={cls}>{item.label}</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** Sticky-bar notice after Submit is blocked. Items reuse the top-checklist jump. */
+export function SubmitBlockedMissing({
+  items,
+  onJump,
+  highlight,
+  innerRef,
+}: {
+  items: MissingItem[];
+  onJump: (key: string) => void;
+  highlight?: boolean;
+  innerRef?: React.Ref<HTMLDivElement>;
+}) {
+  if (!items.length) return null;
+  const labels = items.map((item) => item.label).join(', ');
+  return (
+    <div
+      ref={innerRef}
+      data-testid="submit-blocked-missing"
+      role="status"
+      className={cn(
+        'w-full min-w-0 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 transition-shadow',
+        highlight && 'ring-2 ring-amber-500/40',
+      )}
+    >
+      <p className="text-sm font-semibold leading-5 text-amber-800 whitespace-normal break-words dark:text-amber-200">
+        Not submitted. Missing: {labels}
+      </p>
+      <ul className="mt-1.5 flex flex-wrap gap-1.5">
+        {items.map((item) => (
+          <li key={item.key} className="min-w-0 max-w-full">
+            <button
+              type="button"
+              onClick={() => onJump(item.key)}
+              className="max-w-full rounded-full bg-background/70 px-2 py-0.5 text-left text-xs font-medium text-amber-900 whitespace-normal break-words hover:underline dark:text-amber-100"
+            >
+              {item.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -284,12 +464,14 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
       {state === 'late' && <span aria-hidden className="absolute -inset-px -z-10 rounded-xl bg-rose-500/10 blur-sm" />}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
-            <SourceBadge source={deal.source} compact />
+            <DealSourceBadge deal={deal} compact />
             <CreditAppReceivedBadge deal={deal} />
+            <DealWarningChips deal={deal} />
             <DupStockBadge show={deal.hasDuplicateStock} />
             <DcStatusChip status={deal.dcHandoff?.status} />
+            <IncompleteBadge deal={deal} />
             {deal.escalated && <ShieldAlert className="size-3.5 text-rose-500" aria-label="Escalated" />}
           </div>
           <div className="mt-0.5 truncate text-sm font-semibold group-hover:text-primary">{deal.customerName}</div>

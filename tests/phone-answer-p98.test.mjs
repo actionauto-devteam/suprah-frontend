@@ -129,7 +129,8 @@ test('in a narrow window the reply box stacks its header and uses the compact to
   const reply = source('components/leads/ReplySection.tsx');
   assert.equal((reply.match(/"@container relative overflow-visible rounded-2xl/g) || []).length, 2);
   assert.match(reply, /order-last min-w-0 basis-full[^"]*@min-\[36rem\]:order-none @min-\[36rem\]:flex-1 @min-\[36rem\]:basis-0/);
-  const toolbar = reply.slice(reply.indexOf('flex select-none items-center gap-2 border-t'), reply.indexOf('Save note'));
+  const toolbarStart = reply.indexOf('flex select-none items-center gap-2 border-t');
+  const toolbar = reply.slice(toolbarStart, reply.indexOf('Save note', toolbarStart));
   assert.ok(toolbar.length > 1000);
   const boxRules = toolbar.match(/@min-\[32rem\]:[\w\-\[\]\.\/]+/g) || [];
   assert.ok(boxRules.length >= 10);

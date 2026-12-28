@@ -3,6 +3,10 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import {
+  NOTIFICATION_DRAWER_ID,
+  markNotificationDrawerOpen,
+} from "@/lib/notification-drawer-open";
 
 export function HeaderDrawer({ open, onOpenChange, title, id, triggerRef, children }: {
   open: boolean; onOpenChange: (open: boolean) => void; title: string; id: string;
@@ -28,6 +32,18 @@ export function HeaderDrawer({ open, onOpenChange, title, id, triggerRef, childr
     if (!open || !desktop) return;
     closeRef.current?.focus({ preventScroll: true });
   }, [open, desktop]);
+  // Tell the floating toast stack the Notifications panel is on screen, so the
+  // stack can hide instead of covering this header, tabs, and close button.
+  // Layout timing hides the toast before the panel paints.
+  const useBrowserLayoutEffect = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
+  useBrowserLayoutEffect(() => {
+    if (id !== NOTIFICATION_DRAWER_ID) return;
+    markNotificationDrawerOpen(open && desktop !== null);
+  }, [id, open, desktop]);
+  useBrowserLayoutEffect(() => {
+    if (id !== NOTIFICATION_DRAWER_ID) return;
+    return () => markNotificationDrawerOpen(false);
+  }, [id]);
   if (!open || desktop === null) return null;
   const body = <>
     <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))]">

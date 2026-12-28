@@ -11,6 +11,7 @@ export const STAGE_ORDER: DealStage[] = [
   'offered',
   'working',
   'in_fi',
+  'follow_up',
   'signed',
   'funded',
   'cancelled',
@@ -18,6 +19,13 @@ export const STAGE_ORDER: DealStage[] = [
 
 export const OPEN_STAGES: DealStage[] = ['submitted', 'picked_up', 'processing', 'needs_info', 'structured', 'ready_for_fi', 'offered', 'working', 'in_fi'];
 export const CLOSED_STAGES: DealStage[] = ['signed', 'funded', 'cancelled'];
+
+/**
+ * Default Deal Desk board columns. Extra open stages (AI processing, Needs
+ * info, Offered) appear on the desk only while they have deals. The TV
+ * pipeline strip uses this same six-stage path.
+ */
+export const CORE_COLUMNS: DealStage[] = ['submitted', 'picked_up', 'structured', 'ready_for_fi', 'working', 'in_fi'];
 
 /** Main path shown in the progress stepper. */
 export const STEPPER: { stage: DealStage; label: string }[] = [
@@ -42,6 +50,7 @@ export const STAGE_META: Record<DealStage, { label: string; short: string; tone:
   ready_for_fi: { label: 'Ready for F&I', short: 'Ready F&I', tone: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30', dot: 'bg-emerald-500' },
   offered: { label: 'Offered to FM', short: 'Offered', tone: 'bg-orange-500/10 text-orange-700 dark:text-orange-300 border-orange-500/30', dot: 'bg-orange-500' },
   in_fi: { label: 'In F&I', short: 'In F&I', tone: 'bg-green-600/10 text-green-700 dark:text-green-300 border-green-600/30', dot: 'bg-green-600' },
+  follow_up: { label: 'Follow Up', short: 'Follow Up', tone: 'bg-slate-500/10 text-slate-700 dark:text-slate-200 border-slate-500/30', dot: 'bg-slate-500' },
   signed: { label: 'Signed', short: 'Signed', tone: 'bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 border-emerald-600/30', dot: 'bg-emerald-600' },
   funded: { label: 'Funded', short: 'Funded', tone: 'bg-emerald-700/15 text-emerald-900 dark:text-emerald-100 border-emerald-700/30', dot: 'bg-emerald-700' },
   cancelled: { label: 'Cancelled', short: 'Cancelled', tone: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25', dot: 'bg-rose-500' },
@@ -112,6 +121,24 @@ export function slaState(stage: string, enteredAt: string | undefined, sla: Reco
   if (mins <= target) return 'ok';
   if (mins <= target * 2) return 'warn';
   return 'late';
+}
+
+/** True when a deal has been in its stage longer than twice the SLA target. */
+export function isDealLate(
+  deal: { stage: string; stageEnteredAt?: string },
+  sla: Record<string, number> | undefined,
+  now: number,
+): boolean {
+  return slaState(deal.stage, deal.stageEnteredAt, sla, now) === 'late';
+}
+
+/** Late-deal count for one board column, matching the Deal Desk header pill. */
+export function countLateDeals(
+  deals: Array<{ stage: string; stageEnteredAt?: string }>,
+  sla: Record<string, number> | undefined,
+  now: number,
+): number {
+  return deals.filter((deal) => isDealLate(deal, sla, now)).length;
 }
 
 export const SLA_TONE: Record<SlaState, string> = {

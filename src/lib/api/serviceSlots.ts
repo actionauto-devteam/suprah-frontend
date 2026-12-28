@@ -93,11 +93,12 @@ export const updateBookingStatus = async (
   token: string,
   id: string,
   status: string,
-  outcomeNotes?: string
+  outcomeNotes?: string,
+  extras?: { customerMessagesOff?: true }
 ): Promise<void> => {
   await apiClient.post(
     `/api/crm/calendar/appointments/${id}/status`,
-    { status, ...(outcomeNotes ? { outcomeNotes } : {}) },
+    { status, ...(outcomeNotes ? { outcomeNotes } : {}), ...(extras?.customerMessagesOff ? { customerMessagesOff: true } : {}) },
     { headers: crmHeaders(token) }
   );
 };

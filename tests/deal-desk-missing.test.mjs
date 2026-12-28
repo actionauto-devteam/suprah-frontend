@@ -14,7 +14,7 @@ function loadLib(name) {
   return cjs.exports;
 }
 
-const { missingDealItems, isCreditAppSource, creditAppReceivedVisible, formatApiFailure, stageGateFailure } = loadLib('deal-desk/missing');
+const { missingDealItems, isCreditAppSource, creditAppReceivedVisible, creditAppMissingVisible, formatApiFailure, stageGateFailure } = loadLib('deal-desk/missing');
 
 const later = (label) => ({ label, blocksSubmit: false, blocksFi: true });
 
@@ -88,6 +88,14 @@ test('structured missing items drop anything that blocks neither submit nor F&I'
   ]);
 });
 
+test('a completeness {key,label} missing list does not replace the F&I checklist', () => {
+  assert.equal(missingDealItems({
+    purchaseType: 'finance',
+    customerName: 'Ada',
+    missing: [{ code: 'customer_name', label: 'Customer name' }],
+  }), null);
+});
+
 test('a queue summary without credit fields or a server list does not invent gaps', () => {
   assert.equal(missingDealItems({ purchaseType: 'finance', customerName: 'Ada' }), null);
   assert.equal(missingDealItems(null), null);
@@ -100,6 +108,37 @@ test('the credit-app badge follows creditAppReceived, then the source', () => {
   assert.equal(creditAppReceivedVisible({ source: 'crm' }), false);
   assert.equal(creditAppReceivedVisible({}), false);
   assert.equal(creditAppReceivedVisible(null), false);
+});
+
+test('a finance deal with creditAppReceived false shows the missing credit-app label', () => {
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false, purchaseType: 'finance' }), true);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false, fourSquare: { purchaseType: 'finance' } }), true);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false }), true);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false, purchaseType: 'cash' }), false);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false, fourSquare: { purchaseType: 'cash' } }), false);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false, purchaseType: 'purchase_contract' }), false);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: false, fourSquare: { purchaseType: 'purchase_contract' } }), false);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: true, purchaseType: 'finance' }), false);
+  assert.equal(creditAppMissingVisible({ purchaseType: 'finance' }), false);
+  assert.equal(creditAppMissingVisible({ creditAppReceived: null, purchaseType: 'finance' }), false);
+  assert.equal(creditAppMissingVisible(null), false);
+});
+
+test('the credit-app chips stay labels on the card, queue, and workspace', () => {
+  const parts = fs.readFileSync(fileURLToPath(new URL('../src/components/deal-desk/parts.tsx', import.meta.url)), 'utf8');
+  const queue = fs.readFileSync(fileURLToPath(new URL('../src/components/deal-desk/QueueView.tsx', import.meta.url)), 'utf8');
+  const workspace = fs.readFileSync(fileURLToPath(new URL('../src/components/deal-desk/DealWorkspace.tsx', import.meta.url)), 'utf8');
+  assert.match(parts, /data-testid="credit-app-received"/);
+  assert.match(parts, /Credit app received/);
+  assert.match(parts, /data-testid="credit-app-missing"/);
+  assert.match(parts, /No credit app yet/);
+  assert.match(parts, /inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-amber-500\/15 px-1\.5 py-0\.5 text-\[10px\] font-semibold text-amber-800 dark:text-amber-200/);
+  assert.match(parts, /flex flex-wrap items-center gap-1\.5/);
+  assert.match(queue, /flex flex-wrap items-center gap-1\.5/);
+  assert.match(queue, /<CreditAppReceivedBadge deal=\{deal\} \/>/);
+  assert.match(queue, /<CreditAppReceivedBadge deal=\{d\} \/>/);
+  assert.match(workspace, /flex flex-wrap items-center gap-2/);
+  assert.match(workspace, /<CreditAppReceivedBadge deal=\{deal\} \/>/);
 });
 
 test('DealersCloud is a credit app, and a missing source is not', () => {
@@ -115,10 +154,14 @@ test('DealersCloud is a credit app, and a missing source is not', () => {
 test('Start Deal posts the lead id to from-lead, then submits and opens the deal', () => {
   const button = fs.readFileSync(fileURLToPath(new URL('../src/components/leads/StartDealButton.tsx', import.meta.url)), 'utf8');
   const api = fs.readFileSync(fileURLToPath(new URL('../src/lib/deal-desk/api.ts', import.meta.url)), 'utf8');
-  assert.match(api, /startFromLead: \(leadId: string\) => request<[^>]+>\(`\/deals\/from-lead\/\$\{encodeURIComponent\(leadId\)\}`, \{ body: \{\} \}\)/);
-  assert.match(button, /dealDeskApi\.startFromLead\(id\)/);
+  assert.match(api, /startFromLead: \(leadId: string, body\?: \{ salespersonId\?: string \}\) =>/);
+  assert.match(api, /body: body\?\.salespersonId \? \{ salespersonId: body\.salespersonId \} : \{\}/);
+  assert.match(button, /dealDeskApi\.startFromLead\(id, startFromLeadBody\(salespersonId\)\)/);
+  assert.match(button, /salespersonIdFromLead/);
+  assert.doesNotMatch(button, /boot\.actor/);
   assert.match(button, /dealDeskApi\.submit\(deal\.id\)/);
-  assert.match(button, /router\.push\(`\/crm\/deal-desk\/\$\{deal\.id\}`\)/);
+  assert.match(button, /startedDealHref\(deal\)/);
+  assert.match(button, /router\.push\(startedDealHref\(deal\) \|\| href\)/);
 });
 
 test('submit stays enabled without income, a credit app, or a license', () => {
@@ -127,7 +170,9 @@ test('submit stays enabled without income, a credit app, or a license', () => {
   assert.match(form, /label: 'Customer name'/);
   assert.match(form, /label: 'Phone or email'/);
   assert.match(form, /label: 'Salesperson'/);
-  assert.match(form, /disabled=\{!ready\}/);
+  assert.match(form, /onClick=\{\(\) => submit\(\)\}/);
+  assert.doesNotMatch(form, /disabled=\{!ready\}/);
+  assert.match(form, /submit-blocked-missing|SubmitBlockedMissing/);
   assert.doesNotMatch(form, /Gross monthly income" required/);
   assert.doesNotMatch(form, /label: 'Monthly income'/);
   assert.doesNotMatch(form, /label: 'Driver/);

@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { apiClient } from "@/lib/api-client"
 import { FOLLOW_UP_DAYS } from "@/lib/appointment-follow-up"
+import { silentCloseFields } from "@/lib/appointment-pay-period"
 import { useAuth } from "@/providers/AuthProvider"
 
 /**
@@ -37,6 +38,7 @@ const OUTCOMES: Record<Outcome, { label: string; done: string; hint: string }> =
 
 type FollowUpItem = {
   _id?: unknown
+  startTime?: unknown
   /** Automatic messages to the customer are off for this one (2026-12-19). */
   customerMessagesOff?: unknown
 }
@@ -46,7 +48,7 @@ function requestMessage(error: unknown): string | null {
   return typeof message === "string" && message.trim() ? message.trim() : null
 }
 
-function OutcomeActions({ appointmentId, messagesOff, onMarked }: { appointmentId: string; messagesOff: boolean; onMarked: () => Promise<unknown> | void }) {
+function OutcomeActions({ appointmentId, startTime, messagesOff, onMarked }: { appointmentId: string; startTime?: unknown; messagesOff: boolean; onMarked: () => Promise<unknown> | void }) {
   const { getToken } = useAuth()
   const [outcome, setOutcome] = React.useState<Outcome | null>(null)
   const [notes, setNotes] = React.useState("")
@@ -82,7 +84,7 @@ function OutcomeActions({ appointmentId, messagesOff, onMarked }: { appointmentI
       const token = await getToken()
       await apiClient.post(
         `/api/crm/calendar/appointments/${encodeURIComponent(appointmentId)}/status`,
-        { status: outcome, outcomeNotes },
+        { status: outcome, outcomeNotes, ...silentCloseFields(outcome, startTime) },
         { headers: { Authorization: `Bearer ${token}` } },
       )
       toast.success(OUTCOMES[outcome].done)
@@ -272,7 +274,7 @@ export function FollowUpPanel<T extends FollowUpItem>({
           return (
             <div key={id} className="space-y-2">
               {renderCard(appointment)}
-              {id && <OutcomeActions appointmentId={id} messagesOff={appointment.customerMessagesOff === true} onMarked={onMarked} />}
+              {id && <OutcomeActions appointmentId={id} startTime={appointment.startTime} messagesOff={appointment.customerMessagesOff === true} onMarked={onMarked} />}
             </div>
           )
         })

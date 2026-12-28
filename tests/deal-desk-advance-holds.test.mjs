@@ -29,9 +29,14 @@ const {
   canShowMarkSigned,
   dcDealNumberPrefill,
   dcDealNumberError,
+  dcDealNumberFormatWarning,
   parseDcDealNumber,
   markSignedBody,
   moveBackBody,
+  stripDcDealNumberInput,
+  DC_DEAL_ID_LABEL,
+  DC_DEAL_ID_HELPER,
+  DC_DEAL_NUMBER_FORMAT_MESSAGE,
 } = loadLib('deal-desk/advanceHolds');
 
 const { parseAutoAdvancePayload } = loadLib('deal-desk/autoAdvance');
@@ -108,19 +113,41 @@ test('mark signed is offered on draft and every open stage', () => {
   assert.equal(canShowMarkSigned({ markSigned: true, stage: 'in_fi', dead: { at: '2026-12-01' } }), false);
 });
 
-test('the DealersCloud deal number is digits only and prefills from the deal', () => {
+test('the DealersCloud Deal ID is digits only, prefills from the deal, and warns on the 9xxxxx format', () => {
+  assert.equal(DC_DEAL_ID_LABEL, 'DealersCloud Deal ID');
+  assert.match(DC_DEAL_ID_HELPER, /6 digits, starts with 9/);
+  assert.match(DC_DEAL_ID_HELPER, /Not the VIN or stock #/);
+  assert.equal(stripDcDealNumberInput('91-9674'), '919674');
+  assert.equal(stripDcDealNumberInput('VIN 471695'), '471695');
   assert.equal(dcDealNumberPrefill(90881), '90881');
   assert.equal(dcDealNumberPrefill('4412'), '4412');
   assert.equal(dcDealNumberPrefill(null), '');
-  assert.equal(dcDealNumberPrefill('DC-12'), '');
-  assert.equal(dcDealNumberError(''), 'Enter the DealersCloud deal number.');
-  assert.equal(dcDealNumberError('12a'), 'DealersCloud deal number must be digits only.');
-  assert.equal(dcDealNumberError('12.5'), 'DealersCloud deal number must be digits only.');
+  assert.equal(dcDealNumberPrefill('DC-12'), '12');
+  assert.equal(dcDealNumberError(''), 'Enter the DealersCloud Deal ID.');
+  assert.equal(dcDealNumberError('12a'), null);
+  assert.equal(dcDealNumberError('0'), 'DealersCloud deal number must be a positive number.');
   assert.equal(dcDealNumberError('90881'), null);
+  assert.equal(dcDealNumberFormatWarning(''), null);
+  assert.equal(dcDealNumberFormatWarning('919674'), null);
+  assert.equal(dcDealNumberFormatWarning('90881'), DC_DEAL_NUMBER_FORMAT_MESSAGE);
+  assert.equal(dcDealNumberFormatWarning('471695'), DC_DEAL_NUMBER_FORMAT_MESSAGE);
   assert.equal(parseDcDealNumber('90881'), 90881);
-  assert.equal(parseDcDealNumber('DC-12'), null);
+  assert.equal(parseDcDealNumber('DC-12'), 12);
   assert.deepEqual(markSignedBody('4412'), { to: 'signed', dcDealNumber: 4412 });
-  assert.equal(markSignedBody('12.5'), null);
+  assert.deepEqual(markSignedBody('919674'), { to: 'signed', dcDealNumber: 919674 });
+  assert.equal(markSignedBody(''), null);
   assert.deepEqual(moveBackBody('Customer still shopping', 'structured'), { reason: 'Customer still shopping', to: 'structured' });
   assert.equal(moveBackBody('  '), null);
+});
+
+test('the Mark signed dialog uses the DealersCloud Deal ID label and keeps backend errors inline', () => {
+  const src = fs.readFileSync(fileURLToPath(new URL('../src/components/deal-desk/DealWorkspace.tsx', import.meta.url)), 'utf8');
+  assert.match(src, /label=\{DC_DEAL_ID_LABEL\}/);
+  assert.match(src, /DC_DEAL_ID_HELPER/);
+  assert.match(src, /inputMode="numeric"/);
+  assert.match(src, /pattern="\[0-9\]\*"/);
+  assert.match(src, /stripDcDealNumberInput/);
+  assert.match(src, /dcDealNumberFormatWarning/);
+  assert.match(src, /setSignedError\(message\)/);
+  assert.doesNotMatch(src, /FM signature|signature confirmation|confirm you signed/i);
 });

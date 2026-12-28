@@ -56,6 +56,7 @@ export interface CustomerRelatedLead {
   channel: string;
   vehicle: string;
   assignedTo: string;
+  onlineRep?: string;
   location: string;
   createdAt: string;
   lastActivity: string | null;

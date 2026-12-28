@@ -1,4 +1,9 @@
 import { formatApiFailure } from './missing';
+import {
+  readStoredCrmToken,
+  recoverCrmToken,
+  redirectToSignInIfNeeded,
+} from '@/lib/crm-token';
 
 /**
  * Deal Desk HTTP client.
@@ -32,19 +37,8 @@ export function setDealDeskTokenGetter(fn: TokenGetter | null) {
  * "Authorization: Bearer …" — the Deal Desk does the same, so it works with
  * no extra wiring. A getter registered with setDealDeskTokenGetter() wins.
  */
-const STORAGE_KEY = 'crm_token';
-
 function storedToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    // tolerate a JSON-quoted value ("eyJ…") as well as the raw token
-    const t = raw.startsWith('"') ? JSON.parse(raw) : raw;
-    return typeof t === 'string' && t.trim() ? t.trim() : null;
-  } catch {
-    return null;
-  }
+  return readStoredCrmToken();
 }
 
 export async function getDealDeskToken(): Promise<string | null> {
@@ -68,7 +62,7 @@ export const DEAL_DESK_PREFIX = '/api/crm/deal-desk';
 
 export async function request<T>(
   path: string,
-  opts: { method?: string; body?: unknown; form?: FormData; signal?: AbortSignal; prefix?: string } = {},
+  opts: { method?: string; body?: unknown; form?: FormData; signal?: AbortSignal; prefix?: string; retried?: boolean } = {},
 ): Promise<T> {
   const token = await getDealDeskToken();
   const headers: Record<string, string> = {};
@@ -95,6 +89,15 @@ export async function request<T>(
     json = await res.json();
   } catch {
     /* empty body */
+  }
+  if (res.status === 401 && !opts.retried) {
+    const latest = readStoredCrmToken();
+    const recovered =
+      latest && latest !== token ? latest : await recoverCrmToken(token);
+    if (recovered && recovered !== token) {
+      return request<T>(path, { ...opts, retried: true });
+    }
+    redirectToSignInIfNeeded();
   }
   if (!res.ok) {
     const { message, details } = formatApiFailure(res.status, json);

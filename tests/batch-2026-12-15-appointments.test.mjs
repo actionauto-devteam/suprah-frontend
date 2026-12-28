@@ -126,8 +126,8 @@ test('every list on the page follows the choice, and the picker sits in both lay
   const page = read('app/(dashboard)/crm/appointments/page.tsx');
   assert.match(page, /params: \{ \.\.\.params, \.\.\.staffParams\(checkedChoice\), \.\.\.part \}/);
   assert.equal((page.match(/loadAppointments\(/g) || []).length, 4, 'upcoming, past, calendar and history');
-  assert.match(page, /queryKey: \["customer-bookings-history-source", checkedChoice\]/);
-  assert.match(page, /loadAppointments\(\{ history: "true" \}\)/);
+  assert.match(page, /queryKey: \["customer-bookings-history-source", checkedChoice, periodChoice\]/);
+  assert.match(page, /loadAppointments\(\{ history: "true", \.\.\.appointmentPeriodParams\(periodChoice\) \}\)/);
   assert.equal((page.match(/staffFilter\(/g) || []).length, 2);
   // The past list always reaches the days Follow up shows.
   assert.match(page, /todayStart - \(FOLLOW_UP_DAYS \+ 1\) \* 24 \* 60 \* 60 \* 1000/);
@@ -424,7 +424,7 @@ test('the search is on the four appointment tabs and in full screen, and the cou
   assert.match(page, /\["calendar", "upcoming", "follow-up", "history"\] satisfies CarSearchTab\[\]/);
   assert.equal((page.match(/\{(searchTab && )?carSearchBar\}/g) || []).length, 2);
   assert.equal((page.match(/matchesCarSearch\(apt\.cars, listSearch\)/g) || []).length, 5, 'upcoming, history, follow up, calendar and the closest date');
-  assert.match(page, /upcomingCount=\{upcomingAppointments\.length\}/);
+  assert.match(page, /upcomingCount=\{liveOpenCount\(overviewCounts, upcomingAppointments\.length\)\}/);
   // The cards at the top still count everything.
   assert.match(page, /label="Upcoming"\n\s*value=\{stats\.upcoming\}/);
   assert.equal((page.match(/<NoCarMatches \/>/g) || []).length, 3);
@@ -533,7 +533,11 @@ test('saving an appointment sends only what this person changed, cleared words i
   assert.deepEqual(changed({ customTypeDetails: 'left over' }), {}, 'only the Other type has its own words');
 
   const details = read('components/AppointmentDetailsModal.tsx');
-  assert.match(details, /if \(Object\.keys\(update\)\.every\(\(field\) => field === "notifyCustomer"\)\) \{\n\s*setIsEditing\(false\); return/, 'nothing changed: nothing is sent, so the customer gets no update');
+  assert.match(details, /if \(Object\.keys\(update\)\.every\(unchanged\)\) \{\r?\n\s*setIsEditing\(false\); return/, 'nothing changed: nothing is sent, so the customer gets no update');
+  // Messages that stay as they are, like an earlier day's visit closed quietly again, aren't a change (2026-12-28).
+  assert.match(details, /field === "notifyCustomer"\r?\n\s*\|\| \(field === "customerMessagesOff" && \(update as Record<string, unknown>\)\[field\] === Boolean\(appointment\.customerMessagesOff\)\)/);
+  // The quiet close of an earlier day's visit goes with the changed details.
+  assert.match(details, /\.\.\.silentCloseFields\(editData\.status, appointment\.startTime\),\r?\n\s*\}\r?\n\s*\/\/ Nothing to save/);
   assert.match(details, /seenParticipants: saved\.participants/);
   assert.match(details, /seenGuests: saved\.guestEmails/);
 });

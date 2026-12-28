@@ -8,6 +8,7 @@ import { recoverDevicePush, setDevicePushDisabled } from "@/lib/web-push-subscri
 
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
 const CRM_SUBSCRIBE_URL = "/api/crm/timeproof/push/subscribe";
+const CRM_STATUS_URL = "/api/crm/timeproof/push/status";
 
 // The auto-sync below runs silently in the background (no toast, no user
 // action) every time a component using this hook mounts — a single failed
@@ -67,6 +68,7 @@ export function useCrmWebPush(options: UseCrmWebPushOptions = {}) {
   const crmToken = useCrmToken();
   const [isSupported, setIsSupported] = useState(false);
   const [isSubscribed, setIsSubscribed] = useState(false);
+  const [serverSubscriptionCount, setServerSubscriptionCount] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   // False while disabled and until the first check settles. Callers that
   // mount both push hooks use this so they don't treat "not checked yet"
@@ -109,6 +111,7 @@ export function useCrmWebPush(options: UseCrmWebPushOptions = {}) {
     if (disabled) {
       setIsSupported(false);
       setIsSubscribed(false);
+      setServerSubscriptionCount(null);
       setIsLoading(false);
       setHasChecked(false);
       return null;
@@ -134,9 +137,9 @@ export function useCrmWebPush(options: UseCrmWebPushOptions = {}) {
       setIsSupported(true);
       const registration = await getServiceWorkerRegistration();
       const subscription = await recoverDevicePush(registration, VAPID_PUBLIC_KEY);
+      const token = crmToken || localStorage.getItem("crm_token");
 
       if (subscription) {
-        const token = crmToken || localStorage.getItem("crm_token");
         if (token) {
           const saved = await postWithRetry(
             CRM_SUBSCRIBE_URL,
@@ -149,6 +152,28 @@ export function useCrmWebPush(options: UseCrmWebPushOptions = {}) {
         }
       } else {
         setIsSubscribed(false);
+      }
+
+      if (token) {
+        try {
+          const status = await apiClient.get(CRM_STATUS_URL, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          const data = status.data?.data || status.data || {};
+          const hasDeviceList = Array.isArray(data.devices);
+          const devices = hasDeviceList ? data.devices : [];
+          const count = typeof data.subscriptionCount === "number"
+            ? data.subscriptionCount
+            : hasDeviceList
+              ? devices.length
+              : null;
+          if (count !== null) setServerSubscriptionCount(count);
+          if (data.subscribed === false || count === 0) {
+            setIsSubscribed(false);
+          }
+        } catch {
+          // Status is diagnostic. A missing endpoint must not undo a local subscribe.
+        }
       }
 
       return subscription;
@@ -164,6 +189,7 @@ export function useCrmWebPush(options: UseCrmWebPushOptions = {}) {
     if (disabled) {
       setIsSupported(false);
       setIsSubscribed(false);
+      setServerSubscriptionCount(null);
       setIsLoading(false);
       setHasChecked(false);
       return;
@@ -235,6 +261,7 @@ export function useCrmWebPush(options: UseCrmWebPushOptions = {}) {
       }
 
       setIsSubscribed(true);
+      setServerSubscriptionCount((count) => (count && count > 0 ? count : 1));
       toast.success("Device notifications enabled!");
       return "subscribed";
     } catch (error) {
@@ -274,6 +301,7 @@ export function useCrmWebPush(options: UseCrmWebPushOptions = {}) {
   return {
     isSupported,
     isSubscribed,
+    serverSubscriptionCount,
     isLoading,
     hasChecked,
     subscribe,

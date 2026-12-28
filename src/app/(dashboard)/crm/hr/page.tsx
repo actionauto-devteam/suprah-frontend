@@ -20,7 +20,16 @@ import {
   RotateCcw,
   Search,
   X,
+  FileText,
+  CalendarClock,
+  CalendarOff,
 } from "lucide-react";
+import { DocumentsTab } from "@/components/crm/hr-documents/DocumentsTab";
+import { canManageDocuments } from "@/lib/employee-documents";
+import { ShiftsScheduleTab } from "@/components/crm/hr-shifts/ShiftsScheduleTab";
+import { TimeOffQueueTab } from "@/components/crm/hr-shifts/TimeOffQueueTab";
+import { MyTimeOffRequests } from "@/components/hr/MyTimeOffRequests";
+import { canManageHr } from "@/lib/hr-shifts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -86,7 +95,7 @@ interface OffboardedEmployee {
   offboardedAt?: string;
 }
 
-type Tab = "milestones" | "onboarding" | "offboarding";
+type Tab = "milestones" | "onboarding" | "offboarding" | "documents" | "shifts" | "time-off";
 
 
 function ini(n: string) {
@@ -659,7 +668,13 @@ function OffboardingTab({
 
 
 function readTab(value: string | null): Tab {
-  return value === "onboarding" || value === "offboarding" ? value : "milestones";
+  return value === "onboarding" ||
+    value === "offboarding" ||
+    value === "documents" ||
+    value === "shifts" ||
+    value === "time-off"
+    ? value
+    : "milestones";
 }
 
 export default function TeamEngagementPage() {
@@ -712,6 +727,8 @@ function TeamEngagementView() {
   }, [router, token]);
 
   const isAdmin = user?.role === "admin";
+  const isHrManager = canManageHr(user?.role);
+  const canManageDocs = canManageDocuments(user?.role);
 
   if (!token) {
     return (
@@ -733,6 +750,9 @@ function TeamEngagementView() {
     { id: "milestones", label: "Milestones", icon: Gift },
     { id: "onboarding", label: "Onboarding", icon: CalendarDays },
     { id: "offboarding", label: "Offboarding", icon: UserMinus },
+    { id: "shifts", label: "Shifts & Schedule", icon: CalendarClock },
+    { id: "time-off", label: "Time-Off Requests", icon: CalendarOff },
+    ...(canManageDocs ? [{ id: "documents" as const, label: "Documents", icon: FileText }] : []),
   ];
 
   return (
@@ -753,7 +773,7 @@ function TeamEngagementView() {
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">Team Engagement</h1>
             <p className="text-xs text-muted-foreground/70 mt-0.5 truncate">
-              Milestones, onboarding &amp; offboarding for your team
+              Milestones, shifts, time off, onboarding, offboarding &amp; documents
             </p>
           </div>
           {user && (
@@ -769,7 +789,7 @@ function TeamEngagementView() {
         {/* Layout: sidebar + content */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* ─── Sidebar nav ─── */}
-          <div className="lg:col-span-3">
+          <div className={`lg:col-span-3 ${activeTab === "shifts" ? "lg:hidden" : ""}`}>
             <div className="rounded-2xl border border-border/40 bg-card overflow-hidden">
               <div className="px-4 py-3 border-b border-border/30">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70">
@@ -808,6 +828,26 @@ function TeamEngagementView() {
                   <ChevronRight className="h-3 w-3 text-muted-foreground/40" />
                 </button>
                 <button
+                  onClick={() => router.push("/crm/time-off")}
+                  className="w-full flex items-center justify-between gap-2.5 rounded-xl px-3 h-9 text-xs font-semibold text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <CalendarOff className="h-3.5 w-3.5" />
+                    Time Off
+                  </div>
+                  <ChevronRight className="h-3 w-3 text-muted-foreground/40" />
+                </button>
+                <button
+                  onClick={() => router.push("/crm/my-documents")}
+                  className="w-full flex items-center justify-between gap-2.5 rounded-xl px-3 h-9 text-xs font-semibold text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <FileText className="h-3.5 w-3.5" />
+                    My Documents
+                  </div>
+                  <ChevronRight className="h-3 w-3 text-muted-foreground/40" />
+                </button>
+                <button
                   onClick={() => router.push("/crm/hr")}
                   className="w-full flex items-center justify-between gap-2.5 rounded-xl px-3 h-9 text-xs font-semibold bg-emerald-500/10 text-emerald-600"
                 >
@@ -825,7 +865,7 @@ function TeamEngagementView() {
           </div>
 
           {/* ─── Main panel ─── */}
-          <div className="lg:col-span-9 space-y-4">
+          <div className={`${activeTab === "shifts" ? "lg:col-span-12" : "lg:col-span-9"} space-y-4`}>
 
             <div className="rounded-2xl border border-border/40 bg-card overflow-hidden">
               {/* Card header */}
@@ -836,7 +876,7 @@ function TeamEngagementView() {
                 <div>
                   <p className="text-sm font-bold">Team Engagement</p>
                   <p className="text-[11px] text-muted-foreground/70 mt-0.5">
-                    Milestones, onboarding, and offboarding for your team.
+                    Milestones, shifts, time off, onboarding, offboarding, and employee documents.
                   </p>
                 </div>
               </div>
@@ -866,6 +906,19 @@ function TeamEngagementView() {
               {activeTab === "onboarding" && <OnboardingTab token={token} />}
               {activeTab === "offboarding" && (
                 <OffboardingTab token={token} isAdmin={isAdmin} authChecked={authChecked} />
+              )}
+              {activeTab === "shifts" && <ShiftsScheduleTab token={token} canManage={isHrManager} />}
+              {activeTab === "time-off" && (isHrManager || !authChecked) && <TimeOffQueueTab token={token} />}
+              {activeTab === "time-off" && authChecked && !isHrManager && (
+                <div className="p-4 sm:p-5">
+                  <MyTimeOffRequests token={token} />
+                </div>
+              )}
+              {activeTab === "documents" && canManageDocs && <DocumentsTab token={token} />}
+              {activeTab === "documents" && !canManageDocs && authChecked && (
+                <div className="px-5 py-10 text-center text-xs text-muted-foreground">
+                  Document management is available to managers and admins.
+                </div>
               )}
             </div>
 

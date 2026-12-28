@@ -18,6 +18,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { FilePlus2 } from 'lucide-react';
 import { Button } from './ui';
+import { salespersonIdFromLead, salespersonNameFromLead } from '@/lib/deal-desk/leadSalesperson';
 
 export interface LeadForDeal {
   id?: string;
@@ -26,6 +27,10 @@ export interface LeadForDeal {
   phone?: string;
   email?: string;
   source?: string;
+  assignedTo?: unknown;
+  salesRep?: unknown;
+  onlineRep?: unknown;
+  salesRepName?: string;
   address?: { street?: string; city?: string; state?: string; zip?: string };
   vehicle?: { vin?: string; stock?: string; year?: number | string; make?: string; model?: string; trim?: string };
 }
@@ -41,6 +46,10 @@ export function dealDeskUrlForLead(lead: LeadForDeal): string {
   put('phone', lead.phone);
   put('email', lead.email);
   put('leadSource', lead.source);
+  put('assignedTo', salespersonIdFromLead({ assignedTo: lead.assignedTo }));
+  put('salesRep', salespersonIdFromLead({ salesRep: lead.salesRep }));
+  put('onlineRep', salespersonIdFromLead({ onlineRep: lead.onlineRep }));
+  put('salesRepName', lead.salesRepName || salespersonNameFromLead(lead));
   put('street', lead.address?.street);
   put('city', lead.address?.city);
   put('state', lead.address?.state);

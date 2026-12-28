@@ -44,6 +44,13 @@ export function usePersistentPromptDismissal(key: string) {
       notify(key);
     }
   }, [key]);
+  const undismiss = React.useCallback(() => {
+    try {
+      window.localStorage.removeItem(key);
+    } finally {
+      notify(key);
+    }
+  }, [key]);
 
-  return { isDismissed, dismiss };
+  return { isDismissed, dismiss, undismiss };
 }

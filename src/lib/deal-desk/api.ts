@@ -79,23 +79,29 @@ export const dealDeskApi = {
   pauseAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; autoAdvanceHold?: AutoAdvanceHold | null; hold?: AutoAdvanceHold | null; deal?: DealDetail }>(`/deals/${id}/auto-advance/pause`, { body: {} }),
   resumeAutoAdvance: (id: string) => request<AutoAdvance & { minReadiness?: number; autoAdvance?: AutoAdvance; autoAdvanceHold?: AutoAdvanceHold | null; hold?: AutoAdvanceHold | null; deal?: DealDetail }>(`/deals/${id}/auto-advance/resume`, { body: {} }),
   createDeal: (body: DealPayload & { override?: boolean }) => request<{ deal: DealDetail }>('/deals', { body }),
-  startFromLead: (leadId: string) => request<{ deal: DealDetail; reused: boolean; permissions: DealPermissions }>(`/deals/from-lead/${encodeURIComponent(leadId)}`, { body: {} }),
+  startFromLead: (leadId: string, body?: { salespersonId?: string }) =>
+    request<{ deal: DealDetail; reused: boolean; permissions: DealPermissions }>(`/deals/from-lead/${encodeURIComponent(leadId)}`, {
+      body: body?.salespersonId ? { salespersonId: body.salespersonId } : {},
+    }),
   updateDeal: (id: string, body: DealPayload & { override?: boolean }) => request<{ deal: DealDetail }>(`/deals/${id}`, { method: 'PATCH', body }),
 
   /** Drafts only. Removes the deal, its documents and its thread. */
   deleteDraft: (id: string) => request<{ dealId: string; dealNumber: number }>(`/deals/${id}`, { method: 'DELETE' }),
-  submit: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/submit`, { body: {} }),
+  submit: (id: string, body?: { override: true; overrideReason: string }) =>
+    request<{ deal: DealDetail }>(`/deals/${id}/submit`, { body: body ?? {} }),
   pickup: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/pickup`, { body: {} }),
   returnToQueue: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/return`, { body: {} }),
   analyze: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/analyze`, { body: {} }),
   requestInfo: (id: string, note: string) => request<{ deal: DealDetail }>(`/deals/${id}/request-info`, { body: { note } }),
   approve: (id: string, override = false, note?: string) => request<{ deal: DealDetail }>(`/deals/${id}/approve`, { body: { override, note } }),
   claim: (id: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/claim`, { body: {} }),
+  /** Salesperson takes an unassigned deal. Separate from Finance Manager `claim`. */
+  takeSalesperson: (id: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/take-salesperson`, { body: {} }),
   acceptOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/accept`, { body: {} }),
   declineOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/decline`, { body: {} }),
   release: (id: string, reason?: string) => request<{ deal: DealDetail }>(`/deals/${id}/release`, { body: { reason } }),
-  changeStage: (id: string, to: 'signed' | 'funded' | 'cancelled' | 'structured', reason?: string, dcDealNumber?: number) =>
-    request<{ deal: DealDetail }>(`/deals/${id}/stage`, { body: { to, reason, ...(dcDealNumber != null ? { dcDealNumber } : {}) } }),
+  changeStage: (id: string, to: DealStage | string, reason?: string, dcDealNumber?: number) =>
+    request<{ deal: DealDetail; warning?: string; warnings?: { code: string; message: string }[] }>(`/deals/${id}/stage`, { body: { to, reason, ...(dcDealNumber != null ? { dcDealNumber } : {}) } }),
   /** Move to an earlier stage. Sets a manual-move-back lock so auto-advance will not re-advance. */
   moveStageBack: (id: string, body: { reason: string; to?: DealStage | string }) =>
     request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/stage/back`, { body }),

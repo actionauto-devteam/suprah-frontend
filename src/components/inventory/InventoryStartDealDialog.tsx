@@ -64,7 +64,8 @@ export function InventoryStartDealDialog({
         onOpenChange(false);
         return;
       }
-      const dealId = await startDealForVehicle(vehicle, leadId);
+      const lead = leadId ? leads.find((row) => row.id === leadId) : undefined;
+      const dealId = await startDealForVehicle(vehicle, leadId, lead);
       onOpenChange(false);
       router.push(`/crm/deal-desk/${dealId}`);
     } catch (error) {

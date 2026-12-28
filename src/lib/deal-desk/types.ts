@@ -9,6 +9,7 @@ export type DealStage =
   | 'offered'
   | 'working'
   | 'in_fi'
+  | 'follow_up'
   | 'signed'
   | 'funded'
   | 'cancelled';
@@ -211,6 +212,11 @@ export interface DealSummary {
   id: string;
   dealNumber: number;
   source: DealSource;
+  /**
+   * Marketing / customer-journey source when the list payload includes it.
+   * Older summaries omit this; the badge then uses worksheet.leadSource or `source`.
+   */
+  leadSource?: string | null;
   stage: DealStage;
   stageLabel: string;
   closedAs?: DealClosedAs | null;
@@ -230,6 +236,8 @@ export interface DealSummary {
   purchaseType?: 'cash' | 'finance' | 'purchase_contract';
   outOfState?: boolean;
   createdBy?: PersonRef | null;
+  /** Present on some payloads; summaries usually send `salesperson.id`. */
+  salespersonId?: string | null;
   salesperson: PersonRef | null;
   reviewer: PersonRef | null;
   financeManager: PersonRef | null;
@@ -246,6 +254,11 @@ export interface DealSummary {
   selectedLender?: { name: string; rate?: number; term?: number; payment?: number } | null;
   blockingFlags: number;
   warningFlags: number;
+  /**
+   * Soft cash-deal warnings. Missing on older payloads — no chip then.
+   * These never block submit or F&I.
+   */
+  warnings?: { code: string; label?: string; message: string; blocksSubmit?: boolean; blocksFi?: boolean }[];
   docCount: number;
   /**
    * Present only while multi-trade is on. `value` is the credit: allowance
@@ -296,8 +309,15 @@ export interface DealSummary {
    * `blocksFi` items are still required before Structured / Ready for F&I / In F&I.
    */
   missingItems?: { code: string; label: string; blocksSubmit: boolean; blocksFi: boolean }[];
-  /** Older name for the same list, if a payload still sends it. */
-  missing?: unknown;
+  /**
+   * Submit completeness gaps. `{ code, label }[]`; `key` is accepted as an alias.
+   * Absent on older payloads.
+   */
+  missing?: { code: string; label: string }[] | unknown;
+  /** True when a deal already past Submitted is still missing gate items. */
+  incomplete?: boolean;
+  /** Set after a staff/manager submit override. Null when none. */
+  submitOverride?: { reason?: string | null; at?: string | null; by?: PersonRef | null; missing?: unknown } | null;
   submittedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -313,6 +333,10 @@ export interface DealSummary {
   turnCar?: TurnCarState | null;
   /** Customer tapped “I like this one”. Does not change `vehicle`. */
   customerPick?: CustomerPick | null;
+  /** Stage the deal left when it moved to Follow Up. Optional on older payloads. */
+  followUpFromStatus?: DealStage | string | null;
+  followUpAt?: string | null;
+  followUpBy?: PersonRef | null;
   /** Staff view of the customer cars link. Token is never returned after create. */
   turnCarsLink?: TurnCarsLink | null;
 }
@@ -418,6 +442,10 @@ export interface LenderMatch {
   processingFee?: number;
   estimateOnly?: boolean;
   notes?: string[];
+  /** True when this lender is on the unverified-rates list. */
+  ratesUnverified?: boolean;
+  /** Set when Cyprus is suggested after America First cuts the deal back for DTI. */
+  fallbackFor?: string;
   /**
    * How this lender has matched DealersCloud on similar deals.
    * Missing when approval tracking is off — the row stays as it was.
@@ -551,6 +579,8 @@ export interface DealDetail extends DealSummary {
     allowance?: number;
     desiredValue?: number;
     payoff?: number;
+    /** True when the trade has no payoff. */
+    noPayoff?: boolean;
     payoffPerDiem?: number;
     payoffGoodThrough?: string;
     lienholder?: string;
@@ -593,6 +623,8 @@ export interface DealDetail extends DealSummary {
     residenceMonths?: number;
     monthlyDebt?: number;
     creditScore?: number;
+    /** Present when the server records a tier instead of a numeric score. */
+    creditTier?: string;
     creditScoreSource?: 'self_reported' | 'bureau' | 'lender';
     isFirstTimeBuyer?: boolean;
     /** Age of the credit file, in months. */
@@ -619,6 +651,8 @@ export interface DealDetail extends DealSummary {
     estPayment?: number;
     readiness: number;
     flags: DealFlag[];
+    /** Ranking / fallback warnings. Missing on older payloads. */
+    warnings?: { code: string; message: string }[];
     aiSummary?: string;
     aiProvider?: string;
     hasExtraction?: boolean;
@@ -704,6 +738,8 @@ export interface DealEvent {
 export interface DealPermissions {
   edit: boolean;
   submit: boolean;
+  /** Deal Desk staff and managers, draft or needs_info only. */
+  submitOverride?: boolean;
   pickup: boolean;
   returnToQueue: boolean;
   analyze: boolean;
@@ -1056,6 +1092,8 @@ export interface QuoteResult {
   fitCount: number;
   total: number;
   topReasons?: string[];
+  /** Ranking / fallback warnings. Missing when ranking v2 is off. */
+  warnings?: { code: string; message: string }[];
   /** Lenders a program rule removed. Missing when rules are off. */
   doesntQualify?: LenderMatch[];
 }
@@ -1067,4 +1105,4 @@ export interface RateGuide {
   assumptions: string;
 }
 
-export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts' | 'dead';
+export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts' | 'dead' | 'follow_up';

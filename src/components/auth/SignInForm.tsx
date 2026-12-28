@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
-import { Loader2, Mail, Lock, AlertCircle } from "lucide-react";
+import { Loader2, Mail, Lock, AlertCircle, ScanFace } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -21,6 +21,14 @@ import {
   AUTH_SECONDARY_BUTTON_CLASS,
 } from "./theme";
 import { sanitizeRedirectUrl } from "@/lib/navigation";
+import { AuthContext } from "@/providers/AuthProvider";
+import {
+  isPasskeyCancellation,
+  isPasskeyUnsupported,
+  loginWithPasskey,
+  passkeysAvailable,
+} from "@/lib/passkey";
+import { persistRefreshToken } from "@/lib/auth-session";
 
 type SignInResult = {
   status: string;
@@ -42,6 +50,7 @@ type SignInError = {
 
 export function SignInForm({ onToggleMode }: { onToggleMode?: () => void }) {
   const { signIn, isLoaded } = useSignIn();
+  const auth = React.useContext(AuthContext);
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -49,7 +58,20 @@ export function SignInForm({ onToggleMode }: { onToggleMode?: () => void }) {
   const [email, setEmail] = useState(() => searchParams.get("email")?.trim() ?? "");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [passkeySupported, setPasskeySupported] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    setPasskeySupported(passkeysAvailable());
+  }, []);
+
+  const finishSignIn = (targetUrl?: string) => {
+    toast.success("Welcome back!");
+    const searchParamRedirect = sanitizeRedirectUrl(searchParams.get("redirect_url"));
+    const finalUrl = searchParamRedirect || targetUrl || "/";
+    window.location.href = finalUrl;
+  };
 
   React.useEffect(() => {
     const code = searchParams.get("error");
@@ -82,10 +104,7 @@ export function SignInForm({ onToggleMode }: { onToggleMode?: () => void }) {
       });
 
       if (result.status === "complete") {
-        toast.success("Welcome back!");
-        const searchParamRedirect = sanitizeRedirectUrl(searchParams.get("redirect_url"));
-        const finalUrl = searchParamRedirect || result.targetUrl || "/";
-        window.location.href = finalUrl;
+        finishSignIn(result.targetUrl);
       } else if (result.status === "needs_upgrade") {
         router.push(`/upgrade?email=${encodeURIComponent(email)}`);
       }
@@ -118,6 +137,38 @@ export function SignInForm({ onToggleMode }: { onToggleMode?: () => void }) {
     window.location.href = url;
   };
 
+  const handlePasskeyLogin = async () => {
+    if (!isLoaded || passkeyLoading) return;
+    setPasskeyLoading(true);
+    setError(null);
+    try {
+      const result = await loginWithPasskey(email.trim() || undefined);
+      if (result.refreshToken) persistRefreshToken(result.refreshToken);
+      auth?.setAccessToken(result.accessToken);
+      auth?.setUser(result.user as any);
+      const role = String((result.user as { role?: string })?.role || "");
+      let targetUrl = "/";
+      if (role === "customer") targetUrl = "/customer";
+      else if (role === "driver") targetUrl = "/driver";
+      else if (role === "super_admin") targetUrl = "/admin/dashboard";
+      finishSignIn(targetUrl);
+    } catch (err: unknown) {
+      if (isPasskeyCancellation(err)) return;
+      if (isPasskeyUnsupported(err)) {
+        setError("Face ID sign-in is not available yet. Use your password for now.");
+        return;
+      }
+      const message =
+        (err as { response?: { data?: { message?: string } }; message?: string })
+          ?.response?.data?.message ||
+        (err as { message?: string })?.message ||
+        "Face ID sign-in failed. Please try again or use your password.";
+      setError(message);
+    } finally {
+      setPasskeyLoading(false);
+    }
+  };
+
   return (
     <div className="w-full space-y-4 sm:space-y-5">
       <div className="flex flex-col items-center gap-4 pb-2 text-center">
@@ -128,6 +179,23 @@ export function SignInForm({ onToggleMode }: { onToggleMode?: () => void }) {
           subtitle="Pick up where you left off."
         />
       </div>
+
+      {passkeySupported && (
+        <Button
+          type="button"
+          variant="outline"
+          className={`flex w-full h-12 touch-manipulation items-center justify-center gap-3 font-semibold transition-all ${AUTH_SECONDARY_BUTTON_CLASS}`}
+          onClick={() => void handlePasskeyLogin()}
+          disabled={isLoading || passkeyLoading}
+        >
+          {passkeyLoading ? (
+            <Loader2 className="h-5 w-5 animate-spin" />
+          ) : (
+            <ScanFace className="h-5 w-5" />
+          )}
+          Sign in with Face ID / Biometrics
+        </Button>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-5">
         <div className="space-y-4">

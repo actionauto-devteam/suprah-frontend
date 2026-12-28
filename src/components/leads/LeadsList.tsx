@@ -7,7 +7,7 @@
  */
 
 import * as React from "react";
-import { Search, Inbox, CheckSquare, Phone, TriangleAlert, Loader2, ChevronLeft, ChevronRight, FlaskConical } from "lucide-react";
+import { Search, Inbox, CheckSquare, Phone, TriangleAlert, Loader2, ChevronLeft, ChevronRight, FlaskConical, CalendarClock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./atomic/Avatar";
 import {
@@ -30,6 +30,7 @@ import { liveCallLabel, type ActiveLeadCall } from "@/hooks/useActiveCalls";
 import { campaignKindLabel } from "@/lib/leadType";
 import { isOnlyTestLeadReason, isTestLeadReason, notALeadReason } from "@/lib/leadStatus";
 import { NO_CONTACT_HINT, NO_CONTACT_LABEL, leadHasNoContact } from "@/lib/leadContact";
+import { CustomerSourceIcon } from "@/components/customer-source/CustomerSourceIcon";
 
 interface LeadsListProps {
   leads: any[];
@@ -154,6 +155,83 @@ const inquiryIdentifier = (lead: LeadListIdentity) => {
   if (id) details.push(`Inquiry #${id}`);
   return details.join(" · ");
 };
+
+const validDate = (value: unknown) => {
+  if (!value) return null;
+  const date = new Date(value as string);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const appointmentDay = (date: Date) =>
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: MDT_TZ,
+    month: "short",
+    day: "numeric",
+    ...(denverYear(date) === denverYear(new Date()) ? {} : { year: "numeric" as const }),
+  }).format(date);
+
+const appointmentTime = (date: Date) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: MDT_TZ, hour: "numeric", minute: "2-digit" }).format(date);
+
+const APPOINTMENT_STATUS_LABEL: Record<string, string> = {
+  scheduled: "Scheduled",
+  confirmed: "Confirmed",
+  completed: "Completed",
+  "no-show": "No-show",
+};
+
+function AppointmentChip({
+  at,
+  bookedAt,
+  status,
+  leadStatus,
+}: {
+  at?: string | null;
+  bookedAt?: string | null;
+  status?: string | null;
+  leadStatus?: string;
+}) {
+  const when = validDate(at);
+  if (when) {
+    const booked = validDate(bookedAt);
+    const statusLabel = status ? APPOINTMENT_STATUS_LABEL[status] || "" : "";
+    const title = [
+      `Appointment ${appointmentDay(when)}, ${appointmentTime(when)} (Denver time)`,
+      booked ? `Booked ${appointmentDay(booked)}, ${appointmentTime(booked)}` : "",
+      statusLabel,
+    ].filter(Boolean).join(". ");
+    return (
+      <span
+        className="inline-flex max-w-full flex-wrap items-center gap-x-1 rounded border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-px text-[10px] font-semibold text-indigo-700 dark:text-indigo-300"
+        title={title}
+        data-testid="lead-appointment-chip"
+      >
+        <span className="inline-flex items-center gap-1 whitespace-nowrap" data-testid="lead-appointment-time">
+          <CalendarClock className="h-3 w-3 shrink-0" aria-hidden="true" />
+          Appt {appointmentDay(when)}, {appointmentTime(when)}
+        </span>
+        {booked && (
+          <span className="whitespace-nowrap font-medium" data-testid="lead-appointment-booked">
+            · booked {appointmentDay(booked)}
+          </span>
+        )}
+      </span>
+    );
+  }
+  if (at === null && leadStatus === "Appointment Set") {
+    return (
+      <span
+        className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-dashed border-slate-400/50 px-1.5 py-px text-[10px] font-medium text-slate-500 dark:text-slate-400"
+        title="This lead is marked Appointment Set, but no appointment time is saved. Book the appointment from the lead so the time shows here."
+        data-testid="lead-appointment-missing"
+      >
+        <CalendarClock className="h-3 w-3 shrink-0" aria-hidden="true" />
+        Appt. Set, no time saved
+      </span>
+    );
+  }
+  return null;
+}
 
 interface LeadsListHeaderProps {
   title: string;
@@ -551,14 +629,21 @@ export const LeadsList = React.memo(
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline justify-between gap-2">
-                          <p
-                            className={cn(
-                              "truncate lead-text-14 text-slate-800 dark:text-slate-100",
-                              unread ? "font-semibold" : "font-medium",
-                            )}
-                          >
-                            {leadName(lead)}
-                          </p>
+                          <div className="flex min-w-0 items-center gap-1">
+                            <p
+                              className={cn(
+                                "truncate lead-text-14 text-slate-800 dark:text-slate-100",
+                                unread ? "font-semibold" : "font-medium",
+                              )}
+                            >
+                              {leadName(lead)}
+                            </p>
+                            <CustomerSourceIcon
+                              source={lead?.source}
+                              sourceProvider={lead?.sourceProvider}
+                              className="translate-y-px"
+                            />
+                          </div>
                           <time className="shrink-0 lead-text-11 text-slate-400 dark:text-slate-500">
                             {rowTime(lead, timeMode)}
                           </time>
@@ -672,7 +757,18 @@ export const LeadsList = React.memo(
                             </span>
                           )}
                           <StatusDot status={lead?.status} />
-                          <AssigneeChip assignedTo={lead?.assignedTo} splitRep={lead?.splitRep} members={teamMembers} />
+                          <AppointmentChip
+                            at={lead?.appointmentAt}
+                            bookedAt={lead?.appointmentBookedAt}
+                            status={lead?.appointmentStatus}
+                            leadStatus={lead?.status}
+                          />
+                          <AssigneeChip
+                            assignedTo={lead?.assignedTo}
+                            splitRep={lead?.splitRep}
+                            onlineRep={lead?.onlineRep ?? null}
+                            members={teamMembers}
+                          />
                           {activityAt > 0 && (
                             <span className="text-[10px] text-slate-400 dark:text-slate-500" title={new Date(activityAt).toLocaleString()}>
                               Active {relativeActivity(activityAt)}

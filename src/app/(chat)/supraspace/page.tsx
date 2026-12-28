@@ -47,6 +47,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
 import { apiClient } from '@/lib/api-client';
+import { recoverCrmToken } from '@/lib/crm-token';
 import { showShortStatusNotice } from '@/components/layout/SystemStatusBanner';
 import { useAuth } from '@/providers/AuthProvider';
 import { SSConversation, SSMessage, SSAttachment, SSLastReaction, PresenceMap, SSOnlineStatus } from '@/hooks/useSupraSpaceSocket';
@@ -62,6 +63,7 @@ import { isSoundEnabled, setSoundEnabled } from '@/lib/notification-sound';
 import { useCrmWebPush } from '@/hooks/useCrmWebPush';
 import { unregisterStoredNativePush } from '@/lib/native-push-client';
 import { CrmPushPrompt } from '@/components/crm/CrmPushPrompt';
+import { SupraSpacePushStatus } from '@/components/supraspace/SupraSpacePushStatus';
 import { HideInNativeApp } from '@/components/mobile/HideInNativeApp';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { usePersistentPromptDismissal } from '@/hooks/usePersistentPromptDismissal';
@@ -4954,44 +4956,125 @@ function mergeLocalAttachmentPreviews(message: SSMessage, localPreviewUrls: stri
   };
 }
 
-function SS4RemoteImage({ src, alt, className, style, imageClassName, imageStyle, onRecover, onLoadDimensions }: { src: string; alt: string; className?: string; style?: React.CSSProperties; imageClassName?: string; imageStyle?: React.CSSProperties; onRecover?: () => void; onLoadDimensions?: React.ReactEventHandler<HTMLImageElement> }) {
+const SS4_IMAGE_RECOVER_FALLBACK_MS = 8000;
+const SS4_IMAGE_LOAD_TIMEOUT_MS = 20000;
+const SS4_NO_PREVIEW_IMAGE_MIME_TYPES = new Set(['image/heic', 'image/heif', 'image/tiff']);
+
+function isNoPreviewImageAttachment(attachment: SSAttachment): boolean {
+  return SS4_NO_PREVIEW_IMAGE_MIME_TYPES.has(getAttachmentMimeType(attachment).split(';')[0].trim().toLowerCase());
+}
+
+function SS4ImageAction({ label, testId, role, primary = false, onActivate }: { label: string; testId: string; role: 'button' | 'link'; primary?: boolean; onActivate: () => void }) {
+  return (
+    <span
+      role={role}
+      tabIndex={0}
+      data-testid={testId}
+      onClick={event => {
+        event.preventDefault();
+        event.stopPropagation();
+        onActivate();
+      }}
+      onKeyDown={event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        event.stopPropagation();
+        onActivate();
+      }}
+      className="cursor-pointer rounded-lg px-2.5 py-1.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+      style={primary ? { fontSize: 11, background: 'var(--accent-muted)', color: 'var(--accent-text)' } : { fontSize: 11, border: '1px solid var(--border-2)', color: 'var(--text-secondary)' }}
+    >
+      {label}
+    </span>
+  );
+}
+
+function openSS4ImageInNewTab(url: string) {
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+function SS4RemoteImage({ src, alt, className, style, imageClassName, imageStyle, onRecover, onLoadDimensions, openUrl, previewUnavailable = false }: { src: string; alt: string; className?: string; style?: React.CSSProperties; imageClassName?: string; imageStyle?: React.CSSProperties; onRecover?: () => void; onLoadDimensions?: React.ReactEventHandler<HTMLImageElement>; openUrl?: string; previewUnavailable?: boolean }) {
   const previewUrl = src;
+  const fileUrl = openUrl || previewUrl;
   const [loadedUrl, setLoadedUrl] = React.useState<string | null>(null);
   const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
+  const [retryKey, setRetryKey] = React.useState(0);
   const recoveredUrlRef = React.useRef<string | null>(null);
-  const loading = loadedUrl !== previewUrl && failedUrl !== previewUrl;
-  const failed = failedUrl === previewUrl;
+  const recoverTimerRef = React.useRef<number | null>(null);
+  const loading = !previewUnavailable && loadedUrl !== previewUrl && failedUrl !== previewUrl;
+  const failed = !previewUnavailable && failedUrl === previewUrl;
+
+  const clearRecoverTimer = React.useCallback(() => {
+    if (recoverTimerRef.current !== null) {
+      window.clearTimeout(recoverTimerRef.current);
+      recoverTimerRef.current = null;
+    }
+  }, []);
+
+  React.useEffect(() => clearRecoverTimer, [clearRecoverTimer, previewUrl]);
+
+  React.useEffect(() => {
+    if (!loading) return;
+    const timer = window.setTimeout(() => setFailedUrl(previewUrl), SS4_IMAGE_LOAD_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [loading, previewUrl, retryKey]);
+
+  const retryImage = () => {
+    clearRecoverTimer();
+    recoveredUrlRef.current = previewUrl;
+    setFailedUrl(null);
+    setRetryKey(key => key + 1);
+    onRecover?.();
+  };
 
   return (
-    <div className={cn('relative isolate overflow-hidden bg-black/10', className)} style={{ ...(loading || failed ? { minWidth: 120, minHeight: 120 } : {}), ...style }}>
+    <div className={cn('relative isolate overflow-hidden bg-black/10', className)} style={{ ...(loading || failed || previewUnavailable ? { minWidth: 120, minHeight: 120 } : {}), ...style }}>
       {loading && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2" style={{ background: 'var(--bg-hover)', color: 'var(--text-tertiary)' }}>
           <Loader2 className="h-5 w-5 animate-spin" />
           <span style={{ fontSize: 11 }}>Loading image</span>
         </div>
       )}
-      {failed ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center" style={{ background: 'var(--bg-hover)', color: 'var(--text-tertiary)' }}>
+      {previewUnavailable ? (
+        <div data-testid="ss-image-no-preview" className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-2 text-center" style={{ background: 'var(--bg-hover)', color: 'var(--text-tertiary)' }}>
+          <ImageIcon className="h-6 w-6" aria-hidden="true" />
+          <span style={{ fontSize: 11 }}>Preview not available</span>
+          <SS4ImageAction label="Open file" testId="ss-image-open" role="link" primary onActivate={() => openSS4ImageInNewTab(fileUrl)} />
+        </div>
+      ) : failed ? (
+        <div data-testid="ss-image-unavailable" className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-2 text-center" style={{ background: 'var(--bg-hover)', color: 'var(--text-tertiary)' }}>
           <ImageIcon className="h-6 w-6" aria-hidden="true" />
           <span style={{ fontSize: 11 }}>Image unavailable</span>
+          <span className="flex flex-wrap items-center justify-center gap-1.5">
+            <SS4ImageAction label="Retry" testId="ss-image-retry" role="button" primary onActivate={retryImage} />
+            <SS4ImageAction label="Open" testId="ss-image-open" role="link" onActivate={() => openSS4ImageInNewTab(fileUrl)} />
+          </span>
         </div>
       ) : (
         <img
+          key={`${previewUrl}:${retryKey}`}
           src={previewUrl}
           alt={alt}
           className={cn('h-full w-full object-contain', imageClassName)}
-          style={{ display: 'block', ...imageStyle }}
+          style={{ display: 'block', ...imageStyle, ...(loading ? { opacity: 0 } : {}) }}
           decoding="async"
           onLoad={(event) => {
+            clearRecoverTimer();
             setLoadedUrl(previewUrl);
             onLoadDimensions?.(event);
           }}
           onError={() => {
             if (onRecover && recoveredUrlRef.current !== previewUrl) {
               recoveredUrlRef.current = previewUrl;
+              clearRecoverTimer();
+              recoverTimerRef.current = window.setTimeout(() => {
+                recoverTimerRef.current = null;
+                setFailedUrl(previewUrl);
+              }, SS4_IMAGE_RECOVER_FALLBACK_MS);
               onRecover();
               return;
             }
+            clearRecoverTimer();
             setFailedUrl(previewUrl);
           }}
         />
@@ -5001,7 +5084,7 @@ function SS4RemoteImage({ src, alt, className, style, imageClassName, imageStyle
 }
 
 function SS4AttachmentImage({ attachment, alt, className, style, imageClassName, imageStyle, onRecover, onLoadDimensions }: { attachment: SSAttachment; alt: string; className?: string; style?: React.CSSProperties; imageClassName?: string; imageStyle?: React.CSSProperties; onRecover?: () => void; onLoadDimensions?: React.ReactEventHandler<HTMLImageElement> }) {
-  return <SS4RemoteImage src={getAttachmentImagePreviewUrl(attachment)} alt={alt} className={className} style={style} imageClassName={imageClassName} imageStyle={imageStyle} onRecover={onRecover} onLoadDimensions={onLoadDimensions} />;
+  return <SS4RemoteImage src={getAttachmentImagePreviewUrl(attachment)} alt={alt} className={className} style={style} imageClassName={imageClassName} imageStyle={imageStyle} onRecover={onRecover} onLoadDimensions={onLoadDimensions} openUrl={attachment.url || getAttachmentLocalPreviewUrl(attachment)} previewUnavailable={isNoPreviewImageAttachment(attachment)} />;
 }
 
 function SS4AttachmentVideo({ attachment, className, style, onExpand, onPlaybackFailure }: { attachment: SSAttachment; className?: string; style?: React.CSSProperties; onExpand?: () => void; onPlaybackFailure?: () => void }) {
@@ -8984,6 +9067,7 @@ function SupraSpaceSettingsPanel({ me, allUsers, presence, uid, isStandaloneApp 
             </div>
           </div>
         </div>
+        <SupraSpacePushStatus />
         <div className="ss4-settings-row flex items-center justify-between gap-3 py-3.5" style={{ borderBottom: '1px solid var(--border-1)' }}>
           <div className="flex items-center gap-3 min-w-0">
             {soundOn ? <Volume2 className="h-4 w-4 shrink-0" style={{ color: 'var(--text-secondary)' }} /> : <VolumeX className="h-4 w-4 shrink-0" style={{ color: 'var(--text-secondary)' }} />}
@@ -9561,6 +9645,7 @@ export default function SupraSpacePage() {
   const [uid, setUid] = React.useState('');
   const [loading, setLoading] = React.useState(true);
   const [initSlow, setInitSlow] = React.useState(false);
+  const [initFailed, setInitFailed] = React.useState(false);
   const [initialConversationsLoading, setInitialConversationsLoading] = React.useState(true);
   const [initialConversationsReady, setInitialConversationsReady] = React.useState(false);
   React.useEffect(() => {
@@ -10922,7 +11007,12 @@ export default function SupraSpacePage() {
         router.replace(`/sign-in?redirect_url=${encodeURIComponent(returnTo)}`);
         return;
       }
-      if (!sharedCrmToken) return;
+      if (!sharedCrmToken) {
+        // Token recovery can briefly clear the shared holder. The timeout
+        // effect below releases the loader if no token arrives.
+        return;
+      }
+      setInitFailed(false);
       const t = sharedCrmToken;
       tokenRef.current = t;
       setToken(t);
@@ -11042,8 +11132,10 @@ export default function SupraSpacePage() {
       } catch (err: unknown) {
         if (isAxiosError(err) && err.response?.status === 401) {
           // This is a Space-token problem, not proof that the main login is
-          // gone. Ask the shared owner to renew it and stay in the PWA.
-          window.dispatchEvent(new Event('supraspace:refresh-crm-token'));
+          // gone. Recover once through the shared CRM token store.
+          const recovered = await recoverCrmToken(t);
+          if (recovered && recovered !== t) return;
+          setInitFailed(true);
         }
       }
       finally {
@@ -11054,6 +11146,15 @@ export default function SupraSpacePage() {
       }
     })();
   }, [authIndeterminate, authLoaded, authSignedIn, router, sharedCrmToken]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  React.useEffect(() => {
+    if (!authLoaded || authIndeterminate || !authSignedIn || sharedCrmToken) return;
+    const timer = window.setTimeout(() => {
+      setInitFailed(true);
+      setLoading(false);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [authIndeterminate, authLoaded, authSignedIn, sharedCrmToken]);
 
   React.useEffect(() => {
     if (loading) return;
@@ -14532,7 +14633,7 @@ export default function SupraSpacePage() {
     isStandaloneApp,
   };
 
-  if (loading) return (
+  if (loading || initFailed) return (
     <>
       <div className={cn('ss4 flex items-center justify-center h-full min-h-screen')} data-theme={theme}>
         <div className="flex flex-col items-center gap-4">
@@ -14540,8 +14641,22 @@ export default function SupraSpacePage() {
           <div className="flex flex-col items-center gap-2">
             <p className="ss4-display font-bold" style={{ fontSize: 16, color: 'var(--text-primary)' }}>Suprah <span style={{ color: 'var(--accent-text)' }}>Space</span></p>
             <p style={{ fontSize: 11, color: 'var(--text-tertiary)', letterSpacing: '0.01em' }}>The Communication Hub That Drives Every Deal</p>
-            <div className="flex gap-1.5">{[0, 1, 2].map(i => <span key={i} className="ss4-typing-dot h-1.5 w-1.5 rounded-full" style={{ background: 'var(--accent)', animationDelay: `${i * 0.2}s` }} />)}</div>
-            {initSlow && (
+            {!initFailed && (
+              <div className="flex gap-1.5">{[0, 1, 2].map(i => <span key={i} className="ss4-typing-dot h-1.5 w-1.5 rounded-full" style={{ background: 'var(--accent)', animationDelay: `${i * 0.2}s` }} />)}</div>
+            )}
+            {initFailed ? (
+              <div className="flex flex-col items-center gap-2 mt-2">
+                <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Could not restore your Space session.</p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="h-9 px-4 rounded-xl font-semibold"
+                  style={{ fontSize: 13, background: 'var(--accent)', color: '#04140c' }}
+                >
+                  Try again
+                </button>
+              </div>
+            ) : initSlow && (
               <div className="flex flex-col items-center gap-2 mt-2">
                 <p style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>This is taking longer than usual.</p>
               </div>

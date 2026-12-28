@@ -13,10 +13,12 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Plus, Search, LayoutGrid, List, Settings2, BarChart3, Inbox, WifiOff, Power, Timer, Hourglass, Rocket, Handshake,
   Flame, Layers, X, AlertTriangle, FileText, ShieldAlert, ChevronRight, Star, SlidersHorizontal, RotateCcw, Rows3, Rows4,
-  ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2, Trash2, ClipboardList,
+  ChevronsLeftRight, ChevronsRightLeft, CheckCircle2, ArrowRight, Hand, Check, Loader2, Trash2, ClipboardList, Undo2,
 } from 'lucide-react';
 import { Button, EmptyState, ErrorBanner, Skeleton, Avatar, LiveDot } from './ui';
-import { StageBadge, SlaTimer, OfferCountdown, SourceBadge, CreditAppReceivedBadge, MissingChecklist, ReadinessRing, DcStatusChip, NeedsDcResultBadge, UnclaimedBadge } from './parts';
+import { StageBadge, SlaTimer, OfferCountdown, DealSourceBadge, CreditAppReceivedBadge, DealWarningChips, MissingChecklist, ReadinessRing, DcStatusChip, NeedsDcResultBadge, UnclaimedBadge, IncompleteBadge } from './parts';
+import { ClaimSalespersonButton, UnassignedBadge } from './ClaimSalesperson';
+import { canShowSalespersonClaim, isUnassignedDeal } from '@/lib/deal-desk/salespersonClaim';
 import { AccuracyWeekLink } from './AccuracyView';
 import { DupStockBadge } from './DuplicateStockWarning';
 import { VehicleSoldBadge } from './VehicleSoldBanner';
@@ -26,11 +28,12 @@ import { InsightsView } from './InsightsView';
 import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap, useBootstrap } from '@/lib/deal-desk/hooks';
 import { queueTradeLabel, readFeatures } from '@/lib/deal-desk/trades';
 import { dealDeskApi } from '@/lib/deal-desk/api';
-import { OPEN_STAGES, STAGE_META, duration, money, cn, slaState } from '@/lib/deal-desk/format';
+import { OPEN_STAGES, CORE_COLUMNS, STAGE_META, duration, money, cn, slaState, countLateDeals } from '@/lib/deal-desk/format';
 import { isDcEntryRequested } from '@/lib/deal-desk/dcHandoff';
 import { isOutcomePending } from '@/lib/deal-desk/approvalAccuracy';
 import { configuredBotReviewerIds, countUnclaimedDeals, isUnclaimedDeal } from '@/lib/deal-desk/unclaimed';
 import type { DealScope, DealSummary, DealStage } from '@/lib/deal-desk/types';
+import { canMoveToFollowUp, followUpBackLabel, followUpReturnStage, isFollowUpStage } from '@/lib/deal-desk/followUp';
 
 type View = 'board' | 'list';
 
@@ -135,6 +138,7 @@ export function QueueView() {
         { value: 'mine', label: 'My deals' },
         { value: 'drafts', label: 'Drafts' },
         { value: 'closed', label: 'Closed' },
+        { value: 'follow_up', label: 'Follow Up' },
         { value: 'dead', label: 'Dead deals' },
       ]
     : [
@@ -143,10 +147,12 @@ export function QueueView() {
         { value: 'open', label: 'All open' },
         { value: 'drafts', label: 'Drafts' },
         { value: 'closed', label: 'Closed' },
+        { value: 'follow_up', label: 'Follow Up' },
         { value: 'dead', label: 'Dead deals' },
       ];
 
   const boardable = scope === 'open' || scope === 'needs_me' || scope === 'mine';
+  const followUpCount = metrics?.live.byStage.find((s) => s.stage === 'follow_up')?.count;
   const showBoard = view === 'board' && boardable;
 
   return (
@@ -227,7 +233,7 @@ export function QueueView() {
                       scope === o.value ? 'bg-primary text-primary-foreground shadow-md shadow-primary/30' : 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground',
                     )}
                   >
-                    {o.label}
+                    {o.label}{o.value === 'follow_up' && followUpCount ? ` · ${followUpCount}` : ''}
                   </button>
                 ))}
               </div>
@@ -395,8 +401,8 @@ export function QueueView() {
               <div className={glass}>
                 <EmptyState
                   icon={<Inbox className="size-5" />}
-                  title={unclaimed ? 'No unclaimed deals' : vehicleSold ? 'No deals need a vehicle reassigned' : needsDcResult ? 'No deals need a DealersCloud result' : dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
-                  body={unclaimed ? 'This filter lists deals past pickup that no desk owner or Finance Manager has claimed. Search still applies across every stage in this tab.' : vehicleSold ? 'This filter only lists deals whose stock sold on another deal or left inventory.' : needsDcResult ? 'This filter only lists deals the desk has predicted and the FM has not recorded yet.' : dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
+                  title={unclaimed ? 'No unclaimed deals' : vehicleSold ? 'No deals need a vehicle reassigned' : needsDcResult ? 'No deals need a DealersCloud result' : dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : scope === 'follow_up' ? 'No Follow Up deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
+                  body={unclaimed ? 'This filter lists deals past pickup that no desk owner or Finance Manager has claimed. Search still applies across every stage in this tab.' : vehicleSold ? 'This filter only lists deals whose stock sold on another deal or left inventory.' : needsDcResult ? 'This filter only lists deals the desk has predicted and the FM has not recorded yet.' : dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : scope === 'follow_up' ? 'Deals waiting on the customer sit here, apart from the deals being worked.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
                   action={
                     unclaimed || vehicleSold || needsDcResult || dcRequested ? (
                       <Button variant="outline" onClick={() => { setUnclaimed(false); setVehicleSold(false); setNeedsDcResult(false); setDcRequested(false); }}>Show all in this tab</Button>
@@ -410,10 +416,12 @@ export function QueueView() {
               </div>
             ) : scope === 'dead' ? (
               <DeadList deals={shownDeals} onRestored={() => reload()} />
+            ) : scope === 'follow_up' ? (
+              <ManagerCtx.Provider value={!!roles?.isManager}><DealList deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} onClaimed={() => reload()} /></ManagerCtx.Provider>
             ) : showBoard ? (
-              <ManagerCtx.Provider value={!!roles?.isManager}><Board deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} update={updatePrefs} /></ManagerCtx.Provider>
+              <ManagerCtx.Provider value={!!roles?.isManager}><Board deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} update={updatePrefs} onClaimed={() => reload()} /></ManagerCtx.Provider>
             ) : (
-              <ManagerCtx.Provider value={!!roles?.isManager}><DealList deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} /></ManagerCtx.Provider>
+              <ManagerCtx.Provider value={!!roles?.isManager}><DealList deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} onClaimed={() => reload()} /></ManagerCtx.Provider>
             )}
           </div>
         </>
@@ -801,8 +809,6 @@ function MiniSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boo
 
 /* ───────────────────────── board ───────────────────────── */
 
-const CORE_COLUMNS: DealStage[] = ['submitted', 'picked_up', 'structured', 'ready_for_fi', 'working', 'in_fi'];
-
 const STAGE_HELP: Partial<Record<DealStage, string>> = {
   submitted: 'Pick these up — oldest waits longest',
   picked_up: 'Being reviewed by the desk',
@@ -836,6 +842,8 @@ function nextStep(d: DealSummary, meId?: string, purchaseContract = false): stri
       return d.financeManager?.id === meId ? 'Take the deposit, then start F&I' : `Deposit with ${d.financeManager?.name?.split(' ')[0] || 'FM'}`;
     case 'in_fi':
       return `In F&I with ${d.financeManager?.name?.split(' ')[0] || 'FM'}`;
+    case 'follow_up':
+      return 'Waiting on the customer';
     default:
       return '';
   }
@@ -850,9 +858,10 @@ interface BoardProps {
   isFm?: boolean;
   prefs: BoardPrefs;
   update: ReturnType<typeof useBoardPrefs>[1];
+  onClaimed?: () => void;
 }
 
-function Board({ deals, sla, flash, meId, isReviewer, isFm, prefs, update }: BoardProps) {
+function Board({ deals, sla, flash, meId, isReviewer, isFm, prefs, update, onClaimed }: BoardProps) {
   const now = useNow();
   const scroller = React.useRef<HTMLDivElement>(null);
   const byStage = React.useMemo(() => {
@@ -872,7 +881,7 @@ function Board({ deals, sla, flash, meId, isReviewer, isFm, prefs, update }: Boa
   const info = (stage: DealStage) => {
     const raw = byStage.get(stage) || [];
     const list = sortDeals(raw, prefs.sort, sla, now);
-    const late = raw.filter((d) => slaState(d.stage, d.stageEnteredAt, sla, now) === 'late').length;
+    const late = countLateDeals(raw, sla, now);
     return { list, late };
   };
   const toggleCollapse = (stage: DealStage) =>
@@ -892,7 +901,7 @@ function Board({ deals, sla, flash, meId, isReviewer, isFm, prefs, update }: Boa
 
       {/* phones: one column at a time */}
       <div className="mt-3 md:hidden">
-        <Column stage={activeMobile} {...info(activeMobile)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} mobile />
+        <Column stage={activeMobile} {...info(activeMobile)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} mobile onClaimed={onClaimed} />
       </div>
 
       {/* tablet & desktop: full board */}
@@ -901,7 +910,7 @@ function Board({ deals, sla, flash, meId, isReviewer, isFm, prefs, update }: Boa
           prefs.collapsed.includes(stage) ? (
             <CollapsedColumn key={stage} stage={stage} {...info(stage)} onExpand={() => toggleCollapse(stage)} />
           ) : (
-            <Column key={stage} stage={stage} {...info(stage)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} onCollapse={() => toggleCollapse(stage)} />
+            <Column key={stage} stage={stage} {...info(stage)} sla={sla} flash={flash} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} onCollapse={() => toggleCollapse(stage)} onClaimed={onClaimed} />
           ),
         )}
       </div>
@@ -977,9 +986,9 @@ function CollapsedColumn({ stage, list, late, onExpand }: { stage: DealStage; li
 }
 
 function Column({
-  stage, list, late, sla, flash, meId, isReviewer, isFm, prefs, mobile, onCollapse,
+  stage, list, late, sla, flash, meId, isReviewer, isFm, prefs, mobile, onCollapse, onClaimed,
 }: {
-  stage: DealStage; list: DealSummary[]; late: number; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs: BoardPrefs; mobile?: boolean; onCollapse?: () => void;
+  stage: DealStage; list: DealSummary[]; late: number; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs: BoardPrefs; mobile?: boolean; onCollapse?: () => void; onClaimed?: () => void;
 }) {
   const m = STAGE_META[stage];
   const [limit, setLimit] = React.useState(25);
@@ -1016,7 +1025,7 @@ function Column({
       <div className={cn('flex min-h-28 flex-col overflow-y-auto p-3 [scrollbar-width:thin]', prefs.density === 'compact' ? 'gap-1.5' : 'gap-2.5', !mobile && 'max-h-[calc(100dvh-17rem)]')}>
         {shown.length ? (
           <>
-            {shown.map((d) => <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} />)}
+            {shown.map((d) => <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} onClaimed={onClaimed} />)}
             {list.length > limit && (
               <button type="button" onClick={() => setLimit((n) => n + 25)} className="rounded-xl border border-dashed border-black/10 py-2 text-xs font-medium text-muted-foreground hover:border-primary/40 hover:text-foreground dark:border-white/10">
                 Show {Math.min(25, list.length - limit)} more · {list.length - limit} hidden
@@ -1044,7 +1053,7 @@ const ACCENT: Record<string, string> = {
   none: 'before:bg-foreground/15',
 };
 
-function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT_PREFS }: { deal: DealSummary; sla?: Record<string, number>; flashAt?: number; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs?: BoardPrefs }) {
+function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT_PREFS, onClaimed }: { deal: DealSummary; sla?: Record<string, number>; flashAt?: number; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs?: BoardPrefs; onClaimed?: () => void }) {
   const { boot } = useBootstrap();
   const purchaseContract = readFeatures(boot).purchaseContract;
   const tradeLabel = queueTradeLabel(deal);
@@ -1128,13 +1137,16 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
-              <SourceBadge source={deal.source} compact />
+              <DealSourceBadge deal={deal} compact />
               <CreditAppReceivedBadge deal={deal} />
+              <DealWarningChips deal={deal} />
               <DupStockBadge show={deal.hasDuplicateStock} />
               <VehicleSoldBadge deal={deal} />
               <DcStatusChip status={deal.dcHandoff?.status} />
               <NeedsDcResultBadge pending={deal.outcomePending} />
               <UnclaimedBadge show={isUnclaimedDeal(deal, { botReviewerIds: configuredBotReviewerIds() })} />
+              <IncompleteBadge deal={deal} />
+              <UnassignedBadge show={isUnassignedDeal(deal)} />
               {deal.stockNumber && <span className="rounded bg-foreground/[0.06] px-1 font-mono text-[10px] text-muted-foreground">{deal.stockNumber}</span>}
               {deal.purchaseType === 'cash' && <span className="rounded bg-sky-500/15 px-1.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">CASH</span>}
               {purchaseContract && deal.purchaseType === 'purchase_contract' && <span className="rounded bg-violet-500/15 px-1.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">CONTRACT</span>}
@@ -1178,7 +1190,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
         )}
       </div>
 
-      {(prefs.show.next || prefs.show.people || quick || canDelete) && (
+      {(prefs.show.next || prefs.show.people || quick || canDelete || canShowSalespersonClaim(deal) || canMoveToFollowUp(deal) || isFollowUpStage(deal.stage)) && (
         <div className={cn('relative flex items-center justify-between gap-2', compact ? 'mt-1.5' : 'mt-3 border-t border-dashed border-black/10 pt-2.5 dark:border-white/10')}>
           <div className="pointer-events-none flex min-w-0 items-center gap-2">
             {prefs.show.people && !compact && (
@@ -1193,6 +1205,15 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               </span>
             )}
           </div>
+          {canShowSalespersonClaim(deal) ? (
+            <ClaimSalespersonButton
+              deal={deal}
+              size="sm"
+              className="relative z-10 h-7 px-2.5 text-xs"
+              onClaimed={() => onClaimed?.()}
+              onConflict={() => onClaimed?.()}
+            />
+          ) : null}
           {quick ? (
             <button
               type="button"
@@ -1227,9 +1248,44 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               <ChevronRight className="size-3.5 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
             </span>
           )}
+          <FollowUpQueueButton deal={deal} onDone={() => onClaimed?.()} />
         </div>
       )}
     </article>
+  );
+}
+
+function FollowUpQueueButton({ deal, onDone }: { deal: DealSummary; onDone?: () => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const backTo = followUpReturnStage(deal);
+  const movingToFollowUp = canMoveToFollowUp(deal);
+  const movingBack = isFollowUpStage(deal.stage) && !!backTo;
+  if (!movingToFollowUp && !movingBack) return null;
+  const label = movingBack ? followUpBackLabel(deal) : 'Follow Up';
+  const onClick = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setBusy(true);
+    try {
+      await dealDeskApi.changeStage(deal.id, movingBack && backTo ? backTo : 'follow_up');
+      toast({ title: movingBack ? label : `Deal #${deal.dealNumber} moved to Follow Up`, tone: 'success' }, 3000);
+      onDone?.();
+    } catch (err: unknown) {
+      toast({ title: 'That didn’t work', body: err instanceof Error ? err.message : 'Couldn’t update the deal.', tone: 'error' }, 8000);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      className="relative z-10 inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-slate-500/30 bg-slate-500/10 px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-500/15 disabled:opacity-60 dark:text-slate-200"
+    >
+      {busy ? <Loader2 className="size-3.5 animate-spin" /> : movingBack ? <Undo2 className="size-3.5" /> : <Hourglass className="size-3.5" />}
+      {label}
+    </button>
   );
 }
 
@@ -1270,12 +1326,14 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
         <Link href={`/crm/deal-desk/${d.id}`} className="min-w-0 hover:underline">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-xs text-muted-foreground">#{d.dealNumber}</span>
-            <SourceBadge source={d.source} compact />
+            <DealSourceBadge deal={d} compact />
             <CreditAppReceivedBadge deal={d} />
+            <DealWarningChips deal={d} />
             <DupStockBadge show={d.hasDuplicateStock} />
             <VehicleSoldBadge deal={d} />
             <DcStatusChip status={d.dcHandoff?.status} />
             <NeedsDcResultBadge pending={d.outcomePending} />
+            <IncompleteBadge deal={d} />
             <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">Dead</span>
             <span className="text-[11px] text-muted-foreground">was {STAGE_META[d.stage]?.label || d.stage}</span>
           </div>
@@ -1299,12 +1357,12 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
   );
 }
 
-function DealList({ deals, sla, flash, meId, isReviewer, isFm, prefs }: { deals: DealSummary[]; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs: BoardPrefs }) {
+function DealList({ deals, sla, flash, meId, isReviewer, isFm, prefs, onClaimed }: { deals: DealSummary[]; sla?: Record<string, number>; flash: Record<string, number>; meId?: string; isReviewer?: boolean; isFm?: boolean; prefs: BoardPrefs; onClaimed?: () => void }) {
   return (
     <>
       <div className="grid gap-2.5 sm:grid-cols-2 md:hidden">
         {deals.map((d) => (
-          <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} />
+          <QueueCard key={d.id} deal={d} sla={sla} flashAt={flash[d.id]} meId={meId} isReviewer={isReviewer} isFm={isFm} prefs={prefs} onClaimed={onClaimed} />
         ))}
       </div>
       <div className={cn(glass, 'hidden overflow-hidden md:block')}>
@@ -1324,7 +1382,7 @@ function DealList({ deals, sla, flash, meId, isReviewer, isFm, prefs }: { deals:
             </thead>
             <tbody>
               {deals.map((d) => (
-                <ListRow key={d.id} d={d} sla={sla} flashAt={flash[d.id]} />
+                <ListRow key={d.id} d={d} sla={sla} flashAt={flash[d.id]} onClaimed={onClaimed} />
               ))}
             </tbody>
           </table>
@@ -1334,7 +1392,7 @@ function DealList({ deals, sla, flash, meId, isReviewer, isFm, prefs }: { deals:
   );
 }
 
-function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, number>; flashAt?: number }) {
+function ListRow({ d, sla, flashAt, onClaimed }: { d: DealSummary; sla?: Record<string, number>; flashAt?: number; onClaimed?: () => void }) {
   const router = useRouter();
   const now = useNow();
   const flashing = !!flashAt && now - flashAt < 2500;
@@ -1350,13 +1408,16 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
       <td className="px-5 py-3">
         <div className="font-mono text-xs font-semibold">#{d.dealNumber}{d.stockNumber && <span className="ml-1.5 font-normal text-muted-foreground">{d.stockNumber}</span>}</div>
         <div className="mt-1 flex flex-wrap items-center gap-1">
-          <SourceBadge source={d.source} />
+          <DealSourceBadge deal={d} />
           <CreditAppReceivedBadge deal={d} />
+          <DealWarningChips deal={d} />
           <DupStockBadge show={d.hasDuplicateStock} />
           <VehicleSoldBadge deal={d} />
           <DcStatusChip status={d.dcHandoff?.status} />
           <NeedsDcResultBadge pending={d.outcomePending} />
           <UnclaimedBadge show={isUnclaimedDeal(d, { botReviewerIds: configuredBotReviewerIds() })} />
+          <IncompleteBadge deal={d} />
+          <UnassignedBadge show={isUnassignedDeal(d)} />
         </div>
       </td>
       <td className="max-w-[18rem] px-3 py-3">
@@ -1393,7 +1454,17 @@ function ListRow({ d, sla, flashAt }: { d: DealSummary; sla?: Record<string, num
       </td>
       <td className="px-3 py-3 text-right font-semibold tabular-nums">{money(d.amountFinanced)}</td>
       <td className="px-5 py-3">
-        <div className="flex justify-end">
+        <div className="flex items-center justify-end gap-2">
+          {canShowSalespersonClaim(d) && (
+            <ClaimSalespersonButton
+              deal={d}
+              size="sm"
+              className="h-7 px-2.5 text-xs"
+              onClaimed={() => onClaimed?.()}
+              onConflict={() => onClaimed?.()}
+            />
+          )}
+          <FollowUpQueueButton deal={d} onDone={() => onClaimed?.()} />
           <ReadinessRing value={d.readiness} size={32} />
         </div>
       </td>

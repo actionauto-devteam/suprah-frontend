@@ -42,6 +42,19 @@ export interface ConversationItem {
   attachments?: string[];
   media?: Array<{ index: number; name: string; contentType: string; size: number; kind: "image" | "file" }>;
   messageId?: string;
+  sourceLeadId?: string;
+  note?: { authorType?: string; milestone?: boolean; kind?: string; combined?: boolean };
+}
+
+export interface TimelineNote {
+  _id: string;
+  timelineId: string;
+  text: string;
+  authorName: string;
+  authorType?: string;
+  milestone?: boolean;
+  noteKind?: string;
+  createdAt: string;
 }
 
 export interface EarlierLeadSummary {
@@ -169,6 +182,7 @@ export function conversationItemsToThread(items: ConversationItem[], leadId: str
         timelineKind: item.kind,
         fromTimeline: true,
         leadId,
+        sourceLeadId: item.sourceLeadId,
         channel: item.channel,
         direction: item.direction || "inbound",
         body: item.body,
@@ -189,6 +203,40 @@ export function conversationItemsToThread(items: ConversationItem[], leadId: str
         isLeadFallback: item.kind === "inquiry" && Boolean(item.inquiry?.isOriginal),
       };
     });
+}
+
+export function conversationItemsToNotes(items: ConversationItem[]): TimelineNote[] {
+  return items
+    .filter((item) => item.kind === "note" && item.note?.combined)
+    .map((item) => ({
+      _id: item.id.replace(/^note:/, ""),
+      timelineId: item.id,
+      text: item.body,
+      authorName: item.author.name,
+      authorType: item.note?.authorType,
+      milestone: item.note?.milestone,
+      noteKind: item.note?.kind,
+      createdAt: item.occurredAt,
+    }));
+}
+
+type TimelineEntry = { timelineId?: unknown; _id?: unknown; createdAt?: unknown };
+
+const timelineKey = (entry: TimelineEntry) => String(entry?.timelineId || entry?._id || "");
+
+export function olderTimelineEntries<T extends TimelineEntry>(entries: T[] | undefined, edge: ConversationItem | undefined): T[] {
+  if (!entries?.length || !edge) return [];
+  return entries.filter((entry) => {
+    const id = String(entry?.timelineId || "");
+    const stamp = String(entry?.createdAt || "");
+    return Boolean(id) && (stamp < edge.occurredAt || (stamp === edge.occurredAt && id < edge.id));
+  });
+}
+
+export function prependTimelineEntries<T extends TimelineEntry>(older: T[], current: T[] | undefined): T[] {
+  const list = current || [];
+  const known = new Set(list.map(timelineKey).filter(Boolean));
+  return [...older.filter((entry) => !known.has(timelineKey(entry))), ...list];
 }
 
 export function liveThreadMessage(raw: ThreadEntry, channel: "sms" | "webchat"): ThreadEntry {

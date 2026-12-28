@@ -150,6 +150,7 @@ function LeadRow({ lead }: { lead: CustomerRelatedLead }) {
           Created {dateOrDash(lead.createdAt)}
           {activity ? ` · Active ${activity}` : ""}
           {lead.assignedTo ? ` · ${lead.assignedTo}` : ""}
+          {lead.onlineRep ? ` · Online: ${lead.onlineRep}` : ""}
         </p>
       </div>
       <Link

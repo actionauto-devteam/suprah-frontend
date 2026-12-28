@@ -137,9 +137,24 @@ function normalizeList(items: unknown[]): GapItem[] {
   return out;
 }
 
+/** `{ code, label }` submit-gate rows (`key` is an alias), not the F&I gap list. */
+function isCompletenessMissingList(items: unknown[]): boolean {
+  if (!items.length) return false;
+  return items.every((item) => {
+    if (!item || typeof item !== 'object') return false;
+    const row = item as Record<string, unknown>;
+    const id = typeof row.code === 'string' || typeof row.key === 'string';
+    return id && typeof row.label === 'string' && !('blocksFi' in row) && !('blocksSubmit' in row);
+  });
+}
+
 function serverList(deal: DealGapInput): GapItem[] | null {
-  if (Array.isArray(deal.missingItems)) return normalizeList(deal.missingItems);
-  if (Array.isArray(deal.missing)) return normalizeList(deal.missing);
+  if (Array.isArray(deal.missingItems) && !isCompletenessMissingList(deal.missingItems)) {
+    return normalizeList(deal.missingItems);
+  }
+  if (Array.isArray(deal.missing) && !isCompletenessMissingList(deal.missing)) {
+    return normalizeList(deal.missing);
+  }
   return null;
 }
 
@@ -199,6 +214,22 @@ export function creditAppReceivedVisible(deal: {
   if (typeof deal.creditAppReceived === 'boolean') return deal.creditAppReceived;
   if ((deal.purchaseType || deal.fourSquare?.purchaseType) === 'purchase_contract') return false;
   return isCreditAppSource(deal.source);
+}
+
+/**
+ * Amber "No credit app yet" when the server says the application is missing.
+ * Cash and purchase-contract deals skip it. An omitted flag stays hidden so
+ * older payloads keep today's layout. This is a label only.
+ */
+export function creditAppMissingVisible(deal: {
+  creditAppReceived?: boolean | null;
+  source?: unknown;
+  purchaseType?: string | null;
+  fourSquare?: { purchaseType?: string | null } | null;
+} | null | undefined): boolean {
+  if (!deal || deal.creditAppReceived !== false) return false;
+  const purchaseType = deal.purchaseType || deal.fourSquare?.purchaseType;
+  return purchaseType !== 'cash' && purchaseType !== 'purchase_contract';
 }
 
 /** DealersCloud (and the same value with spaces or punctuation) is a credit app. */

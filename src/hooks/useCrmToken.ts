@@ -1,77 +1,14 @@
 import * as React from 'react';
 import { useAuth, useUser } from '@/providers/AuthProvider';
 import { apiClient } from '@/lib/api-client';
-
-function getJwtType(token: string | null): string | null {
-  if (!token || typeof atob === 'undefined') return null;
-  try {
-    const payload = token.split('.')[1];
-    if (!payload) return null;
-    const padded = payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=');
-    const decoded = JSON.parse(atob(padded)) as { type?: string };
-    return decoded.type || null;
-  } catch {
-    return null;
-  }
-}
-
-function isCurrentCrmToken(token: string | null): boolean {
-  if (!token || typeof atob === 'undefined') return false;
-  try {
-    const payload = token.split('.')[1];
-    if (!payload) return false;
-    const padded = payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=');
-    const decoded = JSON.parse(atob(padded)) as { type?: string; exp?: number };
-    // Do not hand a token that is about to expire to a new PWA boot.  A stale
-    // CRM bearer used to turn an otherwise valid main refresh-cookie session
-    // into a 401 during the first Space request.
-    return decoded.type === 'crm'
-      && typeof decoded.exp === 'number'
-      && decoded.exp * 1000 > Date.now() + 60_000;
-  } catch {
-    return false;
-  }
-}
-
-// Mirrors the CRM token into the same IndexedDB store AuthProvider.tsx uses
-// for the main accessToken — the service worker's `pushsubscriptionchange`
-// handler (sw.ts) needs to re-register a renewed push subscription with the
-// CRM-specific /api/crm/timeproof/push/subscribe endpoint with no page open,
-// and localStorage (where crm_token normally lives) isn't reachable from a
-// service worker at all.
-function syncCrmTokenToIndexedDB(token: string | null) {
-  if (typeof window === 'undefined' || !('indexedDB' in window)) return;
-  try {
-    const request = indexedDB.open('action-auto-auth', 1);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains('tokens')) {
-        db.createObjectStore('tokens');
-      }
-    };
-    request.onsuccess = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains('tokens')) return;
-      const tx = db.transaction('tokens', 'readwrite');
-      const store = tx.objectStore('tokens');
-      if (token) {
-        store.put(token, 'crmAccessToken');
-      } else {
-        store.delete('crmAccessToken');
-      }
-    };
-  } catch (e) {
-    console.warn('[Auth] CRM token IndexedDB sync failed', e);
-  }
-}
-
-
-function clearStoredCrmToken() {
-  if (typeof window !== 'undefined') {
-    localStorage.removeItem('crm_token');
-  }
-  syncCrmTokenToIndexedDB(null);
-}
+import {
+  clearCrmToken,
+  isUsableCrmToken,
+  readStoredCrmToken,
+  subscribeCrmToken,
+  writeCrmToken,
+} from '@/lib/crm-token';
+import { isCrmAccessToken } from '@/lib/auth-session';
 
 /**
  * Resolves the CRM JWT (`crm_token`) needed to authenticate against the
@@ -85,8 +22,14 @@ export function useCrmToken() {
   const [refreshNonce, setRefreshNonce] = React.useState(0);
 
   React.useEffect(() => {
+    return subscribeCrmToken((token) => {
+      setCrmToken(token);
+    });
+  }, []);
+
+  React.useEffect(() => {
     const refresh = () => {
-      clearStoredCrmToken();
+      clearCrmToken();
       setCrmToken(null);
       setRefreshNonce((n) => n + 1);
     };
@@ -108,7 +51,7 @@ export function useCrmToken() {
 
     // A signed-out browser must not retain a CRM token from a previous user.
     if (!isSignedIn) {
-      clearStoredCrmToken();
+      clearCrmToken();
       setCrmToken(null);
       return () => {
         active = false;
@@ -125,7 +68,7 @@ export function useCrmToken() {
     // browser.
     const isStandaloneDriver = user?.role === 'driver' && !orgId;
     if (isStandaloneDriver) {
-      clearStoredCrmToken();
+      clearCrmToken();
       setCrmToken(null);
       return () => {
         active = false;
@@ -135,9 +78,9 @@ export function useCrmToken() {
     (async () => {
       let t: string | null = null;
       if (typeof window !== 'undefined') {
-        t = localStorage.getItem('crm_token');
-        if (t && (!isCurrentCrmToken(t) || getJwtType(t) !== 'crm')) {
-          localStorage.removeItem('crm_token');
+        t = readStoredCrmToken();
+        if (t && (!isUsableCrmToken(t) || !isCrmAccessToken(t))) {
+          clearCrmToken();
           t = null;
         }
       }
@@ -152,7 +95,7 @@ export function useCrmToken() {
               { headers: { Authorization: `Bearer ${mainToken}` } }
             );
             t = sso.data?.data?.token ?? null;
-            if (t) localStorage.setItem('crm_token', t);
+            if (t) writeCrmToken(t);
           }
         } catch {
           try {
@@ -162,7 +105,7 @@ export function useCrmToken() {
                 headers: { Authorization: `Bearer ${mainToken}` },
               });
               t = sso.data?.data?.token ?? null;
-              if (t) localStorage.setItem('crm_token', t);
+              if (t) writeCrmToken(t);
             }
           } catch {}
         }
@@ -170,7 +113,7 @@ export function useCrmToken() {
 
       if (active) {
         setCrmToken(t);
-        syncCrmTokenToIndexedDB(t);
+        if (t) writeCrmToken(t);
       }
     })();
 

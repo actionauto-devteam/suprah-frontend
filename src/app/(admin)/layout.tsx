@@ -59,7 +59,7 @@ function AdminLayoutContent({
                         <NotificationBell />
                     </div>
                 </header>
-                <div className="flex flex-1 flex-col gap-4 p-4 pt-4 md:p-8 pb-24 md:pb-8">
+                <div data-app-scroll="" className="flex flex-1 flex-col gap-4 p-4 pt-4 md:p-8 pb-24 md:pb-8">
                     {children}
                 </div>
                 <MobileBottomNav items={adminNav} />

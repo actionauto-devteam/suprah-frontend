@@ -244,6 +244,7 @@ function DriverLayoutContent({
         </header>
         <main
           data-driver-scroll
+          data-app-scroll=""
           className={`driver-workspace flex-1 min-h-0 min-w-0 overflow-y-auto bg-background p-0 ${
             bottomNavHidden ? "pb-[env(safe-area-inset-bottom)]" : "pb-[calc(7rem+env(safe-area-inset-bottom))]"
           } md:pb-8`}

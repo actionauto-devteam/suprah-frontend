@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowLeftRight, ArrowUpDown, CalendarDays, Check, ChevronDown, Hash, Headset, MapPin, MapPinned, MessageSquareDot, SlidersHorizontal, Tag, UserRound } from "lucide-react";
+import { ArrowLeftRight, ArrowUpDown, CalendarClock, CalendarDays, Check, ChevronDown, Globe, Hash, Headset, MapPin, MapPinned, MessageSquareDot, SlidersHorizontal, Tag, UserRound } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -66,6 +66,28 @@ export interface LeadCustomerAreaFilterControl {
 
 export const UNASSIGNED_FILTER_VALUE = "unassigned";
 
+export const ASSIGNED_FILTER_VALUE = "assigned";
+
+export interface LeadRepFilterControl {
+  value: string | null;
+  currentUserId: string | null;
+  showMe: boolean;
+  members: Array<{ _id: string; name: string }>;
+  onChange: (value: string | null) => void;
+}
+
+export function repFilterLabel(
+  value: string | null | undefined,
+  currentUserId: string | null | undefined,
+  members: Array<{ _id: string; name: string }>,
+) {
+  if (!value) return null;
+  if (value === UNASSIGNED_FILTER_VALUE) return "Not assigned";
+  if (value === ASSIGNED_FILTER_VALUE) return "Assigned";
+  if (currentUserId && value === currentUserId) return "Me";
+  return members.find((member) => member._id === value)?.name || "Team member";
+}
+
 export interface LeadStockLetterFilterControl {
   value: string | null;
   counts: Record<string, number>;
@@ -77,6 +99,38 @@ export interface LeadNeedsReplyFilterControl {
   onChange: (value: boolean) => void;
 }
 
+export interface LeadAppointmentDatesValue {
+  appointmentFrom: string;
+  appointmentTo: string;
+  bookedFrom: string;
+  bookedTo: string;
+}
+
+export const EMPTY_APPOINTMENT_DATES: LeadAppointmentDatesValue = {
+  appointmentFrom: "",
+  appointmentTo: "",
+  bookedFrom: "",
+  bookedTo: "",
+};
+
+export interface LeadAppointmentFilterControl {
+  value: LeadAppointmentDatesValue;
+  onChange: (value: LeadAppointmentDatesValue) => void;
+}
+
+const shortDay = (value: string) => {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(date);
+};
+
+export function dayRangeLabel(from: string, to: string) {
+  if (from && to) return from === to ? shortDay(from) : `${shortDay(from)} to ${shortDay(to)}`;
+  if (from) return `from ${shortDay(from)}`;
+  if (to) return `until ${shortDay(to)}`;
+  return "";
+}
+
 export interface LeadMyLeadsStatusControl {
   bucket: MyLeadsBucket;
   counts: Record<string, number>;
@@ -84,7 +138,7 @@ export interface LeadMyLeadsStatusControl {
   onBucket: (bucket: MyLeadsBucket) => void;
 }
 
-const MY_LEADS_PINNED_STATUSES = ["New", "Contacted", "Attempted to Contact", "Contact in Future"];
+const MY_LEADS_PINNED_STATUSES = ["New", "Contacted", "Attempted to Contact", "Contact in Future", "Follow Up"];
 
 const MY_LEADS_BUCKET_LABEL: Record<MyLeadsBucket, string> = {
   open: "Open leads",
@@ -114,7 +168,8 @@ interface LeadsFiltersPopoverProps {
   onDatePreset: (preset: LeadDatePreset) => void;
   onCustomDateChange: (range: { from: string; to: string }) => void;
   onClearDate: () => void;
-  assignee?: LeadAssigneeFilterControl;
+  salesRep?: LeadRepFilterControl;
+  onlineRep?: LeadRepFilterControl;
   handledBy?: LeadAssigneeFilterControl;
   customerArea?: LeadCustomerAreaFilterControl;
   stockLetter?: LeadStockLetterFilterControl;
@@ -123,9 +178,10 @@ interface LeadsFiltersPopoverProps {
   leadType?: LeadTypeFilterControl;
   sort?: LeadSortFilterControl;
   myLeads?: LeadMyLeadsStatusControl;
+  appointment?: LeadAppointmentFilterControl;
 }
 
-type FilterType = "sort" | "status" | "needsReply" | "assignee" | "handledBy" | "customerArea" | "stockLetter" | "leadType" | "source" | "location" | "date";
+type FilterType = "sort" | "status" | "needsReply" | "salesRep" | "onlineRep" | "handledBy" | "customerArea" | "stockLetter" | "leadType" | "source" | "location" | "date" | "appointment";
 
 const optionClass =
   "flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium transition";
@@ -184,6 +240,112 @@ function SectionHeader({ title, onClear }: { title: string; onClear?: (() => voi
           Clear
         </button>
       )}
+    </div>
+  );
+}
+
+function RepFilterOptions({
+  title,
+  emptyHint,
+  control,
+  query,
+  onQuery,
+  testId,
+}: {
+  title: string;
+  emptyHint: string;
+  control: LeadRepFilterControl;
+  query: string;
+  onQuery: (value: string) => void;
+  testId: string;
+}) {
+  const term = query.trim().toLowerCase();
+  const people = control.members.filter(
+    (member) =>
+      !(control.showMe && member._id === control.currentUserId) &&
+      member.name.toLowerCase().includes(term),
+  );
+  return (
+    <>
+      <SectionHeader title={title} onClear={control.value ? () => control.onChange(null) : null} />
+      {control.members.length > 8 && (
+        <input
+          value={query}
+          onChange={(event) => onQuery(event.target.value)}
+          placeholder="Search team members"
+          aria-label="Search team members"
+          className="mb-2 h-9 w-full rounded-lg px-3 text-[13px] outline-none max-sm:h-11"
+          style={{ background: "var(--input-bg)", border: "1px solid var(--input-border)", color: "var(--text-primary)" }}
+        />
+      )}
+      <div className="space-y-1" data-testid={testId}>
+        <OptionButton selected={!control.value} onClick={() => control.onChange(null)}>All</OptionButton>
+        <OptionButton selected={control.value === ASSIGNED_FILTER_VALUE} onClick={() => control.onChange(ASSIGNED_FILTER_VALUE)}>
+          Assigned
+        </OptionButton>
+        <OptionButton selected={control.value === UNASSIGNED_FILTER_VALUE} onClick={() => control.onChange(UNASSIGNED_FILTER_VALUE)}>
+          <span className="block truncate">Not assigned</span>
+          <span className="mt-0.5 block whitespace-normal text-[11px] font-normal leading-snug" style={{ color: "var(--text-tertiary)" }}>
+            {emptyHint}
+          </span>
+        </OptionButton>
+        {control.showMe && control.currentUserId && (
+          <OptionButton selected={control.value === control.currentUserId} onClick={() => control.onChange(control.currentUserId)}>
+            Me
+          </OptionButton>
+        )}
+        {people.map((member) => (
+          <OptionButton key={member._id} selected={control.value === member._id} onClick={() => control.onChange(member._id)}>
+            {member.name}
+          </OptionButton>
+        ))}
+        {people.length === 0 && term && (
+          <p className="px-2.5 py-2 text-[12px]" style={{ color: "var(--text-tertiary)" }}>No team members match.</p>
+        )}
+      </div>
+    </>
+  );
+}
+
+function DayRangeInputs({
+  from,
+  to,
+  onChange,
+  testId,
+}: {
+  from: string;
+  to: string;
+  onChange: (range: { from: string; to: string }) => void;
+  testId: string;
+}) {
+  const inputClass = "mt-1 h-9 w-full rounded-lg px-2 text-[13px] outline-none max-sm:h-11";
+  const inputStyle = { background: "var(--input-bg)", border: "1px solid var(--input-border)", color: "var(--text-primary)" };
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      <label className="min-w-0 text-[11px] font-semibold" style={{ color: "var(--text-tertiary)" }}>
+        From
+        <input
+          type="date"
+          value={from}
+          max={to || undefined}
+          onChange={(event) => onChange({ from: event.target.value, to })}
+          className={inputClass}
+          style={inputStyle}
+          data-testid={`${testId}-from`}
+        />
+      </label>
+      <label className="min-w-0 text-[11px] font-semibold" style={{ color: "var(--text-tertiary)" }}>
+        To
+        <input
+          type="date"
+          value={to}
+          min={from || undefined}
+          onChange={(event) => onChange({ from, to: event.target.value })}
+          className={inputClass}
+          style={inputStyle}
+          data-testid={`${testId}-to`}
+        />
+      </label>
     </div>
   );
 }
@@ -269,7 +431,8 @@ export function LeadsFiltersPopover({
   onDatePreset,
   onCustomDateChange,
   onClearDate,
-  assignee,
+  salesRep,
+  onlineRep,
   handledBy,
   customerArea,
   stockLetter,
@@ -278,6 +441,7 @@ export function LeadsFiltersPopover({
   leadType,
   sort,
   myLeads,
+  appointment,
 }: LeadsFiltersPopoverProps) {
   const isMobile = useIsMobile();
   const { theme } = useTheme();
@@ -286,7 +450,8 @@ export function LeadsFiltersPopover({
   const [memberQuery, setMemberQuery] = React.useState("");
   const statusActive = Boolean(statusFilter || activeCategory || (myLeads && myLeads.bucket !== "open"));
   const dateActive = dateFilter.preset !== "all" || Boolean(dateFilter.from) || Boolean(dateFilter.to);
-  const assigneeActive = Boolean(assignee?.value) && assignee?.value !== assignee?.currentUserId;
+  const salesRepActive = Boolean(salesRep?.value);
+  const onlineRepActive = Boolean(onlineRep?.value);
   const handledByActive = Boolean(handledBy?.value);
   const customerAreaActive = Boolean(customerArea?.value);
   const stockLetterActive = Boolean(stockLetter?.value);
@@ -295,12 +460,17 @@ export function LeadsFiltersPopover({
   const leadTypeActive = Boolean(leadType?.value);
   const campaignDates = isCampaignLeadType(leadType?.value);
   const sortActive = isMobile && Boolean(sort) && sort?.value !== sort?.defaultValue;
+  const appointmentDateActive = Boolean(appointment?.value.appointmentFrom || appointment?.value.appointmentTo);
+  const bookedActive = Boolean(appointment?.value.bookedFrom || appointment?.value.bookedTo);
   const activeCount =
+    (appointmentDateActive ? 1 : 0) +
+    (bookedActive ? 1 : 0) +
     (statusActive ? 1 : 0) +
     (leadTypeActive ? 1 : 0) +
     (sourceFilter ? 1 : 0) +
     (dateActive ? 1 : 0) +
-    (assigneeActive ? 1 : 0) +
+    (salesRepActive ? 1 : 0) +
+    (onlineRepActive ? 1 : 0) +
     (handledByActive ? 1 : 0) +
     (customerAreaActive ? 1 : 0) +
     (stockLetterActive ? 1 : 0) +
@@ -321,13 +491,8 @@ export function LeadsFiltersPopover({
   const showExactStatuses = statusOptions.length > 1;
   const customRangeInvalid =
     Boolean(dateFilter.from && dateFilter.to) && dateFilter.from > dateFilter.to;
-  const assigneeName = assignee?.value
-    ? assignee.value === assignee.currentUserId
-      ? "Me"
-      : assignee.value === UNASSIGNED_FILTER_VALUE
-        ? "Not assigned"
-        : assignee.members.find((member) => member._id === assignee.value)?.name || "Team member"
-    : null;
+  const salesRepName = salesRep ? repFilterLabel(salesRep.value, salesRep.currentUserId, salesRep.members) : null;
+  const onlineRepName = onlineRep ? repFilterLabel(onlineRep.value, onlineRep.currentUserId, onlineRep.members) : null;
   const stockLetterOptions = Object.entries(stockLetter?.counts || {})
     .filter(([, count]) => count > 0)
     .sort(([a], [b]) => a.localeCompare(b));
@@ -344,7 +509,8 @@ export function LeadsFiltersPopover({
     ...(showSort ? [{ key: "sort" as const, label: "Sort", icon: <ArrowUpDown className="h-3.5 w-3.5" />, active: sortActive }] : []),
     { key: "status", label: "Status", icon: <SlidersHorizontal className="h-3.5 w-3.5" />, active: statusActive },
     ...(needsReply ? [{ key: "needsReply" as const, label: "Needs reply", icon: <MessageSquareDot className="h-3.5 w-3.5" />, active: needsReplyActive }] : []),
-    ...(assignee ? [{ key: "assignee" as const, label: "Assigned to", icon: <UserRound className="h-3.5 w-3.5" />, active: assigneeActive }] : []),
+    ...(salesRep ? [{ key: "salesRep" as const, label: "Sales rep", icon: <UserRound className="h-3.5 w-3.5" />, active: salesRepActive }] : []),
+    ...(onlineRep ? [{ key: "onlineRep" as const, label: "Online rep", icon: <Globe className="h-3.5 w-3.5" />, active: onlineRepActive }] : []),
     ...(handledBy ? [{ key: "handledBy" as const, label: "Handled by", icon: <Headset className="h-3.5 w-3.5" />, active: handledByActive }] : []),
     ...(customerArea ? [{ key: "customerArea" as const, label: "Customer area", icon: <MapPinned className="h-3.5 w-3.5" />, active: customerAreaActive }] : []),
     ...(stockLetter ? [{ key: "stockLetter" as const, label: "Stock number", icon: <Hash className="h-3.5 w-3.5" />, active: stockLetterActive }] : []),
@@ -352,6 +518,7 @@ export function LeadsFiltersPopover({
     { key: "source", label: "Source", icon: <Tag className="h-3.5 w-3.5" />, active: Boolean(sourceFilter) },
     ...(showLocation ? [{ key: "location" as const, label: "Location", icon: <MapPin className="h-3.5 w-3.5" />, active: locationActive }] : []),
     { key: "date", label: "Date range", icon: <CalendarDays className="h-3.5 w-3.5" />, active: dateActive },
+    ...(appointment ? [{ key: "appointment" as const, label: "Appointments", icon: <CalendarClock className="h-3.5 w-3.5" />, active: appointmentDateActive || bookedActive }] : []),
   ];
   const currentType = types.some((type) => type.key === activeType) ? activeType : "status";
 
@@ -361,19 +528,22 @@ export function LeadsFiltersPopover({
     onSource(null);
     onClearDate();
     if (leadTypeActive) leadType?.onChange(null);
-    if (assigneeActive) assignee?.onChange(null);
+    if (salesRepActive) salesRep?.onChange(null);
+    if (onlineRepActive) onlineRep?.onChange(null);
     if (handledByActive) handledBy?.onChange(null);
     if (customerAreaActive) customerArea?.onChange(null);
     if (stockLetterActive) stockLetter?.onChange(null);
     if (needsReplyActive) needsReply?.onChange(false);
     if (showLocation && location?.value) location.onChange(null);
     if (sortActive && sort) sort.onChange(sort.defaultValue);
+    if (appointmentDateActive || bookedActive) appointment?.onChange(EMPTY_APPOINTMENT_DATES);
   };
 
   const summary = [
     `Status: ${selectedLabel}`,
     needsReplyActive ? "Needs reply" : "",
-    assigneeName ? (assignee?.value === UNASSIGNED_FILTER_VALUE ? "Not assigned" : `Assigned: ${assigneeName}`) : "",
+    salesRepName ? `Sales rep: ${salesRepName}` : "",
+    onlineRepName ? `Online rep: ${onlineRepName}` : "",
     handledByName ? `Handled by: ${handledByName}` : "",
     customerAreaActive ? `Area: ${customerAreaFilterLabel(customerArea?.value)}` : "",
     stockLetterActive ? `Stock: ${stockLetter?.value}` : "",
@@ -381,12 +551,11 @@ export function LeadsFiltersPopover({
     sourceFilter ? `Source: ${sourceFilter}` : "",
     showLocation && locationLabel ? `Location: ${locationLabel}` : "",
     dateActive ? `Date: ${LEAD_DATE_PRESET_OPTIONS.find((item) => item.value === dateFilter.preset)?.label || "Custom"}` : "",
+    appointmentDateActive && appointment ? `Appt: ${dayRangeLabel(appointment.value.appointmentFrom, appointment.value.appointmentTo)}` : "",
+    bookedActive && appointment ? `Booked: ${dayRangeLabel(appointment.value.bookedFrom, appointment.value.bookedTo)}` : "",
     sortActive && sort ? `Sort: ${sort.options.find((option) => option.value === sort.value)?.label || sort.value}` : "",
   ].filter(Boolean).join(" · ");
 
-  const filteredMembers = (assignee?.members || []).filter((member) =>
-    member.name.toLowerCase().includes(memberQuery.trim().toLowerCase()),
-  );
   const handledByMembers = (handledBy?.members || []).filter((member) =>
     member.name.toLowerCase().includes(memberQuery.trim().toLowerCase()),
   );
@@ -463,44 +632,26 @@ export function LeadsFiltersPopover({
         </>
       )}
 
-      {currentType === "assignee" && assignee && (
-        <>
-          <SectionHeader title="Assigned to" onClear={assigneeActive ? () => assignee.onChange(null) : null} />
-          {assignee.members.length > 8 && (
-            <input
-              value={memberQuery}
-              onChange={(event) => setMemberQuery(event.target.value)}
-              placeholder="Search team members"
-              aria-label="Search team members"
-              className="mb-2 h-9 w-full rounded-lg px-3 text-[13px] outline-none max-sm:h-11"
-              style={{ background: "var(--input-bg)", border: "1px solid var(--input-border)", color: "var(--text-primary)" }}
-            />
-          )}
-          <div className="space-y-1">
-            <OptionButton selected={!assignee.value} onClick={() => assignee.onChange(null)}>Anyone</OptionButton>
-            {assignee.currentUserId && (
-              <OptionButton selected={assignee.value === assignee.currentUserId} onClick={() => assignee.onChange(assignee.currentUserId)}>
-                Me
-              </OptionButton>
-            )}
-            <OptionButton selected={assignee.value === UNASSIGNED_FILTER_VALUE} onClick={() => assignee.onChange(UNASSIGNED_FILTER_VALUE)}>
-              <span className="block truncate">Not assigned</span>
-              <span className="mt-0.5 block whitespace-normal text-[11px] font-normal leading-snug" style={{ color: "var(--text-tertiary)" }}>
-                Leads nobody is assigned to yet.
-              </span>
-            </OptionButton>
-            {filteredMembers
-              .filter((member) => member._id !== assignee.currentUserId)
-              .map((member) => (
-                <OptionButton key={member._id} selected={assignee.value === member._id} onClick={() => assignee.onChange(member._id)}>
-                  {member.name}
-                </OptionButton>
-              ))}
-            {filteredMembers.length === 0 && memberQuery && (
-              <p className="px-2.5 py-2 text-[12px]" style={{ color: "var(--text-tertiary)" }}>No team members match.</p>
-            )}
-          </div>
-        </>
+      {currentType === "salesRep" && salesRep && (
+        <RepFilterOptions
+          title="Sales rep"
+          emptyHint="Leads with no sales rep yet."
+          control={salesRep}
+          query={memberQuery}
+          onQuery={setMemberQuery}
+          testId="lead-filter-sales-rep-options"
+        />
+      )}
+
+      {currentType === "onlineRep" && onlineRep && (
+        <RepFilterOptions
+          title="Online rep"
+          emptyHint="Leads with no online rep yet."
+          control={onlineRep}
+          query={memberQuery}
+          onQuery={setMemberQuery}
+          testId="lead-filter-online-rep-options"
+        />
       )}
 
       {currentType === "handledBy" && handledBy && (
@@ -711,6 +862,42 @@ export function LeadsFiltersPopover({
           )}
         </>
       )}
+
+      {currentType === "appointment" && appointment && (
+        <div data-testid="lead-filter-appointment-options">
+          <SectionHeader
+            title="Appointment date"
+            onClear={appointmentDateActive ? () => appointment.onChange({ ...appointment.value, appointmentFrom: "", appointmentTo: "" }) : null}
+          />
+          <p className="mb-2 px-1 text-[12px] leading-snug" style={{ color: "var(--text-tertiary)" }}>
+            When the customer is coming in.
+          </p>
+          <DayRangeInputs
+            from={appointment.value.appointmentFrom}
+            to={appointment.value.appointmentTo}
+            onChange={(range) => appointment.onChange({ ...appointment.value, appointmentFrom: range.from, appointmentTo: range.to })}
+            testId="lead-filter-appt"
+          />
+          <div className="mt-4 border-t pt-3" style={{ borderColor: "var(--border-1)" }}>
+            <SectionHeader
+              title="Booked on"
+              onClear={bookedActive ? () => appointment.onChange({ ...appointment.value, bookedFrom: "", bookedTo: "" }) : null}
+            />
+            <p className="mb-2 px-1 text-[12px] leading-snug" style={{ color: "var(--text-tertiary)" }}>
+              The day the appointment was made.
+            </p>
+            <DayRangeInputs
+              from={appointment.value.bookedFrom}
+              to={appointment.value.bookedTo}
+              onChange={(range) => appointment.onChange({ ...appointment.value, bookedFrom: range.from, bookedTo: range.to })}
+              testId="lead-filter-booked"
+            />
+          </div>
+          <p className="mt-3 px-1 text-[11px] leading-snug" style={{ color: "var(--text-tertiary)" }}>
+            Cancelled appointments are left out. Days are in Denver time.
+          </p>
+        </div>
+      )}
     </section>
   );
 
@@ -724,7 +911,11 @@ export function LeadsFiltersPopover({
             type="button"
             role={compact ? "tab" : undefined}
             aria-selected={compact ? selected : undefined}
-            onClick={() => setActiveType(type.key)}
+            onClick={() => {
+              if (type.key !== currentType) setMemberQuery("");
+              setActiveType(type.key);
+            }}
+            data-testid={`lead-filter-type-${type.key}`}
             className={cn(
               compact
                 ? "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold"

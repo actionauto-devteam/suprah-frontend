@@ -66,6 +66,7 @@ import { SupraLeoAI } from "@/components/supra-leo-ai/SupraLeoAI";
 import { DebugConsole } from "@/components/pwa/DebugConsole";
 import { useCrmWebPush } from "@/hooks/useCrmWebPush";
 import { apiClient } from "@/lib/api-client";
+import { startCrmTokenRefreshLoop } from "@/lib/crm-token";
 import { ExtensionAutoSignIn } from "@/components/crm/ExtensionAutoSignIn";
 import { useEmbedMode } from "@/components/layout/useEmbedMode";
 import { EmbedServiceWorkerBridge } from "@/components/layout/EmbedServiceWorkerBridge";
@@ -102,7 +103,7 @@ import {
  * or DashboardLayoutContent mounts, so none of the auth logic ever runs for
  * these paths.
  * ──────────────────────────────────────────────────────────────────────────── */
-const PUBLIC_PATHS = ["/privacy-policy", "/terms", "/meet"];
+const PUBLIC_PATHS = ["/privacy-policy", "/terms", "/meet", "/crm/appointments/tv"];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"));
@@ -140,13 +141,17 @@ function DashboardLayoutContent({
   const isSupraSpaceRoute =
     pathname === "/crm/supra-space" || pathname.startsWith("/crm/supra-space/");
   const isMeetRoomRoute = pathname.startsWith("/crm/suprah-meet/room/");
+  const isAppointmentsTvRoute = pathname === "/crm/appointments/tv";
+  const hideShellChrome = isMeetRoomRoute || isAppointmentsTvRoute;
   const isStandaloneCrmShell = pathname === "/crm";
   const showCrmHeader = isCrmRoute && !isStandaloneCrmShell && !isSupraSpaceRoute;
   const showCrmMessenger =
     pathname === "/crm/dashboard" ||
     pathname === "/crm/conversations" ||
     pathname === "/crm/feeds" ||
-    pathname === "/crm/hr";
+    pathname === "/crm/hr" ||
+    pathname === "/crm/time-off" ||
+    pathname === "/crm/my-documents";
   const showCrmPushPrompt =
     isCrmRoute &&
     !isSupraSpaceRoute &&
@@ -200,32 +205,14 @@ function DashboardLayoutContent({
     router.prefetch("/settings");
   }, [router]);
 
-  // Proactively renews the CRM JWT (12h expiry — see crmAuth.middleware.ts)
-  // before it can expire. The tray-app already does this for its own,
-  // separate token copy every 10h, but the BROWSER's copy in localStorage
-  // was never refreshed anywhere — a tab left open past 12h (completely
-  // normal for a TimeProof Clock page kept open all shift) silently started
-  // getting 401s on every poll, with all those calls caught and swallowed,
-  // so the displayed Work Time/screenshots/etc. just froze at whatever they
-  // last were — while the tray's own, still-valid session kept the real
-  // TimeLog data correct underneath. Mirrors the tray's own 10h cadence.
+  // Renew the CRM JWT only when it is near expiry, including on the existing
+  // 10h cadence. Backend renewal rotates the session hash, so an eager
+  // refresh on every dashboard load invalidates tokens other holders still
+  // have in memory. startCrmTokenRefreshLoop writes the new token through
+  // the shared store so every tab and component adopts it together.
   React.useEffect(() => {
     if (!isCrmRoute) return;
-    const TOKEN_REFRESH_INTERVAL_MS = 10 * 60 * 60 * 1000; // 10 hours
-    const refresh = async () => {
-      const t = localStorage.getItem("crm_token");
-      if (!t) return;
-      try {
-        const res = await apiClient.post("/api/crm/token-refresh", {}, { headers: { Authorization: `Bearer ${t}` } });
-        const newToken = res.data?.data?.token;
-        if (newToken) localStorage.setItem("crm_token", newToken);
-      } catch {
-        // Best-effort — if this fails, the existing token just carries on
-        // until it actually expires, same as before this fix existed.
-      }
-    };
-    const id = setInterval(refresh, TOKEN_REFRESH_INTERVAL_MS);
-    return () => clearInterval(id);
+    return startCrmTokenRefreshLoop();
   }, [isCrmRoute]);
 
   React.useEffect(() => {
@@ -308,7 +295,7 @@ function DashboardLayoutContent({
 
   return (
     <SidebarProvider className="h-dvh overflow-hidden pt-[env(safe-area-inset-top)] print:h-auto print:overflow-visible">
-      {!embedded && !isMeetRoomRoute && <AppSidebar />}
+      {!embedded && !hideShellChrome && <AppSidebar />}
       {/* min-w-0 + w-full: lets this flex child shrink below its content's
           intrinsic width instead of forcing the whole page wider than the
           viewport (the classic flex-child overflow bug). */}
@@ -318,7 +305,7 @@ function DashboardLayoutContent({
           activeHeaderDrawer !== null && "lg:pr-85 xl:pr-95",
         )}
       >
-        {showCrmHeader && !embedded && !isMeetRoomRoute && (
+        {showCrmHeader && !embedded && !hideShellChrome && (
           <CrmHeader
             showMessenger={showCrmMessenger}
             messengerDrawerOpen={activeHeaderDrawer === "messenger"}
@@ -430,18 +417,20 @@ function DashboardLayoutContent({
           </header>
         )}
         <main
+          data-app-scroll=""
           className={cn(
             // min-w-0 + overflow-x-hidden keep wide children (grids, charts)
             // contained to the content column instead of pushing the page
             // horizontally.
             "relative bg-background md:pb-0 min-w-0 overflow-x-hidden print:overflow-visible",
-            (leadConvoActive || mailWorkspaceActive || isMeetRoomRoute || embedded) ? "pb-0" : "pb-24",
+            (leadConvoActive || mailWorkspaceActive || hideShellChrome || embedded) ? "pb-0" : "pb-24",
             // Same fixed-viewport-shell + internally-scrolling-main treatment for every
             // route, not just /crm/* — this was previously CRM-only, which left every
             // other page (Team Pulse/Locator, Reports, etc.) with an unbounded page that
             // either overflowed or, worse, had overflow-hidden with no scroll at all,
             // making tall content unreachable.
-            "flex-1 min-h-0 overflow-y-auto print:h-auto print:overflow-visible " +
+            "overflow-y-auto " +
+            "flex-1 min-h-0 print:h-auto print:overflow-visible " +
             "[scrollbar-width:thin] [scrollbar-color:var(--border)_transparent] " +
             "[&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar]:h-1.5 " +
             "[&::-webkit-scrollbar-track]:bg-transparent " +
@@ -457,13 +446,13 @@ function DashboardLayoutContent({
           {/* Plan limits (2026-11-27): "Not on your plan" for pages the dealership's plan doesn't include; every other page as before. */}
           <PlanGuard>{children}</PlanGuard>
         </main>
-          {!isMeetRoomRoute && !embedded && (
+          {!hideShellChrome && !embedded && (
           <MobileBottomNav items={bottomNavItems} allItems={bottomNavModules} />
         )}
       </SidebarInset>
 
       { }
-      {!embedded && (
+      {!embedded && !isAppointmentsTvRoute && (
         <>
           <ChatPopupManager />
           <SupraLeoAI hideTrigger />
@@ -477,19 +466,19 @@ function DashboardLayoutContent({
            broadcasts, the LIVE join pills, and the mini-player all survive
            navigation because this single mount keeps the store's socket and
            WebRTC peers alive across the whole dashboard shell. */}
-      {!embedded && !isMeetRoomRoute && <YapLineDock />}
+      {!embedded && !hideShellChrome && <YapLineDock />}
 
       { /* 🎄 Snowfall over the whole shell. Sits under dialogs/sheets (z-50),
            never takes pointer events, and stays off inside live Meet rooms. */}
-      {!isMeetRoomRoute && !embedded && <ChristmasSnow />}
+      {!hideShellChrome && !embedded && <ChristmasSnow />}
 
-      {isCrmRoute && !embedded && <IncomingCallCenter />}
+      {isCrmRoute && !embedded && !isAppointmentsTvRoute && <IncomingCallCenter />}
 
       {embedded ? <EmbedServiceWorkerBridge /> : <ExtensionAutoSignIn enabled />}
 
       {/* Browser web-push prompt — meaningless inside the native iOS app
           (WKWebView has no web push; native push will come via APNs). */}
-      {showCrmPushPrompt && !isNativeApp && !embedded && (
+      {showCrmPushPrompt && !isNativeApp && !embedded && !isAppointmentsTvRoute && (
         <CrmPushPrompt role={userRole || "employee"} />
       )}
 
@@ -619,7 +608,7 @@ export default function DashboardLayout({
         {/* Invitation/reminder records are durable; this adds the immediate
             in-app live/starting-soon prompt wherever the user is working.
             Staff only: customers and drivers never get meeting alerts. */}
-        {!embedded && (
+        {!embedded && pathname !== "/crm/appointments/tv" && (
           <StaffOnly>
             <MeetAlerts />
           </StaffOnly>

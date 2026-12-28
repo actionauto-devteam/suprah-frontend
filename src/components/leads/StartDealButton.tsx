@@ -7,6 +7,14 @@ import { toast } from "sonner";
 import { dealDeskApi } from "@/lib/deal-desk/api";
 import { DealDeskError } from "@/lib/deal-desk/http";
 import { parseVehicleUnavailable } from "@/lib/deal-desk/vehicleSold";
+import { missingFromError, missingLine } from "@/lib/deal-desk/completeness";
+import { dealIdFromStartError, shouldSubmitStartedDeal, startedDealHref } from "@/lib/deal-desk/salespersonClaim";
+import {
+  salespersonIdFromLead,
+  startFromLeadBody,
+  type LeadRepFields,
+} from "@/lib/deal-desk/leadSalesperson";
+import { apiClient } from "@/lib/api-client";
 
 /**
  * One click creates the deal from this lead and sends it to the desk.
@@ -14,8 +22,16 @@ import { parseVehicleUnavailable } from "@/lib/deal-desk/vehicleSold";
  * POST {API}/api/crm/deal-desk/deals/from-lead/<leadId> — same base URL and
  * prefix as every other Deal Desk call, with the lead's id. A 404 with no
  * server message means that route is not on the API yet.
+ *
+ * The salesperson is the lead's assignedTo / salesRep / onlineRep. The
+ * signed-in user is never sent as a default.
  */
-export function StartDealButton({ leadId }: { leadId: string }) {
+export function StartDealButton({
+  leadId,
+  assignedTo,
+  salesRep,
+  onlineRep,
+}: { leadId: string } & LeadRepFields) {
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
 
@@ -28,15 +44,34 @@ export function StartDealButton({ leadId }: { leadId: string }) {
     }
     setBusy(true);
     try {
-      const started = await dealDeskApi.startFromLead(id);
+      let salespersonId = salespersonIdFromLead({ assignedTo, salesRep, onlineRep });
+      if (!salespersonId) {
+        try {
+          const response = await apiClient.get(`/api/leads/${id}`);
+          const fresh = response.data?.data ?? response.data;
+          salespersonId = salespersonIdFromLead(fresh);
+        } catch {
+          salespersonId = "";
+        }
+      }
+      const started = await dealDeskApi.startFromLead(id, startFromLeadBody(salespersonId));
       let deal = started.deal;
-      if (deal.stage === "draft" || deal.stage === "needs_info") {
+      const href = startedDealHref(deal);
+      if (!href) {
+        toast.error("The desk didn't return a deal to open.");
+        setBusy(false);
+        return;
+      }
+      if (shouldSubmitStartedDeal(deal)) {
         try {
           deal = (await dealDeskApi.submit(deal.id)).deal;
         } catch (submitError) {
-          const message = submitError instanceof Error && submitError.message ? submitError.message : "Couldn't submit the deal.";
+          const missing = missingFromError(submitError);
+          const message = missing?.length
+            ? missingLine(missing)
+            : submitError instanceof Error && submitError.message ? submitError.message : "Couldn't submit the deal.";
           toast.error(message);
-          router.push(started.permissions?.edit ? `/crm/deal-desk/new?edit=${deal.id}` : `/crm/deal-desk/${deal.id}`);
+          router.push(started.permissions?.edit ? `/crm/deal-desk/new?edit=${deal.id}` : href);
           return;
         }
         toast.success(`Deal #${deal.dealNumber} is on the desk`);
@@ -45,8 +80,14 @@ export function StartDealButton({ leadId }: { leadId: string }) {
       } else {
         toast.success(`Deal #${deal.dealNumber} is on the desk`);
       }
-      router.push(`/crm/deal-desk/${deal.id}`);
+      router.push(startedDealHref(deal) || href);
     } catch (error) {
+      const existingId = error instanceof DealDeskError ? dealIdFromStartError(error) : null;
+      if (existingId) {
+        toast.info("Opening the deal already on the desk for this lead");
+        router.push(`/crm/deal-desk/${existingId}`);
+        return;
+      }
       const missingRoute = error instanceof DealDeskError && error.status === 404 && /^request failed \(404\)$/i.test(error.message);
       const sold = parseVehicleUnavailable(error);
       const alt = sold?.alternatives[0];

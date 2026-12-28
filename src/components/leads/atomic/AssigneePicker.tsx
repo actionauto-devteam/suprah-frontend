@@ -19,6 +19,9 @@ interface AssigneePickerProps {
   triggerLabel?: string;
   errorMessage?: string;
   testId?: string;
+  ariaLabel?: string;
+  memberFilter?: (memberId: string) => boolean;
+  selfAllowed?: boolean;
 }
 
 export function AssigneePicker({
@@ -32,29 +35,35 @@ export function AssigneePicker({
   triggerLabel,
   errorMessage = "Couldn't save the assignment. Please try again.",
   testId,
+  ariaLabel,
+  memberFilter,
+  selfAllowed = true,
 }: AssigneePickerProps) {
   const [open, setOpen] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [query, setQuery] = React.useState("");
-  const { data: teamMembers = [] } = useTeamMembers();
+  const { data: teamMembers = [], isSuccess: teamLoaded } = useTeamMembers();
   const { userId: currentUserId } = useAuth();
   const excluded = (excludeIds || []).filter(Boolean).join(",");
   const members = React.useMemo(
     () => {
       const skip = new Set(excluded ? excluded.split(",") : []);
       return [...teamMembers]
-        .filter((member) => !skip.has(member._id))
+        .filter((member) => !skip.has(member._id) && (!memberFilter || memberFilter(member._id)))
         .sort((a, b) =>
           String(a.name || a.email || "").localeCompare(String(b.name || b.email || ""), "en", { sensitivity: "base" })
         );
     },
-    [teamMembers, excluded]
+    [teamMembers, excluded, memberFilter]
   );
 
   const currentMember = React.useMemo(
-    () => members.find((member) => member._id === currentAssignedTo),
-    [members, currentAssignedTo]
+    () => teamMembers.find((member) => member._id === currentAssignedTo),
+    [teamMembers, currentAssignedTo]
   );
+  const currentLabel = currentAssignedTo
+    ? currentMember?.name || (teamLoaded ? "Former team member" : "Team member")
+    : emptyLabel;
 
   const needle = query.trim().replace(/\s+/g, " ").toLowerCase();
   const shownMembers = React.useMemo(
@@ -96,13 +105,14 @@ export function AssigneePicker({
           type="button"
           disabled={disabled}
           data-testid={testId}
+          aria-label={ariaLabel}
           className={cn(
             "inline-flex items-center gap-1.5 rounded-md border border-border bg-transparent px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted/60 disabled:opacity-50",
             className
           )}
         >
           <UserRound className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">{triggerLabel || (currentMember ? currentMember.name : emptyLabel)}</span>
+          <span className="truncate">{triggerLabel || currentLabel}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent className="z-200 w-64 p-1.5" align="start">
@@ -115,18 +125,18 @@ export function AssigneePicker({
             placeholder="Search team…"
             aria-label="Search team members"
             autoComplete="off"
-            className="h-8 w-full rounded-md border border-border bg-transparent pl-7 pr-2 text-[16px] text-foreground outline-none placeholder:text-muted-foreground focus:border-primary md:text-xs"
+            className="h-8 w-full rounded-md border border-border bg-transparent pl-7 pr-2 text-[16px] text-foreground outline-none placeholder:text-muted-foreground focus:border-primary max-lg:h-11 md:text-xs"
             data-testid="assignee-search"
           />
         </div>
         <div className="max-h-64 overflow-y-auto">
-          {!needle && currentUserId && !hideQuickActions ? (
+          {!needle && currentUserId && selfAllowed && !hideQuickActions ? (
             <button
               type="button"
               onClick={() => void handlePick(currentUserId)}
               disabled={saving}
               className={cn(
-                "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted",
+                "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted max-lg:min-h-11",
                 currentAssignedTo === currentUserId && "bg-muted font-semibold"
               )}
             >
@@ -140,7 +150,7 @@ export function AssigneePicker({
               type="button"
               onClick={() => void handlePick(null)}
               disabled={saving}
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted"
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted max-lg:min-h-11"
             >
               <X className="h-3.5 w-3.5 shrink-0" />
               Unassign
@@ -156,7 +166,7 @@ export function AssigneePicker({
               onClick={() => void handlePick(member._id)}
               disabled={saving}
               className={cn(
-                "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted",
+                "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted max-lg:min-h-11",
                 currentAssignedTo === member._id && "bg-muted font-semibold"
               )}
             >

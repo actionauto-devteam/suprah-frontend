@@ -5,6 +5,7 @@ import { CalendarDays, Phone, StickyNote } from "lucide-react";
 import { LeadStatusSelect } from "./atomic/LeadStatusSelect";
 import { AssigneePicker } from "./atomic/AssigneePicker";
 import { assigneeIdOf } from "./useConfirmedAssign";
+import { useRepSlots } from "@/hooks/useRepSlots";
 import { getLeadStatusStyle } from "@/lib/leadStatus";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +15,8 @@ const cell =
 export function LeadActionBar({
   status,
   assignedTo,
+  memberFilter,
+  selfAllowed,
   onStatusChange,
   onAssign,
   assignDisabled,
@@ -25,6 +28,8 @@ export function LeadActionBar({
 }: {
   status: string;
   assignedTo: unknown;
+  memberFilter?: (memberId: string) => boolean;
+  selfAllowed?: boolean;
   onStatusChange: (status: string) => void;
   onAssign: (userId: string | null) => Promise<void>;
   assignDisabled?: boolean;
@@ -36,6 +41,7 @@ export function LeadActionBar({
 }) {
   const statusStyle = getLeadStatusStyle(status);
   const owner = assigneeIdOf(assignedTo);
+  const { mySlot } = useRepSlots();
 
   return (
     <div
@@ -55,7 +61,11 @@ export function LeadActionBar({
         currentAssignedTo={owner}
         onAssign={onAssign}
         disabled={assignDisabled}
-        className={cn(cell, "py-0 text-[10px] font-medium [&>span]:max-w-full")}
+        memberFilter={memberFilter}
+        selfAllowed={selfAllowed ?? mySlot !== null}
+        emptyLabel={mySlot === "online" ? "No online rep" : "No sales rep"}
+        ariaLabel={mySlot === "online" ? "Change online rep" : "Change sales rep"}
+        className={cn(cell, "py-0 text-[10px] font-medium [&>span]:line-clamp-2 [&>span]:max-w-full [&>span]:whitespace-normal [&>span]:text-center")}
       />
       <button type="button" onClick={onSchedule} className={cell} data-testid="action-bar-schedule">
         <CalendarDays className="h-4 w-4 shrink-0" />

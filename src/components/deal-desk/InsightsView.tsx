@@ -4,7 +4,7 @@ import * as React from 'react';
 import { Clock, Gauge, RotateCw, Users, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { Card, CardHeader, Segmented, StatTile, Skeleton, ErrorBanner, Avatar, Pill } from './ui';
 import { useMetrics } from '@/lib/deal-desk/hooks';
-import { duration, cn } from '@/lib/deal-desk/format';
+import { duration, cn, STAGE_META } from '@/lib/deal-desk/format';
 import type { QueueMetrics } from '@/lib/deal-desk/types';
 
 /* Validated pair (dataviz validator, light + dark): emerald-600 / indigo-500. */
@@ -151,7 +151,7 @@ function LiveQueue({ data }: { data: QueueMetrics }) {
     <div className="space-y-2.5 px-4 py-4 sm:px-5">
       {data.live.byStage.map((s) => (
         <div key={s.stage} className="grid grid-cols-[7.5rem_1fr_auto] items-center gap-3 text-xs">
-          <span className="truncate font-medium">{s.label}</span>
+          <span className="truncate font-medium">{s.label || STAGE_META[s.stage]?.label || s.stage}</span>
           <div className="flex h-5 overflow-hidden rounded-md bg-muted" title={`${s.ok} on time · ${s.warn} close · ${s.late} late`}>
             {s.count > 0 && (
               <>

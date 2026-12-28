@@ -4,6 +4,18 @@ import { NetworkFirst, NetworkOnly, Serwist, setCacheNameDetails } from "serwist
 import { isRecordingApiUrl } from './lib/recording-network';
 import { dealDeskNotificationHref } from './lib/deal-desk/mentions';
 
+function isSupraSpaceEmbeddedPath(pathname: string): boolean {
+  return pathname === "/crm/supra-space" || pathname.startsWith("/crm/supra-space/");
+}
+
+function remapSupraSpaceSubdomainPath(pathname: string): string {
+  if (pathname === "/crm/supra-space") return "/";
+  if (pathname.startsWith("/crm/supra-space/")) {
+    return pathname.slice("/crm/supra-space".length) || "/";
+  }
+  return pathname;
+}
+
 declare global {
   interface ServiceWorkerGlobalScope extends SerwistGlobalConfig {
     __SW_MANIFEST: (string | PrecacheEntry)[] | undefined;
@@ -917,6 +929,15 @@ function openOrFocusNotificationTarget(notificationData: any) {
     urlToOpen = new URL(`${base}?${params.toString()}`, self.location.origin);
   } else {
     urlToOpen = fallbackUrl;
+  }
+  if (
+    self.location.origin === "https://space.suprah-app.com"
+    && isSupraSpaceEmbeddedPath(urlToOpen.pathname)
+  ) {
+    urlToOpen = new URL(
+      `${remapSupraSpaceSubdomainPath(urlToOpen.pathname)}${urlToOpen.search}${urlToOpen.hash}`,
+      self.location.origin,
+    );
   }
   const targetHref = urlToOpen.href;
   const targetPathname = urlToOpen.pathname;

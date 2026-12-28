@@ -17,12 +17,16 @@ import { cn } from "@/lib/utils"
  * The signature lives on the User record — the same centralized profile the
  * Driver's Account uses — so it follows the person across every module.
  */
-export function useSavedSignature() {
+export function useSavedSignature(enabled = true) {
   const [savedSignature, setSavedSignature] = React.useState<string | null>(null)
-  const [isLoading, setIsLoading] = React.useState(true)
+  const [isLoading, setIsLoading] = React.useState(enabled)
   const [isSaving, setIsSaving] = React.useState(false)
 
   React.useEffect(() => {
+    if (!enabled) {
+      setIsLoading(false)
+      return
+    }
     let cancelled = false
     ;(async () => {
       try {
@@ -38,7 +42,7 @@ export function useSavedSignature() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [enabled])
 
   const saveSignature = React.useCallback(async (dataUrl: string | null) => {
     setIsSaving(true)
@@ -95,7 +99,7 @@ export function SignaturePad({
   const appliedSavedRef = React.useRef(false)
 
   const { savedSignature, isLoading, isSaving, saveSignature } =
-    useSavedSignature()
+    useSavedSignature(saveToProfile)
 
   // Auto-apply the saved signature once, if the form doesn't have one yet
   React.useEffect(() => {

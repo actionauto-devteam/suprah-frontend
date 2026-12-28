@@ -48,6 +48,7 @@ export const SplashScreen = () => {
   const skipForSupraSpace = isSupraSpacePathname(pathname) || Boolean(
     pathname?.startsWith("/feedback/") ||
     pathname?.startsWith("/book/") ||
+    pathname?.startsWith("/sign-document/") ||
     pathname === "/status" ||
     pathname?.startsWith("/status/") ||
     pathname === "/cars" ||

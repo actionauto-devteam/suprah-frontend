@@ -12,6 +12,8 @@ import {
 } from "@/lib/api/leadConversation";
 import { errorMessage, undoLeadCombine } from "@/lib/api/leadIntake";
 import { MDT_TZ } from "@/lib/timezone";
+import { useAssistantSenders } from "@/hooks/useAssistantSenders";
+import { AssistantSenderTag } from "@/components/leads/AssistantSenderTag";
 
 const dateFormat = new Intl.DateTimeFormat("en-US", { timeZone: MDT_TZ, month: "short", day: "numeric", year: "numeric" });
 const timeFormat = new Intl.DateTimeFormat("en-US", { timeZone: MDT_TZ, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
@@ -43,6 +45,7 @@ const CHANNEL_NAME: Record<string, string> = {
 };
 
 function EarlierItems({ items }: { items: ConversationItem[] }) {
+  const isAssistantSender = useAssistantSenders();
   const visible = items.filter((item) => item.kind !== "note");
   if (!visible.length) {
     return <p className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">No messages in this conversation.</p>;
@@ -52,13 +55,17 @@ function EarlierItems({ items }: { items: ConversationItem[] }) {
       {visible.map((item) => {
         const Icon = CHANNEL_ICON[item.channel] || MessageSquare;
         const outbound = item.direction === "outbound";
+        const assistantSent = outbound && item.author.kind === "staff" && isAssistantSender(item.author);
         const text = item.kind === "call" ? `${item.body} · ${item.call?.label || ""}` : item.body || item.subject || "";
         return (
           <li key={item.id} className="flex items-start gap-2 text-[12px] leading-snug">
             <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
             <div className="min-w-0 flex-1">
               <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                {CHANNEL_NAME[item.channel] || "Message"} · {outbound ? item.author.name : item.author.kind === "customer" ? "Customer" : item.author.name} · {formatTime(item.occurredAt)}
+                {CHANNEL_NAME[item.channel] || "Message"} · {outbound ? item.author.name : item.author.kind === "customer" ? "Customer" : item.author.name}
+                {assistantSent && <AssistantSenderTag className="mx-1 align-middle" />}
+                {assistantSent ? "· " : " · "}
+                {formatTime(item.occurredAt)}
               </p>
               <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", outbound ? "text-slate-600 dark:text-slate-300" : "text-slate-800 dark:text-slate-100")}>
                 {item.kind !== "call" && item.body ? linkifyText(text, `${item.id}-earlier`) : text || "No message text"}
@@ -93,7 +100,7 @@ export function CombineNotice({
 
   const when = formatDate(combine.combined?.at || combine.combinedInto?.at);
   const text = combine.combined
-    ? `${combine.combined.count} duplicate ${combine.combined.count === 1 ? "lead" : "leads"} combined into this lead${when ? ` on ${when}` : ""}. See Earlier conversations.`
+    ? `${combine.combined.count} duplicate ${combine.combined.count === 1 ? "lead was" : "leads were"} combined into this lead${when ? ` on ${when}` : ""}. ${combine.combined.count === 1 ? "Its" : "Their"} messages and notes are shown in this conversation.`
     : combine.combinedInto?.via === "link"
       ? `This chat was added to ${combine.combinedInto.name || "the customer's lead"}${when ? ` on ${when}` : ""}. Its messages and new messages are there.`
       : `This lead was combined into ${combine.combinedInto?.name || "the customer's newest lead"}${when ? ` on ${when}` : ""}. New messages from the same phone or email go there.`;
@@ -170,11 +177,9 @@ export function EarlierConversations({ leadId, earlier }: { leadId: string; earl
 
   const entries = React.useMemo(() => {
     if (!earlier?.available) return [];
-    const list = earlier.leads.map((entry) => ({
+    const list = earlier.leads.filter((entry) => !entry.combined).map((entry) => ({
       id: entry._id,
-      title: entry.combined
-        ? `Combined into this customer's lead · was ${entry.previousStatus || "open"}`
-        : `${entry.closed ? "Closed lead" : "Open lead"} · ${entry.status}`,
+      title: `${entry.closed ? "Closed lead" : "Open lead"} · ${entry.status}`,
       detail: [entry.source, formatDate(entry.createdAt)].filter(Boolean).join(" · "),
     }));
     if (earlier.unlinkedCount > 0) {

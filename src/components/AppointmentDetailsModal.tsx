@@ -60,6 +60,7 @@ import {
 import { appointmentLeadLink } from "@/lib/appointment-lead-link"
 import { editMessageFields } from "@/lib/appointment-messages"
 import { changedDetails, deletedText, keptEdits, lastSeenChange, readEditClashes, type EditClash } from "@/lib/appointment-edit"
+import { silentCloseFields } from "@/lib/appointment-pay-period"
 import {
   getAppointmentStatusStyle,
   getEntryTypeStyle,
@@ -506,9 +507,12 @@ export function AppointmentDetailsModal({
         }),
         ...(isCustomerAppointment && editData.salespersonId !== saved.salespersonId ? { salespersonUserId: editData.salespersonId || null } : {}),
         ...(isCustomerAppointment ? editMessageFields({ wasOff: messagesOff, messagesOn, mayBeTold, tellCustomer }) : {}),
+        ...silentCloseFields(editData.status, appointment.startTime),
       }
-      // Nothing to save, so nobody gets an update about it.
-      if (Object.keys(update).every((field) => field === "notifyCustomer")) {
+      // Nothing to save, so nobody gets an update about it. Messages staying as they are isn't a change (2026-12-28).
+      const unchanged = (field: string) => field === "notifyCustomer"
+        || (field === "customerMessagesOff" && (update as Record<string, unknown>)[field] === Boolean(appointment.customerMessagesOff))
+      if (Object.keys(update).every(unchanged)) {
         setIsEditing(false); return
       }
 

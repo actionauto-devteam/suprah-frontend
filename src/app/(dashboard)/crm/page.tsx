@@ -124,7 +124,8 @@ export default function CrmLoginPage() {
         .get("/api/crm/me", {
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,
-        })
+          _skipAuthRefresh: true,
+        } as any)
         .then(() => {
           if (!canUpdateCrm()) return;
           navigateToCrmDashboard("replace");

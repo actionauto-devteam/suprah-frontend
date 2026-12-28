@@ -4,13 +4,14 @@ import React from 'react';
 import { adminStore } from '@/store/admin-store';
 import { Button } from '@/components/ui/button';
 import { XCircle, Eye } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 
 export function ImpersonationBanner() {
     const { isImpersonating, stopImpersonation, impersonatedOrgId } = adminStore.useStore();
     const router = useRouter();
+    const pathname = usePathname();
 
-    if (!isImpersonating) return null;
+    if (!isImpersonating || pathname === "/crm/appointments/tv") return null;
 
     const handleExit = () => {
         stopImpersonation();

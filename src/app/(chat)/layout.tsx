@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/providers/AuthProvider";
 import { useOrg } from "@/hooks/useOrg";
 import { adminStore } from "@/store/admin-store";
-import { apiClient } from "@/lib/api-client";
+import { startCrmTokenRefreshLoop } from "@/lib/crm-token";
 import { SupraSpaceMessengerProvider } from "@/context/SupraSpaceMessengerContext";
 import { SupraSpaceLogo } from "@/components/supraspace/SupraSpaceLogo";
 
@@ -68,25 +68,10 @@ export default function ChatLayout({
     }
   }, [isOrgLoaded, organization, isSuperAdmin, isDriver, router, isImpersonating, userRole]);
 
-  // Same 10h proactive CRM JWT refresh (dashboard) layout.tsx) does — a chat
-  // tab kept open all shift is exactly the "long-lived session" case this
-  // guards against (12h token expiry, see crmAuth.middleware.ts).
-  React.useEffect(() => {
-    const TOKEN_REFRESH_INTERVAL_MS = 10 * 60 * 60 * 1000;
-    const refresh = async () => {
-      const t = localStorage.getItem("crm_token");
-      if (!t) return;
-      try {
-        const res = await apiClient.post("/api/crm/token-refresh", {}, { headers: { Authorization: `Bearer ${t}` } });
-        const newToken = res.data?.data?.token;
-        if (newToken) localStorage.setItem("crm_token", newToken);
-      } catch {
-        // Best-effort — same as the dashboard's copy of this logic.
-      }
-    };
-    const id = setInterval(refresh, TOKEN_REFRESH_INTERVAL_MS);
-    return () => clearInterval(id);
-  }, []);
+  // Same near-expiry CRM JWT refresh the dashboard layout uses. Renewal
+  // rotates the backend session hash, so the new token is written through
+  // the shared store and adopted by every holder, including other tabs.
+  React.useEffect(() => startCrmTokenRefreshLoop(), []);
 
   const { isLoaded, isSignedIn } = useAuth();
   if (isLoaded && !isSignedIn) return null;

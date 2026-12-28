@@ -22,6 +22,8 @@ import { EditLeadDialog } from "./EditLeadDialog";
 import { CustomerRecordLink } from "./CustomerRecordLink";
 import { LeadHandlersCard } from "./LeadHandlersCard";
 import { StartDealButton } from "./StartDealButton";
+import type { PickedLead } from "./LeadSearchPicker";
+import { getPossibleDuplicates, type PossibleDuplicateLead } from "@/lib/api/leadIntake";
 import { LeadShippingCard } from "@/components/transportation/LeadShippingCard";
 import { toast } from "@/lib/readable-toast";
 import { userErrorMessage } from "@/lib/user-error";
@@ -121,10 +123,11 @@ interface LeadDetailsPanelProps {
   onAddNote: (note: string) => void | Promise<void>;
   onUpdateDetails: (changes: LeadDetailsUpdate) => void | Promise<void>;
   onAssign?: (userId: string | null) => void | Promise<void>;
+  onOnlineRep?: (userId: string | null) => Promise<void>;
   onSplit?: (userId: string | null) => Promise<void>;
   canManageSplit?: boolean;
   composerBeside?: boolean;
-  onMerge?: () => void;
+  onMerge?: (initialOther?: PickedLead) => void;
 }
 
 const STATUS_OPTIONS = LEAD_STATUS_SELECT_OPTIONS;
@@ -165,6 +168,7 @@ export function LeadDetailsPanel({
   onAddNote,
   onUpdateDetails,
   onAssign,
+  onOnlineRep,
   onSplit,
   canManageSplit,
   composerBeside = false,
@@ -268,6 +272,27 @@ export function LeadDetailsPanel({
     const id = leadId;
     setEditLeadId((current) => (open ? id : current === id ? null : current));
   };
+  const [duplicates, setDuplicates] = React.useState<{ leadId: string; matches: PossibleDuplicateLead[] } | null>(null);
+  const duplicateCheckKey = leadId && onMerge
+    ? [leadId, lead?.updatedAt || "", lead?.phone || "", lead?.email || "", lead?.status || ""].join("|")
+    : "";
+
+  React.useEffect(() => {
+    if (!duplicateCheckKey || !leadId) return;
+    let cancelled = false;
+    getPossibleDuplicates(leadId)
+      .then((matches) => {
+        if (!cancelled) setDuplicates({ leadId, matches });
+      })
+      .catch(() => {
+        if (!cancelled) setDuplicates({ leadId, matches: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [duplicateCheckKey, leadId]);
+
+  const possibleDuplicates = onMerge && duplicates?.leadId === leadId ? duplicates.matches : [];
 
   React.useEffect(() => {
     setContactDraft(initialContact);
@@ -435,11 +460,40 @@ export function LeadDetailsPanel({
             statusOptions={STATUS_OPTIONS}
             onStatusChange={onStatusChange}
             onAssign={assignFromOverview}
+            onOnlineRep={onOnlineRep}
             onSplit={onSplit}
             canManageSplit={canManageSplit}
             onPickVehicle={pickVehicle}
           />
-          {lead?._id && lead?.status !== NOT_A_LEAD_STATUS ? <StartDealButton key={`start-deal-${String(lead._id)}`} leadId={String(lead._id)} /> : null}
+          {onMerge && possibleDuplicates.length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-1.5" data-testid="possible-duplicate-chips">
+              {possibleDuplicates.slice(0, 3).map((match) => (
+                <button
+                  key={match.id}
+                  type="button"
+                  onClick={() => onMerge({ _id: match.id, name: match.name, status: match.status })}
+                  title={`Merge ${match.name} into this card`}
+                  className="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 transition hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-200 max-lg:min-h-10"
+                  data-testid="possible-duplicate-chip"
+                >
+                  <Layers className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    Possible duplicate: {match.name}
+                    {match.assignedRepName ? ` · ${match.assignedRepName}` : ""}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {lead?._id && lead?.status !== NOT_A_LEAD_STATUS ? (
+            <StartDealButton
+              key={`start-deal-${String(lead._id)}`}
+              leadId={String(lead._id)}
+              assignedTo={lead.assignedTo}
+              salesRep={lead.salesRep}
+              onlineRep={lead.onlineRep}
+            />
+          ) : null}
         </>
       }
       quickActionColumns={actions.length}
@@ -450,7 +504,7 @@ export function LeadDetailsPanel({
             <LeadHandlersCard
               key={`handlers-${lead._id}`}
               leadId={String(lead._id)}
-              refreshKey={`${timelineItems[0]?.id || ""}|${lead?.assignedTo || ""}|${lead?.status || ""}`}
+              refreshKey={`${timelineItems[0]?.id || ""}|${lead?.assignedTo || ""}|${lead?.onlineRep || ""}|${lead?.status || ""}`}
             />
             <VehicleOfInterestCard key={lead._id} lead={lead} />
             {/* Transportation's part: shipping quotes for this lead. */}
@@ -458,13 +512,13 @@ export function LeadDetailsPanel({
             {onMerge ? (
               <button
                 type="button"
-                onClick={onMerge}
+                onClick={() => onMerge()}
                 className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition hover:bg-(--bg-hover) max-lg:h-11"
                 style={{ borderColor: "var(--border-1)", color: "var(--text-secondary)" }}
                 data-testid="merge-lead-button"
               >
                 <Layers className="h-3.5 w-3.5" />
-                Merge another card into this one
+                Merge duplicate
               </button>
             ) : null}
           </div>

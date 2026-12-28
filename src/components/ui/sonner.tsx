@@ -8,6 +8,7 @@ import {
   TriangleAlertIcon,
 } from "lucide-react"
 import type { ToasterProps } from "sonner"
+import { usePathname } from "next/navigation"
 import { ToastDeck } from "@/components/ui/toast-deck"
 
 /**
@@ -16,6 +17,9 @@ import { ToastDeck } from "@/components/ui/toast-deck"
  * right that steps through the open toasts (see ToastDeck).
  */
 const Toaster = ({ position = "top-right", duration, closeButton }: ToasterProps) => {
+  const pathname = usePathname()
+  // Showroom TV boards stay clear of the stacked toast card.
+  if (pathname === "/crm/appointments/tv") return null
   return (
     <ToastDeck
       position={position}

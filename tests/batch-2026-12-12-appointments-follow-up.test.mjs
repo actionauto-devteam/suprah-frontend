@@ -133,11 +133,11 @@ test('appointments late on the last day of the month are now inside the range', 
 
 test('the page reads upcoming and past appointments separately, past ones newest first', () => {
   const page = read('app/(dashboard)/crm/appointments/page.tsx');
-  assert.match(page, /queryKey: \["appointments", "global", checkedChoice\],\n\s*queryFn: \(\) => loadAppointments\(\{ startDate: mdtDayRangeUtc\(todayStrMDT\(\)\)\.start \}\)/);
-  assert.match(page, /queryKey: \["appointments", "past", checkedChoice\][\s\S]*?\{ endDate: new Date\(todayStart - 1\)\.toISOString\(\), sort: "desc" \}/);
-  assert.match(page, /mergeAppointments\(pastList\?\.items \?\? \[\], globalAppointments\)/);
-  // The total counts every appointment, not just the ones loaded.
-  assert.match(page, /total: \(upcomingList\?\.total \?\? 0\) \+ \(pastList\?\.total \?\? 0\)/);
+  assert.match(page, /queryKey: \["appointments", "global", checkedChoice, periodChoice\],\n\s*queryFn: \(\) => loadAppointments\(\{ \.\.\.appointmentPeriodParams\(periodChoice\) \}\)/);
+  assert.match(page, /queryKey: \["appointments", "past", checkedChoice, periodChoice\][\s\S]*?\{ \.\.\.appointmentPeriodParams\(periodChoice\), sort: "desc" \}/);
+  assert.match(page, /mergeAppointments\(pastList\?\.items \?\? \[\], upcomingList\?\.items \?\? \[\]\)/);
+  // The total uses the unique visit count when the API sends one.
+  assert.match(page, /total: uniqueVisitTotal\(upcomingList\?\.total \?\? pastList\?\.total, allAppointments\.length\)/);
   // History reads both lists.
   assert.match(page, /for \(const apt of allAppointments\) \{/);
   assert.doesNotMatch(page, /for \(const apt of globalAppointments\) \{/);
@@ -182,7 +182,7 @@ test('the appointment tabs wrap on narrow screens instead of scrolling sideways'
 test('marking from Follow up uses the status route with required outcome notes', () => {
   const panel = read('components/appointments/FollowUpPanel.tsx');
   assert.match(panel, /`\/api\/crm\/calendar\/appointments\/\$\{encodeURIComponent\(appointmentId\)\}\/status`/);
-  assert.match(panel, /\{ status: outcome, outcomeNotes \}/);
+  assert.match(panel, /\{ status: outcome, outcomeNotes, \.\.\.silentCloseFields\(outcome, startTime\) \}/);
   assert.match(panel, /Outcome notes are required when marking as/);
   assert.match(panel, /const outcomeNotes = notes\.trim\(\)\n\s*if \(!outcomeNotes\)/);
   // Someone else changed it first: show the latest list.
@@ -291,7 +291,7 @@ test('the appointment lists reload when the page opens and when a tab is clicked
 
 test('a list that cannot load says so instead of showing no appointments', () => {
   const page = read('app/(dashboard)/crm/appointments/page.tsx');
-  const queries = page.slice(page.indexOf('queryKey: ["appointments", "global", checkedChoice]'), page.indexOf('const { data: customerBookingsCount'));
+  const queries = page.slice(page.indexOf('queryKey: ["appointments", "global", checkedChoice'), page.indexOf('const { data: customerBookingsCount'));
   assert.ok(queries.includes('queryKey: ["appointments", "calendar"'));
   // No hidden failures in the appointment lists: React Query retries, then reports the error.
   assert.doesNotMatch(queries, /catch \{/);

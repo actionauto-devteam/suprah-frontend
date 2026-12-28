@@ -37,6 +37,8 @@ import {
   Snowflake,
   Handshake, // ➕ DEAL DESK
   CarFront, // ➕ VEHICLE TRANSFERS
+  FileText,
+  CalendarOff,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -88,6 +90,8 @@ import { useMeetTodayCount } from "@/hooks/useMeetTodayCount";
 import { useNotifications } from "@/context/NotificationContext";
 // ➕ DEAL DESK — live "needs me" count + the global 5-minute offer popup/toasts.
 import { useDealDeskBadge } from "@/lib/deal-desk/hooks";
+import { useMyDocumentsBadge } from "@/hooks/useMyDocumentsBadge";
+import { usePendingTimeOffBadge } from "@/hooks/usePendingTimeOffBadge";
 import { useOneRoomAccess } from "@/lib/one-room";
 import { DealDeskLive } from "@/components/deal-desk/DealDeskLive";
 // 🎄 Holiday layer — ornaments + holly on the header, sparkles + sleigh in the
@@ -132,6 +136,11 @@ const data = {
   // Core workspace — the day-to-day CRM surfaces.
   navMain: [
     {
+      title: "Dashboard",
+      url: "/",
+      icon: LayoutDashboard,
+    },
+    {
       title: "CRM",
       url: "/crm",
       icon: Users,
@@ -173,9 +182,14 @@ const data = {
       icon: HeartHandshake,
     },
     {
-      title: "Dashboard",
-      url: "/",
-      icon: LayoutDashboard,
+      title: "My Documents",
+      url: "/crm/my-documents",
+      icon: FileText,
+    },
+    {
+      title: "Time Off",
+      url: "/crm/time-off",
+      icon: CalendarOff,
     },
   ] satisfies SidebarNavItem[],
 
@@ -390,6 +404,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   // ➕ DEAL DESK — deals that need this user right now (offers, pickups, needs-info).
   const dealDeskNeedsMe = useDealDeskBadge(!isCustomer);
+  const myDocumentsPending = useMyDocumentsBadge(!isCustomer);
+  const pendingTimeOff = usePendingTimeOffBadge(!isCustomer);
 
   const locatorUnread = React.useMemo(
     () => allNotifications.filter((n) => !n.isRead && isLocatorNotification(n)).length,
@@ -597,6 +613,22 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                         className="ml-auto text-[9px] h-4 min-w-4 px-1 leading-none bg-orange-500 text-white border-none animate-pulse group-data-[collapsible=icon]:hidden"
                       >
                         {dealDeskNeedsMe > 99 ? "99+" : dealDeskNeedsMe}
+                      </Badge>
+                    )}
+                    {item.title === "My Documents" && myDocumentsPending > 0 && (
+                      <Badge
+                        variant="secondary"
+                        className="ml-auto text-[9px] h-4 min-w-4 px-1 leading-none bg-emerald-600 text-white border-none group-data-[collapsible=icon]:hidden"
+                      >
+                        {myDocumentsPending > 99 ? "99+" : myDocumentsPending}
+                      </Badge>
+                    )}
+                    {item.title === "Team Engagement" && pendingTimeOff > 0 && (
+                      <Badge
+                        variant="secondary"
+                        className="ml-auto text-[9px] h-4 min-w-4 px-1 leading-none bg-amber-500 text-white border-none group-data-[collapsible=icon]:hidden"
+                      >
+                        {pendingTimeOff > 99 ? "99+" : pendingTimeOff}
                       </Badge>
                     )}
                     {item.title === "Deal Desk" && dealDeskNeedsMe === 0 && item.isNew && (

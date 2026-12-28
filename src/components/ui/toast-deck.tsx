@@ -20,6 +20,11 @@ import {
   type SwipeAxis,
   type SwipeEdge,
 } from "@/lib/toast-deck"
+import {
+  isNotificationDrawerOpen,
+  subscribeNotificationDrawerOpen,
+  toastDeckZIndex,
+} from "@/lib/notification-drawer-open"
 
 type DeckPosition = "top-left" | "top-right" | "bottom-left" | "bottom-right" | "top-center" | "bottom-center"
 type DeckIcons = Partial<Record<"success" | "info" | "warning" | "error" | "loading", React.ReactNode>>
@@ -91,6 +96,12 @@ export function ToastDeck({ position = "top-right", offset = {}, icons = {}, dur
     return () => document.removeEventListener("visibilitychange", update)
   }, [])
 
+  // The Notifications panel already lists these messages. Hide the floating
+  // stack while that panel is open so it cannot cover the panel header.
+  const [notificationDrawerOpen, setNotificationDrawerOpen] = React.useState(isNotificationDrawerOpen)
+  const useBrowserLayoutEffect = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect
+  useBrowserLayoutEffect(() => subscribeNotificationDrawerOpen(setNotificationDrawerOpen), [])
+
   // Time left per toast: on screen, and waiting behind another one. A toast's
   // own time only runs while it's on screen (or the one on screen is still
   // loading, see countingDownIds); a waiting toast closes after its waiting time.
@@ -116,7 +127,7 @@ export function ToastDeck({ position = "top-right", offset = {}, icons = {}, dur
 
   const counting = React.useMemo(() => countingDownIds(toasts, index, duration), [toasts, index, duration])
   React.useEffect(() => {
-    if (interacting || pageHidden) return
+    if (interacting || pageHidden || notificationDrawerOpen) return
     const stops: Array<() => void> = []
     for (const toast of toasts) {
       // A loading toast that turns into success starts a fresh countdown.
@@ -140,7 +151,7 @@ export function ToastDeck({ position = "top-right", offset = {}, icons = {}, dur
       })
     }
     return () => stops.forEach((stop) => stop())
-  }, [toasts, counting, shownId, interacting, pageHidden, duration, dismiss])
+  }, [toasts, counting, shownId, interacting, pageHidden, notificationDrawerOpen, duration, dismiss])
 
   const showNext = React.useCallback(() => {
     setDeck((current) => ({ ...current, index: nextDeckIndex(current.index, current.ids.length) }))
@@ -149,13 +160,16 @@ export function ToastDeck({ position = "top-right", offset = {}, icons = {}, dur
   const vertical = position.startsWith("bottom") ? "bottom" : "top"
   const horizontal = position.endsWith("left") ? "left" : position.endsWith("center") ? "center" : "right"
 
+  if (notificationDrawerOpen) return null
+
   return (
     <section
       aria-label="Notifications"
       aria-live="polite"
       aria-relevant="additions text"
+      data-toast-deck=""
       className={cn(
-        "pointer-events-none fixed z-[999999999] flex left-[var(--toast-deck-left)] right-[var(--toast-deck-right)]",
+        "pointer-events-none fixed flex left-[var(--toast-deck-left)] right-[var(--toast-deck-right)]",
         horizontal === "right" && "sm:left-auto",
         horizontal === "left" && "sm:right-auto",
         horizontal === "center" && "sm:left-1/2 sm:right-auto sm:-translate-x-1/2",
@@ -165,6 +179,7 @@ export function ToastDeck({ position = "top-right", offset = {}, icons = {}, dur
           [vertical]: offset[vertical] ?? "1rem",
           "--toast-deck-left": offset.left ?? "1rem",
           "--toast-deck-right": offset.right ?? "1rem",
+          zIndex: toastDeckZIndex(notificationDrawerOpen),
         } as React.CSSProperties
       }
     >

@@ -164,6 +164,7 @@ export function PaneToolbar({ tabOptions }: { tabOptions: TabOption[] }) {
             variant="outline"
             size="sm"
             onClick={toggleFullscreen}
+            aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
             className={`h-9 w-9 p-0 rounded-lg transition-all ${isFullscreen
                 ? "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 hover:text-white"
                 : "border-border/50 hover:border-emerald-500/40"

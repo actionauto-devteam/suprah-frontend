@@ -29,6 +29,8 @@ export function PageViewLogger() {
     // The token in /status/<token> is the customer's secret. Don't log it.
     if (pathname === "/status" || pathname.startsWith("/status/")) return;
     if (pathname === "/cars" || pathname.startsWith("/cars/")) return;
+    // The token in /sign-document/<token> is the new hire's secret. Don't log it.
+    if (pathname.startsWith("/sign-document/")) return;
     const page = `${pathname}${search ? `?${search}` : ""}`;
     if (lastSent.current === page) return;
     const token = currentToken();
