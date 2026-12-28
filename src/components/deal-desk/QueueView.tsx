@@ -1076,6 +1076,29 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
     const t = setTimeout(() => setConfirmDelete(false), 4000);
     return () => clearTimeout(t);
   }, [confirmDelete]);
+
+  // In a crowded column the flex list squeezes cards (they clip with overflow-hidden) down to
+  // their first line. When that hides the customer name, show it beside the deal # instead.
+  const cardRef = React.useRef<HTMLElement>(null);
+  const nameRef = React.useRef<HTMLDivElement>(null);
+  const [nameClipped, setNameClipped] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const card = cardRef.current;
+    const name = nameRef.current;
+    if (!card || !name) return;
+    const check = () => {
+      const c = card.getBoundingClientRect();
+      const n = name.getBoundingClientRect();
+      setNameClipped(n.height > 0 && n.bottom > c.bottom - 1);
+    };
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(check);
+    ro.observe(card);
+    ro.observe(name);
+    return () => ro.disconnect();
+  }, [deal.customerName, compact]);
+  const showInlineName = nameClipped && !!deal.customerName;
   const doDelete = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -1117,6 +1140,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
 
   return (
     <article
+      ref={cardRef}
       className={cn(
         'group relative overflow-hidden rounded-xl border border-black/[0.07] bg-background/60 backdrop-blur-md transition-all duration-200 dark:border-white/[0.08]',
         'before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:content-[""]',
@@ -1130,13 +1154,22 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
       )}
     >
       {/* whole card is the link; buttons sit above it */}
-      <Link href={href} className="absolute inset-0 z-0 focus-visible:outline-none" aria-label={`Open deal #${deal.dealNumber}, ${deal.customerName}`} />
+      <Link href={href} className="absolute inset-0 z-0 focus-visible:outline-none" aria-label={`Open deal #${deal.dealNumber}, ${deal.customerName}`} title={showInlineName ? deal.customerName : undefined} />
 
       <div className="pointer-events-none relative">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
+              <span className="shrink-0 font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
+              {showInlineName && (
+                <span
+                  data-testid="condensed-card-customer-name"
+                  title={deal.customerName}
+                  className="min-w-0 max-w-[45%] truncate text-xs font-semibold leading-tight text-foreground group-hover:text-primary"
+                >
+                  {deal.customerName}
+                </span>
+              )}
               <DealSourceBadge deal={deal} compact />
               <CreditAppReceivedBadge deal={deal} />
               <DealWarningChips deal={deal} />
@@ -1161,7 +1194,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               )}
               {compact && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} className="ml-auto" />}
             </div>
-            <div className={cn('truncate font-semibold leading-tight group-hover:text-primary', compact ? 'mt-0.5 text-sm' : 'mt-1 text-[15px]')}>{deal.customerName}</div>
+            <div ref={nameRef} className={cn('truncate font-semibold leading-tight group-hover:text-primary', compact ? 'mt-0.5 text-sm' : 'mt-1 text-[15px]')}>{deal.customerName}</div>
             <div className="mt-0.5 truncate text-xs text-muted-foreground">
               {deal.vehicleLabel || 'Vehicle not set'}
               {compact && prefs.show.amount && deal.amountFinanced != null && <span className="font-semibold text-foreground"> · {money(deal.amountFinanced)}</span>}
