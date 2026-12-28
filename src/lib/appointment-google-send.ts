@@ -42,6 +42,13 @@ export function sendResultText({ sent, failed, left, waiting }: SendToGoogleResu
   return parts.length ? parts.join(" ") : "Nothing to send. Your appointments from today on are already on your Google Calendar."
 }
 
+/** Said on the page when Google Calendar is disconnected, so the button follows at once (2026-12-29). */
+export const GOOGLE_CALENDAR_CHANGED = "suprah:google-calendar-changed"
+
+export function announceGoogleCalendarChange(): void {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(GOOGLE_CALENDAR_CHANGED))
+}
+
 export function sendResultTone({ sent, failed }: SendToGoogleResult): SendResultTone {
   if (failed) return "problem"
   return sent ? "done" : "info"

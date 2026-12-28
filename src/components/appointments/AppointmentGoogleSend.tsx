@@ -4,14 +4,15 @@
  * Appointments page → "Send my appointments to Google Calendar" (2026-12-28).
  * Shown only to someone whose Google Calendar is connected. It sends the
  * appointments they booked, from today on, that Google doesn't have yet; the
- * server decides which ones, from the sign-in alone.
+ * server decides which ones, from the sign-in alone. Connecting sends them by
+ * itself too (2026-12-29); this is for any left over.
  */
 import * as React from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { AlertCircle, CalendarArrowUp, CheckCircle2, Info, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { apiClient } from "@/lib/api-client"
-import { readSendResult, sendResultText, sendResultTone } from "@/lib/appointment-google-send"
+import { GOOGLE_CALENDAR_CHANGED, readSendResult, sendResultText, sendResultTone } from "@/lib/appointment-google-send"
 import { userErrorMessage } from "@/lib/user-error"
 import { cn } from "@/lib/utils"
 
@@ -61,6 +62,13 @@ export function AppointmentGoogleSend({
     // Disconnected meanwhile, for example: the button goes away with the next check.
     onError: () => void refetch(),
   })
+  // Disconnect on this page hides it at once, without the last answer (2026-12-29).
+  const { reset } = send
+  React.useEffect(() => {
+    const disconnected = () => { reset(); void refetch() }
+    window.addEventListener(GOOGLE_CALENDAR_CHANGED, disconnected)
+    return () => window.removeEventListener(GOOGLE_CALENDAR_CHANGED, disconnected)
+  }, [reset, refetch])
 
   const answer = send.isError
     ? { text: userErrorMessage(send.error, "send your appointments to Google Calendar"), tone: "problem" as const }
@@ -88,7 +96,8 @@ export function AppointmentGoogleSend({
             {send.isPending ? "Sending to Google Calendar…" : "Send my appointments to Google Calendar"}
           </Button>
           <p id={hintId} className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-            Adds the appointments you booked, from today on, that aren&apos;t on your Google Calendar yet. Nobody gets an invitation.
+            Connecting sends the appointments you booked, from today on; this adds any that are missing. Nobody gets an invitation.
+            Moving or deleting one in Google Calendar also moves or cancels it here, and the customer isn&apos;t messaged.
           </p>
         </div>
       )}

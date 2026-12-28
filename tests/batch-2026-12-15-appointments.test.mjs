@@ -860,6 +860,28 @@ test('the button says what it is doing, fits a phone, and never scrolls sideways
   assert.doesNotMatch(button, /\btruncate\b|overflow-x-(auto|scroll)|style=\{|dangerouslySetInnerHTML/);
 });
 
+test('Disconnect hides the button at once, without its last answer', async () => {
+  const { GOOGLE_CALENDAR_CHANGED, announceGoogleCalendarChange } = await loadGoogleSend();
+  assert.equal(GOOGLE_CALENDAR_CHANGED, 'suprah:google-calendar-changed');
+  const heard = [];
+  globalThis.window = { dispatchEvent: (event) => heard.push(event.type) };
+  try { announceGoogleCalendarChange(); } finally { delete globalThis.window; }
+  assert.deepEqual(heard, [GOOGLE_CALENDAR_CHANGED]);
+  assert.doesNotThrow(() => announceGoogleCalendarChange()); // no page: nothing to tell
+  const connect = read('components/CrmCalendarConnect.tsx');
+  assert.match(connect, /import \{ announceGoogleCalendarChange \} from "@\/lib\/appointment-google-send"/);
+  assert.match(connect, /setIsConnected\(false\)\n\s*announceGoogleCalendarChange\(\)\n\s*toast\.success\("Google Calendar disconnected\."\)/);
+  assert.equal(connect.match(/announceGoogleCalendarChange\(\)/g).length, 1);
+  const button = read('components/appointments/AppointmentGoogleSend.tsx');
+  assert.match(button, /const disconnected = \(\) => \{ reset\(\); void refetch\(\) \}\n\s*window\.addEventListener\(GOOGLE_CALENDAR_CHANGED, disconnected\)\n\s*return \(\) => window\.removeEventListener\(GOOGLE_CALENDAR_CHANGED, disconnected\)/);
+});
+
+test('the hint says connecting sends them, and that Google changes change Suprah without messaging the customer', () => {
+  const button = read('components/appointments/AppointmentGoogleSend.tsx');
+  assert.match(button, /Connecting sends the appointments you booked, from today on; this adds any that are missing\. Nobody gets an invitation\./);
+  assert.match(button, /Moving or deleting one in Google Calendar also moves or cancels it here, and the customer isn&apos;t messaged\./);
+});
+
 test('the page puts it under "Show appointments for", in the normal view and in full screen', () => {
   const page = read('app/(dashboard)/crm/appointments/page.tsx');
   assert.match(page, /const googleSend = <AppointmentGoogleSend getAuthHeaders=\{getAuthHeaders\} \/>;/);

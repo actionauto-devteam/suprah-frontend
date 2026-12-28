@@ -4,6 +4,7 @@ import * as React from "react"
 import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { apiClient } from "@/lib/api-client"
+import { announceGoogleCalendarChange } from "@/lib/appointment-google-send"
 
 const GoogleIcon = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
@@ -149,6 +150,7 @@ export function CrmCalendarConnect({ returnTo }: { returnTo?: '/crm/suprah-meet'
         headers: { Authorization: `Bearer ${token}` },
       })
       setIsConnected(false)
+      announceGoogleCalendarChange()
       toast.success("Google Calendar disconnected.")
     } catch {
       toast.error("We couldn't disconnect Google Calendar. Please try again.")
