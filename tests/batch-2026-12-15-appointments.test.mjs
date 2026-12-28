@@ -802,3 +802,68 @@ test('the cards show the words, while a click opens the appointment as saved', (
   assert.match(helper, /import \{ decodeHtmlEntities \} from "\.\/utils"/);
   assert.doesNotMatch(helper + page, /dangerouslySetInnerHTML|innerHTML|DOMParser/);
 });
+
+// ─── Send my appointments to Google Calendar, 2026-12-28 ────────────────────
+const loadGoogleSend = () => import('../src/lib/appointment-google-send.ts');
+
+test("reads the server's answer, and anything odd counts as zero", async () => {
+  const { readSendResult } = await loadGoogleSend();
+  assert.deepEqual(readSendResult({ success: true, data: { sent: 3, failed: 1, left: 2, waiting: 1 } }), { sent: 3, failed: 1, left: 2, waiting: 1 });
+  assert.deepEqual(readSendResult({ sent: 2 }), { sent: 2, failed: 0, left: 0, waiting: 0 });
+  for (const odd of [null, undefined, 'text', { data: null }, { data: { sent: -1, failed: 'two', left: NaN, waiting: Infinity } }]) {
+    assert.deepEqual(readSendResult(odd), { sent: 0, failed: 0, left: 0, waiting: 0 });
+  }
+  assert.deepEqual(readSendResult({ data: { sent: 2.7 } }), { sent: 2, failed: 0, left: 0, waiting: 0 });
+});
+
+test('says what happened in plain words', async () => {
+  const { sendResultText, sendResultTone } = await loadGoogleSend();
+  const say = (sent, failed, left, waiting) => sendResultText({ sent, failed, left, waiting });
+  assert.equal(say(0, 0, 0, 0), 'Nothing to send. Your appointments from today on are already on your Google Calendar.');
+  assert.equal(say(1, 0, 0, 0), 'Sent 1 appointment to your Google Calendar.');
+  assert.equal(say(25, 0, 4, 0), 'Sent 25 appointments to your Google Calendar. 4 more appointments to send: press the button again.');
+  assert.equal(say(2, 1, 1, 0), "Sent 2 appointments to your Google Calendar. 1 appointment couldn't be sent this time. "
+    + 'Try again in a few minutes. If it keeps happening, disconnect Google Calendar and connect it again.');
+  assert.equal(say(0, 3, 5, 0), "Google Calendar didn't take your appointments this time. "
+    + 'Try again in a few minutes. If it keeps happening, disconnect Google Calendar and connect it again. 2 more appointments to send: press the button again.');
+  assert.equal(say(0, 1, 1, 0).startsWith("Google Calendar didn't take your appointment this time."), true);
+  assert.equal(say(0, 0, 0, 1), '1 appointment was booked or changed just now: send again in 2 minutes.');
+  assert.equal(say(1, 0, 0, 2), 'Sent 1 appointment to your Google Calendar. 2 appointments were booked or changed just now: send again in 2 minutes.');
+  assert.equal(sendResultTone({ sent: 1, failed: 0, left: 0, waiting: 0 }), 'done');
+  assert.equal(sendResultTone({ sent: 1, failed: 1, left: 1, waiting: 0 }), 'problem');
+  assert.equal(sendResultTone({ sent: 0, failed: 0, left: 0, waiting: 1 }), 'info');
+});
+
+test('the button shows only when Google Calendar is connected, and sends nothing but the sign-in', () => {
+  const button = read('components/appointments/AppointmentGoogleSend.tsx');
+  assert.match(button, /apiClient\.get\("\/api\/crm\/calendar\/status", await getAuthHeaders\(\)\)/);
+  assert.match(button, /apiClient\.post\("\/api\/crm\/calendar\/appointments\/send-to-google", \{\}, \{ \.\.\.\(await getAuthHeaders\(\)\), timeout: 60_000 \}\)/);
+  assert.match(button, /const \{ data: connected = false, refetch \} = useQuery\(/);
+  assert.match(button, /refetchOnWindowFocus: true/);
+  // After Google's sign-in window closes on a computer; only while not connected.
+  assert.match(button, /if \(connected\) return\n\s*const checkAgain = \(\) => void refetch\(\)\n\s*window\.addEventListener\("focus", checkAgain\)\n\s*return \(\) => window\.removeEventListener\("focus", checkAgain\)/);
+  assert.match(button, /if \(!connected && !answer\) return null/);
+  assert.match(button, /\{connected && \(/);
+  assert.match(button, /onError: \(\) => void refetch\(\)/);
+  assert.match(button, /userErrorMessage\(send\.error, "send your appointments to Google Calendar"\)/);
+  assert.match(button, /disabled=\{send\.isPending\}/);
+});
+
+test('the button says what it is doing, fits a phone, and never scrolls sideways', () => {
+  const button = read('components/appointments/AppointmentGoogleSend.tsx');
+  assert.match(button, /aria-busy=\{send\.isPending \|\| undefined\}/);
+  assert.match(button, /aria-describedby=\{hintId\}/);
+  assert.match(button, /aria-live="polite"/);
+  assert.match(button, /"Sending to Google Calendar…" : "Send my appointments to Google Calendar"/);
+  assert.match(button, /h-auto min-h-11 max-w-full gap-1\.5 whitespace-normal py-2 text-left sm:min-h-9/);
+  assert.match(button, /text-emerald-700 dark:text-emerald-400/);
+  assert.doesNotMatch(button, /\btruncate\b|overflow-x-(auto|scroll)|style=\{|dangerouslySetInnerHTML/);
+});
+
+test('the page puts it under "Show appointments for", in the normal view and in full screen', () => {
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  assert.match(page, /const googleSend = <AppointmentGoogleSend getAuthHeaders=\{getAuthHeaders\} \/>;/);
+  assert.equal(page.match(/\{googleSend\}/g).length, 2);
+  assert.match(page, /\{staffFilter\(\)\}\n\s*\{googleSend\}\n\s*<PayPeriodSwitcher/);
+  assert.match(page, /<div className="space-y-2">\n\s*\{staffFilter\(\)\}\n\s*\{googleSend\}\n\s*<\/div>/);
+});

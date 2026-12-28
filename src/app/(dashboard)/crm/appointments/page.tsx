@@ -54,6 +54,7 @@ import { AppointmentStatusPills, AppointmentStatusPillTab } from "@/components/a
 import { AppointmentsLoadFailed, FollowUpPanel } from "@/components/appointments/FollowUpPanel";
 import { AppointmentStaffFilter } from "@/components/appointments/AppointmentStaffFilter";
 import { AppointmentKindFilter } from "@/components/appointments/AppointmentKindFilter";
+import { AppointmentGoogleSend } from "@/components/appointments/AppointmentGoogleSend";
 import { withReadableDescription } from "@/lib/appointment-description";
 import { PayPeriodSwitcher, PayPeriodSummary } from "@/components/appointments/PayPeriodControls";
 import { AppointmentCarSearch, NoCarMatches } from "@/components/appointments/AppointmentCarSearch";
@@ -1438,6 +1439,8 @@ function AppointmentsPageInner() {
   }[searchTab];
   const kindsTab = searchTab === "calendar" || searchTab === "upcoming" || searchTab === "history";
   const kindFilter = <AppointmentKindFilter hidden={hiddenKinds} onChange={chooseKinds} />;
+  // Sends my own appointments to my Google Calendar; shown only when it's connected (2026-12-28).
+  const googleSend = <AppointmentGoogleSend getAuthHeaders={getAuthHeaders} />;
 
   const carSearchBar = (
     <AppointmentCarSearch
@@ -1574,6 +1577,7 @@ function AppointmentsPageInner() {
           {isFullscreen && (
             <div className="max-h-[45dvh] shrink-0 space-y-2 overflow-y-auto border-b border-border/50 bg-card px-3 py-2 sm:px-5">
               {staffFilter()}
+              {googleSend}
               <PayPeriodSwitcher value={periodChoice} onChange={choosePeriod} label={periodLabel} />
               <PayPeriodSummary counts={overviewCounts} />
               {kindFilter}
@@ -1598,7 +1602,10 @@ function AppointmentsPageInner() {
 
               <BookedTodayCard />
 
-              {staffFilter()}
+              <div className="space-y-2">
+                {staffFilter()}
+                {googleSend}
+              </div>
 
               <PayPeriodSwitcher value={periodChoice} onChange={choosePeriod} label={periodLabel} />
               <PayPeriodSummary counts={overviewCounts} />
