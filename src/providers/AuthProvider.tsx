@@ -91,6 +91,10 @@ const PUBLIC_ROUTES = [
   // Reached from "Forgot password?" on the sign-in page, so always signed out.
   "/forgot-password",
   "/privacy-policy",
+  // App Store / Play Store compliance pages. Must stay reachable with no
+  // account so reviewers and signed-out users can open them.
+  "/terms",
+  "/delete-account",
   "/vehicle",
   "/embed",
   "/referral",
