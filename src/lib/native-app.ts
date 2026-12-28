@@ -61,6 +61,8 @@ export const NATIVE_ROUTE_PREFIXES: string[] = [
   "/customer",
   "/privacy-policy",
   "/terms",
+  "/support",
+  "/delete-account",
 ];
 
 export function isNativeAllowedPath(pathname: string): boolean {

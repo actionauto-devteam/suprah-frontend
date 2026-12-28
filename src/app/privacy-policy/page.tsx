@@ -457,6 +457,19 @@ export default function PrivacyPolicyPage() {
           <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50">
             © {new Date().getFullYear()} Suprah AI · Last updated {LAST_UPDATED}
           </p>
+          <nav aria-label="Legal and support" className="mb-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs font-medium">
+            <Link href="/terms" className="text-emerald-500 transition-colors hover:text-emerald-400">
+              Terms of Service
+            </Link>
+            <span className="text-muted-foreground/40">·</span>
+            <Link href="/support" className="text-emerald-500 transition-colors hover:text-emerald-400">
+              Support
+            </Link>
+            <span className="text-muted-foreground/40">·</span>
+            <Link href="/delete-account" className="text-emerald-500 transition-colors hover:text-emerald-400">
+              Account Deletion
+            </Link>
+          </nav>
           <Link
             href="/"
             className="mt-2 inline-block text-xs font-medium text-emerald-500 transition-colors hover:text-emerald-400"

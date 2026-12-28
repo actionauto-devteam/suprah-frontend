@@ -14,6 +14,11 @@ const publicRoutes = [
     '/status',
     // Customer pre-qualified cars texts. Same public-page rule as /status.
     '/cars',
+    // Public legal and support pages must remain reachable on every host.
+    '/privacy-policy',
+    '/terms',
+    '/support',
+    '/delete-account',
 ];
 
 // SupraSpace's dedicated PWA lives on its own subdomain so it can be
