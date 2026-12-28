@@ -54,6 +54,7 @@ import { AppointmentStatusPills, AppointmentStatusPillTab } from "@/components/a
 import { AppointmentsLoadFailed, FollowUpPanel } from "@/components/appointments/FollowUpPanel";
 import { AppointmentStaffFilter } from "@/components/appointments/AppointmentStaffFilter";
 import { AppointmentKindFilter } from "@/components/appointments/AppointmentKindFilter";
+import { withReadableDescription } from "@/lib/appointment-description";
 import { PayPeriodSwitcher, PayPeriodSummary } from "@/components/appointments/PayPeriodControls";
 import { AppointmentCarSearch, NoCarMatches } from "@/components/appointments/AppointmentCarSearch";
 import {
@@ -580,7 +581,7 @@ function HistoryPanel({
         appointments.map((apt: any) => (
           <UpcomingAppointmentCard
             key={apt._id}
-            appointment={apt}
+            appointment={withReadableDescription(apt)}
             onClick={() => onAppointmentClick(apt)}
             showPerson={showPerson}
             carSearch={carSearch}
@@ -1178,7 +1179,7 @@ function AppointmentsPageInner() {
         }}
         loadingView={<AppointmentSkeleton />}
         renderCard={(apt) => (
-          <UpcomingAppointmentCard appointment={apt} onClick={() => handleAppointmentClick(apt)} showPerson={!isMine} carSearch={listSearch} />
+          <UpcomingAppointmentCard appointment={withReadableDescription(apt)} onClick={() => handleAppointmentClick(apt)} showPerson={!isMine} carSearch={listSearch} />
         )}
         onMarked={handleOutcomeMarked}
         emptyView={isSearching ? <NoCarMatches /> : undefined}
@@ -1217,7 +1218,7 @@ function AppointmentsPageInner() {
             {visibleUpcoming.map((apt: any) => (
               <UpcomingAppointmentCard
                 key={apt._id}
-                appointment={apt}
+                appointment={withReadableDescription(apt)}
                 onClick={() => handleAppointmentClick(apt)}
                 showPerson={!isMine}
                 carSearch={listSearch}

@@ -715,3 +715,73 @@ test('the buttons say whether each kind shows, fit a phone, and never scroll sid
   assert.match(filter, /ENTRY_TYPE_CONFIG\[kind\]\.badge/);
   assert.doesNotMatch(filter, /\btruncate\b|overflow-x-(auto|scroll)|whitespace-nowrap|style=\{/);
 });
+
+// ─── Readable descriptions on the cards, 2026-12-28 ─────────────────────────
+// The helper reuses the shared code decoder, so it loads through the tests' own .ts resolver.
+let descriptionTools;
+const loadDescriptionTools = () => (descriptionTools ??= import('node:module').then(({ register }) => {
+  register('./ts-ext-loader.mjs', import.meta.url);
+  return import('../src/lib/appointment-description.ts');
+}));
+
+const GOOGLE_DESCRIPTION = '<b>📢 MEETING SCHEDULE UPDATE — EFFECTIVE TODAY</b><br><br>Starting <b>today</b>, the '
+  + '<b>CRM Testing &amp; Calibration Sync</b> is at <b>11:00 AM</b>.<br><br><b>Boss E joins<b>, while </b>Boss J may join.'
+  + '<br><br>Everyone is expected to:<ul><li>• ⏰ <b>Join on time</b><br></li><li>💬 Participate</li></ul><br>Thank you, team! 👍';
+
+test("Google's formatting on a card becomes plain words", async () => {
+  const { readableDescription } = await loadDescriptionTools();
+  assert.equal(readableDescription(GOOGLE_DESCRIPTION),
+    '📢 MEETING SCHEDULE UPDATE — EFFECTIVE TODAY\n\nStarting today, the CRM Testing & Calibration Sync is at 11:00 AM.'
+    + '\n\nBoss E joins, while Boss J may join.\n\nEveryone is expected to:\n• ⏰ Join on time\n• 💬 Participate\n\nThank you, team! 👍');
+  assert.equal(readableDescription('<html-blob>Hi&nbsp;there<!-- note --></html-blob>'), 'Hi there');
+  assert.equal(readableDescription('<p>One</p><p>Two</p>'), 'One\nTwo');
+  assert.equal(readableDescription('<a href="https://example.com/x">Open the file</a>'), 'Open the file');
+  assert.equal(readableDescription('<b></b><br>'), '');
+});
+
+test('descriptions without formatting stay exactly as they are', async () => {
+  const { hasFormatting, readableDescription } = await loadDescriptionTools();
+  for (const typed of ['Test drive for John & Mary', 'Call back in <3 days', 'Price < 5000 and > 3000', 'Line one\nLine two',
+    'a  b   spaced', '', '  leading and trailing  ', 'Customer wants a test drive.\n\n--- Appointment Details ---\nType: appointment',
+    '1 < 2 > 0 & done', 'Email me at <name at dealer>']) {
+    assert.equal(hasFormatting(typed), false, typed);
+    assert.equal(readableDescription(typed), typed);
+  }
+});
+
+test('codes are read once, and only formatted text loses its tags', async () => {
+  const { readableDescription } = await loadDescriptionTools();
+  // Text that was escaped on purpose still shows its own < and >.
+  assert.equal(readableDescription('&amp;lt;b&amp;gt; shown'), '&lt;b&gt; shown');
+  assert.equal(readableDescription('Tom &amp; Jerry &#128077;'), 'Tom & Jerry 👍');
+  assert.equal(readableDescription('<b>Bold</b> and <o:p>office</o:p>'), 'Bold and office');
+  assert.equal(readableDescription('<div>Due &lt;3 days</div>'), 'Due <3 days');
+});
+
+test('a card gets a copy only when something changes', async () => {
+  const { withReadableDescription } = await loadDescriptionTools();
+  for (const appointment of [{ _id: 1, description: 'Plain words' }, { _id: 2 }, { _id: 3, description: null }, { _id: 4, description: '' }]) {
+    assert.equal(withReadableDescription(appointment), appointment);
+  }
+  const fromGoogle = { _id: 5, title: 'Sync', entryType: 'event', description: '<b>Hi</b>' };
+  const shown = withReadableDescription(fromGoogle);
+  assert.notEqual(shown, fromGoogle);
+  assert.deepEqual(shown, { ...fromGoogle, description: 'Hi' });
+  assert.equal(fromGoogle.description, '<b>Hi</b>');
+});
+
+test('the cards show the words, while a click opens the appointment as saved', () => {
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  const helper = read('lib/appointment-description.ts');
+  assert.equal(page.match(/<UpcomingAppointmentCard/g).length, 3);
+  assert.equal(page.match(/appointment=\{withReadableDescription\(apt\)\}/g).length, 3);
+  assert.doesNotMatch(page, /appointment=\{apt\}/);
+  assert.match(page, /onClick=\{\(\) => onAppointmentClick\(apt\)\}/);
+  assert.equal(page.match(/onClick=\{\(\) => handleAppointmentClick\(apt\)\}/g).length, 2);
+  assert.doesNotMatch(page, /Click\(withReadableDescription/);
+  // The card's own lines are unchanged: it still prints the description it's given.
+  assert.match(page, /\{appointment\.description && \(\n\s*<p className="text-xs text-muted-foreground \[overflow-wrap:anywhere\]">\n\s*\{appointment\.description\}\n\s*<\/p>/);
+  // Words only, never run as formatting.
+  assert.match(helper, /import \{ decodeHtmlEntities \} from "\.\/utils"/);
+  assert.doesNotMatch(helper + page, /dangerouslySetInnerHTML|innerHTML|DOMParser/);
+});
