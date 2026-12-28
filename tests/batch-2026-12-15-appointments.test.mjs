@@ -35,6 +35,17 @@ import {
 import { editPlacePayload, backOnNote, newAddressNote, placeChanged, savedPlace } from '../src/lib/appointment-place.ts';
 import { appointmentCustomer, customerHeadline } from '../src/lib/appointment-customer.ts';
 import { bookingFields, editMessageFields, isVisitOver } from '../src/lib/appointment-messages.ts';
+import {
+  ENTRY_KINDS,
+  HIDDEN_KINDS_STORAGE_KEY,
+  hiddenKindsNote,
+  isKindShown,
+  kindName,
+  loadHiddenKinds,
+  readHiddenKinds,
+  saveHiddenKinds,
+  toggleKind,
+} from '../src/lib/appointment-kinds.ts';
 
 const read = (rel) =>
   fs.readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
@@ -612,4 +623,95 @@ test('the vehicle list is loaded while the form is open', () => {
   assert.match(read('components/appointments/AppointmentCarsSection.tsx'), /usePrepareVehiclePicker\(editing\)/);
   assert.match(read('components/VehiclePickerModal.tsx'), /loading="lazy"/);
   assert.match(read('hooks/useVehiclePickerCars.ts'), /queryKey: \["vehicle-picker", orgId, filters\]/, 'kept per dealership');
+});
+
+// ─── Show filter, 2026-12-28 ────────────────────────────────────────────────
+// Each person picks which kinds the calendar, Upcoming and History show, so a
+// salesperson's calendar isn't cluttered. It only changes what the page shows.
+
+test('the four kinds are the calendar key\'s, in its order', () => {
+  assert.deepEqual([...ENTRY_KINDS], ['appointment', 'event', 'task', 'reminder']);
+  assert.deepEqual(ENTRY_KINDS.map(kindName), ['Appointments', 'Events', 'Tasks', 'Reminders']);
+});
+
+test('everything shows at first, and a device remembers only what it can read', () => {
+  for (const saved of [null, undefined, '', 'nonsense', '{}', '"event"', '[1,2]', '["Event"]', '["meeting"]']) {
+    assert.deepEqual(readHiddenKinds(saved), [], String(saved));
+  }
+  assert.deepEqual(readHiddenKinds('["task","event","task","meeting"]'), ['event', 'task'], 'in order, once each, unknown left out');
+  assert.deepEqual(readHiddenKinds(JSON.stringify(ENTRY_KINDS)), [], 'all hidden means none');
+});
+
+test('a browser that refuses its storage still shows the page', () => {
+  const refusing = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('full'); } };
+  assert.deepEqual(loadHiddenKinds(refusing), []);
+  assert.doesNotThrow(() => saveHiddenKinds(refusing, ['event']));
+  assert.deepEqual(loadHiddenKinds(null), []);
+  const saved = new Map();
+  const storage = { getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };
+  saveHiddenKinds(storage, ['task', 'event']);
+  assert.equal(saved.get(HIDDEN_KINDS_STORAGE_KEY), '["event","task"]');
+  assert.deepEqual(loadHiddenKinds(storage), ['event', 'task']);
+});
+
+test('each kind turns on and off, and the last one shown stays on', () => {
+  assert.deepEqual(toggleKind([], 'event'), ['event']);
+  assert.deepEqual(toggleKind(['event'], 'task'), ['event', 'task']);
+  assert.deepEqual(toggleKind(['event', 'task'], 'event'), ['task']);
+  assert.deepEqual(toggleKind(['event', 'task', 'reminder'], 'appointment'), ['event', 'task', 'reminder'], 'stays on');
+  assert.deepEqual(toggleKind(['event', 'task', 'reminder'], 'task'), ['event', 'reminder']);
+});
+
+test('an entry with no kind is an appointment, and a kind the page does not know always shows', () => {
+  for (const entry of [{ entryType: 'appointment' }, {}, { entryType: '' }, { entryType: null }, null]) {
+    assert.equal(isKindShown(entry, ['appointment']), false, JSON.stringify(entry));
+    assert.equal(isKindShown(entry, ['event']), true, JSON.stringify(entry));
+  }
+  assert.equal(isKindShown({ entryType: 'event' }, ['event', 'task']), false);
+  assert.equal(isKindShown({ entryType: 'reminder' }, ['event', 'task']), true);
+  assert.equal(isKindShown({ entryType: 'meeting' }, ['event', 'task', 'reminder']), true);
+  assert.equal(isKindShown({ entryType: 'event' }, []), true);
+});
+
+test('the note says what is hidden and where, in plain words', () => {
+  assert.equal(hiddenKindsNote([]), null);
+  assert.equal(hiddenKindsNote(['task']), 'Hiding tasks on the calendar, Upcoming and History.');
+  assert.equal(hiddenKindsNote(['task', 'event']), 'Hiding events and tasks on the calendar, Upcoming and History.');
+  assert.equal(hiddenKindsNote(['reminder', 'event', 'task']), 'Hiding events, tasks and reminders on the calendar, Upcoming and History.');
+});
+
+test('the calendar, Upcoming and History follow it; Follow up, the counts and what is loaded do not', () => {
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  assert.equal((page.match(/matchesCarSearch\(apt\.cars, listSearch\) &&\s+isKindShown\(apt, hiddenKinds\)/g) || []).length, 4, 'upcoming, history, calendar and the closest date');
+  assert.match(page, /followUpAppointments\(allAppointments, followUpNow\)\.filter\(\(apt\) => matchesCarSearch\(apt\.cars, listSearch\)\)/);
+  for (const deps of [/\[globalAppointments, listSearch, hiddenKinds\]/, /\[allAppointments, customerBookingHistoryAppointments, listSearch, hiddenKinds\]/,
+    /\[calendarAppointments, calendarViewMode, currentMonth, listSearch, hiddenKinds\]/, /\[isSearching, allAppointments, listSearch, hiddenKinds,/]) {
+    assert.match(page, deps);
+  }
+  // What is loaded, and the counts, stay as they were.
+  assert.doesNotMatch(page, /hiddenKinds[^\n]*queryKey|queryKey[^\n]*hiddenKinds/);
+  assert.doesNotMatch(page, /globalAppointments = React\.useMemo\([^\n]*\n[^\n]*isKindShown/);
+  assert.doesNotMatch(page, /allAppointments = React\.useMemo\([^\n]*\n[^\n]*isKindShown/);
+  assert.match(page, /upcomingCount=\{liveOpenCount\(overviewCounts, upcomingAppointments\.length\)\}/);
+  // Everything at first, remembered on this device, and Show more starts again.
+  assert.match(page, /typeof window === "undefined" \? \[\] : loadHiddenKinds\(window\.localStorage\)/);
+  assert.match(page, /setHiddenKinds\(hidden\);\n\s*setUpcomingShown\(UPCOMING_PAGE\);\n\s*saveHiddenKinds\(window\.localStorage, hidden\);/);
+  // On the tabs it changes, and in full screen.
+  assert.match(page, /const kindsTab = searchTab === "calendar" \|\| searchTab === "upcoming" \|\| searchTab === "history";/);
+  assert.match(page, /\{kindsTab && kindFilter\}\n\s*\{searchTab && carSearchBar\}/);
+  assert.match(page, /\{kindFilter\}\n\s*\{carSearchBar\}/);
+});
+
+test('the buttons say whether each kind shows, fit a phone, and never scroll sideways', () => {
+  const filter = read('components/appointments/AppointmentKindFilter.tsx');
+  assert.match(filter, /role="group" aria-labelledby=\{labelId\}/);
+  assert.match(filter, /aria-pressed=\{shown\}/);
+  assert.match(filter, /aria-disabled=\{staysOn \|\| undefined\}/);
+  assert.match(filter, /if \(!staysOn\) onChange\(toggleKind\(hidden, kind\)\)/);
+  assert.match(filter, /aria-live="polite"/);
+  assert.match(filter, /onClick=\{\(\) => onChange\(\[\]\)\}/);
+  assert.match(filter, /min-h-11[^"]*sm:min-h-9/);
+  assert.match(filter, /flex min-w-0 flex-wrap gap-2/);
+  assert.match(filter, /ENTRY_TYPE_CONFIG\[kind\]\.badge/);
+  assert.doesNotMatch(filter, /\btruncate\b|overflow-x-(auto|scroll)|whitespace-nowrap|style=\{/);
 });
