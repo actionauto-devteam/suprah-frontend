@@ -94,8 +94,9 @@ jobs:
             echo "::error::iOS project still contains Android applicationId com.suprah.app"
             exit 1
           fi
-          echo "CURRENT_PROJECT_VERSION=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
-          echo "iOS bundle ID ${IOS_BUNDLE_ID}, marketing version ${MARKETING_VERSION}, build ${GITHUB_RUN_NUMBER}"
+          BUILD_NUMBER="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          echo "CURRENT_PROJECT_VERSION=${BUILD_NUMBER}" >> "$GITHUB_ENV"
+          echo "iOS bundle ID ${IOS_BUNDLE_ID}, marketing version ${MARKETING_VERSION}, build ${BUILD_NUMBER}"
 
       - name: Decode App Store Connect API key
         env:
@@ -120,6 +121,14 @@ jobs:
           cp "$KEY_PATH" "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
           echo "API_PRIVATE_KEYS_DIR=$KEY_DIR" >> "$GITHUB_ENV"
+
+      - name: Verify App Store Connect app access
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          python3 -m pip install --quiet 'PyJWT[crypto]'
+          python3 scripts/asc-verify-app.py
 
       - name: Resolve Apple team ID
         env:
