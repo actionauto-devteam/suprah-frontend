@@ -54,3 +54,7 @@ AGENTS.md
 *.jks
 *.keystore
 keystore.properties
+
+# App Store Connect API keys
+AuthKey_*.p8
+*.p8

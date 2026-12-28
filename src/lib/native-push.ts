@@ -5,7 +5,7 @@ import { dealDeskNotificationPath } from "./deal-desk/mentions";
 
 export const MAIN_NATIVE_PUSH_REGISTER_PATH = "/api/push/native/register";
 export const CRM_NATIVE_PUSH_REGISTER_PATH = "/api/crm/push/native/register";
-export const NATIVE_IOS_BUNDLE_ID = "com.suprah.app";
+export const NATIVE_IOS_BUNDLE_ID = "com.suprahai.app";
 export const SUPRASPACE_PUSH_HOSTNAME = "space.suprah-app.com";
 export const NATIVE_PUSH_TOKEN_KEY = "suprah_native_push_token";
 export const NATIVE_PUSH_SYNC_KEY = "suprah_native_push_sync";

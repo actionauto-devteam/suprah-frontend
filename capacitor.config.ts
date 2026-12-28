@@ -3,6 +3,8 @@ import type { CapacitorConfig } from '@capacitor/cli';
 const SUPRAH_DARK = '#0A0E17';
 
 const config: CapacitorConfig = {
+  // Android applicationId stays com.suprah.app. The iOS Xcode project uses
+  // com.suprahai.app because com.suprah.app is unavailable on Apple.
   appId: 'com.suprah.app',
   appName: 'Suprah AI',
   webDir: 'dist',
