@@ -770,6 +770,23 @@ test('a card gets a copy only when something changes', async () => {
   assert.equal(fromGoogle.description, '<b>Hi</b>');
 });
 
+test('the Agenda list and the details window show the words too, while the Edit box keeps the saved text', async () => {
+  const { readableDescription } = await loadDescriptionTools();
+  assert.equal(readableDescription(undefined), '');
+  assert.equal(readableDescription(null), '');
+  const calendar = read('components/SuprahCalendar.tsx');
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.match(calendar, /import \{ readableDescription \} from "@\/lib\/appointment-description";/);
+  assert.match(calendar, /\{readableDescription\(item\.description\) && \(\n\s*<span className="mt-1 hidden truncate text-\[11px\] font-medium opacity-80 sm:block">\n\s*\{readableDescription\(item\.description\)\}/);
+  assert.doesNotMatch(calendar, /\{item\.description\}/);
+  assert.match(details, /import \{ readableDescription \} from "@\/lib\/appointment-description"/);
+  assert.match(details, /<p className="text-sm text-muted-foreground leading-relaxed">\{readableDescription\(appointment\.description\)\}<\/p>/);
+  assert.match(details, /description: {5}appointment\.description \|\| "",/);
+  assert.match(details, /<Textarea value=\{editData\.description\}/);
+  // The calendar's search still looks through the description as saved.
+  assert.match(calendar, /const searchableText = \[\n\s*item\.title,\n\s*item\.description,/);
+});
+
 test('the cards show the words, while a click opens the appointment as saved', () => {
   const page = read('app/(dashboard)/crm/appointments/page.tsx');
   const helper = read('lib/appointment-description.ts');

@@ -21,9 +21,10 @@ export function hasFormatting(text: string): boolean {
   return FORMATTING_TAG.test(text) || FORMATTING_CODE.test(text)
 }
 
-/** The description as words only; unchanged when it has no formatting. */
-export function readableDescription(text: string): string {
-  if (typeof text !== "string" || !hasFormatting(text)) return text
+/** The description as words only; unchanged when it has no formatting, and "" when there is none. */
+export function readableDescription(text: string | null | undefined): string {
+  if (typeof text !== "string") return ""
+  if (!hasFormatting(text)) return text
   const words = decodeHtmlEntities(
     text.replace(LINE_BREAK, "\n").replace(LIST_ITEM, "\n• ").replace(ANY_TAG, ""),
   )
