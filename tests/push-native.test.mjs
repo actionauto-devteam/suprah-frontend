@@ -344,7 +344,7 @@ test('the iOS project forwards APNs to Capacitor and the web app uses the same a
   assert.match(debugEntitlements, /<key>aps-environment<\/key>\s*<string>development<\/string>/);
   assert.match(releaseEntitlements, /<key>aps-environment<\/key>\s*<string>production<\/string>/);
   assert.match(project, /CODE_SIGN_STYLE = Automatic;/);
-  assert.match(project, /DEVELOPMENT_TEAM = 93S98Q5FSQ;/);
+  assert.match(project, /DEVELOPMENT_TEAM = 8X8475JNKR;/);
   assert.match(project, /PRODUCT_BUNDLE_IDENTIFIER = com\.suprahai\.app;/);
   assert.match(project, /APS_ENVIRONMENT = development;/);
   assert.match(project, /CODE_SIGN_ENTITLEMENTS = App\/App\.entitlements;/);

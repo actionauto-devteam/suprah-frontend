@@ -172,39 +172,23 @@ jobs:
             CODE_SIGN_IDENTITY=""
           echo "ARCHIVE_PATH=$ARCHIVE_PATH" >> "$GITHUB_ENV"
 
+      - name: Create App Store signing assets
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          "$RUNNER_TEMP/asc-venv/bin/python" scripts/asc-manual-sign.py
+
       - name: Export App Store IPA
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
-          EXPORT_PLIST="$RUNNER_TEMP/ExportOptions.plist"
           EXPORT_PATH="$RUNNER_TEMP/export"
-          {
-            echo '<?xml version="1.0" encoding="UTF-8"?>'
-            echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
-            echo '<plist version="1.0">'
-            echo '<dict>'
-            echo '  <key>method</key>'
-            echo '  <string>app-store-connect</string>'
-            echo '  <key>destination</key>'
-            echo '  <string>export</string>'
-            echo '  <key>signingStyle</key>'
-            echo '  <string>automatic</string>'
-            echo '  <key>teamID</key>'
-            echo "  <string>${APPLE_TEAM_ID}</string>"
-            echo '  <key>uploadSymbols</key>'
-            echo '  <true/>'
-            echo '</dict>'
-            echo '</plist>'
-          } > "$EXPORT_PLIST"
           xcodebuild -exportArchive \
             -archivePath "$ARCHIVE_PATH" \
             -exportOptionsPlist "$EXPORT_PLIST" \
-            -exportPath "$EXPORT_PATH" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -exportPath "$EXPORT_PATH"
           IPA_PATH="$(find "$EXPORT_PATH" -name '*.ipa' | head -n 1)"
           if [ -z "$IPA_PATH" ] || [ ! -f "$IPA_PATH" ]; then
             echo "::error::xcodebuild -exportArchive did not produce an IPA"
@@ -228,4 +212,7 @@ jobs:
       - name: Remove App Store Connect API key
         if: always()
         run: |
-          rm -rf "$RUNNER_TEMP/private_keys" "$HOME/private_keys" "$HOME/.appstoreconnect/private_keys"
+          rm -rf "$RUNNER_TEMP/private_keys" "$HOME/private_keys" "$HOME/.appstoreconnect/private_keys" "$RUNNER_TEMP/asc-signing"
+          if [ -n "${SIGNING_KEYCHAIN:-}" ]; then
+            security delete-keychain "$SIGNING_KEYCHAIN" || true
+          fi
