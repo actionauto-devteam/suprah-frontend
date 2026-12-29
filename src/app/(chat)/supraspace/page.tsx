@@ -62,6 +62,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { cn, resolveImageUrl } from '@/lib/utils';
 import { isSupraSpaceInstalled } from '@/lib/supraspace-install';
 import { findSupraSpaceUnreadBoundary } from '@/lib/supraspace-unread-boundary';
+import { visibleSupraSpaceMessages } from '@/lib/supraspace-visible-messages';
 import { getSupraSpaceLatestReadReceiptMessageIds } from '@/lib/supraspace-read-receipts';
 import { isSoundEnabled, setSoundEnabled } from '@/lib/notification-sound';
 import { useCrmWebPush } from '@/hooks/useCrmWebPush';
@@ -10559,7 +10560,11 @@ export default function SupraSpacePage() {
   }, [convos, notifPrefs, setNotifPrefs, token]);
 
   const activeConv = convos.find(c => c._id === activeId);
-  const activeMsgs = activeId ? (msgs[activeId] || []).filter(message => !blockedIds.has(String(message.sender?._id || ''))) : [];
+  const activeSourceMsgs = activeId ? msgs[activeId] : undefined;
+  const activeMsgs = React.useMemo(
+    () => visibleSupraSpaceMessages(activeSourceMsgs, blockedIds),
+    [activeSourceMsgs, blockedIds],
+  );
   const activeMediaGallery = React.useMemo<SS4MediaViewerItem[]>(() => activeMsgs.flatMap(message =>
     (message.attachments || []).flatMap((attachment, attachmentIndex) => {
       if (!isImageAttachment(attachment) && !isVideoAttachment(attachment)) return [];
