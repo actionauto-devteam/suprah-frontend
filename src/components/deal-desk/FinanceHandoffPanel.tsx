@@ -17,6 +17,7 @@ import {
   blockerMessages,
   dealLooksSoldForHandoff,
   existingAccountNote,
+  handoffChannelUsed,
   handoffStatusLabel,
   isOpenHandoff,
   parseHandoffStatus,
@@ -75,6 +76,10 @@ export function FinanceHandoffPanel({
   const [busy, setBusy] = React.useState<HandoffDelivery | 'revoke' | 'load' | null>(previewStatus ? null : sold ? 'load' : null);
   const [confirm, setConfirm] = React.useState<Confirm>(null);
   const [showQr, setShowQr] = React.useState(Boolean(previewStatus?.handoff?.qrPayload));
+  const [usedChannels, setUsedChannels] = React.useState<{ email: boolean; sms: boolean }>({
+    email: handoffChannelUsed(previewStatus?.handoff, 'email'),
+    sms: handoffChannelUsed(previewStatus?.handoff, 'sms'),
+  });
 
   const apply = (next: FinanceHandoffStatus | null) => {
     if (!next || !next.canIssue) {
@@ -84,6 +89,10 @@ export function FinanceHandoffPanel({
     }
     setHidden(false);
     setStatus(next);
+    setUsedChannels((prev) => ({
+      email: prev.email || handoffChannelUsed(next.handoff, 'email'),
+      sms: prev.sms || handoffChannelUsed(next.handoff, 'sms'),
+    }));
   };
 
   const fail = (err: unknown) => {
@@ -172,6 +181,7 @@ export function FinanceHandoffPanel({
       const next = await post(path, { delivery });
       setConfirm(null);
       if (next?.delivery?.sent) {
+        setUsedChannels((prev) => ({ ...prev, [delivery]: true }));
         toast({ title: delivery === 'email' ? 'Invite emailed' : 'Invite texted', tone: 'success' }, 3000);
       } else if (next) {
         toast({ title: 'Invite ready', body: 'The link is ready. Nothing was emailed or texted.', tone: 'success' }, 3000);
@@ -213,39 +223,39 @@ export function FinanceHandoffPanel({
   const open = isOpenHandoff(status.handoff?.status);
   const completed = status.handoff?.status === 'completed';
   const canAct = status.eligible && status.canIssue && !completed;
-  const link = open ? status.handoff?.link : null;
   const qr = open ? status.handoff?.qrPayload || status.handoff?.link : null;
   const emailReady = Boolean(status.buyer.email) && !status.blockers.includes('buyer_email_required');
   const smsReady = status.buyer.smsAvailable;
+  const emailUsed = usedChannels.email || handoffChannelUsed(status.handoff, 'email');
+  const smsUsed = usedChannels.sms || handoffChannelUsed(status.handoff, 'sms');
+  const lastSentLabel = status.handoff?.lastSentAt && (status.handoff.lastSentChannel === 'email' || status.handoff.lastSentChannel === 'sms')
+    ? `Last sent ${formatWhen(status.handoff.lastSentAt)} by ${status.handoff.lastSentChannel === 'sms' ? 'text' : 'email'}`
+    : null;
 
   return (
     <Card className="mt-4 p-4 sm:p-5">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0">
+      <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+        <div className="min-w-0 flex-1">
           <Kicker>Customer app</Kicker>
           <h2 className="text-base font-semibold">Invite buyer to My Garage</h2>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-muted-foreground">
             After this deal is signed, invite the buyer in one step. Nothing is emailed or texted until you confirm.
           </p>
-          <p className="mt-2 text-sm">
+          <p className="mt-3 text-sm">
             <span className="font-medium">{handoffStatusLabel(status.handoff?.status)}</span>
             {status.buyer.name ? <span className="text-muted-foreground"> · {status.buyer.name}</span> : null}
             {status.vehicle.label ? <span className="text-muted-foreground"> · {status.vehicle.label}</span> : null}
           </p>
           {status.buyer.email ? (
-            <p className="mt-1 text-sm text-muted-foreground">Invite is bound to {status.buyer.email}</p>
+            <p className="mt-1 text-sm text-muted-foreground">The invite only works for {status.buyer.email}.</p>
           ) : null}
           <p className="mt-1 text-sm text-muted-foreground">{existingAccountNote(status.existingAccount)}</p>
           {status.handoff?.expiresAt && open ? (
             <p className="mt-1 text-xs text-muted-foreground">Link expires {formatWhen(status.handoff.expiresAt)}</p>
           ) : null}
-          {status.handoff?.lastSentAt ? (
-            <p className="mt-1 text-xs text-muted-foreground">
-              Last sent {formatWhen(status.handoff.lastSentAt)}
-              {status.handoff.lastSentChannel ? ` by ${status.handoff.lastSentChannel}` : ''}
-            </p>
+          {lastSentLabel ? (
+            <p className="mt-1 text-xs text-muted-foreground">{lastSentLabel}</p>
           ) : null}
-          {link ? <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{link}</p> : null}
           {blockers.length > 0 && (
             <ul className="mt-3 space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-950 dark:text-amber-50">
               {blockers.map((message) => (
@@ -261,62 +271,62 @@ export function FinanceHandoffPanel({
               {error}
             </p>
           )}
-          {showQr && qr ? (
-            <div className="mt-4 inline-flex flex-col items-center gap-2 rounded-xl border border-border bg-white p-3">
-              <QRCodeSVG value={qr} size={168} bgColor="#ffffff" fgColor="#18181b" level="M" marginSize={1} />
-              <p className="text-xs text-zinc-600">Buyer scans this to open the invite</p>
-            </div>
-          ) : null}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {canAct && (
+              <>
+                <Button type="button" onClick={() => void openQr()} loading={busy === 'link'} disabled={busy != null && busy !== 'link'} icon={<QrCode className="size-4" />}>
+                  Show QR
+                </Button>
+                <Button type="button" variant="outline" onClick={() => void copyLink()} loading={busy === 'link'} disabled={busy != null && busy !== 'link'} icon={<Copy className="size-4" />}>
+                  Copy link
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => { setError(null); setConfirm({ kind: 'email' }); }}
+                  disabled={busy != null || !emailReady}
+                  icon={<Mail className="size-4" />}
+                >
+                  {emailUsed ? 'Resend email' : 'Send email'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => { setError(null); setConfirm({ kind: 'sms' }); }}
+                  disabled={busy != null || !smsReady}
+                  icon={<MessageSquareText className="size-4" />}
+                >
+                  {smsUsed ? 'Resend text' : 'Send text'}
+                </Button>
+              </>
+            )}
+            {open && (
+              <Button type="button" variant="ghost" onClick={() => { setError(null); setConfirm({ kind: 'revoke' }); }} disabled={busy != null} icon={<Ban className="size-4" />}>
+                Revoke invite
+              </Button>
+            )}
+            {!canAct && !open && !completed && status.eligible === false && blockers.length === 0 ? (
+              <p className="text-sm text-muted-foreground">This deal is not ready for a buyer invite.</p>
+            ) : null}
+            {completed ? (
+              <p className="inline-flex items-center gap-1.5 text-sm text-emerald-700 dark:text-emerald-300">
+                <Link2 className="size-4" /> Vehicle is in My Garage
+              </p>
+            ) : null}
+          </div>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
-          {canAct && (
-            <>
-              <Button type="button" onClick={() => void openQr()} loading={busy === 'link'} disabled={busy != null && busy !== 'link'} icon={<QrCode className="size-4" />}>
-                Show QR
-              </Button>
-              <Button type="button" variant="outline" onClick={() => void copyLink()} loading={busy === 'link'} disabled={busy != null && busy !== 'link'} icon={<Copy className="size-4" />}>
-                Copy link
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => { setError(null); setConfirm({ kind: 'email' }); }}
-                disabled={busy != null || !emailReady}
-                icon={<Mail className="size-4" />}
-              >
-                {open ? 'Resend email' : 'Email invite'}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => { setError(null); setConfirm({ kind: 'sms' }); }}
-                disabled={busy != null || !smsReady}
-                icon={<MessageSquareText className="size-4" />}
-              >
-                {open ? 'Resend text' : 'Text invite'}
-              </Button>
-            </>
-          )}
-          {open && (
-            <Button type="button" variant="warn" onClick={() => { setError(null); setConfirm({ kind: 'revoke' }); }} disabled={busy != null} icon={<Ban className="size-4" />}>
-              Revoke invite
-            </Button>
-          )}
-          {!canAct && !open && !completed && status.eligible === false && blockers.length === 0 ? (
-            <p className="text-sm text-muted-foreground">This deal is not ready for a buyer invite.</p>
-          ) : null}
-          {completed ? (
-            <p className="inline-flex items-center gap-1.5 text-sm text-emerald-700 dark:text-emerald-300">
-              <Link2 className="size-4" /> Vehicle is in My Garage
-            </p>
-          ) : null}
-        </div>
+        {showQr && qr ? (
+          <div className="flex w-full shrink-0 flex-col items-center gap-2 rounded-xl border border-border bg-white p-3 sm:w-auto lg:mt-1">
+            <QRCodeSVG value={qr} size={168} bgColor="#ffffff" fgColor="#18181b" level="M" marginSize={1} />
+            <p className="text-xs text-zinc-600">Buyer scans this to open the invite</p>
+          </div>
+        ) : null}
       </div>
 
       <Modal
         open={confirm?.kind === 'email'}
         onClose={() => busy !== 'email' && setConfirm(null)}
-        title={open ? 'Resend invite email' : 'Email invite'}
+        title={emailUsed ? 'Resend invite email' : 'Send invite email'}
         description="The buyer will get this email only after you confirm."
         dismissable={busy !== 'email'}
         footer={(
@@ -339,7 +349,7 @@ export function FinanceHandoffPanel({
       <Modal
         open={confirm?.kind === 'sms'}
         onClose={() => busy !== 'sms' && setConfirm(null)}
-        title={open ? 'Resend invite text' : 'Text invite'}
+        title={smsUsed ? 'Resend invite text' : 'Send invite text'}
         description="The buyer will get this text only after you confirm."
         dismissable={busy !== 'sms'}
         footer={(

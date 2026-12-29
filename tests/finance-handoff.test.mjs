@@ -96,6 +96,13 @@ test('preview fixtures are blocked in production', () => {
   assert.match(read('providers/AuthProvider.tsx'), /\/dev\/finance-handoff-preview/);
 });
 
+test('a channel stays on Send until that channel was actually used', () => {
+  assert.equal(handoff.handoffChannelUsed({ lastSentAt: null, lastSentChannel: 'link' }, 'email'), false);
+  assert.equal(handoff.handoffChannelUsed({ lastSentAt: '2027-01-01T00:00:00.000Z', lastSentChannel: 'link' }, 'email'), false);
+  assert.equal(handoff.handoffChannelUsed({ lastSentAt: '2027-01-01T00:00:00.000Z', lastSentChannel: 'email' }, 'email'), true);
+  assert.equal(handoff.handoffChannelUsed({ lastSentAt: '2027-01-01T00:00:00.000Z', lastSentChannel: 'sms' }, 'sms'), true);
+});
+
 test('Deal Desk mounts a self-contained panel and never auto-sends', () => {
   const workspace = read('components/deal-desk/DealWorkspace.tsx');
   const panel = read('components/deal-desk/FinanceHandoffPanel.tsx');
@@ -103,10 +110,15 @@ test('Deal Desk mounts a self-contained panel and never auto-sends', () => {
   assert.match(panel, /delivery: 'link'/);
   assert.match(panel, /Send email/);
   assert.match(panel, /Send text/);
+  assert.match(panel, /handoffChannelUsed/);
+  assert.match(panel, /variant="ghost"/);
+  assert.match(panel, /flex-1/);
   assert.match(panel, /canIssue/);
   assert.match(panel, /status === 404/);
   assert.match(panel, /setConfirm\(\{ kind: 'email' \}\)/);
   assert.match(panel, /onClick=\{\(\) => void send\('email'\)\}/);
+  assert.doesNotMatch(panel, /bound to/);
+  assert.doesNotMatch(panel, /font-mono text-xs/);
   assert.doesNotMatch(panel, /localStorage/);
 });
 

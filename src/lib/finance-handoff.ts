@@ -208,6 +208,14 @@ export function isOpenHandoff(status: HandoffStatus | null | undefined): boolean
   return Boolean(status && OPEN_STATUSES.has(status));
 }
 
+/** True only after that channel was actually used to deliver the invite. */
+export function handoffChannelUsed(
+  handoff: Pick<HandoffRecord, 'lastSentAt' | 'lastSentChannel'> | null | undefined,
+  channel: 'email' | 'sms',
+): boolean {
+  return Boolean(handoff?.lastSentAt) && handoff?.lastSentChannel === channel;
+}
+
 export function handoffStatusLabel(status: HandoffStatus | null | undefined): string {
   switch (status) {
     case 'pending':
