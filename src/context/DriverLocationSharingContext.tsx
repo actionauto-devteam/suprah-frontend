@@ -10,6 +10,10 @@ import { ACTIVE_LOAD_STATUSES as SHARED_ACTIVE_LOAD_STATUSES, GPS_TRACKING_LOAD_
 import { geolocation } from "@/lib/geolocation";
 import { isNativeApp } from "@/lib/native-app";
 import { locationBlockedMessage } from "@/lib/driver-location-messages";
+import {
+  NATIVE_LOCATION_DISCLOSURE_DECLINED,
+  requestNativeLocationDisclosure,
+} from "@/lib/native-location-disclosure";
 
 const HEARTBEAT_INTERVAL_MS = 15_000;
 // Another open tab sent a GPS update this recently: skip this tab's duplicate.
@@ -536,8 +540,15 @@ export function DriverLocationSharingProvider({
     setShareError(null);
     setIsSharing(false);
     setIsStarting(true);
-    setSharingEnabled(true);
-  }, [isLocationEnforcementRequired, persistManualSharing]);
+    void requestNativeLocationDisclosure(userId).then((accepted) => {
+      if (!accepted) {
+        setIsStarting(false);
+        setShareError(NATIVE_LOCATION_DISCLOSURE_DECLINED);
+        return;
+      }
+      setSharingEnabled(true);
+    });
+  }, [isLocationEnforcementRequired, persistManualSharing, userId]);
 
   const stopSharing = React.useCallback(async () => {
     if (isLocationEnforcementRequired()) {
@@ -935,36 +946,39 @@ export function DriverLocationSharingProvider({
       );
     };
 
-    geolocation.getCurrentPosition(
-      (position) => reportPosition(position, true),
-      handleGeoError,
-      {
-        enableHighAccuracy: true,
-        maximumAge: 5_000,
-        timeout: 15_000,
-      },
-    );
-
-    watchIdRef.current =
-      geolocation.watchPosition(
-        (position) => reportPosition(position),
+    const beginSharing = () => {
+      if (cancelled) return;
+      geolocation.getCurrentPosition(
+        (position) => reportPosition(position, true),
         handleGeoError,
         {
           enableHighAccuracy: true,
           maximumAge: 5_000,
-          timeout: 20_000,
+          timeout: 15_000,
         },
       );
 
-    // A heartbeat must acquire GPS; replaying lastCoords would falsely refresh map presence.
-    heartbeatTimerRef.current = window.setInterval(refreshWhenVisible, HEARTBEAT_INTERVAL_MS);
+      watchIdRef.current =
+        geolocation.watchPosition(
+          (position) => reportPosition(position),
+          handleGeoError,
+          {
+            enableHighAccuracy: true,
+            maximumAge: 5_000,
+            timeout: 20_000,
+          },
+        );
 
-    document.addEventListener(
-      "visibilitychange",
-      refreshWhenVisible,
-    );
-    window.addEventListener("focus", refreshWhenVisible);
-    window.addEventListener("online", refreshWhenVisible);
+      // A heartbeat must acquire GPS; replaying lastCoords would falsely refresh map presence.
+      heartbeatTimerRef.current = window.setInterval(refreshWhenVisible, HEARTBEAT_INTERVAL_MS);
+
+      document.addEventListener(
+        "visibilitychange",
+        refreshWhenVisible,
+      );
+      window.addEventListener("focus", refreshWhenVisible);
+      window.addEventListener("online", refreshWhenVisible);
+    };
 
     let permissionStatus: PermissionStatus | null = null;
     const handlePermissionChange = () => {
@@ -1024,6 +1038,21 @@ export function DriverLocationSharingProvider({
         .catch(() => {});
     }
 
+    if (isNativeApp()) {
+      void requestNativeLocationDisclosure(userId).then((accepted) => {
+        if (cancelled) return;
+        if (!accepted) {
+          setShareError(NATIVE_LOCATION_DISCLOSURE_DECLINED);
+          setIsStarting(false);
+          setIsSharing(false);
+          return;
+        }
+        beginSharing();
+      });
+    } else {
+      beginSharing();
+    }
+
     return () => {
       cancelled = true;
 
@@ -1061,6 +1090,7 @@ export function DriverLocationSharingProvider({
     sendHeartbeat,
     signalLocationPermissionOffline,
     isLocationEnforcementRequired,
+    userId,
   ]);
 
   const value =

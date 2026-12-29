@@ -35,6 +35,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/providers/AuthProvider";
 import { toast } from "sonner";
+import {
+  NATIVE_EXTERNAL_CONNECT_MESSAGE,
+  shouldBlockNativeExternalFlow,
+} from "@/lib/native-external-flow";
 import { useAlert } from "@/components/AlertDialog";
 import { summarizeAiModes } from "@/components/crm/AiOperatingModesPanel";
 import { useAiOperatingModes } from "@/hooks/useAiOperatingModes";
@@ -226,6 +230,10 @@ export default function IntegrationsSettingsPage() {
   }, [router]);
 
   const handleConnectGmail = async () => {
+    if (shouldBlockNativeExternalFlow()) {
+      toast.error(NATIVE_EXTERNAL_CONNECT_MESSAGE);
+      return;
+    }
     try {
       const res = await apiClient.get("/api/org-lead/auth", {
         headers: { Authorization: `Bearer ${token}` },

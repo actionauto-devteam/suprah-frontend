@@ -14,6 +14,10 @@ import { StripeConnectStatus, payoutAccountReady } from "@/types/driver-payout";
 import { userErrorMessage } from "@/lib/user-error";
 import { DriverPhoneTrackingCard } from "@/components/driver/DriverPhoneTrackingCard";
 import { PasskeySettingsCard } from "@/components/auth/PasskeySettingsCard";
+import {
+  NATIVE_EXTERNAL_CONNECT_MESSAGE,
+  shouldBlockNativeExternalFlow,
+} from "@/lib/native-external-flow";
 
 export default function DriverSettingsPage() {
   const { getToken } = useAuth();
@@ -44,6 +48,10 @@ export default function DriverSettingsPage() {
 
   // Handle Stripe onboarding redirect
   const handleConnectStripe = async () => {
+    if (shouldBlockNativeExternalFlow()) {
+      setOnboardError(NATIVE_EXTERNAL_CONNECT_MESSAGE);
+      return;
+    }
     setOnboardLoading(true);
     setOnboardError(null);
     try {

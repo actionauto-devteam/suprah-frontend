@@ -15,6 +15,10 @@ import { Card, FONT, GhostButton, PrimaryButton, T, TextInput, numeric } from "@
 import { formatCurrency } from "@/lib/suprahpay-money";
 import { describeSuprahFee } from "@/lib/suprahpay-fee";
 import type { PayoutAccount, SuprahPaySettings } from "@/hooks/useSuprahPay";
+import {
+  NATIVE_EXTERNAL_CONNECT_MESSAGE,
+  shouldBlockNativeExternalFlow,
+} from "@/lib/native-external-flow";
 
 const errorText = (e: unknown, fallback: string) => {
   const message = (e as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
@@ -80,6 +84,11 @@ export function SuprahPaySettingsPanel({
       const res = await apiClient.post("/api/payments/payout-account/connect");
       const url = (res.data as { data?: { url?: unknown } })?.data?.url;
       if (typeof url === "string" && url.startsWith("https://")) {
+        if (shouldBlockNativeExternalFlow()) {
+          toast.error(NATIVE_EXTERNAL_CONNECT_MESSAGE);
+          setConnecting(false);
+          return;
+        }
         window.location.href = url; // Stripe's own setup page
         return;
       }

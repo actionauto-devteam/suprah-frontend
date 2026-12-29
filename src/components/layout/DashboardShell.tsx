@@ -28,6 +28,7 @@ import { useOrg } from "@/hooks/useOrg";
 import { adminStore } from "@/store/admin-store";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { dealershipNav, dealershipMobileModules } from "@/components/layout/mobile-nav-config";
+import { useIsNativeApp } from "@/components/mobile/useIsNativeApp";
 import { ThemeModeToggle } from "@/components/layout/ThemeModeToggle";
 import { DashboardSearch } from "@/components/layout/DashboardSearch";
 import {
@@ -53,6 +54,7 @@ function DashboardShellContent({ children }: DashboardShellProps) {
   const router = useRouter();
   const { isImpersonating } = adminStore.useStore();
   const [logoutOpen, setLogoutOpen] = React.useState(false);
+  const nativeApp = useIsNativeApp();
 
   return (
     <SidebarProvider>
@@ -150,7 +152,10 @@ function DashboardShellContent({ children }: DashboardShellProps) {
         <main data-app-scroll="" className="flex-1 overflow-hidden bg-background pb-[var(--mobile-bottom-nav-offset)] md:pb-0">
           {children}
         </main>
-        <MobileBottomNav items={dealershipNav} allItems={dealershipMobileModules} />
+        <MobileBottomNav
+          items={nativeApp ? dealershipNav.filter((item) => item.href !== "/subscription") : dealershipNav}
+          allItems={nativeApp ? dealershipMobileModules.filter((item) => item.href !== "/subscription") : dealershipMobileModules}
+        />
       </SidebarInset>
 
       <AlertDialog open={logoutOpen} onOpenChange={setLogoutOpen}>

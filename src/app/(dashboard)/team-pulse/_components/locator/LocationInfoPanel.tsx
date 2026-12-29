@@ -20,6 +20,10 @@ import {
   type ActiveEmployeeLocation, type Place, type LocationHistoryPoint, type TimeAtPlaceEntry,
 } from "@/hooks/useLocator";
 import { useLocationSharing } from "@/hooks/useLocationSharing";
+import {
+  NATIVE_LOCATION_DISCLOSURE_DECLINED,
+  requestNativeLocationDisclosure,
+} from "@/lib/native-location-disclosure";
 import { RouteReplayMap } from "./TripRouteMap";
 import {
   sharingMeta, DepartmentBadge, signalMeta,
@@ -255,10 +259,16 @@ export function LocationInfoPanel({
     // No success toast here — consent being granted just unlocks the GPS watch, it doesn't mean
     // anyone can see you yet. The real "you're live" toast fires once `awaitingFirstFix` clears
     // below, after an actual position has been sent.
-    setConsent(
-      { granted: true, deviceHint: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 80) : undefined },
-      { onError: () => toast.error("Could not update location sharing") },
-    );
+    void requestNativeLocationDisclosure().then((accepted) => {
+      if (!accepted) {
+        toast.error(NATIVE_LOCATION_DISCLOSURE_DECLINED);
+        return;
+      }
+      setConsent(
+        { granted: true, deviceHint: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 80) : undefined },
+        { onError: () => toast.error("Could not update location sharing") },
+      );
+    });
   }
 
   function stopSharing() {

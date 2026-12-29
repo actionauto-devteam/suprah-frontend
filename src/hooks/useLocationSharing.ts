@@ -5,6 +5,11 @@ import { getDeviceType } from "@/lib/device";
 import { withMinDuration } from "@/lib/utils";
 import type { SharingState } from "./useLocator";
 import { geolocation } from "@/lib/geolocation";
+import { isNativeApp } from "@/lib/native-app";
+import {
+  NATIVE_LOCATION_DISCLOSURE_DECLINED,
+  requestNativeLocationDisclosure,
+} from "@/lib/native-location-disclosure";
 
 
 const PING_INTERVAL_MS = 30_000;
@@ -171,50 +176,69 @@ export function useLocationSharing({
     runtime.awaitingFirstFix = true;
     notifyListeners();
 
-    const id = geolocation.watchPosition(
-      (position) => {
-        clearUnavailableTimer();
-        const now = Date.now();
-        if (now - runtime.lastSentAt >= PING_INTERVAL_MS) {
-          runtime.lastSentAt = now;
-          sendPing(position);
-        }
-      },
-      (err) => {
-        if (err.code === err.PERMISSION_DENIED) {
-          // Not coming back on its own — no point leaving the watch running.
-          runtime.error = "Location permission was denied — check your browser/device location settings.";
-          runtime.sharingState = "declined_permission";
-          runtime.awaitingFirstFix = false;
-          clearWatch();
-          reportPermissionDeniedToServer();
-        } else if (err.code === err.POSITION_UNAVAILABLE && getDeviceType() === "mobile") {
-          runtime.error = "Can't get your location — make sure Location/GPS is turned on.";
-          runtime.awaitingFirstFix = false;
-          if (runtime.unavailableTimer === null) {
-            runtime.unavailableTimer = setTimeout(() => {
-              runtime.unavailableTimer = null;
-              runtime.error = "Location is turned off on this phone.";
-              runtime.sharingState = "declined_permission";
-              clearWatch();
-              notifyListeners();
-              reportPermissionDeniedToServer();
-            }, GPS_OFF_CONFIRM_MS);
+    const beginWatch = () => {
+      if (runtime.watchId !== null) return;
+      const id = geolocation.watchPosition(
+        (position) => {
+          clearUnavailableTimer();
+          const now = Date.now();
+          if (now - runtime.lastSentAt >= PING_INTERVAL_MS) {
+            runtime.lastSentAt = now;
+            sendPing(position);
           }
-        } else if (err.code === err.TIMEOUT) {
-          // Usually transient (indoors/weak GPS) — the browser keeps the watch running and
-          // can still succeed later, so don't kill it. Just let the UI know it's taking a while.
-          runtime.error = "Still trying to get a GPS fix — this can take longer indoors or with a weak signal.";
-        } else {
-          runtime.error = `Location error: ${err.message}`;
-          runtime.awaitingFirstFix = false;
-          clearWatch();
-        }
+        },
+        (err) => {
+          if (err.code === err.PERMISSION_DENIED) {
+            // Not coming back on its own — no point leaving the watch running.
+            runtime.error = "Location permission was denied — check your browser/device location settings.";
+            runtime.sharingState = "declined_permission";
+            runtime.awaitingFirstFix = false;
+            clearWatch();
+            reportPermissionDeniedToServer();
+          } else if (err.code === err.POSITION_UNAVAILABLE && getDeviceType() === "mobile") {
+            runtime.error = "Can't get your location — make sure Location/GPS is turned on.";
+            runtime.awaitingFirstFix = false;
+            if (runtime.unavailableTimer === null) {
+              runtime.unavailableTimer = setTimeout(() => {
+                runtime.unavailableTimer = null;
+                runtime.error = "Location is turned off on this phone.";
+                runtime.sharingState = "declined_permission";
+                clearWatch();
+                notifyListeners();
+                reportPermissionDeniedToServer();
+              }, GPS_OFF_CONFIRM_MS);
+            }
+          } else if (err.code === err.TIMEOUT) {
+            // Usually transient (indoors/weak GPS) — the browser keeps the watch running and
+            // can still succeed later, so don't kill it. Just let the UI know it's taking a while.
+            runtime.error = "Still trying to get a GPS fix — this can take longer indoors or with a weak signal.";
+          } else {
+            runtime.error = `Location error: ${err.message}`;
+            runtime.awaitingFirstFix = false;
+            clearWatch();
+          }
+          notifyListeners();
+        },
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
+      );
+      runtime.watchId = id;
+    };
+
+    if (!isNativeApp()) {
+      beginWatch();
+      return;
+    }
+
+    void requestNativeLocationDisclosure().then((accepted) => {
+      if (!accepted) {
+        runtime.error = NATIVE_LOCATION_DISCLOSURE_DECLINED;
+        runtime.sharingState = "declined_permission";
+        runtime.awaitingFirstFix = false;
         notifyListeners();
-      },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
-    );
-    runtime.watchId = id;
+        return;
+      }
+      beginWatch();
+    });
   }, [sendPing, reportPermissionDeniedToServer]);
 
   const setPausedState = useCallback(
