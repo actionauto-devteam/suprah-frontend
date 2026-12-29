@@ -35,7 +35,9 @@ export function PlanLockedScreen({ feature }: { feature: PlanFeature }) {
           <h1 className="text-lg font-bold tracking-tight">Not on your plan</h1>
           <p className="text-sm leading-relaxed text-muted-foreground break-words">
             Your dealership&apos;s plan doesn&apos;t include {PLAN_FEATURE_LABELS[feature]}. It starts with {PLAN_FEATURE_MIN_PLAN[feature]}.
-            Your dealership owner or an admin can change the plan on the Subscription page.
+            {nativeApp
+              ? " Contact your dealership administrator."
+              : " Your dealership owner or an admin can change the plan on the Subscription page."}
           </p>
         </div>
         {nativeApp ? null : (
@@ -63,7 +65,9 @@ export function PlanLockedPanel({ feature, note }: { feature: PlanFeature; note?
         <h2 className="text-base font-bold tracking-tight">Not on your plan</h2>
         <p className="text-sm leading-relaxed text-muted-foreground break-words">
           Your dealership&apos;s plan doesn&apos;t include {PLAN_FEATURE_LABELS[feature]}. It starts with {PLAN_FEATURE_MIN_PLAN[feature]}.
-          Your dealership owner or an admin can change the plan on the Subscription page.
+          {nativeApp
+            ? " Contact your dealership administrator."
+            : " Your dealership owner or an admin can change the plan on the Subscription page."}
         </p>
         {note ? <p className="text-sm text-muted-foreground break-words">{note}</p> : null}
       </div>
