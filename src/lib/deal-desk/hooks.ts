@@ -335,7 +335,15 @@ export function useDeal(id: string | undefined) {
   }, [bundle?.deal.stage]);
 
   const setDeal = useCallback((deal: DealBundle['deal']) => {
-    setBundle((b) => (b ? { ...b, deal } : b));
+    setBundle((b) => {
+      if (!b) return b;
+      // Action responses don't carry the DealersCloud contracted alert. Keep the one
+      // already shown until the refetch (scheduled below) returns the fresh value.
+      if (deal && !('dcContractedAlert' in deal) && b.deal?.dcContractedAlert && String(b.deal.id) === String(deal.id)) {
+        return { ...b, deal: { ...deal, dcContractedAlert: b.deal.dcContractedAlert } };
+      }
+      return { ...b, deal };
+    });
     scheduleRefetch();
   }, [scheduleRefetch]);
 
