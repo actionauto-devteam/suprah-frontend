@@ -14,6 +14,7 @@ import { UpdateMileageModal } from "@/components/customer/UpdateMileageModal";
 import { AddVehicleModal } from "@/components/customer/AddVehicleModal";
 import { EditVehicleModal } from "@/components/customer/EditVehicleModal";
 import { OverviewTab } from "@/components/customer/garage/OverviewTab";
+import { HandoffWelcomeBanner } from "@/components/customer/HandoffWelcomeBanner";
 import { VehiclesTab } from "@/components/customer/garage/VehiclesTab";
 import { ServiceLogTab } from "@/components/customer/garage/ServiceLogTab";
 import { AuctionListings } from "@/components/customer/auction/AuctionListings";
@@ -127,6 +128,7 @@ function CustomerDashboardContent() {
 
   return (
     <div className="min-h-full bg-background animate-in fade-in slide-in-from-bottom-4 duration-600">
+      <HandoffWelcomeBanner />
       <Tabs value={activeTab} onValueChange={selectTab} className="space-y-5">
 
         {/* ─── Page header + Tabs ─────────────────────────────────── */}

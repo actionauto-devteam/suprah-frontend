@@ -115,6 +115,8 @@ const PUBLIC_ROUTES = [
   "/crm/appointments/tv",
   // Local visual QA for the dashboard leaderboard. The page itself 404s in production.
   "/dev/leaderboard-preview",
+  // Local visual QA for the finance-office handoff. The page itself 404s in production.
+  "/dev/finance-handoff-preview",
 ];
 
 const isPublicRoute = (path: string) => {

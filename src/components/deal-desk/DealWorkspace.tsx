@@ -22,6 +22,7 @@ import { DealMeetingLink } from './DealMeetingLink';
 import { DcHandoffPanel } from './DcHandoffPanel';
 import { OutcomeCard } from './OutcomeCard';
 import { CustomerStatusPanel } from './CustomerStatusPanel';
+import { FinanceHandoffPanel } from './FinanceHandoffPanel';
 import { Linkify } from './Linkify';
 import { StageBadge, DealSourceBadge, CreditAppReceivedBadge, DealWarningChips, DealWarningNotes, SmsConsentBadge, MissingChecklist, CompletenessChecklist, IncompleteBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
 import { afcuDtiFallbackNotice, cyprusFallbackVisible, ratesUnverifiedVisible, signedResponseWarnings, RATES_UNVERIFIED_LABEL } from '@/lib/deal-desk/cashWarnings';
@@ -167,6 +168,7 @@ export function DealWorkspace({ id }: { id: string }) {
       <DcHandoffPanel deal={deal} onDeal={refresh} />
       <OutcomeCard deal={deal} onDeal={refresh} />
       <CustomerStatusPanel deal={deal} />
+      <FinanceHandoffPanel deal={deal} />
       <VehicleSoldBanner deal={deal} onDeal={refresh} canMarkDead={!!permissions.markDead} onMarkDead={() => setModal('dead')} />
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
