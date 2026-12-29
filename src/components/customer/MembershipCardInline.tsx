@@ -173,7 +173,7 @@ export function MembershipCardInline({ onClick }: { onClick?: () => void }) {
             <p className="text-[11px] font-bold text-foreground dark:text-white/90 leading-tight">{dealerName} Customer Benefit</p>
             <p className="text-[11px] text-muted-foreground dark:text-white/70 leading-snug mt-0.5">
               {launchCard
-                ? (offer?.text || "Show this card so staff can verify your membership")
+                ? (offer?.text || "Show this card so staff can confirm you're a member")
                 : `${ACTION_AUTO_SERVICE_DISCOUNT_PERCENT}% off eligible services at participating locations`}
             </p>
           </div>

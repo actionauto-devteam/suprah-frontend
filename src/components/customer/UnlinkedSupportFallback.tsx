@@ -12,12 +12,14 @@ export function UnlinkedSupportFallback({
   title: string
 }) {
   const email = routing.fallback?.email || SUPPORT_EMAIL
+  const backendMessage = String(routing.fallback?.message || "").trim()
   const message =
-    routing.fallback?.message ||
-    `Your account is not linked to a dealership yet. Email ${email} for help.`
+    !backendMessage || /not linked to a dealership/i.test(backendMessage)
+      ? `We can't reach your dealership from this account yet. Email ${email} and we'll help you from there.`
+      : backendMessage
 
   return (
-    <div className="mx-auto max-w-lg rounded-2xl border border-border bg-card p-5 sm:p-6">
+    <div className="mx-auto max-w-lg rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-950">
       <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
         <Mail className="h-5 w-5" />
       </div>

@@ -520,21 +520,19 @@ export default function ServiceNetworkPage() {
           <MembershipCardInline onClick={() => setCardOpen(true)} />
           {membership?.launch && (
             <div className="mb-4 space-y-3">
-              <Button asChild className="h-11 w-full rounded-xl">
-                <Link href="/customer/network/counter">Show at the counter</Link>
-              </Button>
-              {launchOffer ? (
-                <div className="rounded-xl border border-border bg-card p-3">
-                  <p className="text-sm font-semibold">Configured offer</p>
-                  {launchOffer.text && <p className="mt-1 text-sm">{launchOffer.text}</p>}
-                  {launchOffer.terms && <p className="mt-1 text-xs text-muted-foreground">{launchOffer.terms}</p>}
-                </div>
-              ) : (
-                <p className="text-xs leading-5 text-muted-foreground">
-                  Participating locations can verify your membership. No discount is listed until your dealership saves counter terms.
-                </p>
+              {launchOffer && (
+                <>
+                  <Button asChild className="h-11 w-full rounded-xl">
+                    <Link href="/customer/network/counter">Show at the counter</Link>
+                  </Button>
+                  <div className="rounded-xl border border-zinc-200 bg-white p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+                    <p className="text-sm font-semibold">Today&apos;s offer</p>
+                    {launchOffer.text && <p className="mt-1 text-sm">{launchOffer.text}</p>}
+                    {launchOffer.terms && <p className="mt-1 text-xs text-muted-foreground">{launchOffer.terms}</p>}
+                  </div>
+                </>
               )}
-              <PerkNotHonoredForm perks={launchPerks} />
+              {launchPerks.length > 0 && <PerkNotHonoredForm perks={launchPerks} />}
             </div>
           )}
 

@@ -197,7 +197,7 @@ export default function ReferAndEarnPage() {
                                 </Button>
                                 ) : walletBalance > 0 ? (
                                   <p className="max-w-xs text-sm text-muted-foreground dark:text-zinc-300">
-                                    Your existing balance stays on this wallet. Withdrawal is available when you have an available cash balance or your dealership turns cash-out on. Already-submitted requests stay with staff to settle.
+                                    Your balance is still here. Message your dealership if you need help using it.
                                   </p>
                                 ) : null}
                             </div>
@@ -270,7 +270,7 @@ export default function ReferAndEarnPage() {
                                     <p className="font-semibold text-sm text-foreground">No transactions yet</p>
                                     <p className="text-xs text-muted-foreground mt-1 max-w-56">
                                       {launchLive
-                                        ? "Referral joins and any earlier wallet activity will show up here."
+                                        ? "When a friend joins with your code, it will show up here."
                                         : "Your earnings and withdrawals will show up here once a friend buys using your code."}
                                     </p>
                                 </div>
@@ -279,8 +279,8 @@ export default function ReferAndEarnPage() {
                                     <p className="text-xs text-muted-foreground">
                                         {launchLive ? (
                                           copy.canEarnCash && copy.amount != null
-                                            ? <><span className="font-semibold text-foreground">Tip:</span> Share your code with friends shopping for a car. A configured reward of ${copy.amount.toFixed(2)} is paid after a qualifying vehicle purchase.</>
-                                            : <><span className="font-semibold text-foreground">Tip:</span> Share your code so your dealership can see who you referred. No cash reward is offered until one is configured.</>
+                                            ? <><span className="font-semibold text-foreground">Tip:</span> Share your code with friends shopping for a car. You&apos;ll earn ${copy.amount.toFixed(2)} after they buy.</>
+                                            : <><span className="font-semibold text-foreground">Tip:</span> Share your code so we know they came from you.</>
                                         ) : (
                                           <><span className="font-semibold text-foreground">Tip:</span> Share your code above with friends shopping for a car — you earn <span className="font-semibold text-primary">$100</span> the moment they buy.</>
                                         )}

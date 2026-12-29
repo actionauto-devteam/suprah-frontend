@@ -221,12 +221,12 @@ export function MembershipCardModal({ isOpen, onOpenChange }: MembershipCardModa
             <div className="rounded-xl px-3 py-2 border-t bg-emerald-900/5 border-emerald-900/10 dark:bg-white/4 dark:border-white/7">
               <p className="text-xs font-bold text-foreground dark:text-white/90 leading-tight">
                 {launchCard
-                  ? (offer?.text || "Show this QR so staff can verify your membership")
+                  ? (offer?.text || "Show this QR so staff can confirm you're a member")
                   : `${ACTION_AUTO_SERVICE_DISCOUNT_PERCENT}% off eligible services`}
               </p>
               <p className="text-[11px] text-muted-foreground dark:text-white/75 leading-snug mt-0.5">
                 {launchCard
-                  ? (offer?.terms || "Staff scan the code. No discount is listed unless your dealership configured one.")
+                  ? (offer?.terms || "Staff scan the code. No sign-in is needed on their side.")
                   : `Verify ${dealerName} customer status with ${ACTION_AUTO_BENEFITS_REP.name}.`}
               </p>
             </div>
@@ -238,12 +238,14 @@ export function MembershipCardModal({ isOpen, onOpenChange }: MembershipCardModa
             <Share2 className="w-4 h-4 mr-2" />
             Share Card
           </Button>
+          {(!launchCard || offer) && (
           <Button asChild variant="outline" className={CARD_ACTION}>
             <Link href={launchCard ? "/customer/network/counter" : qrValue} target={launchCard ? undefined : "_blank"} rel="noreferrer">
               <ExternalLink className="w-4 h-4 mr-2" />
               {launchCard ? "Show at the counter" : "View Benefits"}
             </Link>
           </Button>
+          )}
           <Button asChild variant="outline" className={CARD_ACTION}>
             <Link href="/customer?tab=vehicles&add=vehicle" onClick={() => onOpenChange(false)}>
               <CarFront className="w-4 h-4 mr-2" />

@@ -27,6 +27,7 @@ test('referral copy promises cash only when a reward is configured', () => {
   assert.equal(none.title, 'Refer a Friend');
   assert.equal(none.canEarnCash, false);
   assert.doesNotMatch(none.headline, /\$100/);
+  assert.doesNotMatch(none.headline, /configured|cash reward is offered/i);
 
   const configured = launch.referralRewardCopy({
     referralRewardEnabled: true,
@@ -35,6 +36,7 @@ test('referral copy promises cash only when a reward is configured', () => {
   });
   assert.equal(configured.canEarnCash, true);
   assert.match(configured.headline, /\$40\.00/);
+  assert.doesNotMatch(configured.headline, /configured/i);
 });
 
 test('withdraw stays hidden unless the API allows it or a withdrawable balance is returned', () => {

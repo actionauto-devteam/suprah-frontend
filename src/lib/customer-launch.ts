@@ -133,14 +133,14 @@ export function referralRewardCopy(launch: WalletLaunch | null | undefined): {
   if (canEarnCash && amount != null) {
     return {
       title: "Refer & Earn",
-      headline: `Share your dealership with friends. A configured referral reward of $${amount.toFixed(2)} is paid after a qualifying vehicle purchase.`,
+      headline: `Share your dealership with friends. You'll earn $${amount.toFixed(2)} after they buy a car.`,
       canEarnCash: true,
       amount,
     }
   }
   return {
     title: "Refer a Friend",
-    headline: "Share your dealership with friends. Referral tracking stays on. No cash reward is offered until your dealership configures one.",
+    headline: "Share your dealership with friends. We'll keep track of who you send our way.",
     canEarnCash: false,
     amount: null,
   }

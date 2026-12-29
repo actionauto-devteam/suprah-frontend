@@ -56,7 +56,7 @@ export default async function MemberBenefitsPage({ params }: MemberBenefitsPageP
               <div>
                 <p className="font-bold">Verification is not available yet</p>
                 <p className="mt-1 text-sm leading-6 text-white/70">
-                  Ask the customer to show the membership card in the app. Do not apply a discount from this page.
+                  Ask the customer to show the membership card in the app.
                 </p>
               </div>
             </div>
@@ -84,13 +84,13 @@ export default async function MemberBenefitsPage({ params }: MemberBenefitsPageP
               <p className="mt-1 text-sm text-white/70">{result.dealership}</p>
               {result.offer ? (
                 <div className="mt-5 rounded-2xl bg-white/5 p-4">
-                  <p className="text-[10px] font-black uppercase tracking-[0.22em] text-white/45">Configured offer</p>
+                  <p className="text-[10px] font-black uppercase tracking-[0.22em] text-white/45">Today&apos;s offer</p>
                   {result.offer.text && <p className="mt-2 text-base font-semibold">{result.offer.text}</p>}
                   {result.offer.terms && <p className="mt-2 text-sm leading-6 text-white/70">{result.offer.terms}</p>}
                 </div>
               ) : (
                 <p className="mt-5 text-sm leading-6 text-white/70">
-                  Membership is confirmed. No counter offer is configured for this dealership.
+                  Membership is confirmed.
                 </p>
               )}
             </div>
@@ -100,7 +100,7 @@ export default async function MemberBenefitsPage({ params }: MemberBenefitsPageP
         <div className="mt-5 flex gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
           <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-300" />
           <p className="text-sm leading-6 text-white/70">
-            This page shows only the first name, dealership, and any offer the dealership saved. It does not publish an unconfirmed discount.
+            This page shows the customer&apos;s first name, dealership, and any current offer.
           </p>
         </div>
       </section>

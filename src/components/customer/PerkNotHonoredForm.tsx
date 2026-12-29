@@ -53,8 +53,8 @@ export function PerkNotHonoredForm({
 
   if (done) {
     return (
-      <div className="rounded-2xl border border-border bg-card p-4">
-        <p className="text-sm font-semibold">Report sent</p>
+      <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+        <p className="text-sm font-semibold">Thanks, we got it</p>
         <p className="mt-1 text-sm text-muted-foreground">
           Your dealership will follow up. You can also message them from Support.
         </p>
@@ -63,11 +63,11 @@ export function PerkNotHonoredForm({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-2xl border border-border bg-card p-4">
+    <form onSubmit={submit} className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
       <div>
         <p className="text-sm font-semibold">A perk wasn&apos;t honored</p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Tell your dealership which location declined a configured perk.
+          Tell us which location turned down a perk, and we&apos;ll pass it along.
         </p>
       </div>
       <div className="space-y-1.5">

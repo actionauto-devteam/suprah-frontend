@@ -7,11 +7,14 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { MembershipCardModal } from "@/components/customer/MembershipCardModal"
 import { PerkNotHonoredForm } from "@/components/customer/PerkNotHonoredForm"
-import { useMyMembership, useMyPointHistory } from "@/hooks/api/useMembership"
+import { useMyPointHistory } from "@/hooks/api/useMembership"
 import { useUser } from "@/providers/AuthProvider"
 import { useOrg } from "@/hooks/useOrg"
 import { activePerks, configuredOffer, memberPricingPercent } from "@/lib/customer-launch"
 import type { MembershipStatus } from "@/types/membership"
+
+const LAUNCH_CARD =
+  "rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950"
 
 export function LaunchMembershipView({ membership }: { membership: MembershipStatus }) {
   const { user } = useUser()
@@ -37,69 +40,61 @@ export function LaunchMembershipView({ membership }: { membership: MembershipSta
           <p className="text-[11px] font-black uppercase tracking-[0.22em] text-primary/80">
             {dealerName} membership
           </p>
-          <h1 className="mt-1 text-2xl font-black tracking-tight">Your status</h1>
+          <h1 className="mt-1 text-2xl font-black tracking-tight">Your membership</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {firstName}, your class and configured partner perks are shown here.
+            {firstName}, here&apos;s where you stand and the perks that come with it.
           </p>
         </div>
-        <Button onClick={() => setCardOpen(true)} variant="outline" className="gap-2 rounded-xl">
+        <Button onClick={() => setCardOpen(true)} variant="outline" className="gap-2 rounded-xl border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
           <CreditCard className="h-4 w-4" />
           Member card
         </Button>
       </div>
 
-      <div className="rounded-3xl border border-primary/20 bg-card p-5 shadow-sm">
-        <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Current class</p>
+      <div className="relative overflow-hidden rounded-3xl border border-primary/20 bg-linear-to-br from-white via-primary/5 to-primary/15 p-5 shadow-xl dark:border-zinc-800 dark:bg-none dark:bg-zinc-950 dark:shadow-2xl">
+        <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Your status</p>
         <p className="mt-1 text-3xl font-black">{tier?.name ?? "Member"}</p>
         <p className="mt-2 text-sm text-muted-foreground">
           {lifetime.toLocaleString()} lifetime points
-          {nextTier ? ` · ${membership.pointsToNextTier?.toLocaleString()} to ${nextTier.name}` : " · Top class"}
+          {nextTier ? ` · ${membership.pointsToNextTier?.toLocaleString()} to ${nextTier.name}` : " · You&apos;re at the top"}
         </p>
-        {pricing > 0 ? (
+        {pricing > 0 && (
           <p className="mt-3 rounded-xl bg-primary/10 px-3 py-2 text-sm font-semibold text-primary">
-            Member pricing of {pricing}% is active on eligible vehicles and parts, within your dealership&apos;s caps.
-          </p>
-        ) : (
-          <p className="mt-3 text-sm text-muted-foreground">
-            Vehicle and parts prices stay at the listed retail price unless your dealership turns on capped member pricing.
+            Members save {pricing}% on eligible vehicles and parts.
           </p>
         )}
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-2xl border border-border bg-card p-4">
+        <div className={`${LAUNCH_CARD} p-4`}>
           <Sparkles className="h-4 w-4 text-primary" />
           <p className="mt-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">Points</p>
           <p className="mt-1 text-xl font-black">{lifetime.toLocaleString()}</p>
         </div>
-        <div className="rounded-2xl border border-border bg-card p-4">
+        <div className={`${LAUNCH_CARD} p-4`}>
           <TrendingUp className="h-4 w-4 text-primary" />
-          <p className="mt-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">Next class</p>
-          <p className="mt-1 text-xl font-black">{nextTier?.name ?? "Maxed"}</p>
+          <p className="mt-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">Next level</p>
+          <p className="mt-1 text-xl font-black">{nextTier?.name ?? "Top level"}</p>
         </div>
       </div>
 
       {offer && (
-        <div className="rounded-2xl border border-border bg-card p-4">
-          <p className="text-sm font-semibold">Counter offer</p>
+        <div className={`${LAUNCH_CARD} p-4`}>
+          <p className="text-sm font-semibold">Today&apos;s offer</p>
           {offer.text && <p className="mt-2 text-sm">{offer.text}</p>}
           {offer.terms && <p className="mt-2 text-xs leading-5 text-muted-foreground">{offer.terms}</p>}
         </div>
       )}
 
-      <div className="rounded-2xl border border-border bg-card p-4">
-        <div className="flex items-center gap-2">
-          <Gift className="h-4 w-4 text-primary" />
-          <h2 className="text-sm font-black uppercase tracking-wide">Partner perks</h2>
-        </div>
-        {perks.length === 0 ? (
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Your dealership has not published partner perks yet. Your membership card still confirms your status at participating locations.
-          </p>
-        ) : (
+      {perks.length > 0 && (
+        <div className={`${LAUNCH_CARD} p-4`}>
+          <div className="flex items-center gap-2">
+            <Gift className="h-4 w-4 text-primary" />
+            <h2 className="text-sm font-black uppercase tracking-wide">Partner perks</h2>
+          </div>
           <ul className="mt-3 space-y-3">
             {perks.map((perk) => (
-              <li key={perk.id} className="rounded-xl border border-border/70 p-3">
+              <li key={perk.id} className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
                 <p className="text-sm font-semibold">{perk.name}</p>
                 {perk.partnerName && (
                   <p className="mt-0.5 text-xs text-muted-foreground">{perk.partnerName}</p>
@@ -109,14 +104,16 @@ export function LaunchMembershipView({ membership }: { membership: MembershipSta
               </li>
             ))}
           </ul>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="grid gap-2 sm:grid-cols-2">
-        <Button asChild className="rounded-xl">
-          <Link href="/customer/network/counter">Show at the counter</Link>
-        </Button>
-        <Button asChild variant="outline" className="rounded-xl">
+        {offer && (
+          <Button asChild className="rounded-xl">
+            <Link href="/customer/network/counter">Show at the counter</Link>
+          </Button>
+        )}
+        <Button asChild variant="outline" className={`rounded-xl border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950 ${offer ? "" : "sm:col-span-2"}`}>
           <Link href="/customer/network">
             <MapPin className="mr-2 h-4 w-4" />
             Find locations
@@ -124,20 +121,20 @@ export function LaunchMembershipView({ membership }: { membership: MembershipSta
         </Button>
       </div>
 
-      <PerkNotHonoredForm perks={perks} />
+      {perks.length > 0 && <PerkNotHonoredForm perks={perks} />}
 
       <div>
         <h2 className="mb-3 text-sm font-black uppercase tracking-wide">Point activity</h2>
         {loadingHistory ? (
           <Skeleton className="h-24 w-full rounded-2xl" />
         ) : !history?.transactions?.length ? (
-          <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-            No points recorded yet.
+          <p className="rounded-2xl border border-dashed border-zinc-300 bg-white p-6 text-center text-sm text-muted-foreground dark:border-zinc-700 dark:bg-zinc-950">
+            No points yet. They&apos;ll show up here as you earn them.
           </p>
         ) : (
           <div className="space-y-2">
             {history.transactions.map((tx) => (
-              <div key={tx._id} className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3">
+              <div key={tx._id} className={`${LAUNCH_CARD} flex items-center justify-between gap-3 p-3`}>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold">{tx.description}</p>
                   <p className="text-xs text-muted-foreground">
