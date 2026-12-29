@@ -15,6 +15,7 @@ function loadLib(name) {
 }
 
 const {
+  missingForDealType,
   readMissingItems,
   readIncomplete,
   showIncompleteBadge,
@@ -185,4 +186,45 @@ test('workspace, form, queue, and badge follow the existing desk patterns', () =
   assert.match(parts, /data-testid="submit-blocked-missing"/);
   assert.match(parts, /Not submitted\. Missing:/);
   assert.match(api, /submit: \(id: string, body\?: \{ override: true; overrideReason: string \}\)/);
+});
+
+test('switching to Cash clears finance-only submit items from the saved list', () => {
+  const saved = [
+    { code: 'down_payment', label: 'Down payment' },
+    { code: 'credit_app', label: 'Credit application' },
+    { code: 'credit_score', label: 'Credit score or tier' },
+    { code: 'vehicle_id', label: 'Stock number or VIN' },
+  ];
+  assert.deepEqual(
+    missingForDealType(saved, { purchaseType: 'cash', hasPrice: true }).map((i) => i.code),
+    ['vehicle_id'],
+  );
+  // No price yet: a cash deal still needs a cash amount.
+  assert.deepEqual(
+    missingForDealType(saved, { purchaseType: 'cash', hasPrice: false }).map((i) => i.code),
+    ['down_payment', 'vehicle_id'],
+  );
+});
+
+test('switching to Purchase contract clears credit app and score but keeps down payment', () => {
+  const saved = [
+    { code: 'down_payment', label: 'Down payment' },
+    { code: 'credit_app', label: 'Credit application' },
+    { code: 'credit_score', label: 'Credit score or tier' },
+  ];
+  assert.deepEqual(
+    missingForDealType(saved, { purchaseType: 'purchase_contract', hasPrice: true }).map((i) => i.code),
+    ['down_payment'],
+  );
+});
+
+test('finance deals keep every saved submit item', () => {
+  const saved = [
+    { code: 'down_payment', label: 'Down payment' },
+    { code: 'credit_app', label: 'Credit application' },
+    { code: 'credit_score', label: 'Credit score or tier' },
+  ];
+  assert.equal(missingForDealType(saved, { purchaseType: 'finance', hasPrice: true }).length, 3);
+  assert.equal(missingForDealType(saved, { purchaseType: '', hasPrice: true }).length, 3);
+  assert.deepEqual(missingForDealType(null, { purchaseType: 'cash' }), []);
 });

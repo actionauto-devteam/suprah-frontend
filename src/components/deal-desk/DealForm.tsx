@@ -28,6 +28,7 @@ import {
   fieldTarget,
   filledKeys,
   missingFromError,
+  missingForDealType,
   missingLine,
   overrideReasonReady,
   readMissingItems,
@@ -488,7 +489,14 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const liveMissing = (f: FormState, source?: MissingItem[] | null) => {
     const list = source ?? blockedMissing ?? readMissingItems(deal);
     if (!list) return [];
-    return remainingMissing(list, filledKeys(formSnapshot(f)));
+    // Judge the saved list against the deal type selected on the form now,
+    // so switching to Cash or Purchase contract clears finance-only items
+    // before the next save.
+    const forType = missingForDealType(list, {
+      purchaseType: f.fourSquare.purchaseType,
+      hasPrice: !!((toNum(f.fourSquare.salePrice) ?? 0) > 0 || (toNum(f.vehicle.price) ?? 0) > 0),
+    });
+    return remainingMissing(forType, filledKeys(formSnapshot(f)));
   };
 
   const jumpToMissing = (key: string) => {
