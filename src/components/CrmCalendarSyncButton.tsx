@@ -4,7 +4,14 @@ import * as React from "react"
 import { Button } from "@/components/ui/button"
 import { RefreshCw, Check, AlertCircle } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
+import { toast } from "@/lib/readable-toast"
 import { cn } from "@/lib/utils"
+
+// The result shows as a pop-up message (2026-12-30): the small box under the
+// button was cut off by headers that hide what spills out of them, and ran off
+// the screen on phones. One id, so a new result replaces the last one.
+const SYNC_TOAST_ID = "crm-calendar-sync"
+const showSyncError = (text: string) => toast.error(text, { id: SYNC_TOAST_ID })
 
 interface CrmCalendarSyncButtonProps {
   onSyncComplete?: () => void
@@ -19,7 +26,6 @@ export function CrmCalendarSyncButton({
 }: CrmCalendarSyncButtonProps) {
   const [syncing, setSyncing] = React.useState(false)
   const [syncResult, setSyncResult] = React.useState<"success" | "error" | null>(null)
-  const [message, setMessage] = React.useState<string | null>(null)
 
   const crmToken = typeof window !== "undefined" ? localStorage.getItem("crm_token") : null
 
@@ -32,7 +38,6 @@ export function CrmCalendarSyncButton({
     try {
       setSyncing(true)
       setSyncResult(null)
-      setMessage(null)
 
       const response = await apiClient.post(
         "/api/crm/calendar/sync",
@@ -47,7 +52,7 @@ export function CrmCalendarSyncButton({
       const syncedCount = data?.count ?? 0
 
       setSyncResult("success")
-      setMessage(`Synced ${syncedCount} event${syncedCount !== 1 ? "s" : ""} from Google Calendar.`)
+      toast.success(`Synced ${syncedCount} event${syncedCount !== 1 ? "s" : ""} from Google Calendar.`, { id: SYNC_TOAST_ID })
 
       if (onSyncComplete) {
         await onSyncComplete()
@@ -62,17 +67,17 @@ export function CrmCalendarSyncButton({
       }
 
       if (err.code === "ECONNABORTED" || err.message?.includes("timeout")) {
-        setMessage("Sync timed out. Please try again.")
+        showSyncError("Sync timed out. Please try again.")
       } else if (err.code === "ERR_NETWORK" || err.message === "Network Error") {
-        setMessage("Cannot reach server. Check that the backend is running.")
+        showSyncError("Cannot reach server. Check that the backend is running.")
       } else if (err.response?.status === 403) {
-        setMessage("Google account is missing required permissions. Please disconnect and reconnect your Google account.")
+        showSyncError("Google account is missing required permissions. Please disconnect and reconnect your Google account.")
       } else if (err.response?.status === 401) {
         const errMsg = err.response?.data?.message || ""
         if (errMsg.toLowerCase().includes("reconnect")) {
-          setMessage("Google Calendar needs to be reconnected. Please disconnect and reconnect your calendar.")
+          showSyncError("Google Calendar needs to be reconnected. Please disconnect and reconnect your calendar.")
         } else {
-          setMessage("Not authorized. Please connect Google Calendar first.")
+          showSyncError("Not authorized. Please connect Google Calendar first.")
         }
       } else if (err.response?.status === 500) {
         const errMsg = err.response?.data?.message || "Server error during sync"
@@ -81,12 +86,12 @@ export function CrmCalendarSyncButton({
           errMsg.toLowerCase().includes("no refresh token") ||
           errMsg.toLowerCase().includes("insufficient")
         ) {
-          setMessage("Google Calendar needs to be reconnected. Please disconnect and reconnect your calendar.")
+          showSyncError("Google Calendar needs to be reconnected. Please disconnect and reconnect your calendar.")
         } else {
-          setMessage(errMsg)
+          showSyncError(errMsg)
         }
       } else {
-        setMessage(err.response?.data?.message || "Failed to sync.")
+        showSyncError(err.response?.data?.message || "Failed to sync.")
       }
 
       const isPartialSync = !!err.response
@@ -97,7 +102,6 @@ export function CrmCalendarSyncButton({
       setSyncing(false)
       setTimeout(() => {
         setSyncResult(null)
-        setMessage(null)
       }, 5000)
     }
   }
@@ -142,18 +146,6 @@ export function CrmCalendarSyncButton({
           {syncing ? "Syncing..." : "Sync Calendar"}
         </span>
       </Button>
-
-      {message && (
-        <div
-          className={`absolute top-full right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] px-3 py-2 rounded-md text-sm whitespace-normal z-50 shadow-md ${
-            syncResult === "success"
-              ? "bg-green-50 text-green-800 border border-green-200"
-              : "bg-red-50 text-red-800 border border-red-200"
-          }`}
-        >
-          {message}
-        </div>
-      )}
     </div>
   )
 }
