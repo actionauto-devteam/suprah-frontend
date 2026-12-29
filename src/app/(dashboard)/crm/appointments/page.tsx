@@ -53,6 +53,7 @@ import { getAppointmentStatusStyle as getStatusStyle } from "@/lib/appointmentSt
 import { AppointmentStatusPills, AppointmentStatusPillTab } from "@/components/appointments/atomic/AppointmentStatusPills";
 import { AppointmentsLoadFailed, FollowUpPanel } from "@/components/appointments/FollowUpPanel";
 import { AppointmentStaffFilter } from "@/components/appointments/AppointmentStaffFilter";
+import { AppointmentKindFilter } from "@/components/appointments/AppointmentKindFilter";
 import { PayPeriodSwitcher, PayPeriodSummary } from "@/components/appointments/PayPeriodControls";
 import { AppointmentCarSearch, NoCarMatches } from "@/components/appointments/AppointmentCarSearch";
 import {
@@ -96,6 +97,7 @@ import {
   staffChoiceLabel,
   staffParams,
 } from "@/lib/appointment-staff-filter";
+import { isKindShown, loadHiddenKinds, saveHiddenKinds, type EntryKind } from "@/lib/appointment-kinds";
 
 
 const CALENDAR_VIEW_MODE_STORAGE_KEY = "crm-appointments-calendar-view-mode";
@@ -632,6 +634,17 @@ function AppointmentsPageInner() {
     window.localStorage.setItem(STAFF_FILTER_STORAGE_KEY, choice);
   }, []);
 
+  // Show (2026-12-28): which kinds the calendar, Upcoming and History show. Everything at
+  // first; this device remembers the choice. It only changes what this page shows.
+  const [hiddenKinds, setHiddenKinds] = React.useState<EntryKind[]>(() =>
+    typeof window === "undefined" ? [] : loadHiddenKinds(window.localStorage)
+  );
+  const chooseKinds = React.useCallback((hidden: EntryKind[]) => {
+    setHiddenKinds(hidden);
+    setUpcomingShown(UPCOMING_PAGE);
+    saveHiddenKinds(window.localStorage, hidden);
+  }, []);
+
   // Find by vehicle (2026-12-15): narrows the four appointment tabs and their counts.
   // The lists follow a moment behind the typing, so the box never feels slow.
   const [carSearch, setCarSearch] = React.useState<CarSearch>(NO_CAR_SEARCH);
@@ -922,14 +935,15 @@ function AppointmentsPageInner() {
         return (
           start >= today &&
           !["cancelled", "completed", "no-show"].includes(apt.status) &&
-          matchesCarSearch(apt.cars, listSearch)
+          matchesCarSearch(apt.cars, listSearch) &&
+          isKindShown(apt, hiddenKinds)
         );
       })
       .sort(
         (a: any, b: any) =>
           new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
       );
-  }, [globalAppointments, listSearch]);
+  }, [globalAppointments, listSearch, hiddenKinds]);
 
   const historyAppointments = React.useMemo(() => {
     const terminalStatuses = new Set(["cancelled", "completed", "no-show"]);
@@ -955,12 +969,12 @@ function AppointmentsPageInner() {
 
     // History is activity-oriented: a recently cancelled/completed appointment
     // should be easy to find even when its original scheduled date is older.
-    return Array.from(byId.values()).filter((apt) => matchesCarSearch(apt.cars, listSearch)).sort((a: any, b: any) => {
+    return Array.from(byId.values()).filter((apt) => matchesCarSearch(apt.cars, listSearch) && isKindShown(apt, hiddenKinds)).sort((a: any, b: any) => {
       const aDate = new Date(a.updatedAt || a.startTime).getTime();
       const bDate = new Date(b.updatedAt || b.startTime).getTime();
       return bDate - aDate;
     });
-  }, [allAppointments, customerBookingHistoryAppointments, listSearch]);
+  }, [allAppointments, customerBookingHistoryAppointments, listSearch, hiddenKinds]);
 
   // Follow up (2026-12-12): ended in the last 30 days, never marked Completed or No-show.
   const [followUpNow, setFollowUpNow] = React.useState(() => Date.now());
@@ -976,11 +990,11 @@ function AppointmentsPageInner() {
   // Month view shows only that month, as before; week, day and agenda use the
   // whole grid so days in the next or previous month show their appointments.
   const calendarItems = React.useMemo(() => {
-    const found = calendarAppointments.filter((apt) => matchesCarSearch(apt.cars, listSearch));
+    const found = calendarAppointments.filter((apt) => matchesCarSearch(apt.cars, listSearch) && isKindShown(apt, hiddenKinds));
     if (calendarViewMode !== "month") return found;
     const monthKey = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, "0")}`;
     return found.filter((apt: { startTime?: string }) => Boolean(apt?.startTime) && mdtMonthKey(String(apt.startTime)) === monthKey);
-  }, [calendarAppointments, calendarViewMode, currentMonth, listSearch]);
+  }, [calendarAppointments, calendarViewMode, currentMonth, listSearch, hiddenKinds]);
 
   // Year, Make and Model list only what these appointments have.
   const vehicleChoices = React.useMemo(
@@ -1020,7 +1034,7 @@ function AppointmentsPageInner() {
   // What the vehicle search found, and the closest date that has a match (2026-12-15).
   const carMatches = React.useMemo(() => {
     if (!isSearching) return null;
-    const dated = allAppointments.filter((apt) => matchesCarSearch(apt.cars, listSearch));
+    const dated = allAppointments.filter((apt) => matchesCarSearch(apt.cars, listSearch) && isKindShown(apt, hiddenKinds));
     const listed = new Set([...upcomingAppointments, ...followUpList, ...historyAppointments].map((apt) => String(apt._id)));
     const onDates = calendarItems.filter((apt) => isOnCalendar(mdtCalendarDate(new Date(apt.startTime)), calendarViewMode, currentMonth)).length;
     return {
@@ -1033,7 +1047,7 @@ function AppointmentsPageInner() {
       onDates,
       nearest: onDates ? null : nearestAppointment(dated, followUpNow),
     };
-  }, [isSearching, allAppointments, listSearch, upcomingAppointments, followUpList, historyAppointments, calendarItems, calendarViewMode, currentMonth, followUpNow]);
+  }, [isSearching, allAppointments, listSearch, hiddenKinds, upcomingAppointments, followUpList, historyAppointments, calendarItems, calendarViewMode, currentMonth, followUpNow]);
 
   const upcomingStatusTabs: AppointmentStatusPillTab[] = React.useMemo(() => [
     { key: "all", label: "All", count: upcomingStatusCounts.all },
@@ -1421,6 +1435,9 @@ function AppointmentsPageInner() {
     "follow-up": followUpList.length,
     history: filteredHistoryAppointments.length,
   }[searchTab];
+  const kindsTab = searchTab === "calendar" || searchTab === "upcoming" || searchTab === "history";
+  const kindFilter = <AppointmentKindFilter hidden={hiddenKinds} onChange={chooseKinds} />;
+
   const carSearchBar = (
     <AppointmentCarSearch
       value={carSearch}
@@ -1558,6 +1575,7 @@ function AppointmentsPageInner() {
               {staffFilter()}
               <PayPeriodSwitcher value={periodChoice} onChange={choosePeriod} label={periodLabel} />
               <PayPeriodSummary counts={overviewCounts} />
+              {kindFilter}
               {carSearchBar}
             </div>
           )}
@@ -1650,6 +1668,7 @@ function AppointmentsPageInner() {
                 customerCount={customerCount}
               />
 
+              {kindsTab && kindFilter}
               {searchTab && carSearchBar}
 
               {/* Tab content */}

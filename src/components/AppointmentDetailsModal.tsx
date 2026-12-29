@@ -31,7 +31,8 @@ const HISTORY_LABEL: Record<string, string> = {
 }
 import { Appointment, AppointmentSmsNotice, AppointmentSmsNoticeStatus } from "@/types/appointment"
 import { fmtLongDateMDT, fmtTimeMDT, fmtLongDateTimeMDT, mdtCalendarDate, mdtTimePickerSeed, mdtWallTimeToUtc } from "@/lib/timezone"
-import { useUser } from "@/providers/AuthProvider"
+import { useAuth, useUser } from "@/providers/AuthProvider"
+import { apiClient } from "@/lib/api-client"
 import { DatePicker } from "@/components/ui/date-picker"
 import { TimePicker } from "@/components/ui/time-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -47,16 +48,18 @@ import { cn } from "@/lib/utils"
 import { useAlert } from "@/components/AlertDialog"
 import { AppointmentActivitySection } from "@/components/appointments/AppointmentActivitySection"
 import { AppointmentCarsSection } from "@/components/appointments/AppointmentCarsSection"
-import { AppointmentPlaceField } from "@/components/appointments/AppointmentPlaceField"
+import { EditClashNotice } from "@/components/appointments/EditClashNotice"
+import { AppointmentPlaceField, CustomerNote } from "@/components/appointments/AppointmentPlaceField"
 import { CustomerMessagesField } from "@/components/appointments/CustomerMessagesField"
 import { carChanges, type AppointmentCarDetail } from "@/lib/appointment-cars"
 import {
   MEET_ROOM, NO_LOCATION, OTHER_LOCATION,
-  editPlacePayload, newAddressNote, placeChanged, savedPlace, storeAddressText, storeCodeOf,
+  backOnNote, editPlacePayload, newAddressNote, placeChanged, savedPlace, storeAddressText, storeCodeOf,
   type AppointmentPlace,
 } from "@/lib/appointment-place"
 import { appointmentLeadLink } from "@/lib/appointment-lead-link"
 import { editMessageFields } from "@/lib/appointment-messages"
+import { changedDetails, deletedText, keptEdits, lastSeenChange, readEditClashes, type EditClash } from "@/lib/appointment-edit"
 import { silentCloseFields } from "@/lib/appointment-pay-period"
 import {
   getAppointmentStatusStyle,
@@ -168,6 +171,49 @@ function getLinkedLeadId(appointment: { leadId?: unknown } | null): string {
   return id ? String(id) : ""
 }
 
+// ─── Editing ──────────────────────────────────────────────────────────────────
+
+const getGuestEmail = (guest: unknown): string =>
+  typeof guest === "string" ? guest : String((guest as { email?: unknown } | null)?.email || "")
+
+/** An appointment as the edit form holds it. Location, vehicles and messages are kept apart. */
+function formFrom(appointment: Appointment) {
+  return {
+    title:           appointment.title,
+    description:     appointment.description || "",
+    startDate:       mdtCalendarDate(appointment.startTime),
+    startTime:       mdtTimePickerSeed(appointment.startTime),
+    endDate:         mdtCalendarDate(appointment.endTime),
+    endTime:         mdtTimePickerSeed(appointment.endTime),
+    type:            appointment.type as string,
+    // senior dev: custom type label for "other"
+    customTypeDetails: (appointment as { customTypeDetails?: string }).customTypeDetails || "",
+    status:          appointment.status as string,
+    meetingLink:     appointment.meetingLink || "",
+    notes:           appointment.notes || "",
+    outcomeNotes:    appointment.outcomeNotes || "",
+    salespersonId:   appointment.salesperson?.userId ? String(appointment.salesperson.userId) : "",
+    participants:    (Array.isArray(appointment.participants) ? appointment.participants : []).map(getParticipantId).filter(Boolean),
+    guestEmails:     (appointment.guestEmails || []).map(getGuestEmail).filter(Boolean),
+  }
+}
+
+type EditForm = ReturnType<typeof formFrom>
+
+interface SaveOptions {
+  /** Save although this salesperson has another appointment then. */
+  allowDoubleBooking?: boolean
+  /** Set once "Cancel appointment?" was answered. */
+  textCustomer?: boolean
+  /** Set once a teammate's change was seen and mine was chosen. */
+  seenHistoryId?: string
+}
+
+const sameList = (a: string[], b: string[]) => {
+  const sorted = (list: string[]) => list.map((item) => item.toLowerCase()).sort().join(",")
+  return sorted(a) === sorted(b)
+}
+
 // ─── Section wrapper ──────────────────────────────────────────────────────────
 
 function Section({ title, icon, children }: {
@@ -197,6 +243,7 @@ export function AppointmentDetailsModal({
   onDelete,
 }: AppointmentDetailsModalProps) {
   const { user: currentUser } = useUser()
+  const { getToken } = useAuth()
   const { fetchNotifications } = useNotifications()
   const { confirm, AlertComponent } = useAlert()
   const [appointment, setAppointment] = React.useState<Appointment | null>(initialAppointment)
@@ -204,10 +251,11 @@ export function AppointmentDetailsModal({
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const [error,        setError]        = React.useState<string | null>(null)
   const errorBoxRef = React.useRef<HTMLDivElement>(null)
-  React.useEffect(() => {
-    if (error) errorBoxRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })
-  }, [error])
-  const [editData,     setEditData]     = React.useState<any>({})
+  const [editData,     setEditData]     = React.useState<EditForm>({} as EditForm)
+  // A teammate changed the same detail first, and how to save mine instead (2026-12-22).
+  const [clash,        setClash]        = React.useState<{ items: EditClash[]; retry: SaveOptions } | null>(null)
+  // What was already answered, so "Save anyway" doesn't ask it again.
+  const lastTryRef = React.useRef<SaveOptions>({})
   // Where it happens and its cars, once someone changes them; null means as saved (2026-12-15).
   const [placeDraft,   setPlaceDraft]   = React.useState<AppointmentPlace | null>(null)
   const [carDraft,     setCarDraft]     = React.useState<AppointmentCarDetail[] | null>(null)
@@ -215,6 +263,9 @@ export function AppointmentDetailsModal({
   const [messagesOn,   setMessagesOn]   = React.useState(true)
   const [tellCustomer, setTellCustomer] = React.useState(true)
   const [cancelAsk,    setCancelAsk]    = React.useState(false)
+  React.useEffect(() => {
+    if (error || clash) errorBoxRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+  }, [error, clash])
   const [textOnCancel, setTextOnCancel] = React.useState(true)
 
   const handleAppointmentUpdate = React.useCallback((updated: Appointment) => {
@@ -274,7 +325,11 @@ export function AppointmentDetailsModal({
 
   // Only allow actions when the relevant handler is provided (read-only when used from dashboard)
   const isCustomerAppointment = Boolean(appointment?.customerBooking?.isCustomerBooking)
-  const { data: teamMembers = [] } = useTeamMembers()
+  const { data: teamMembers } = useTeamMembers()
+  // Made once, so a long staff list isn't rebuilt with every date or word (2026-12-22).
+  const staffOptions = React.useMemo(() => (teamMembers ?? []).map((member) => (
+    <SelectItem key={member._id} value={member._id}>{member.name}</SelectItem>
+  )), [teamMembers])
   const lastEdit = appointment?.changeHistory?.length ? appointment.changeHistory[appointment.changeHistory.length - 1] : null
   // The server says who may do what: everyone can change and cancel a customer's appointment, and the
   // booker, the assigned person or a manager can delete it (2026-12-19).
@@ -297,37 +352,17 @@ export function AppointmentDetailsModal({
     setCarDraft(null)
     setMessagesOn(appointment.customerMessagesOff !== true)
     setTellCustomer(true)
-    setEditData({
-      title:           appointment.title,
-      description:     appointment.description || "",
-      startDate:       mdtCalendarDate(appointment.startTime),
-      startTime:       mdtTimePickerSeed(appointment.startTime),
-      endDate:         mdtCalendarDate(appointment.endTime),
-      endTime:         mdtTimePickerSeed(appointment.endTime),
-      type:            appointment.type,
-      // senior dev: custom type label for "other"
-      customTypeDetails: (appointment as any).customTypeDetails || "",
-      status:          appointment.status,
-      meetingLink:     appointment.meetingLink || "",
-      notes:           appointment.notes || "",
-      outcomeNotes:    appointment.outcomeNotes || "",
-      salespersonId:   appointment.salesperson?.userId ? String(appointment.salesperson.userId) : "",
-      participants:    (Array.isArray(appointment.participants) ? appointment.participants : [])
-        .map((p: any) => getParticipantId(p))
-        .filter(Boolean),
-      guestEmailsData: appointment.guestEmails || [],
-      guestEmails:     appointment.guestEmails?.map((g: any) => {
-        if (typeof g === "string") return g
-        if (typeof g === "object" && g.email) return g.email
-        return ""
-      }).filter(Boolean) || [],
-    })
+    setEditData(formFrom(appointment))
     setIsEditing(false)
     setError(null)
+    setClash(null)
   }, [])
 
+  // Set while a teammate's change is taken into an open edit, so the rest of the edit stays.
+  const keepEditingRef = React.useRef(false)
   React.useEffect(() => {
-    if (appointment) startEditsFrom(appointment)
+    if (keepEditingRef.current) keepEditingRef.current = false
+    else if (appointment) startEditsFrom(appointment)
   }, [appointment, startEditsFrom])
 
   if (!appointment) return null
@@ -355,8 +390,9 @@ export function AppointmentDetailsModal({
   const startOnly = isStartOnly(appointment)
   const sameTime = isDoubleBooking(error)
   // A new time or salesperson is checked again, so the earlier conflict no longer applies.
-  const changeWhen = (change: Record<string, unknown>) => {
-    setEditData({ ...editData, ...change })
+  const changeForm = (change: Partial<EditForm>) => setEditData((current) => ({ ...current, ...change }))
+  const changeWhen = (change: Partial<EditForm>) => {
+    changeForm(change)
     if (sameTime) setError(null)
   }
 
@@ -385,15 +421,15 @@ export function AppointmentDetailsModal({
     setPlaceDraft(next)
     if (!hasRoom || next.choice === place.choice) return
     if (next.choice === MEET_ROOM) {
-      setEditData({ ...editData, type: "video", customTypeDetails: "", meetingLink: appointment.meetingLink || "" })
+      changeForm({ type: "video", customTypeDetails: "", meetingLink: appointment.meetingLink || "" })
     } else if (place.choice === MEET_ROOM) {
-      setEditData({ ...editData, type: editData.type === "video" ? "in-person" : editData.type, meetingLink: "" })
+      changeForm({ type: editData.type === "video" ? "in-person" : editData.type, meetingLink: "" })
     }
   }
   const chooseType = (type: string) => {
     const roomChange = hasRoom && (type === "video") !== (place.choice === MEET_ROOM)
-    setEditData({
-      ...editData, type, customTypeDetails: "",
+    changeForm({
+      type, customTypeDetails: "",
       ...(roomChange ? { meetingLink: type === "video" ? appointment.meetingLink || "" : "" } : {}),
     })
     if (roomChange) setPlaceDraft({ ...place, choice: type === "video" ? MEET_ROOM : NO_LOCATION })
@@ -402,21 +438,26 @@ export function AppointmentDetailsModal({
     && (Boolean(storeCodeOf(place.choice)) || (place.choice === OTHER_LOCATION && Boolean(place.typed.trim())))
   const messagesOff = isCustomerAppointment && appointment.customerMessagesOff === true
   // The customer hears about an edit only while the messages are on and the visit is still to come.
-  const mayBeTold = isEditing && isCustomerAppointment && messagesOn && editedStart().getTime() > Date.now()
-  const customerNote = mayBeTold && tellCustomer && hasNewAddress
+  // A cancellation asks about the customer on its own.
+  const mayBeTold = isEditing && isCustomerAppointment && messagesOn && editData.status !== "cancelled" && editedStart().getTime() > Date.now()
+  // Putting a cancelled one back on sends the booked message, which has the address too (2026-12-22).
+  const reopening = isEditing && appointment.status === "cancelled" && ["scheduled", "confirmed"].includes(editData.status)
+  const reopenNote = reopening && mayBeTold && tellCustomer ? backOnNote(appointment.customerBooking) : null
+  const customerNote = !reopening && mayBeTold && tellCustomer && hasNewAddress
     && !["video", "phone"].includes(editData.type)
     && ["scheduled", "confirmed"].includes(editData.status)
     ? newAddressNote(appointment.customerBooking)
     : null
 
-  const handleSave = async (allowDoubleBooking = false) => {
+  const handleSave = async (options: SaveOptions = {}) => {
     if (!onUpdate) return
+    if (!editData.title.trim()) { setError("Add a title."); return }
     if (placeChanged(placeBefore, place) && place.choice === OTHER_LOCATION && !place.typed.trim()) {
       setError("Type the address, or pick another location.")
       return
     }
-    setIsSubmitting(true)
     setError(null)
+    setClash(null)
     try {
       const startDateTime = editedStart()
 
@@ -429,127 +470,167 @@ export function AppointmentDetailsModal({
           )
 
       if (endDateTime <= startDateTime) {
-        setError("End time must be after start time")
-        setIsSubmitting(false); return
+        setError("End time must be after start time"); return
       }
       // senior dev: customer bookings don't require participants
-      const customerBooking = (appointment as any).customerBooking
-      if (editData.participants.length === 0 && editData.guestEmails.length === 0 && !customerBooking) {
-        setError("At least one participant or guest is required")
-        setIsSubmitting(false); return
+      if (editData.participants.length === 0 && editData.guestEmails.length === 0 && !appointment.customerBooking) {
+        setError("At least one participant or guest is required"); return
       }
       if (["completed", "no-show"].includes(editData.status) && !editData.outcomeNotes?.trim()) {
-        setError(`Outcome notes are required when marking as ${editData.status.replace("-", " ")}`)
-        setIsSubmitting(false); return
+        setError(`Outcome notes are required when marking as ${editData.status.replace("-", " ")}`); return
       }
-
-      const formattedGuestEmails = editData.guestEmails.length > 0
-        ? editData.guestEmails.map((email: string) => {
-            const existing = editData.guestEmailsData?.find((g: any) => g.email === email)
-            return existing ?? { email, status: "pending" }
-          })
-        : undefined
-
-      const originalParticipants = (Array.isArray(appointment.participants) ? appointment.participants : [])
-        .map((p: any) => String(getParticipantId(p) || ""))
-        .filter(Boolean)
-        .sort()
-      const nextParticipants = [...(editData.participants || [])].map(String).sort()
-      const participantsChanged = originalParticipants.join(",") !== nextParticipants.join(",")
-      const originalGuests = (appointment.guestEmails || [])
-        .map((g: any) => String(typeof g === "string" ? g : g?.email || "").toLowerCase())
-        .filter(Boolean)
-        .sort()
-      const nextGuests = [...(editData.guestEmails || [])].map((email: string) => email.toLowerCase()).sort()
-      const guestsChanged = originalGuests.join(",") !== nextGuests.join(",")
-      const originalSalesperson = appointment.salesperson?.userId ? String(appointment.salesperson.userId) : ""
-      const salespersonChanged = isCustomerAppointment && (editData.salespersonId || "") !== originalSalesperson
-
+      // Picking Cancelled asks what the Cancel button asks, then saves the whole edit (2026-12-22).
+      if (cancelsByStatus && options.textCustomer === undefined) {
+        askAboutCancel(); return
+      }
+      const saved = formFrom(appointment)
+      // An empty link on a Suprah Meet call keeps the room; another location removes it.
+      const meetingLink = place.choice === MEET_ROOM && !editData.meetingLink.trim() ? saved.meetingLink : editData.meetingLink
+      // Only what changed, so an older window never undoes a teammate's change (2026-12-22).
+      const details = changedDetails(
+        { ...saved, startTime: appointment.startTime, endTime: appointment.endTime },
+        { ...editData, meetingLink, startTime: startDateTime.toISOString(), endTime: endDateTime.toISOString() },
+      )
       const placeFields = editPlacePayload(placeBefore, place)
       const carFields = carDraft ? carChanges(savedCars, carDraft) : {}
+      const seenHistoryId = options.seenHistoryId ?? lastSeenChange(appointment.changeHistory)
 
-      const saved = await onUpdate(appointment._id, {
-        title:            editData.title,
-        description:      editData.description   || undefined,
-        startTime:        startDateTime.toISOString(),
-        endTime:          endDateTime.toISOString(),
-        type:             editData.type,
-        // senior dev: pass customTypeDetails when "other"
-        customTypeDetails: editData.type === "other" ? editData.customTypeDetails || undefined : undefined,
-        meetingLink:      editData.meetingLink   || undefined,
-        notes:            editData.notes         || undefined,
-        status:           editData.status,
-        outcomeNotes:     editData.outcomeNotes  || undefined,
+      const update = {
+        ...details,
         ...placeFields,
         ...carFields,
-        ...(participantsChanged ? { participants: editData.participants } : {}),
-        ...(guestsChanged ? { guestEmails: formattedGuestEmails } : {}),
-        ...(salespersonChanged ? { salespersonUserId: editData.salespersonId || null } : {}),
+        ...(sameList(saved.participants, editData.participants) ? {} : { participants: editData.participants, seenParticipants: saved.participants }),
+        ...(sameList(saved.guestEmails, editData.guestEmails) ? {} : {
+          guestEmails: editData.guestEmails.map((email) =>
+            appointment.guestEmails?.find((guest) => getGuestEmail(guest) === email) ?? { email, status: "pending" }),
+          seenGuests: saved.guestEmails,
+        }),
+        ...(isCustomerAppointment && editData.salespersonId !== saved.salespersonId ? { salespersonUserId: editData.salespersonId || null } : {}),
         ...(isCustomerAppointment ? editMessageFields({ wasOff: messagesOff, messagesOn, mayBeTold, tellCustomer }) : {}),
         ...silentCloseFields(editData.status, appointment.startTime),
-        ...(allowDoubleBooking ? { allowDoubleBooking: true } : {}),
+      }
+      // Nothing to save, so nobody gets an update about it. Messages staying as they are isn't a change (2026-12-28).
+      const unchanged = (field: string) => field === "notifyCustomer"
+        || (field === "customerMessagesOff" && (update as Record<string, unknown>)[field] === Boolean(appointment.customerMessagesOff))
+      if (Object.keys(update).every(unchanged)) {
+        setIsEditing(false); return
+      }
+
+      setIsSubmitting(true)
+      lastTryRef.current = options
+      const answer = await onUpdate(appointment._id, {
+        ...update,
+        ...(options.allowDoubleBooking ? { allowDoubleBooking: true } : {}),
+        ...(options.textCustomer === undefined ? {} : { textCustomer: options.textCustomer }),
+        ...(seenHistoryId === undefined ? {} : { seenHistoryId }),
       })
       const store = stores.find((item) => item.code === placeFields.storeCode)
       setAppointment((current) => current ? {
         ...current,
-        title:        editData.title,
-        description:  editData.description || undefined,
-        startTime:    startDateTime.toISOString(),
-        endTime:      endDateTime.toISOString(),
-        location:     store ? storeAddressText(store) : placeFields.location ?? current.location,
-        type:         editData.type,
-        meetingLink:  editData.meetingLink || undefined,
-        notes:        editData.notes || undefined,
+        ...details,
+        type:         editData.type as Appointment["type"],
         status:       editData.status as Appointment["status"],
-        outcomeNotes: editData.outcomeNotes || undefined,
+        location:     store ? storeAddressText(store) : placeFields.location ?? current.location,
         ...(isCustomerAppointment ? { customerMessagesOff: !messagesOn || undefined } : {}),
-        ...(saved ? {
-          salesperson: saved.salesperson ?? current.salesperson,
-          changeHistory: saved.changeHistory ?? current.changeHistory,
-          rescheduleNotice: saved.rescheduleNotice,
-          reminderSms:      saved.reminderSms,
-          customerEmailNotice: saved.customerEmailNotice,
-        } : {}),
-        // The server writes the store's address and removes a room that's no longer used.
-        ...(saved?._id ? {
-          location: saved.location,
-          storeCode: saved.storeCode,
-          locationTyped: saved.locationTyped,
-          meetingRoomCode: saved.meetingRoomCode,
-          meetingLink: saved.meetingLink,
-          vehicleId: saved.vehicleId,
-          vehicleIds: saved.vehicleIds,
+        // The server's answer has the teammates' changes too, and the store's address or a removed room.
+        ...(answer?._id ? {
+          title: answer.title ?? current.title,
+          description: answer.description,
+          startTime: answer.startTime ?? startDateTime.toISOString(),
+          endTime: answer.endTime ?? endDateTime.toISOString(),
+          type: answer.type ?? current.type,
+          status: answer.status ?? current.status,
+          notes: answer.notes,
+          outcomeNotes: answer.outcomeNotes,
+          participants: answer.participants ?? current.participants,
+          guestEmails: answer.guestEmails ?? current.guestEmails,
+          salesperson: answer.salesperson,
+          customerMessagesOff: answer.customerMessagesOff,
+          changeHistory: answer.changeHistory ?? current.changeHistory,
+          rescheduleNotice: answer.rescheduleNotice,
+          reminderSms: answer.reminderSms,
+          customerEmailNotice: answer.customerEmailNotice,
+          location: answer.location,
+          storeCode: answer.storeCode,
+          locationTyped: answer.locationTyped,
+          meetingRoomCode: answer.meetingRoomCode,
+          meetingLink: answer.meetingLink,
+          vehicleId: answer.vehicleId,
+          vehicleIds: answer.vehicleIds,
+          updatedAt: answer.updatedAt ?? current.updatedAt,
         } : {}),
       } : current)
       setIsEditing(false)
-      setError(null)
       // A new salesperson can change who may edit it.
       void queryClient.invalidateQueries({ queryKey: ["appointment-access", appointment._id] })
       void queryClient.invalidateQueries({ queryKey: ["appointment-cars", appointment._id] })
     } catch (err: any) {
-      setError(err?.response?.data?.message || err.message || "Failed to update")
+      const items = readEditClashes(err)
+      if (items.length) setClash({ items, retry: options })
+      else setError(deletedText(err) || err?.response?.data?.message || err.message || "Failed to update")
+    } finally {
+      setIsSubmitting(false)
+      // Closes once it was answered, not right after it was asked.
+      if (options.textCustomer !== undefined) setCancelAsk(false)
+    }
+  }
+
+  /** Takes the teammate's change; what I changed in other details stays in the form, ready to save. */
+  const keepTheirs = async () => {
+    if (!clash) return
+    setIsSubmitting(true)
+    try {
+      const token = await getToken()
+      const response = await apiClient.get(`/api/appointments/${encodeURIComponent(appointment._id)}`, { headers: { Authorization: `Bearer ${token}` } })
+      const latest = (response.data?.data ?? response.data) as Appointment
+      const taken = new Set(clash.items.filter((item) => item.same).map((item) => item.field))
+      const { form, changed } = keptEdits({ before: formFrom(appointment), mine: editData, latest: formFrom(latest), clashes: clash.items })
+      const keepPlace = placeDraft && !taken.has("location")
+      const keepCars = carDraft && !taken.has("cars") && !taken.has("carPlaces")
+      const keepMessages = messagesOn === messagesOff && !taken.has("customerMessages")
+      if (changed || keepPlace || keepCars || keepMessages) {
+        keepEditingRef.current = true
+        setEditData(form)
+        if (!keepPlace) setPlaceDraft(null)
+        if (!keepCars) setCarDraft(null)
+        if (!keepMessages) setMessagesOn(latest.customerMessagesOff !== true)
+        setClash(null)
+      }
+      setAppointment(latest)
+      void queryClient.invalidateQueries({ queryKey: ["appointment-cars", appointment._id] })
+    } catch (err) {
+      setClash(null)
+      setError(deletedText(err) || "The latest details couldn't load. Check your connection and save again.")
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  const canTextOnCancel = isCustomerAppointment
-    && Boolean(appointment?.customerBooking?.phone?.trim())
-    && ["scheduled", "confirmed"].includes(String(appointment?.status))
-    && new Date(appointment?.startTime || 0).getTime() > Date.now()
+  const saveMine = () => {
+    if (clash) void handleSave({ ...clash.retry, seenHistoryId: clash.items[clash.items.length - 1].historyId })
+  }
 
-  const handleCancel = () => {
-    if (!onCancel) return
+  // Cancelling from the Status list, or with the Cancel button.
+  const cancelsByStatus = isEditing && editData.status === "cancelled" && appointment.status !== "cancelled"
+  const quietCustomer = isCustomerAppointment && (isEditing ? !messagesOn : messagesOff)
+  const canTextOnCancel = isCustomerAppointment
+    && Boolean(appointment.customerBooking?.phone?.trim())
+    && ["scheduled", "confirmed"].includes(String(appointment.status))
+    && (cancelsByStatus ? editedStart() : new Date(appointment.startTime || 0)).getTime() > Date.now()
+
+  const askAboutCancel = () => {
     // Their messages are off, so the text waits for someone to tick it.
-    setTextOnCancel(canTextOnCancel && !messagesOff)
+    setTextOnCancel(canTextOnCancel && !quietCustomer)
     setCancelAsk(true)
   }
 
   const confirmCancel = async () => {
+    const textCustomer = canTextOnCancel && textOnCancel
+    if (cancelsByStatus) { await handleSave({ textCustomer }); return }
     if (!onCancel) return
     setIsSubmitting(true)
     try {
-      await onCancel(appointment._id, { textCustomer: canTextOnCancel && textOnCancel })
+      await onCancel(appointment._id, { textCustomer })
       setCancelAsk(false)
       onOpenChange(false)
     } catch (err: any) {
@@ -639,6 +720,12 @@ export function AppointmentDetailsModal({
         {/* ── Scrollable body: takes the room left between header and footer, so a taller header never cuts the footer off (2026-12-14) ── */}
         <div className="min-h-0 flex-1 overflow-y-auto modal-scrollbar px-4 sm:px-6 py-5 space-y-6">
 
+          {clash && (
+            <div ref={errorBoxRef}>
+              <EditClashNotice clashes={clash.items} busy={isSubmitting} onKeepTheirs={() => void keepTheirs()} onSaveMine={saveMine} />
+            </div>
+          )}
+
           {/* Error */}
           {error && (
             <Alert ref={errorBoxRef} variant="destructive" className="border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50">
@@ -663,7 +750,7 @@ export function AppointmentDetailsModal({
                         className="mt-3 h-11 sm:h-9"
                         disabled={isSubmitting}
                         data-testid="save-anyway"
-                        onClick={() => void handleSave(true)}
+                        onClick={() => void handleSave({ ...lastTryRef.current, allowDoubleBooking: true })}
                       >
                         Save anyway
                       </Button>
@@ -709,7 +796,7 @@ export function AppointmentDetailsModal({
           {isEditing && (
             <div className="space-y-1.5">
               <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Title</Label>
-              <Input value={editData.title} onChange={(e) => setEditData({ ...editData, title: e.target.value })} className="font-medium" />
+              <Input value={editData.title} onChange={(e) => changeForm({ title: e.target.value })} className="font-medium" />
             </div>
           )}
 
@@ -718,7 +805,7 @@ export function AppointmentDetailsModal({
             <div className="space-y-1.5">
               <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Description</Label>
               {isEditing ? (
-                <Textarea value={editData.description} onChange={(e) => setEditData({ ...editData, description: e.target.value })} rows={3} />
+                <Textarea value={editData.description} onChange={(e) => changeForm({ description: e.target.value })} rows={3} />
               ) : (
                 <p className="text-sm text-muted-foreground leading-relaxed">{appointment.description}</p>
               )}
@@ -763,8 +850,8 @@ export function AppointmentDetailsModal({
                   <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">End</Label>
                   {isEditing ? (
                     <div className="space-y-2">
-                      <DatePicker value={editData.endDate} onChange={(d) => d && setEditData({ ...editData, endDate: d })} disablePastDates={false} />
-                      <TimePicker value={editData.endTime} onChange={(t) => setEditData({ ...editData, endTime: t })} />
+                      <DatePicker value={editData.endDate} onChange={(d) => d && changeForm({ endDate: d })} disablePastDates={false} />
+                      <TimePicker value={editData.endTime} onChange={(t) => changeForm({ endTime: t })} />
                     </div>
                   ) : (
                     <div className="rounded-lg border bg-muted/30 px-3 py-2.5 space-y-0.5">
@@ -829,12 +916,12 @@ export function AppointmentDetailsModal({
               <div className="space-y-1.5">
                 <Label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Status</Label>
                 {isEditing ? (
-                  <Select value={editData.status} onValueChange={(v) => setEditData({ ...editData, status: v })}>
+                  <Select value={editData.status} onValueChange={(v) => changeForm({ status: v })}>
                     <SelectTrigger className={FIELD_SELECT_FIT}><SelectValue /></SelectTrigger>
                     <SelectContent className="z-350">
                       <SelectItem value="scheduled">Scheduled</SelectItem>
                       <SelectItem value="confirmed">Confirmed</SelectItem>
-                      <SelectItem value="cancelled">Cancelled</SelectItem>
+                      {(mayCancel || appointment.status === "cancelled") && <SelectItem value="cancelled">Cancelled</SelectItem>}
                       <SelectItem value="completed">Completed</SelectItem>
                       <SelectItem value="no-show">No-Show</SelectItem>
                     </SelectContent>
@@ -848,6 +935,7 @@ export function AppointmentDetailsModal({
                 )}
               </div>
             </div>
+            {reopenNote && <CustomerNote testId="appointment-reopen-notice">{reopenNote}</CustomerNote>}
 
             {/* senior dev: custom type details field */}
             {isEditing && editData.type === "other" && (
@@ -858,7 +946,7 @@ export function AppointmentDetailsModal({
                 <Input
                   placeholder="e.g. At Customer Showroom…"
                   value={editData.customTypeDetails}
-                  onChange={(e) => setEditData({ ...editData, customTypeDetails: e.target.value })}
+                  onChange={(e) => changeForm({ customTypeDetails: e.target.value })}
                 />
               </div>
             )}
@@ -894,7 +982,7 @@ export function AppointmentDetailsModal({
                   <LinkIcon className="size-3" /> Meeting Link
                 </Label>
                 {isEditing ? (
-                  <Input type="url" value={editData.meetingLink} onChange={(e) => setEditData({ ...editData, meetingLink: e.target.value })} placeholder="https://…" />
+                  <Input type="url" value={editData.meetingLink} onChange={(e) => changeForm({ meetingLink: e.target.value })} placeholder="https://…" />
                 ) : (
                   <a href={appointment.meetingLink} target="_blank" rel="noopener noreferrer" className="flex items-start gap-2 rounded-lg border bg-muted/30 px-3 py-2.5 text-sm text-primary hover:underline">
                     <LinkIcon className="mt-0.5 size-3.5 shrink-0" />
@@ -917,7 +1005,7 @@ export function AppointmentDetailsModal({
             {isEditing ? (
               <UserSearch
                 selectedUsers={editData.participants}
-                onSelectUsers={(ids) => setEditData({ ...editData, participants: ids })}
+                onSelectUsers={(ids) => changeForm({ participants: ids })}
                 label=""
                 placeholder="Search and select participants…"
                 multiple
@@ -959,10 +1047,8 @@ export function AppointmentDetailsModal({
             <Section title={`External Guests (${isEditing ? editData.guestEmails.length : appointment.guestEmails?.length || 0})`} icon={<Mail className="size-3.5" />}>
               {isEditing ? (
                 <GuestEmailInput
-                  emails={Array.isArray(editData.guestEmails) ? editData.guestEmails.map((item: any) =>
-                    typeof item === "string" ? item : item.email
-                  ) : []}
-                  onChange={(emails) => setEditData({ ...editData, guestEmails: emails })}
+                  emails={editData.guestEmails}
+                  onChange={(emails) => changeForm({ guestEmails: emails })}
                 />
               ) : (
                 <div className="space-y-2">
@@ -1012,12 +1098,10 @@ export function AppointmentDetailsModal({
                   <SelectTrigger data-testid="appointment-edit-salesperson" className={FIELD_SELECT_FIT}><SelectValue /></SelectTrigger>
                   <SelectContent className="z-350">
                     <SelectItem value={NO_SALESPERSON}>No salesperson yet</SelectItem>
-                    {editData.salespersonId && !teamMembers.some((member) => member._id === editData.salespersonId) && (
+                    {editData.salespersonId && !teamMembers?.some((member) => member._id === editData.salespersonId) && (
                       <SelectItem value={editData.salespersonId}>{appointment.salesperson?.name || "Current salesperson"}</SelectItem>
                     )}
-                    {teamMembers.map((member) => (
-                      <SelectItem key={member._id} value={member._id}>{member.name}</SelectItem>
-                    ))}
+                    {staffOptions}
                   </SelectContent>
                 </Select>
               ) : (
@@ -1032,7 +1116,7 @@ export function AppointmentDetailsModal({
           {(isEditing || appointment.notes) && (
             <Section title="Notes">
               {isEditing ? (
-                <Textarea value={editData.notes} onChange={(e) => setEditData({ ...editData, notes: e.target.value })} rows={3} placeholder="Add internal notes…" />
+                <Textarea value={editData.notes} onChange={(e) => changeForm({ notes: e.target.value })} rows={3} placeholder="Add internal notes…" />
               ) : (
                 <div className="rounded-lg border bg-muted/20 px-3 py-2.5 text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">
                   {appointment.notes}
@@ -1053,7 +1137,7 @@ export function AppointmentDetailsModal({
                 <Textarea
                   placeholder="What was the result of this appointment?"
                   value={editData.outcomeNotes}
-                  onChange={(e) => setEditData({ ...editData, outcomeNotes: e.target.value })}
+                  onChange={(e) => changeForm({ outcomeNotes: e.target.value })}
                   rows={3}
                   className="bg-white dark:bg-background border-amber-200 dark:border-amber-800"
                 />
@@ -1204,7 +1288,7 @@ export function AppointmentDetailsModal({
               </Button>
             )}
             {canCancel && !isEditing && (
-              <Button variant="ghost" size="sm" onClick={handleCancel} disabled={isSubmitting}
+              <Button variant="ghost" size="sm" onClick={askAboutCancel} disabled={isSubmitting}
                 className="h-11 sm:h-8 text-muted-foreground hover:text-foreground gap-1.5">
                 <Ban className="size-4" />
                 <span>Cancel Appointment</span>
@@ -1242,7 +1326,9 @@ export function AppointmentDetailsModal({
       <DialogContent className="w-[calc(100vw-2rem)] max-w-md">
         <DialogHeader>
           <DialogTitle>Cancel appointment?</DialogTitle>
-          <DialogDescription>Are you sure you want to cancel this appointment?</DialogDescription>
+          <DialogDescription>
+            Are you sure you want to cancel this appointment?{cancelsByStatus && " Your other changes are saved with it."}
+          </DialogDescription>
         </DialogHeader>
         {canTextOnCancel && (
           <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/30 p-3">
@@ -1257,16 +1343,16 @@ export function AppointmentDetailsModal({
             </Label>
           </div>
         )}
-        {messagesOff && (
+        {quietCustomer && (
           <p className="text-xs text-muted-foreground" data-testid="cancel-messages-off">
             Messages to this customer are off, so they won&apos;t hear about it{canTextOnCancel ? " unless you tick the box" : ""}.
           </p>
         )}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="outline" onClick={() => setCancelAsk(false)} disabled={isSubmitting}>
+          <Button variant="outline" className="h-11 sm:h-9" onClick={() => setCancelAsk(false)} disabled={isSubmitting}>
             Keep Appointment
           </Button>
-          <Button variant="destructive" onClick={confirmCancel} disabled={isSubmitting}>
+          <Button variant="destructive" className="h-11 sm:h-9" onClick={confirmCancel} disabled={isSubmitting}>
             Cancel Appointment
           </Button>
         </div>

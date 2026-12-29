@@ -103,12 +103,17 @@ export function AppointmentPlaceField({
         </div>
       )}
 
-      {customerNote && (
-        <p role="status" data-testid="appointment-place-notice" className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs leading-5 text-foreground/80">
-          <Send className="mt-0.5 size-3.5 shrink-0 text-primary" />
-          <span className="min-w-0">{customerNote}</span>
-        </p>
-      )}
+      {customerNote && <CustomerNote testId="appointment-place-notice">{customerNote}</CustomerNote>}
     </div>
+  )
+}
+
+/** What the customer hears once this is saved. */
+export function CustomerNote({ testId, children }: { testId: string; children: React.ReactNode }) {
+  return (
+    <p role="status" data-testid={testId} className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs leading-5 text-foreground/80">
+      <Send className="mt-0.5 size-3.5 shrink-0 text-primary" />
+      <span className="min-w-0">{children}</span>
+    </p>
   )
 }
