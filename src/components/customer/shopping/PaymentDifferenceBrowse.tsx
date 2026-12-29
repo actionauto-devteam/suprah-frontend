@@ -133,7 +133,7 @@ export function PaymentDifferenceBrowse({
           Payment <span className="text-primary">change</span>
         </h1>
         <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-          See how your estimated monthly payment would change. Figures are pending inspection.
+          See how your estimated monthly payment would change.
         </p>
       </div>
 

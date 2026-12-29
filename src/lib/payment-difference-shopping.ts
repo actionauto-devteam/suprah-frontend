@@ -158,9 +158,91 @@ export function formatPaymentDifferenceLabel(amount: number | null | undefined):
   return "$0/mo";
 }
 
+/** Customer-facing payment change. Lower payments read as "$25/mo less". */
+export function paymentChangeHeadline(amount: number | null | undefined): string | null {
+  if (amount == null || !Number.isFinite(amount)) return null;
+  const rounded = Math.round(amount);
+  if (rounded > 0) return `$${rounded}/mo more`;
+  if (rounded < 0) return `$${Math.abs(rounded)}/mo less`;
+  return "About the same";
+}
+
 export function paymentDifferenceCaption(vehicle: Pick<ShoppingVehicle, "estimateAvailable" | "paymentDifference" | "paymentDifferenceLabel">): string {
   if (!vehicle.estimateAvailable) return "Estimate pending";
-  return vehicle.paymentDifferenceLabel || formatPaymentDifferenceLabel(vehicle.paymentDifference) || "Estimate pending";
+  return paymentChangeHeadline(vehicle.paymentDifference) || "Estimate pending";
+}
+
+export type StaffPerson = {
+  userId?: string;
+  name?: string;
+  email?: string;
+};
+
+export type StaffTradeVehicle = {
+  ownedVehicleId?: string;
+  year?: string | number;
+  make?: string;
+  model?: string;
+  trim?: string;
+  vin?: string;
+};
+
+export type StaffListing = {
+  vehicleId?: string;
+  year?: string | number;
+  make?: string;
+  model?: string;
+  trim?: string;
+  stockNumber?: string;
+};
+
+export function staffPersonLabel(person?: StaffPerson | null, fallbackUserId?: string): string {
+  const name = person?.name?.trim();
+  const email = person?.email?.trim();
+  if (name && email) return `${name} · ${email}`;
+  if (name) return name;
+  if (email) return email;
+  if (fallbackUserId || person?.userId) return "Customer name unavailable";
+  return "Customer name unavailable";
+}
+
+export function staffVehicleLabel(vehicle?: StaffTradeVehicle | StaffListing | null): string {
+  if (!vehicle) return "Vehicle unavailable";
+  const title = [vehicle.year, vehicle.make, vehicle.model, vehicle.trim].filter(Boolean).join(" ");
+  return title || "Vehicle unavailable";
+}
+
+/** Unwrap staff list payloads from the usual `{ success, data }` envelope. */
+export function staffListFromEnvelope(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload;
+  if (!payload || typeof payload !== "object") return [];
+  const row = payload as Record<string, unknown>;
+  if (Array.isArray(row.data)) return row.data;
+  if (row.data && typeof row.data === "object") {
+    const inner = row.data as Record<string, unknown>;
+    if (Array.isArray(inner.customers)) return inner.customers;
+    if (Array.isArray(inner.items)) return inner.items;
+  }
+  if (Array.isArray(row.customers)) return row.customers;
+  if (Array.isArray(row.items)) return row.items;
+  return [];
+}
+
+export function staffQueueReasonLabel(reason?: string | null): string {
+  switch (reason) {
+    case "new":
+      return "New request";
+    case "expired":
+      return "Estimate expired";
+    case "mileage_changed":
+      return "Mileage changed";
+    case "held":
+      return "Waiting on review";
+    case "rejected":
+      return "Previous value rejected";
+    default:
+      return reason ? String(reason) : "Needs a valuation";
+  }
 }
 
 /** Drop any price fields a payload might still carry. */

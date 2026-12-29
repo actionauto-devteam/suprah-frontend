@@ -39,6 +39,7 @@ export function ShoppingVehicleCard({
   const img = shoppingImageSrc(vehicle.image);
   const title = vehicleTitle(vehicle);
   const difference = paymentDifferenceCaption(vehicle);
+  const lower = Boolean(vehicle.estimateAvailable && vehicle.paymentDifference != null && vehicle.paymentDifference < 0);
 
   return (
     <article className="overflow-hidden rounded-2xl border border-border/50 bg-card shadow-sm">
@@ -52,20 +53,21 @@ export function ShoppingVehicleCard({
               (event.target as HTMLImageElement).src = CARD_FALLBACK;
             }}
           />
-          <span
+        </div>
+        <div className="space-y-2 px-3.5 py-3">
+          <p
             className={cn(
-              "absolute bottom-2 left-2 rounded-full px-2.5 py-1 text-xs font-black tabular-nums shadow-sm",
-              vehicle.estimateAvailable
-                ? vehicle.paymentDifference != null && vehicle.paymentDifference < 0
-                  ? "bg-emerald-500 text-white"
-                  : "bg-background/95 text-foreground"
-                : "bg-background/90 text-muted-foreground",
+              "text-2xl font-black tabular-nums leading-none",
+              !vehicle.estimateAvailable
+                ? "text-muted-foreground"
+                : lower
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : "text-foreground",
             )}
           >
             {difference}
-          </span>
-        </div>
-        <div className="space-y-1.5 px-3.5 py-3">
+          </p>
+          <p className="text-[11px] font-medium text-muted-foreground">Estimated monthly payment change</p>
           <h2 className="text-sm font-black leading-snug text-foreground">{title}</h2>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
             <span className="inline-flex items-center gap-1">
@@ -79,7 +81,6 @@ export function ShoppingVehicleCard({
               </span>
             )}
           </div>
-          <p className="text-[11px] text-muted-foreground">Estimated change, pending inspection</p>
         </div>
       </button>
       <div className="flex items-center gap-2 border-t border-border/40 px-3 py-2.5">

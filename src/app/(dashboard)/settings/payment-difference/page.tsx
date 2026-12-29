@@ -11,7 +11,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth, useUser } from "@/providers/AuthProvider";
 import { useOrg } from "@/hooks/useOrg";
 import { isStaffRole } from "@/lib/staff-only";
-import { searchCustomers, type CustomerLite } from "@/lib/api/garageReview";
 import {
   correctCustomerMileage,
   createShoppingKey,
@@ -19,6 +18,7 @@ import {
   fetchShoppingAudit,
   fetchShoppingInterests,
   fetchShoppingKeys,
+  fetchShoppingQueueCustomers,
   fetchShoppingSettings,
   recordStaffValuation,
   reviewHeldValuation,
@@ -28,8 +28,15 @@ import {
   type HeldValuation,
   type ShoppingApiKey,
   type ShoppingInterestRow,
+  type ShoppingQueueCustomer,
   type ShoppingSettingsView,
 } from "@/lib/api/paymentDifferenceShopping";
+import {
+  paymentChangeHeadline,
+  staffPersonLabel,
+  staffQueueReasonLabel,
+  staffVehicleLabel,
+} from "@/lib/payment-difference-shopping";
 import { userErrorMessage } from "@/lib/user-error";
 import { cn } from "@/lib/utils";
 
@@ -75,8 +82,10 @@ export default function PaymentDifferenceSettingsPage() {
   const [keyName, setKeyName] = React.useState("Nightly valuation assistant");
 
   const [customerQuery, setCustomerQuery] = React.useState("");
-  const [customers, setCustomers] = React.useState<CustomerLite[]>([]);
-  const [selectedCustomer, setSelectedCustomer] = React.useState<CustomerLite | null>(null);
+  const [queue, setQueue] = React.useState<ShoppingQueueCustomer[]>([]);
+  const [searchResults, setSearchResults] = React.useState<ShoppingQueueCustomer[]>([]);
+  const [queueAvailable, setQueueAvailable] = React.useState(true);
+  const [selectedCustomer, setSelectedCustomer] = React.useState<ShoppingQueueCustomer | null>(null);
   const [valuationValue, setValuationValue] = React.useState("");
   const [valuationAsOf, setValuationAsOf] = React.useState(() => new Date().toISOString().slice(0, 10));
   const [mileageMiles, setMileageMiles] = React.useState("");
@@ -90,14 +99,17 @@ export default function PaymentDifferenceSettingsPage() {
       const nextSettings = await fetchShoppingSettings(token);
       setSettings(nextSettings);
       setDraft(nextSettings);
-      const [heldRows, interestRows, auditRows] = await Promise.all([
+      const [heldRows, interestRows, auditRows, queueResult] = await Promise.all([
         fetchHeldValuations(token),
         fetchShoppingInterests(token),
         fetchShoppingAudit(token),
+        fetchShoppingQueueCustomers(token, { scope: "needs_valuation" }),
       ]);
       setHeld(heldRows);
       setInterests(interestRows);
       setAudit(auditRows as Array<Record<string, unknown>>);
+      setQueue(queueResult.customers);
+      setQueueAvailable(queueResult.available);
       if (canAdmin) {
         setKeys(await fetchShoppingKeys(token));
       }
@@ -118,9 +130,15 @@ export default function PaymentDifferenceSettingsPage() {
         try {
           const token = await getToken();
           if (!token) return;
-          setCustomers(await searchCustomers(token, customerQuery));
+          const result = await fetchShoppingQueueCustomers(token, {
+            scope: customerQuery.trim() ? "all" : "needs_valuation",
+            q: customerQuery,
+          });
+          setQueueAvailable(result.available);
+          if (customerQuery.trim()) setSearchResults(result.customers);
+          else setQueue(result.customers);
         } catch {
-          setCustomers([]);
+          if (customerQuery.trim()) setSearchResults([]);
         }
       })();
     }, 300);
@@ -292,41 +310,54 @@ export default function PaymentDifferenceSettingsPage() {
           </TabsContent>
 
           <TabsContent value="estimates" className="space-y-3">
-            <div className="rounded-2xl border border-amber-500/25 bg-amber-500/8 px-4 py-3 text-sm leading-relaxed">
-              Customers waiting for a valuation are not listed by the current API. Search by name if you already know who to update.
-              A backend list of customers in valuation pending or held, with name, trade vehicle, and confirmed mileage, is needed before staff can work a queue.
-            </div>
+            {!queueAvailable && (
+              <div className="rounded-2xl border border-amber-500/25 bg-amber-500/8 px-4 py-3 text-sm leading-relaxed">
+                The customer valuation queue is not available on this backend yet. Search will work after that endpoint is deployed.
+              </div>
+            )}
             <div className="rounded-2xl border border-border/50 bg-card p-4 space-y-3">
-              <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Find customer</label>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-bold">Needs a valuation ({queue.length})</p>
+              </div>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   className="pl-9"
                   value={customerQuery}
                   onChange={(event) => setCustomerQuery(event.target.value)}
-                  placeholder="Name or email"
+                  placeholder="Search name, email, or vehicle"
                 />
               </div>
-              <div className="max-h-48 space-y-1 overflow-y-auto">
-                {customers
-                  .filter((customer) => customer.role === "customer")
-                  .map((customer) => (
+              <div className="max-h-64 space-y-1 overflow-y-auto">
+                {(customerQuery.trim() ? searchResults : queue).length === 0 ? (
+                  <p className="px-1 py-4 text-center text-xs text-muted-foreground">
+                    {customerQuery.trim() ? "No matching customers." : "No customers are waiting for a valuation."}
+                  </p>
+                ) : (
+                  (customerQuery.trim() ? searchResults : queue).map((customer) => (
                     <button
-                      key={customer.id}
+                      key={customer.userId}
                       type="button"
                       onClick={() => setSelectedCustomer(customer)}
                       className={cn(
                         "flex w-full flex-col rounded-xl border px-3 py-2 text-left text-sm",
-                        selectedCustomer?.id === customer.id ? "border-primary bg-primary/10" : "border-border/50",
+                        selectedCustomer?.userId === customer.userId ? "border-primary bg-primary/10" : "border-border/50",
                       )}
                     >
-                      <span className="font-semibold">{customer.name}</span>
-                      <span className="text-xs text-muted-foreground">{customer.email}</span>
+                      <span className="font-semibold">{staffPersonLabel(customer, customer.userId)}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {staffVehicleLabel(customer.tradeVehicle)}
+                        {customer.mileage ? ` · ${customer.mileage.miles.toLocaleString()} mi` : ""}
+                        {` · ${staffQueueReasonLabel(customer.reason)}`}
+                      </span>
                     </button>
-                  ))}
+                  ))
+                )}
               </div>
               {selectedCustomer && (
-                <p className="text-xs text-muted-foreground">Selected: {selectedCustomer.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  Selected: {staffPersonLabel(selectedCustomer, selectedCustomer.userId)}
+                </p>
               )}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -349,7 +380,7 @@ export default function PaymentDifferenceSettingsPage() {
                       const token = await getToken();
                       if (!token) return;
                       await recordStaffValuation(token, {
-                        userId: selectedCustomer.id,
+                        userId: selectedCustomer.userId,
                         value: Number(valuationValue),
                         grade: 4,
                         asOf: valuationAsOf,
@@ -382,7 +413,7 @@ export default function PaymentDifferenceSettingsPage() {
                     try {
                       const token = await getToken();
                       if (!token) return;
-                      await correctCustomerMileage(token, selectedCustomer.id, Number(mileageMiles));
+                      await correctCustomerMileage(token, selectedCustomer.userId, Number(mileageMiles));
                       toast.success("Mileage corrected");
                     } catch (err) {
                       toast.error(userErrorMessage(err, "correct mileage"));
@@ -403,12 +434,12 @@ export default function PaymentDifferenceSettingsPage() {
             ) : (
               held.map((row) => (
                 <div key={row.id} className="rounded-2xl border border-border/50 bg-card px-4 py-3">
+                  <p className="text-sm font-bold">{staffPersonLabel(row.customer, row.userId)}</p>
+                  <p className="text-xs text-muted-foreground">{staffVehicleLabel(row.tradeVehicle)}</p>
                   <p className="text-sm font-bold">Held trade value ${Number(row.value).toLocaleString()}</p>
                   <p className="text-xs text-muted-foreground">
                     Mileage basis {row.mileageBasis.toLocaleString()} · as of {String(row.asOf).slice(0, 10)} · {row.holdReason || "review"}
-                  </p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    Customer name is not included on this list. Match the customer from interest or a name search if you already know who it is.
+                    {row.previousValue != null ? ` · previous $${Number(row.previousValue).toLocaleString()}` : ""}
                   </p>
                   <div className="mt-2 flex gap-2">
                     <Button
@@ -460,10 +491,18 @@ export default function PaymentDifferenceSettingsPage() {
             ) : (
               interests.map((row) => (
                 <div key={row.id} className="rounded-2xl border border-border/50 bg-card px-4 py-3">
+                  <p className="text-sm font-bold">{staffPersonLabel(row.customer, row.userId)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    Interested in {staffVehicleLabel(row.listing)}
+                    {row.listing?.stockNumber ? ` · Stock ${row.listing.stockNumber}` : ""}
+                  </p>
+                  {row.tradeVehicle && (
+                    <p className="text-xs text-muted-foreground">Trade: {staffVehicleLabel(row.tradeVehicle)}</p>
+                  )}
                   <p className="text-sm font-bold">
                     {row.paymentDifference == null
                       ? "Estimate not ready"
-                      : `${row.paymentDifference >= 0 ? "+" : "-"}$${Math.abs(Math.round(row.paymentDifference))}/mo`}
+                      : paymentChangeHeadline(row.paymentDifference)}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {row.comments || "No comment"} · {row.leadSubmitted ? "Inquiry inbox received it" : "Saved on this list only"}

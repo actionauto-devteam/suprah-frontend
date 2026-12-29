@@ -1,5 +1,6 @@
 import { apiClient } from "@/lib/api-client";
 import {
+  staffListFromEnvelope,
   toPriceSafeVehicle,
   type ShoppingInventory,
   type ShoppingStatus,
@@ -111,6 +112,42 @@ export type ShoppingSettingsView = {
   assistantValuationSource: "carketa" | "manheim" | null;
 };
 
+export type StaffPerson = {
+  userId: string;
+  name: string;
+  email: string;
+};
+
+export type StaffTradeVehicle = {
+  ownedVehicleId: string;
+  year: string;
+  make: string;
+  model: string;
+  trim: string;
+  vin: string;
+};
+
+export type StaffListing = {
+  vehicleId: string;
+  year: string;
+  make: string;
+  model: string;
+  trim: string;
+  stockNumber: string;
+};
+
+export type ShoppingQueueCustomer = {
+  userId: string;
+  name: string;
+  email: string;
+  state: string;
+  tradeVehicle: StaffTradeVehicle | null;
+  mileage: { miles: number; confirmedAt: string } | null;
+  valuation: { value: number; source: string; asOf: string } | null;
+  reason: string | null;
+  requestedAt: string | null;
+};
+
 export type HeldValuation = {
   id: string;
   userId: string;
@@ -122,6 +159,9 @@ export type HeldValuation = {
   mileageBasis: number;
   holdReason: string | null;
   lookupId: string;
+  previousValue: number | null;
+  customer: StaffPerson | null;
+  tradeVehicle: StaffTradeVehicle | null;
 };
 
 export type ShoppingInterestRow = {
@@ -140,7 +180,127 @@ export type ShoppingInterestRow = {
   mileageConfirmed: number | null;
   leadSubmitted: boolean;
   createdAt: string;
+  customer: StaffPerson | null;
+  tradeVehicle: StaffTradeVehicle | null;
+  listing: StaffListing | null;
 };
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+function asPerson(value: unknown, fallbackUserId?: string): StaffPerson | null {
+  const row = asRecord(value);
+  const userId = String(row?.userId ?? fallbackUserId ?? "");
+  const name = typeof row?.name === "string" ? row.name : "";
+  const email = typeof row?.email === "string" ? row.email : "";
+  if (!userId && !name && !email) return null;
+  return { userId, name, email };
+}
+
+function asTradeVehicle(value: unknown, fallbackOwnedVehicleId?: string): StaffTradeVehicle | null {
+  const row = asRecord(value);
+  if (!row && !fallbackOwnedVehicleId) return null;
+  return {
+    ownedVehicleId: String(row?.ownedVehicleId ?? fallbackOwnedVehicleId ?? ""),
+    year: String(row?.year ?? ""),
+    make: String(row?.make ?? ""),
+    model: String(row?.model ?? ""),
+    trim: String(row?.trim ?? ""),
+    vin: String(row?.vin ?? ""),
+  };
+}
+
+function asListing(value: unknown, fallbackVehicleId?: string): StaffListing | null {
+  const row = asRecord(value);
+  if (!row && !fallbackVehicleId) return null;
+  return {
+    vehicleId: String(row?.vehicleId ?? fallbackVehicleId ?? ""),
+    year: String(row?.year ?? ""),
+    make: String(row?.make ?? ""),
+    model: String(row?.model ?? ""),
+    trim: String(row?.trim ?? ""),
+    stockNumber: String(row?.stockNumber ?? ""),
+  };
+}
+
+function listFromPayload(data: unknown): unknown[] {
+  return staffListFromEnvelope(data);
+}
+
+export function normalizeHeldValuation(raw: unknown): HeldValuation {
+  const row = asRecord(raw) ?? {};
+  const userId = String(row.userId ?? asRecord(row.customer)?.userId ?? "");
+  return {
+    id: String(row.id ?? ""),
+    userId,
+    ownedVehicleId: String(row.ownedVehicleId ?? ""),
+    source: String(row.source ?? ""),
+    grade: Number(row.grade) || 0,
+    value: Number(row.value) || 0,
+    asOf: String(row.asOf ?? ""),
+    mileageBasis: Number(row.mileageBasis) || 0,
+    holdReason: row.holdReason == null ? null : String(row.holdReason),
+    lookupId: String(row.lookupId ?? ""),
+    previousValue: typeof row.previousValue === "number" ? row.previousValue : null,
+    customer: asPerson(row.customer, userId),
+    tradeVehicle: asTradeVehicle(row.tradeVehicle, String(row.ownedVehicleId ?? "")),
+  };
+}
+
+export function normalizeInterestRow(raw: unknown): ShoppingInterestRow {
+  const row = asRecord(raw) ?? {};
+  const userId = String(row.userId ?? asRecord(row.customer)?.userId ?? "");
+  const vehicleId = String(row.vehicleId ?? asRecord(row.listing)?.vehicleId ?? "");
+  return {
+    id: String(row.id ?? ""),
+    userId,
+    vehicleId,
+    comments: String(row.comments ?? ""),
+    paymentDifference: typeof row.paymentDifference === "number" ? row.paymentDifference : null,
+    currentMonthlyPayment: typeof row.currentMonthlyPayment === "number" ? row.currentMonthlyPayment : null,
+    estimatedNewPayment: typeof row.estimatedNewPayment === "number" ? row.estimatedNewPayment : null,
+    termMonths: typeof row.termMonths === "number" ? row.termMonths : null,
+    payoffEstimated: Boolean(row.payoffEstimated),
+    paymentEstimated: Boolean(row.paymentEstimated),
+    valuationSource: row.valuationSource == null ? null : String(row.valuationSource),
+    valuationGrade: typeof row.valuationGrade === "number" ? row.valuationGrade : null,
+    mileageConfirmed: typeof row.mileageConfirmed === "number" ? row.mileageConfirmed : null,
+    leadSubmitted: Boolean(row.leadSubmitted),
+    createdAt: String(row.createdAt ?? ""),
+    customer: asPerson(row.customer, userId),
+    tradeVehicle: asTradeVehicle(row.tradeVehicle),
+    listing: asListing(row.listing, vehicleId),
+  };
+}
+
+export function normalizeQueueCustomer(raw: unknown): ShoppingQueueCustomer | null {
+  const row = asRecord(raw);
+  if (!row) return null;
+  const userId = String(row.userId ?? "");
+  if (!userId) return null;
+  const mileage = asRecord(row.mileage);
+  const valuation = asRecord(row.valuation);
+  return {
+    userId,
+    name: typeof row.name === "string" ? row.name : "",
+    email: typeof row.email === "string" ? row.email : "",
+    state: String(row.state ?? ""),
+    tradeVehicle: asTradeVehicle(row.tradeVehicle),
+    mileage: mileage
+      ? { miles: Number(mileage.miles) || 0, confirmedAt: String(mileage.confirmedAt ?? "") }
+      : null,
+    valuation: valuation
+      ? {
+          value: Number(valuation.value) || 0,
+          source: String(valuation.source ?? ""),
+          asOf: String(valuation.asOf ?? ""),
+        }
+      : null,
+    reason: row.reason == null ? null : String(row.reason),
+    requestedAt: row.requestedAt == null ? null : String(row.requestedAt),
+  };
+}
 
 export type ShoppingApiKey = {
   id: string;
@@ -191,8 +351,32 @@ export async function correctCustomerMileage(token: string, userId: string, mile
 
 export async function fetchHeldValuations(token: string): Promise<HeldValuation[]> {
   const response = await apiClient.get("/api/shopping-estimates/valuations/held", auth(token));
-  const data = unwrap<HeldValuation[]>(response);
-  return Array.isArray(data) ? data : [];
+  return listFromPayload(unwrap(response)).map(normalizeHeldValuation);
+}
+
+export async function fetchShoppingQueueCustomers(
+  token: string,
+  params: { scope?: "needs_valuation" | "all"; q?: string; page?: number; limit?: number } = {},
+): Promise<{ customers: ShoppingQueueCustomer[]; available: boolean }> {
+  try {
+    const response = await apiClient.get("/api/shopping-estimates/customers", {
+      ...auth(token),
+      params: {
+        scope: params.scope ?? "needs_valuation",
+        ...(params.q?.trim() ? { q: params.q.trim() } : {}),
+        page: params.page ?? 1,
+        limit: params.limit ?? 100,
+      },
+    });
+    const customers = listFromPayload(unwrap(response))
+      .map(normalizeQueueCustomer)
+      .filter((row): row is ShoppingQueueCustomer => Boolean(row));
+    return { customers, available: true };
+  } catch (error) {
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    if (status === 404 || status === 405) return { customers: [], available: false };
+    throw error;
+  }
 }
 
 export async function reviewHeldValuation(token: string, valuationId: string, decision: "approve" | "reject") {
@@ -222,8 +406,7 @@ export async function revokeShoppingKey(token: string, keyId: string): Promise<S
 
 export async function fetchShoppingInterests(token: string): Promise<ShoppingInterestRow[]> {
   const response = await apiClient.get("/api/shopping-estimates/interests", auth(token));
-  const data = unwrap<ShoppingInterestRow[]>(response);
-  return Array.isArray(data) ? data : [];
+  return listFromPayload(unwrap(response)).map(normalizeInterestRow);
 }
 
 export async function fetchShoppingAudit(token: string) {
