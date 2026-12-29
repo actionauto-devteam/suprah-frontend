@@ -170,14 +170,16 @@ export function OverviewTab() {
       timeZoneName: "short",
     }).format(now)
     : "";
+  const deviceTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const localTime = now
     ? new Intl.DateTimeFormat(undefined, {
-      timeZone: "America/Denver",
+      timeZone: deviceTimeZone,
       hour: "numeric",
       minute: "2-digit",
       hour12: true,
     }).format(now)
     : "";
+  const showDeviceTime = Boolean(deviceTimeZone && deviceTimeZone !== "America/Denver");
   const userInitial = user?.firstName?.charAt(0)?.toUpperCase() || "M";
 
   const QUICK_ACTIONS: QuickAction[] = [
@@ -231,7 +233,9 @@ export function OverviewTab() {
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1.5 font-semibold tabular-nums">
                   <Clock className="h-3.5 w-3.5 text-primary/60" />
                   {mstTime}
-                  <span className="text-muted-foreground/60 font-normal">({localTime} your time)</span>
+                  {showDeviceTime && (
+                    <span className="text-muted-foreground/60 font-normal">({localTime} your time)</span>
+                  )}
                 </p>
               )}
             </div>

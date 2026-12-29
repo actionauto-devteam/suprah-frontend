@@ -38,6 +38,14 @@ export function ServiceLogTab({ vehicles, vehiclesFailed = false, onRetryVehicle
     [vehicles, historyVehicleId],
   );
 
+  React.useEffect(() => {
+    if (!vehicles?.length) return;
+    const selectedStillThere = vehicles.some((v) => (v.id || v._id) === historyVehicleId);
+    if (!historyVehicleId || !selectedStillThere) {
+      setHistoryVehicleId(vehicles[0].id || vehicles[0]._id);
+    }
+  }, [vehicles, historyVehicleId]);
+
   const { data: serviceHistory, isLoading: isLoadingHistory, isError: historyFailed, refetch: refetchHistory } = useQuery({
     queryKey: ["serviceHistory", historyVehicle?.id],
     queryFn: () => fetchServiceHistory(historyVehicle!.id),

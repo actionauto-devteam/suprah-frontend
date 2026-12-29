@@ -60,12 +60,13 @@ export function UpdateMileageModal({ vehicle, isOpen, onOpenChange }: UpdateMile
                     <DialogTitle>Update Odometer</DialogTitle>
                     <DialogDescription>
                         Enter the exact mileage shown on the dashboard of your {vehicle?.year} {vehicle?.make}.
-                    </DialogDescription>, as
+                    </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleSubmit} className="space-y-4 pt-4">
                     <div className="space-y-2">
-                        <Label>Current Odometer (mi)</Label>
+                        <Label htmlFor="update-odometer">Current Odometer (mi)</Label>
                         <Input
+                            id="update-odometer"
                             type="number"
                             required
                             min={vehicle?.currentMileage || 0}

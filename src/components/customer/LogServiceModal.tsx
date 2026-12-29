@@ -41,13 +41,14 @@ export function LogServiceModal({
         new Date().toISOString().split("T")[0],
     );
     const [mileage, setMileage] = React.useState("");
-    const [locationName, setLocationName] = React.useState("Jiffy Lube");
+    const [locationName, setLocationName] = React.useState("");
     const [cost, setCost] = React.useState("");
     const [notes, setNotes] = React.useState("");
 
     React.useEffect(() => {
         if (vehicle && isOpen) {
             setMileage(vehicle.currentMileage.toString());
+            setLocationName("");
         }
     }, [vehicle, isOpen]);
 
@@ -63,7 +64,7 @@ export function LogServiceModal({
             }
             onOpenChange(false);
             setServiceType("OIL_CHANGE");
-            setLocationName("Jiffy Lube");
+            setLocationName("");
             setCost("");
             setNotes("");
         },

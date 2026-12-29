@@ -188,10 +188,11 @@ export default function ReferralLandingPage() {
 
               {/* Full name */}
               <div className="space-y-1.5">
-                <label className="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500">
+                <label htmlFor="referral-name" className="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500">
                   Your Full Name <span className="text-red-500">*</span>
                 </label>
                 <Input
+                  id="referral-name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="John Smith"
@@ -208,10 +209,11 @@ export default function ReferralLandingPage() {
 
               {/* Phone */}
               <div className="space-y-1.5">
-                <label className="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500">
+                <label htmlFor="referral-phone" className="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500">
                   Phone Number <span className="text-red-500">*</span>
                 </label>
                 <Input
+                  id="referral-phone"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value.replace(/[^\d+\-()\s]/g, ""))}
                   placeholder="(801) 555-0100"
@@ -237,10 +239,11 @@ export default function ReferralLandingPage() {
 
               {/* Email */}
               <div className="space-y-1.5">
-                <label className="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500">
+                <label htmlFor="referral-email" className="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500">
                   Email Address <span className="text-red-500">*</span>
                 </label>
                 <Input
+                  id="referral-email"
                   value={email}
                   onChange={(e) => { setEmail(e.target.value); setEmailError(""); }}
                   placeholder="john@example.com"

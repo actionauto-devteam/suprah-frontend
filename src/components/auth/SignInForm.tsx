@@ -174,7 +174,7 @@ export function SignInForm({ onToggleMode }: { onToggleMode?: () => void }) {
       <div className="flex flex-col items-center gap-4 pb-2 text-center">
         <AuthLogo />
         <AuthHeading
-          kicker="Suprah.AI Dispatch"
+          kicker="Suprah.AI"
           title="Sign in"
           subtitle="Pick up where you left off."
         />

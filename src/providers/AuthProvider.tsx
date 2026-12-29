@@ -885,7 +885,7 @@ export function useSignUp() {
         if (token) {
           context?.setAccessToken(token);
           context?.setUser(userObj);
-          return { status: "complete", createdSessionId: "local_session" };
+          return { status: "complete", createdSessionId: "local_session", user: userObj };
         }
         return { status: "failed" };
       } catch (e: any) {
