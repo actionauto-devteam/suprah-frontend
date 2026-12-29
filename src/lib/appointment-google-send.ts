@@ -39,7 +39,7 @@ export function sendResultText({ sent, failed, left, waiting }: SendToGoogleResu
   }
   if (more) parts.push(`${more} more ${more === 1 ? "appointment" : "appointments"} to send: press the button again.`)
   if (waiting) parts.push(`${appointments(waiting)} ${waiting === 1 ? "was" : "were"} booked or changed just now: send again in 2 minutes.`)
-  return parts.length ? parts.join(" ") : "Nothing to send. Your appointments from today on are already on your Google Calendar."
+  return parts.length ? parts.join(" ") : "Nothing to send. Your appointments from the last 3 months on are already on your Google Calendar."
 }
 
 /** Said on the page when Google Calendar is disconnected, so the button follows at once (2026-12-29). */

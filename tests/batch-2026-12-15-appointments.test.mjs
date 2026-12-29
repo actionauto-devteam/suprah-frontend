@@ -819,7 +819,7 @@ test("reads the server's answer, and anything odd counts as zero", async () => {
 test('says what happened in plain words', async () => {
   const { sendResultText, sendResultTone } = await loadGoogleSend();
   const say = (sent, failed, left, waiting) => sendResultText({ sent, failed, left, waiting });
-  assert.equal(say(0, 0, 0, 0), 'Nothing to send. Your appointments from today on are already on your Google Calendar.');
+  assert.equal(say(0, 0, 0, 0), 'Nothing to send. Your appointments from the last 3 months on are already on your Google Calendar.');
   assert.equal(say(1, 0, 0, 0), 'Sent 1 appointment to your Google Calendar.');
   assert.equal(say(25, 0, 4, 0), 'Sent 25 appointments to your Google Calendar. 4 more appointments to send: press the button again.');
   assert.equal(say(2, 1, 1, 0), "Sent 2 appointments to your Google Calendar. 1 appointment couldn't be sent this time. "
@@ -878,8 +878,8 @@ test('Disconnect hides the button at once, without its last answer', async () =>
 
 test('the hint says connecting sends them, and that Google changes change Suprah without messaging the customer', () => {
   const button = read('components/appointments/AppointmentGoogleSend.tsx');
-  assert.match(button, /Connecting sends the appointments you booked, from today on; this adds any that are missing\. Nobody gets an invitation\./);
-  assert.match(button, /Moving or deleting one in Google Calendar also moves or cancels it here, and the customer isn&apos;t messaged\./);
+  assert.match(button, /Connecting sends the appointments you booked from the last 3 months on, all but cancelled ones; this adds any that are missing\. Nobody gets an invitation\./);
+  assert.match(button, /Moving or deleting one in Google Calendar also moves or cancels it here, and the customer isn&apos;t messaged\. A Completed or No-show one stays as it is here\./);
 });
 
 test('the page puts it under "Show appointments for", in the normal view and in full screen', () => {

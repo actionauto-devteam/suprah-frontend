@@ -3,7 +3,8 @@
 /**
  * Appointments page → "Send my appointments to Google Calendar" (2026-12-28).
  * Shown only to someone whose Google Calendar is connected. It sends the
- * appointments they booked, from today on, that Google doesn't have yet; the
+ * appointments they booked, from 3 months back on (all but cancelled ones,
+ * 2026-12-29), that Google doesn't have yet; the
  * server decides which ones, from the sign-in alone. Connecting sends them by
  * itself too (2026-12-29); this is for any left over.
  */
@@ -96,8 +97,8 @@ export function AppointmentGoogleSend({
             {send.isPending ? "Sending to Google Calendar…" : "Send my appointments to Google Calendar"}
           </Button>
           <p id={hintId} className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-            Connecting sends the appointments you booked, from today on; this adds any that are missing. Nobody gets an invitation.
-            Moving or deleting one in Google Calendar also moves or cancels it here, and the customer isn&apos;t messaged.
+            Connecting sends the appointments you booked from the last 3 months on, all but cancelled ones; this adds any that are missing. Nobody gets an invitation.
+            Moving or deleting one in Google Calendar also moves or cancels it here, and the customer isn&apos;t messaged. A Completed or No-show one stays as it is here.
           </p>
         </div>
       )}
