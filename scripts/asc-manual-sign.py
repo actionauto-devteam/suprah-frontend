@@ -114,17 +114,6 @@ def create_certificate(token: str, csr_pem: str) -> dict:
 
 def ensure_profile(token: str, bundle: dict, certificate_id: str, profile_name: str) -> dict:
     bundle_id = bundle["id"]
-    existing = asc_request(
-        token,
-        "GET",
-        f"/v1/profiles?filter[name]={urllib.request.quote(profile_name)}&limit=20",
-    )
-    for row in existing.get("data") or []:
-        attributes = row.get("attributes") or {}
-        if attributes.get("profileState") == "ACTIVE":
-            print(f"Reusing existing profile {attributes.get('name')} ({row['id']})")
-            return row
-
     payload = asc_request(
         token,
         "POST",
@@ -218,7 +207,10 @@ def install_identity(work: Path, key_path: Path, cert_der: bytes, p12_password: 
 
 def install_profile(profile_content_b64: str) -> tuple[str, str]:
     raw = base64.b64decode(profile_content_b64)
-    parsed = plistlib.loads(raw)
+    tmp = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "profile.mobileprovision"
+    tmp.write_bytes(raw)
+    decoded = subprocess.check_output(["security", "cms", "-D", "-i", str(tmp)])
+    parsed = plistlib.loads(decoded)
     uuid = parsed["UUID"]
     name = parsed["Name"]
     destinations = [
@@ -262,7 +254,7 @@ def main() -> None:
     )
     certificate = create_certificate(token, csr_path.read_text(encoding="utf-8"))
     cert_der = base64.b64decode(certificate["attributes"]["certificateContent"])
-    profile_name = "Suprah AI App Store CI"
+    profile_name = f"Suprah AI App Store CI {os.environ.get('GITHUB_RUN_ID', 'local')}"
     profile = ensure_profile(token, bundle, certificate["id"], profile_name)
     profile_name, _uuid = install_profile(profile["attributes"]["profileContent"])
     keychain = install_identity(work, key_path, cert_der, "suprah-ci-p12")
