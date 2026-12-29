@@ -52,7 +52,7 @@ export function ReportMessageDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="z-[10050] bg-background sm:max-w-md" overlayClassName="z-[10050]">
         <DialogHeader>
           <DialogTitle>Report this {isAi ? "AI reply" : "message"}</DialogTitle>
           <DialogDescription>
@@ -66,7 +66,7 @@ export function ReportMessageDialog({
               <SelectTrigger id="report-reason" className="min-h-11 w-full">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="z-[10060]">
                 {REPORT_REASONS.map((value) => (
                   <SelectItem key={value} value={value}>
                     {REPORT_REASON_LABELS[value]}

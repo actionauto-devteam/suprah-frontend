@@ -32,7 +32,7 @@ export function AiConsentDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onDecline(); }}>
-      <DialogContent className="sm:max-w-md" showCloseButton={false}>
+      <DialogContent className="z-[10050] bg-background sm:max-w-md" overlayClassName="z-[10050]" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>Share data with AI providers?</DialogTitle>
           <DialogDescription asChild>

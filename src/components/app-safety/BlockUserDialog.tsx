@@ -29,7 +29,7 @@ export function BlockUserDialog({
   const label = name?.trim() || "this person";
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <AlertDialogContent>
+      <AlertDialogContent className="z-[10050] bg-background" overlayClassName="z-[10050]">
         <AlertDialogHeader>
           <AlertDialogTitle>Block {label}?</AlertDialogTitle>
           <AlertDialogDescription>
