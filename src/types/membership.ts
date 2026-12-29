@@ -23,10 +23,30 @@ export interface MembershipPoints {
 
 export interface MembershipStatus {
   points: MembershipPoints;
-  currentTier: MembershipTier;
+  currentTier: MembershipTier & { catalogDiscountPercent?: number };
   nextTier: MembershipTier | null;
   pointsToNextTier: number | null;
   progressPercent: number;
+  launch?: {
+    mode?: string;
+    memberPricingEnabled?: boolean;
+    effectiveDiscountPercent?: number;
+    perks?: Array<{
+      id: string;
+      name: string;
+      description: string;
+      terms: string;
+      funding: string;
+      partnerName: string;
+      costAmount: number | null;
+      capPerCustomer: number | null;
+      maxShareOfMargin: number | null;
+      active: boolean;
+      counterVisible: boolean;
+    }>;
+    counterOfferText?: string;
+    counterOfferTerms?: string;
+  };
 }
 
 export type PointSourceType =

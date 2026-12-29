@@ -115,6 +115,10 @@ const PUBLIC_ROUTES = [
   "/crm/appointments/tv",
   // Local visual QA for the dashboard leaderboard. The page itself 404s in production.
   "/dev/leaderboard-preview",
+  // Shop staff scan the membership-card QR with no customer login.
+  "/member",
+  // Local visual QA for the customer launch screens. The page 404s in production.
+  "/dev/customer-launch-preview",
 ];
 
 const isPublicRoute = (path: string) => {
@@ -123,6 +127,8 @@ const isPublicRoute = (path: string) => {
   if (path === "/status" || path.startsWith("/status/")) return true;
   // Customer pre-qualified cars links (/cars/<token>) are opened from a text.
   if (path === "/cars" || path.startsWith("/cars/")) return true;
+  // Counter verification is opened by shop staff from a scanned QR.
+  if (path === "/member" || path.startsWith("/member/")) return true;
   // New-hire onboarding links (/sign-document/<token>) are opened from a text.
   if (path === "/sign-document" || path.startsWith("/sign-document/")) return true;
   return PUBLIC_ROUTES.some((r) => path.startsWith(r));

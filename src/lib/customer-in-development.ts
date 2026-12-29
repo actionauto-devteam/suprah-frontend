@@ -54,20 +54,35 @@ export const IN_DEVELOPMENT_SECTIONS: Record<string, InDevelopmentNotice> = {
   },
 }
 
+function pathIsReady(path: string, readyPaths: string[] | null | undefined): boolean {
+  if (!readyPaths?.length) return false
+  return readyPaths.some((ready) => {
+    const section = String(ready ?? "").split(/[?#]/)[0].replace(/\/+$/, "")
+    return Boolean(section) && (path === section || path.startsWith(`${section}/`))
+  })
+}
+
 /**
  * Inside the iPhone app, sections still in development are left out of the
  * menus and their pages go back to My Garage: Apple rejects apps that show
  * unfinished features (2026-11-11). The website still shows them with their
  * notice.
+ *
+ * When the launch backend publishes ready paths, those sections are treated
+ * as finished. If that call is missing, the original unfinished list stays.
  */
-export function shownInApp(pathname: string | null | undefined): boolean {
-  return inDevelopmentFor(pathname) === null
+export function shownInApp(pathname: string | null | undefined, readyPaths?: string[] | null): boolean {
+  return inDevelopmentFor(pathname, readyPaths) === null
 }
 
 /** The notice for this page (or one of its sub-pages), or null when the section is finished. */
-export function inDevelopmentFor(pathname: string | null | undefined): InDevelopmentNotice | null {
+export function inDevelopmentFor(
+  pathname: string | null | undefined,
+  readyPaths?: string[] | null,
+): InDevelopmentNotice | null {
   const path = String(pathname ?? "").split(/[?#]/)[0].replace(/\/+$/, "")
   if (!path) return null
+  if (pathIsReady(path, readyPaths)) return null
   for (const [section, notice] of Object.entries(IN_DEVELOPMENT_SECTIONS)) {
     if (path === section || path.startsWith(`${section}/`)) return notice
   }

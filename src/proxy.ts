@@ -19,6 +19,8 @@ const publicRoutes = [
     '/terms',
     '/support',
     '/delete-account',
+    // Shop staff scan the membership card without a customer login.
+    '/member',
 ];
 
 // SupraSpace's dedicated PWA lives on its own subdomain so it can be

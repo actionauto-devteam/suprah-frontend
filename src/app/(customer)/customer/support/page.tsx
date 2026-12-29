@@ -48,6 +48,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { getConcernRouting } from "@/lib/api/customer-launch";
+import { isLaunchApiMissing, type SupportRouting } from "@/lib/customer-launch";
+import { UnlinkedSupportFallback } from "@/components/customer/UnlinkedSupportFallback";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1257,6 +1260,40 @@ function CustomerConcernChat({ mode = "page" }: { mode?: Mode }) {
 // ─── Default export: full-page wrapper ────────────────────────────────────────
 
 export default function CustomerSupportPage() {
+  const [routing, setRouting] = React.useState<SupportRouting | null>(null);
+  const [routingReady, setRoutingReady] = React.useState(false);
+
+  React.useEffect(() => {
+    let active = true;
+    getConcernRouting()
+      .then((data) => {
+        if (active) setRouting(data);
+      })
+      .catch((error) => {
+        if (!active) return;
+        // Older backends have no routing endpoint; keep the current chat.
+        if (!isLaunchApiMissing(error)) setRouting(null);
+      })
+      .finally(() => {
+        if (active) setRoutingReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!routingReady) {
+    return (
+      <div className="flex h-64 items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (routing && routing.linked === false) {
+    return <UnlinkedSupportFallback routing={routing} title="Support" />;
+  }
+
   return (
     <div className="flex h-[calc(100dvh-8rem)] flex-col gap-3">
       {/* ─── Page header ─────────────────────────────────────────────── */}

@@ -16,6 +16,10 @@ import { useTheme } from "@/context/ThemeContext"
 
 import { MembershipCardInline } from "@/components/customer/MembershipCardInline"
 import { MembershipCardModal } from "@/components/customer/MembershipCardModal"
+import { PerkNotHonoredForm } from "@/components/customer/PerkNotHonoredForm"
+import { useMyMembership } from "@/hooks/api/useMembership"
+import { activePerks, configuredOffer } from "@/lib/customer-launch"
+import Link from "next/link"
 
 // ---------------------------------------------------------------------------
 // Static fallback: all 79 Utah Jiffy Lube locations from the store list XLS.
@@ -163,6 +167,9 @@ export default function ServiceNetworkPage() {
   const { getToken } = useAuth()
   const { organization } = useOrg()
   const { theme } = useTheme()
+  const { data: membership } = useMyMembership()
+  const launchOffer = configuredOffer(membership?.launch?.counterOfferText, membership?.launch?.counterOfferTerms)
+  const launchPerks = activePerks(membership?.launch?.perks)
   const [locations, setLocations] = React.useState<any[]>([])
   const [sortedLocations, setSortedLocations] = React.useState<any[]>([])
   const [searchQuery, setSearchQuery] = React.useState("")
@@ -439,7 +446,7 @@ export default function ServiceNetworkPage() {
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">Service Network</h1>
             <p className="text-muted-foreground mt-1 text-sm sm:text-base max-w-2xl hidden sm:block">
-              Find a {organization?.name || "Your Dealership"} partner location near you. Simply show your membership card to redeem exclusive service discounts.
+              Find a participating {organization?.name || "Your Dealership"} partner location near you. Show your membership card at the counter. Call the location to book.
             </p>
           </div>
           <div className="flex gap-2 w-full">
@@ -511,6 +518,25 @@ export default function ServiceNetworkPage() {
         <div className={`${mobileTab === 'list' ? 'block' : 'hidden'} lg:block w-full lg:w-100 lg:flex-col lg:gap-4 lg:overflow-y-auto lg:pr-2 lg:pb-8 custom-scrollbar`}>
           {/* Membership card — always visible above the location list, synced with the full card on the Membership page */}
           <MembershipCardInline onClick={() => setCardOpen(true)} />
+          {membership?.launch && (
+            <div className="mb-4 space-y-3">
+              <Button asChild className="h-11 w-full rounded-xl">
+                <Link href="/customer/network/counter">Show at the counter</Link>
+              </Button>
+              {launchOffer ? (
+                <div className="rounded-xl border border-border bg-card p-3">
+                  <p className="text-sm font-semibold">Configured offer</p>
+                  {launchOffer.text && <p className="mt-1 text-sm">{launchOffer.text}</p>}
+                  {launchOffer.terms && <p className="mt-1 text-xs text-muted-foreground">{launchOffer.terms}</p>}
+                </div>
+              ) : (
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Participating locations can verify your membership. No discount is listed until your dealership saves counter terms.
+                </p>
+              )}
+              <PerkNotHonoredForm perks={launchPerks} />
+            </div>
+          )}
 
           <div className="flex justify-between items-end mb-3 lg:mt-2 lg:mb-1 shrink-0">
             <h3 className="text-sm font-bold uppercase tracking-widest text-muted-foreground">

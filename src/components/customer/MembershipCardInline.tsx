@@ -5,7 +5,9 @@ import { QRCodeSVG } from "qrcode.react"
 import { useUser, useAuthActions } from "@/providers/AuthProvider"
 import { useOrg } from "@/hooks/useOrg"
 import { useMyMembership } from "@/hooks/api/useMembership"
-import { ACTION_AUTO_SERVICE_DISCOUNT_PERCENT, buildMemberBenefitsUrl } from "@/lib/customer-benefits"
+import { ACTION_AUTO_SERVICE_DISCOUNT_PERCENT, buildMemberBenefitsUrl, buildMemberVerifyUrl } from "@/lib/customer-benefits"
+import { useMembershipCard } from "@/hooks/api/useMembershipCard"
+import { configuredOffer } from "@/lib/customer-launch"
 import { DEFAULT_TIER_COLORS, MEMBER_CARD_DOTS, MEMBER_CARD_SURFACE, TIER_TEXT, tierColorVars } from "@/lib/membership-theme"
 import { cn } from "@/lib/utils"
 
@@ -28,7 +30,10 @@ export function MembershipCardInline({ onClick }: { onClick?: () => void }) {
   const { user: rawUser } = useAuthActions()
   const { data: membership } = useMyMembership()
   const { organization } = useOrg()
-  const dealerName = organization?.name || "Your Dealership"
+  const { data: card } = useMembershipCard()
+  const dealerName = card?.dealership || organization?.name || "Your Dealership"
+  const launchCard = Boolean(card?.token)
+  const offer = configuredOffer(card?.offer?.text, card?.offer?.terms)
 
   if (!user || !rawUser) return null
 
@@ -36,7 +41,9 @@ export function MembershipCardInline({ onClick }: { onClick?: () => void }) {
     `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim() || user.fullName || rawUser.email
   const memberId = getMemberId(rawUser._id)
   const sinceYear = getSinceYear(rawUser._id)
-  const qrValue = buildMemberBenefitsUrl(rawUser._id, memberName, dealerName)
+  const qrValue = launchCard
+    ? buildMemberVerifyUrl(card!.token)
+    : buildMemberBenefitsUrl(rawUser._id, memberName, dealerName)
 
   const tier = membership?.currentTier
   const tierName = tier?.name ?? "Ignition"
@@ -127,7 +134,9 @@ export function MembershipCardInline({ onClick }: { onClick?: () => void }) {
             </defs>
           </svg>
           <span className={cn("text-[11px] font-bold uppercase tracking-wider", TIER_TEXT)}>{tierName} Member</span>
+          {!launchCard && (
           <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-black uppercase tracking-wide text-emerald-800 dark:bg-white/10 dark:text-white">{ACTION_AUTO_SERVICE_DISCOUNT_PERCENT}% Service</span>
+          )}
         </div>
 
         {/* Cardholder */}
@@ -163,7 +172,9 @@ export function MembershipCardInline({ onClick }: { onClick?: () => void }) {
           <div className="min-w-0">
             <p className="text-[11px] font-bold text-foreground dark:text-white/90 leading-tight">{dealerName} Customer Benefit</p>
             <p className="text-[11px] text-muted-foreground dark:text-white/70 leading-snug mt-0.5">
-              {ACTION_AUTO_SERVICE_DISCOUNT_PERCENT}% off eligible services at participating locations
+              {launchCard
+                ? (offer?.text || "Show this card so staff can verify your membership")
+                : `${ACTION_AUTO_SERVICE_DISCOUNT_PERCENT}% off eligible services at participating locations`}
             </p>
           </div>
         </div>

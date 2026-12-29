@@ -26,7 +26,7 @@ function load(file) {
 }
 
 const { shownInApp, IN_DEVELOPMENT_SECTIONS } = load(path.join(SRC, 'lib/customer-in-development'));
-const { customerAppNav, customerNav } = load(path.join(SRC, 'components/layout/mobile-nav-config'));
+const { customerAppNav, customerAppNavFor, customerNav } = load(path.join(SRC, 'components/layout/mobile-nav-config'));
 
 test('sections still in development are left out inside the app, with their sub-pages', () => {
   const unfinished = Object.keys(IN_DEVELOPMENT_SECTIONS);
@@ -44,6 +44,14 @@ test("the app's bottom bar offers only finished sections; the website keeps its 
   assert.deepEqual(customerAppNav.map((item) => item.href), ['/customer', '/customer/shipments', '/customer/shop', '/customer/saved']);
   for (const item of customerAppNav) assert.equal(shownInApp(item.href), true, item.href);
   assert.ok(customerNav.some((item) => !shownInApp(item.href)), 'the website bar still has sections in development');
+});
+
+test('once membership is ready, the app bottom bar offers Rewards again', () => {
+  assert.deepEqual(
+    customerAppNavFor(['/customer/membership']).map((item) => item.href),
+    ['/customer', '/customer/membership', '/customer/shop', '/customer/saved'],
+  );
+  assert.deepEqual(customerAppNavFor(null).map((item) => item.href), customerAppNav.map((item) => item.href));
 });
 
 test("the website's bottom bar has My Shipments where Refer was (2026-11-13)", () => {

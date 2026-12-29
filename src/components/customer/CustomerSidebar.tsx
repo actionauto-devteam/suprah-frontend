@@ -68,6 +68,7 @@ import { useProfileContext } from "@/context/ProfileContext";
 import { resolveImageUrl, cn } from "@/lib/utils";
 import { IN_DEVELOPMENT_LABEL, inDevelopmentFor, shownInApp } from "@/lib/customer-in-development";
 import { useIsNativeApp } from "@/components/mobile/useIsNativeApp";
+import { usePortalReadiness } from "@/hooks/usePortalReadiness";
 
 const navSections = [
   {
@@ -172,9 +173,11 @@ export function CustomerSidebar() {
   const { setOpenMobile } = useSidebar();
   // Inside the iPhone app, sections still in development are left out (2026-11-11).
   const isNativeApp = useIsNativeApp();
+  const { data: readiness } = usePortalReadiness();
+  const readyPaths = readiness?.readyPaths;
   const visibleSections = isNativeApp
     ? navSections
-        .map((section) => ({ ...section, items: section.items.filter((item) => shownInApp(item.url)) }))
+        .map((section) => ({ ...section, items: section.items.filter((item) => shownInApp(item.url, readyPaths)) }))
         .filter((section) => section.items.length > 0)
     : navSections;
 
@@ -363,7 +366,7 @@ export function CustomerSidebar() {
                     }
 
                     // Sections that aren't finished yet carry a badge (see lib/customer-in-development).
-                    const inDevelopment = Boolean(inDevelopmentFor(item.url));
+                    const inDevelopment = Boolean(inDevelopmentFor(item.url, readyPaths));
                     const collapsedTitle = inDevelopment ? `${item.title} (${IN_DEVELOPMENT_LABEL.toLowerCase()})` : item.title;
                     const devBadge = inDevelopment ? (
                       <span className="ml-auto shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-px text-[11px] font-semibold leading-tight text-emerald-700 dark:text-emerald-300 group-data-[collapsible=icon]:hidden">

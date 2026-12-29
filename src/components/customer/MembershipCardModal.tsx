@@ -10,7 +10,9 @@ import { CarFront, ExternalLink, Share2, X } from "lucide-react"
 import Link from "next/link"
 import { toast } from "sonner"
 import { useMyMembership } from "@/hooks/api/useMembership"
-import { ACTION_AUTO_BENEFITS_REP, ACTION_AUTO_SERVICE_DISCOUNT_PERCENT, buildMemberBenefitsUrl } from "@/lib/customer-benefits"
+import { ACTION_AUTO_BENEFITS_REP, ACTION_AUTO_SERVICE_DISCOUNT_PERCENT, buildMemberBenefitsUrl, buildMemberVerifyUrl } from "@/lib/customer-benefits"
+import { useMembershipCard } from "@/hooks/api/useMembershipCard"
+import { configuredOffer } from "@/lib/customer-launch"
 import { DEFAULT_TIER_COLORS, MEMBER_CARD_DOTS, MEMBER_CARD_SURFACE, TIER_TEXT, tierColorVars } from "@/lib/membership-theme"
 import { cn } from "@/lib/utils"
 
@@ -43,7 +45,10 @@ export function MembershipCardModal({ isOpen, onOpenChange }: MembershipCardModa
   const { user: rawUser } = useAuthActions()
   const { data: membership } = useMyMembership()
   const { organization } = useOrg()
-  const dealerName = organization?.name || "Your Dealership"
+  const { data: card } = useMembershipCard(isOpen)
+  const dealerName = card?.dealership || organization?.name || "Your Dealership"
+  const launchCard = Boolean(card?.token)
+  const offer = configuredOffer(card?.offer?.text, card?.offer?.terms)
 
   if (!user || !rawUser) return null
 
@@ -51,7 +56,9 @@ export function MembershipCardModal({ isOpen, onOpenChange }: MembershipCardModa
     `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim() || user.fullName || rawUser.email
   const memberId = getMemberId(rawUser._id)
   const sinceYear = getSinceYear(rawUser._id)
-  const qrValue = buildMemberBenefitsUrl(rawUser._id, memberName, dealerName)
+  const qrValue = launchCard
+    ? buildMemberVerifyUrl(card!.token)
+    : buildMemberBenefitsUrl(rawUser._id, memberName, dealerName)
 
   const tier = membership?.currentTier
   const tierName = tier?.name ?? "Ignition"
@@ -60,7 +67,9 @@ export function MembershipCardModal({ isOpen, onOpenChange }: MembershipCardModa
   const lifetimePts = membership?.points.lifetimePoints ?? 0
 
   const handleShare = async () => {
-    const text = `${memberName} - ${dealerName} ${tierName} Member - ${memberId} - ${ACTION_AUTO_SERVICE_DISCOUNT_PERCENT}% service benefit`
+    const text = launchCard
+      ? `${memberName} - ${dealerName} ${tierName} Member`
+      : `${memberName} - ${dealerName} ${tierName} Member - ${memberId} - ${ACTION_AUTO_SERVICE_DISCOUNT_PERCENT}% service benefit`
     if (navigator.share) {
       try { await navigator.share({ title: `${dealerName} Membership Card`, text }) } catch { /* cancelled */ }
     } else {
@@ -79,7 +88,9 @@ export function MembershipCardModal({ isOpen, onOpenChange }: MembershipCardModa
         className="w-[calc(100vw-2rem)] max-w-sm gap-3 p-0 bg-transparent border-0 shadow-none">
         <DialogTitle className="sr-only">{dealerName} membership card</DialogTitle>
         <DialogDescription className="sr-only">
-          Show this card&apos;s QR code at participating service locations for {ACTION_AUTO_SERVICE_DISCOUNT_PERCENT}% off eligible services.
+          {launchCard
+            ? "Show this card's QR code at participating service locations so staff can verify your membership."
+            : `Show this card's QR code at participating service locations for ${ACTION_AUTO_SERVICE_DISCOUNT_PERCENT}% off eligible services.`}
         </DialogDescription>
         <div className="flex justify-end">
           <DialogClose
@@ -176,11 +187,13 @@ export function MembershipCardModal({ isOpen, onOpenChange }: MembershipCardModa
                 </span>
               </div>
 
+              {!launchCard && (
               <div className="rounded-full border px-2.5 py-1 bg-primary/12 border-primary/25 dark:bg-white/8 dark:border-white/14">
                 <span className="text-[11px] font-black uppercase tracking-wider text-emerald-800 dark:text-white">
                   {ACTION_AUTO_SERVICE_DISCOUNT_PERCENT}% off services
                 </span>
               </div>
+              )}
 
               {lifetimePts > 0 && (
                 <span className="text-[11px] font-semibold text-foreground/80 dark:text-white/80 ml-auto">
@@ -207,10 +220,14 @@ export function MembershipCardModal({ isOpen, onOpenChange }: MembershipCardModa
 
             <div className="rounded-xl px-3 py-2 border-t bg-emerald-900/5 border-emerald-900/10 dark:bg-white/4 dark:border-white/7">
               <p className="text-xs font-bold text-foreground dark:text-white/90 leading-tight">
-                {ACTION_AUTO_SERVICE_DISCOUNT_PERCENT}% off eligible services
+                {launchCard
+                  ? (offer?.text || "Show this QR so staff can verify your membership")
+                  : `${ACTION_AUTO_SERVICE_DISCOUNT_PERCENT}% off eligible services`}
               </p>
               <p className="text-[11px] text-muted-foreground dark:text-white/75 leading-snug mt-0.5">
-                Verify {dealerName} customer status with {ACTION_AUTO_BENEFITS_REP.name}.
+                {launchCard
+                  ? (offer?.terms || "Staff scan the code. No discount is listed unless your dealership configured one.")
+                  : `Verify ${dealerName} customer status with ${ACTION_AUTO_BENEFITS_REP.name}.`}
               </p>
             </div>
 
@@ -222,9 +239,9 @@ export function MembershipCardModal({ isOpen, onOpenChange }: MembershipCardModa
             Share Card
           </Button>
           <Button asChild variant="outline" className={CARD_ACTION}>
-            <Link href={qrValue} target="_blank" rel="noreferrer">
+            <Link href={launchCard ? "/customer/network/counter" : qrValue} target={launchCard ? undefined : "_blank"} rel="noreferrer">
               <ExternalLink className="w-4 h-4 mr-2" />
-              View Benefits
+              {launchCard ? "Show at the counter" : "View Benefits"}
             </Link>
           </Button>
           <Button asChild variant="outline" className={CARD_ACTION}>

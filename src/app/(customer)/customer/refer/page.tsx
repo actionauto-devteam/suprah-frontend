@@ -25,6 +25,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select"
+import { canRequestWithdrawal, hasLaunchOverlay, referralRewardCopy } from "@/lib/customer-launch"
 
 export default function ReferAndEarnPage() {
     const { data: dashboard, isLoading } = useWalletDashboard();
@@ -58,7 +59,10 @@ export default function ReferAndEarnPage() {
     const shareToTwitter = () => {
         const link = getShareLink();
         if (!link) return;
-        window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Buy your next car from ${dealerName} and we both get rewarded!`)}&url=${encodeURIComponent(link)}`, '_blank');
+        const text = hasLaunchOverlay(dashboard?.launch)
+            ? `Check out ${dealerName}`
+            : `Buy your next car from ${dealerName} and we both get rewarded!`;
+        window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(link)}`, '_blank');
     }
 
     const shareToFacebook = () => {
@@ -75,7 +79,9 @@ export default function ReferAndEarnPage() {
             try {
                 await navigator.share({
                     title: `${dealerName} Referral`,
-                    text: `Buy your next car from ${dealerName} and we both get rewarded!`,
+                    text: hasLaunchOverlay(dashboard?.launch)
+                        ? `Check out ${dealerName}`
+                        : `Buy your next car from ${dealerName} and we both get rewarded!`,
                     url: link,
                 });
             } catch (error) {
@@ -130,6 +136,15 @@ export default function ReferAndEarnPage() {
         .reduce((sum, t) => sum + t.amount, 0);
 
     const netAvailableBalance = Math.max(0, walletBalance - totalPendingWithdrawals);
+    const launch = dashboard?.launch;
+    const launchLive = hasLaunchOverlay(launch);
+    const copy = launchLive ? referralRewardCopy(launch) : {
+        title: "Refer & Earn",
+        headline: "",
+        canEarnCash: true,
+        amount: 100,
+    };
+    const showWithdraw = canRequestWithdrawal({ launch, walletBalance, netAvailable: netAvailableBalance });
 
     return (
         <div className="space-y-6 sm:space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
@@ -138,10 +153,12 @@ export default function ReferAndEarnPage() {
             <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 border-b border-border/50 pb-5 sm:pb-6">
                 <div>
                     <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground flex items-center gap-2.5 sm:gap-3">
-                        <Wallet className="w-7 h-7 sm:w-8 sm:h-8 text-primary shrink-0" /> Refer & Earn
+                        <Wallet className="w-7 h-7 sm:w-8 sm:h-8 text-primary shrink-0" /> {copy.title}
                     </h1>
                     <p className="text-muted-foreground mt-2 max-w-2xl text-sm sm:text-base lg:text-lg">
-                        Share {dealerName} with friends and family. When they buy a car using your code, you instantly earn <strong className="text-primary">$100 cash</strong>.
+                        {launchLive
+                            ? copy.headline.replace("your dealership", dealerName)
+                            : <>Share {dealerName} with friends and family. When they buy a car using your code, you instantly earn <strong className="text-primary">$100 cash</strong>.</>}
                     </p>
                 </div>
             </div>
@@ -171,12 +188,18 @@ export default function ReferAndEarnPage() {
                             </div>
 
                             <div className="flex flex-col sm:flex-row gap-3">
+                                {showWithdraw ? (
                                 <Button
                                     onClick={() => setIsWithdrawModalOpen(true)}
                                     disabled={netAvailableBalance <= 0}
                                     className="bg-primary hover:bg-primary/90 text-primary-foreground border-none shadow-lg h-11 sm:h-12 px-6 rounded-xl font-bold disabled:opacity-50 touch-manipulation">
                                     Withdraw Funds
                                 </Button>
+                                ) : walletBalance > 0 ? (
+                                  <p className="max-w-xs text-sm text-muted-foreground dark:text-zinc-300">
+                                    Your existing balance stays on this wallet. Withdrawal is available when you have an available cash balance or your dealership turns cash-out on. Already-submitted requests stay with staff to settle.
+                                  </p>
+                                ) : null}
                             </div>
                         </div>
                     </div>
@@ -245,12 +268,22 @@ export default function ReferAndEarnPage() {
                                 </div>
                                 <div>
                                     <p className="font-semibold text-sm text-foreground">No transactions yet</p>
-                                    <p className="text-xs text-muted-foreground mt-1 max-w-56">Your earnings and withdrawals will show up here once a friend buys using your code.</p>
+                                    <p className="text-xs text-muted-foreground mt-1 max-w-56">
+                                      {launchLive
+                                        ? "Referral joins and any earlier wallet activity will show up here."
+                                        : "Your earnings and withdrawals will show up here once a friend buys using your code."}
+                                    </p>
                                 </div>
                                 <div className="w-full mt-2 rounded-xl bg-primary/5 border border-primary/10 p-3.5 text-left flex items-start gap-2.5">
                                     <Lightbulb className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                                     <p className="text-xs text-muted-foreground">
-                                        <span className="font-semibold text-foreground">Tip:</span> Share your code above with friends shopping for a car — you earn <span className="font-semibold text-primary">$100</span> the moment they buy.
+                                        {launchLive ? (
+                                          copy.canEarnCash && copy.amount != null
+                                            ? <><span className="font-semibold text-foreground">Tip:</span> Share your code with friends shopping for a car. A configured reward of ${copy.amount.toFixed(2)} is paid after a qualifying vehicle purchase.</>
+                                            : <><span className="font-semibold text-foreground">Tip:</span> Share your code so your dealership can see who you referred. No cash reward is offered until one is configured.</>
+                                        ) : (
+                                          <><span className="font-semibold text-foreground">Tip:</span> Share your code above with friends shopping for a car — you earn <span className="font-semibold text-primary">$100</span> the moment they buy.</>
+                                        )}
                                     </p>
                                 </div>
                             </div>
