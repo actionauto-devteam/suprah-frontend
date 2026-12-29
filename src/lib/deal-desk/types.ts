@@ -304,6 +304,12 @@ export interface DealSummary {
   /** FM confirmation recorded when the deal was marked Signed. Absent on older payloads. */
   signedConfirmation?: SignedConfirmation | null;
   /**
+   * Set when the read-only DealersCloud closed-deals sync shows this open deal's
+   * DC deal #, VIN or stock number as Contracted or Funded. Amber alert only.
+   * Null when nothing matches; missing when the alert flag is off.
+   */
+  dcContractedAlert?: import('./dcContractedAlert').DcContractedAlert | null;
+  /**
    * The desk predicted a DealersCloud result and nobody has recorded it yet.
    * Missing or false hides the queue badge.
    */
