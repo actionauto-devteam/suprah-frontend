@@ -55,7 +55,11 @@ import {
   generatePayslipHtml, openHtmlForPrint, buildTimecardRows, generateTimecardHtml,
   generateIdleLogHtml, type IdlePeriod, computeExactPayout, PAYROLL_DE_MINIMIS_SECONDS,
 } from "@/components/crm/timeproof/shared"
-import { geolocation } from "@/lib/geolocation";
+import { geolocation } from "@/lib/geolocation"
+import {
+  NATIVE_LOCATION_DISCLOSURE_DECLINED,
+  requestNativeLocationDisclosure,
+} from "@/lib/native-location-disclosure";
 
 type RequestConfigWithSkipRefresh = AxiosRequestConfig & { _skipAuthRefresh?: boolean }
 
@@ -478,6 +482,11 @@ export default function TimeprofClockPage() {
       toast.error("Location is required to start your shift, and this device doesn't support it.")
       return false
     }
+    const disclosed = await requestNativeLocationDisclosure(user?._id)
+    if (!disclosed) {
+      toast.error(NATIVE_LOCATION_DISCLOSURE_DECLINED)
+      return false
+    }
     try {
       await new Promise<GeolocationPosition>((resolve, reject) =>
         geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 20000 })
@@ -490,7 +499,7 @@ export default function TimeprofClockPage() {
       toast.error("Location is required to start your shift. Please allow location access and try again.")
       return false
     }
-  }, [getCrmLocatorHeaders, refreshLocatorStatus])
+  }, [getCrmLocatorHeaders, refreshLocatorStatus, user?._id])
 
   const [resumeSharingSaving, setResumeSharingSaving] = React.useState(false)
 
@@ -961,6 +970,8 @@ export default function TimeprofClockPage() {
     try {
       if (to === "mobile") {
         if (typeof navigator === "undefined" || !navigator.geolocation) throw new Error("This device can't share location.")
+        const disclosed = await requestNativeLocationDisclosure(user?._id)
+        if (!disclosed) throw new Error(NATIVE_LOCATION_DISCLOSURE_DECLINED)
         const position = await new Promise<GeolocationPosition>((resolve, reject) =>
           geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 20000 })
         )

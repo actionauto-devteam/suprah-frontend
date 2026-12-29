@@ -61,3 +61,19 @@ test('in the iPhone app the messages point to iPhone Settings and Suprah AI supp
   assert.match(locationBlockedMessage('accepted'), /You have an accepted load/);
   assert.equal(locationBlockedChip(true), 'Location blocked. Allow it in iPhone Settings → Suprah AI.');
 });
+
+test('in the Android app the messages point to Android Settings', () => {
+  globalThis.window = globalThis;
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SuprahAndroidApp' },
+    configurable: true,
+  });
+  for (const reason of ['retained', 'accepted', 'optional']) {
+    const text = locationBlockedMessage(reason);
+    assert.match(text, /^Location is blocked for the Suprah AI app\./);
+    assert.match(text, /open Android Settings, tap Apps, tap Suprah AI, tap Permissions, tap Location/);
+    assert.doesNotMatch(text, /iPhone/);
+    assert.ok(text.endsWith(`contact Suprah AI support at ${SUPPORT_EMAIL}.`), text);
+  }
+  assert.equal(locationBlockedChip(true), 'Location blocked. Allow it in Android Settings → Apps → Suprah AI.');
+});

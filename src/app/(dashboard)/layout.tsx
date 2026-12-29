@@ -124,8 +124,12 @@ function DashboardLayoutContent({
   // web-push prompt inside the app shell.
   const isNativeApp = useIsNativeApp();
   const embedded = useEmbedMode();
-  const bottomNavItems = dealershipNav;
-  const bottomNavModules = dealershipMobileModules;
+  const bottomNavItems = isNativeApp
+    ? dealershipNav.filter((item) => item.href !== "/subscription")
+    : dealershipNav;
+  const bottomNavModules = isNativeApp
+    ? dealershipMobileModules.filter((item) => item.href !== "/subscription")
+    : dealershipMobileModules;
   useCrmWebPush();
   usePresence();
   usePresenceSocket();

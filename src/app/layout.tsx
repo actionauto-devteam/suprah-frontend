@@ -48,6 +48,7 @@ export const viewport: Viewport = {
 };
 
 import { AuthProvider } from "@/providers/AuthProvider";
+import { NativeLocationDisclosureHost } from "@/components/location/NativeLocationDisclosureHost";
 import { PasskeyEnrollPrompt } from "@/components/auth/PasskeyEnrollPrompt";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { PushReminder } from "@/components/pwa/PushReminder";
@@ -107,6 +108,7 @@ export default function RootLayout({
             {/* Keeps native-app (iOS) users inside the v1 routes; no-op on the website */}
             <NativeAppGate />
             <NativeDeepLinkHandler />
+            <NativeLocationDisclosureHost />
 
             <HideOnEmbed>
               <SplashScreen />
