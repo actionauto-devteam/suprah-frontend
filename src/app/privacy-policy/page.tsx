@@ -148,13 +148,13 @@ export default function PrivacyPolicyPage() {
             </p>
             <ul className="list-disc space-y-2 pl-5">
               <li>
-                <strong className="text-foreground">Contact information:</strong> name, phone
+                <strong className="text-foreground">Contact information:</strong>{" "}name, phone
                 number, email address, and mailing address. Account holders can save a phone
                 number on their profile. Drivers also provide a phone number during
                 verification.
               </li>
               <li>
-                <strong className="text-foreground">Account information:</strong> sign-in
+                <strong className="text-foreground">Account information:</strong>{" "}sign-in
                 details, account role, organization, and profile details such as a profile
                 photo, job title, and department.
               </li>
@@ -166,18 +166,18 @@ export default function PrivacyPolicyPage() {
                 notes, documents, and credit-application details entered for a deal.
               </li>
               <li>
-                <strong className="text-foreground">Financing applications:</strong> if a
+                <strong className="text-foreground">Financing applications:</strong>{" "}if a
                 financing application is submitted, it can include name, contact details, date
                 of birth, Social Security number, driver&rsquo;s license number, address,
                 employment and income, housing payment, references, and trade-in details.
               </li>
               <li>
-                <strong className="text-foreground">Communications:</strong> records of calls,
+                <strong className="text-foreground">Communications:</strong>{" "}records of calls,
                 emails, text messages, and in-app messages exchanged through the platform,
                 including messages between dealership staff, drivers, and customers.
               </li>
               <li>
-                <strong className="text-foreground">Precise location:</strong> employees and
+                <strong className="text-foreground">Precise location:</strong>{" "}employees and
                 drivers can share precise GPS location. Sharing starts when the person taps to
                 share, when an employee clocks in on TimeProof if that department requires
                 location, or when a driver accepts a load. While sharing is active, location
@@ -199,20 +199,20 @@ export default function PrivacyPolicyPage() {
                 the tracking source provides them.
               </li>
               <li>
-                <strong className="text-foreground">Photos and documents:</strong> profile
+                <strong className="text-foreground">Photos and documents:</strong>{" "}profile
                 photos; photos attached to messages; proof-of-pickup and proof-of-delivery
                 photos; vehicle condition photos; and documents a person uploads, such as deal
                 files or driver compliance documents.
               </li>
               <li>
-                <strong className="text-foreground">Voice, calls, and meetings:</strong> voice
+                <strong className="text-foreground">Voice, calls, and meetings:</strong>{" "}voice
                 messages, phone calls placed or received through the platform, call recordings
                 and voicemail when recording is enabled, and meeting audio and video. Meetings
                 can be recorded. Guests who join a meeting provide a name and may provide an
                 email address.
               </li>
               <li>
-                <strong className="text-foreground">Driver verification:</strong> driver&rsquo;s
+                <strong className="text-foreground">Driver verification:</strong>{" "}driver&rsquo;s
                 license number, issuing state, and expiration; license photos; the last 4
                 digits of the Social Security number; background-check consent; home address;
                 and uploaded documents such as insurance, registration, a medical card, or a
@@ -220,32 +220,32 @@ export default function PrivacyPolicyPage() {
                 with the driver profile.
               </li>
               <li>
-                <strong className="text-foreground">Payout details:</strong> drivers can connect
+                <strong className="text-foreground">Payout details:</strong>{" "}drivers can connect
                 a payout account. The platform stores payout status and limited account details
                 such as a bank name and last 4 digits when those are returned. Full bank or
                 card details entered with the payment provider are handled by that provider.
               </li>
               <li>
-                <strong className="text-foreground">Push notification tokens:</strong> if
+                <strong className="text-foreground">Push notification tokens:</strong>{" "}if
                 notifications are allowed, we store a device push token or web-push
                 subscription so the platform can send alerts to that device. The token is tied
                 to the signed-in account.
               </li>
               <li>
-                <strong className="text-foreground">TimeProof work records:</strong> clock-in
+                <strong className="text-foreground">TimeProof work records:</strong>{" "}clock-in
                 and clock-out times, and location used for shift verification when the
                 department requires it. On a computer, TimeProof can also collect screenshots
                 and idle recordings while a shift is active.
               </li>
               <li>
-                <strong className="text-foreground">AI processing:</strong> some features send
+                <strong className="text-foreground">AI processing:</strong>{" "}some features send
                 content already on the platform to an AI service to produce a transcript,
                 summary, suggested reply, or deal summary. That content can include meeting or
                 call recordings, messages, and deal documents. Deal AI is set up not to receive
                 the Social Security number.
               </li>
               <li>
-                <strong className="text-foreground">Website usage information:</strong> basic
+                <strong className="text-foreground">Website usage information:</strong>{" "}basic
                 technical data such as IP address, browser type, and pages visited, collected
                 through cookies and similar technologies on our website.
               </li>
@@ -301,22 +301,22 @@ export default function PrivacyPolicyPage() {
               </p>
               <ul className="list-disc space-y-1.5 pl-5">
                 <li>
-                  <strong className="text-foreground">Message frequency varies.</strong>
+                  <strong className="text-foreground">Message frequency varies.</strong>{" "}
                 </li>
                 <li>
-                  <strong className="text-foreground">Message and data rates may apply.</strong>
+                  <strong className="text-foreground">Message and data rates may apply.</strong>{" "}
                 </li>
                 <li>
                   <strong className="text-foreground">
                     Consent is not a condition of purchase.
-                  </strong>
+                  </strong>{" "}
                 </li>
                 <li>
-                  Reply <strong className="text-foreground">STOP</strong> at any time to opt out
+                  Reply <strong className="text-foreground">STOP</strong>{" "}at any time to opt out
                   of text messages.
                 </li>
                 <li>
-                  Reply <strong className="text-foreground">HELP</strong> for assistance, or
+                  Reply <strong className="text-foreground">HELP</strong>{" "}for assistance, or
                   contact the dealership directly. For Action Auto Utah:{" "}
                   <a
                     href="https://www.actionautoutah.com"
@@ -363,7 +363,7 @@ export default function PrivacyPolicyPage() {
                 relationship and is not shared with other dealerships on the platform;
               </li>
               <li>
-                With <strong className="text-foreground">service providers</strong> that help
+                With <strong className="text-foreground">service providers</strong>{" "}that help
                 operate the platform (such as hosting, telephony, messaging carriers, payment
                 processing, maps, and AI processing), only so they can perform services on our
                 or the Dealership Client&rsquo;s behalf;
@@ -382,7 +382,7 @@ export default function PrivacyPolicyPage() {
                 at your request, to process a financing application with the Dealership Client;
               </li>
               <li>
-                With <strong className="text-foreground">government agencies</strong> as required
+                With <strong className="text-foreground">government agencies</strong>{" "}as required
                 for vehicle titling, registration, and other legal obligations;
               </li>
               <li>
@@ -472,12 +472,12 @@ export default function PrivacyPolicyPage() {
             <p>These location records have a set retention period:</p>
             <ul className="list-disc space-y-2 pl-5">
               <li>
-                <strong className="text-foreground">Employee location history</strong> is kept
+                <strong className="text-foreground">Employee location history</strong>{" "}is kept
                 for 90 days, then deleted automatically. The employee and organization admins
                 can view it during that period.
               </li>
               <li>
-                <strong className="text-foreground">Driver trip points</strong> for a tracked
+                <strong className="text-foreground">Driver trip points</strong>{" "}for a tracked
                 load are kept for 30 days after each position was measured, then deleted
                 automatically. The load&rsquo;s responsible dispatcher and the
                 organization&rsquo;s admins can view them during that period.
@@ -496,12 +496,12 @@ export default function PrivacyPolicyPage() {
             </p>
             <ul className="list-disc space-y-2 pl-5">
               <li>
-                <strong className="text-foreground">Kept by Suprah AI:</strong> some transaction
+                <strong className="text-foreground">Kept by Suprah AI:</strong>{" "}some transaction
                 records and personal information, such as loads, shipments, payouts, and payment
                 records, for legal compliance, accounting, tax laws, and fraud prevention.
               </li>
               <li>
-                <strong className="text-foreground">Kept by Dealership Clients:</strong> their own
+                <strong className="text-foreground">Kept by Dealership Clients:</strong>{" "}their own
                 business records, such as leads, sales, financing, and employee records, to meet
                 their legal obligations.
               </li>
@@ -513,15 +513,15 @@ export default function PrivacyPolicyPage() {
             <SectionHeading id="your-choices">9. Your Choices and Rights</SectionHeading>
             <ul className="list-disc space-y-2 pl-5">
               <li>
-                <strong className="text-foreground">Text messages:</strong> reply STOP to any
+                <strong className="text-foreground">Text messages:</strong>{" "}reply STOP to any
                 message to opt out at any time.
               </li>
               <li>
-                <strong className="text-foreground">Marketing emails:</strong> use the
+                <strong className="text-foreground">Marketing emails:</strong>{" "}use the
                 unsubscribe link in any promotional email.
               </li>
               <li>
-                <strong className="text-foreground">Location:</strong> you can stop sharing
+                <strong className="text-foreground">Location:</strong>{" "}you can stop sharing
                 when your department or load rules allow it. Ending a shift stops required
                 employee sharing. Driver sharing required by an accepted load stops when that
                 load is delivered, released, cancelled, or reassigned. You can also turn off
@@ -529,7 +529,7 @@ export default function PrivacyPolicyPage() {
                 location.
               </li>
               <li>
-                <strong className="text-foreground">Notifications:</strong> you can turn off
+                <strong className="text-foreground">Notifications:</strong>{" "}you can turn off
                 notification permission in the device or browser settings.
               </li>
               <li>
@@ -570,7 +570,7 @@ export default function PrivacyPolicyPage() {
             <SectionHeading id="contact">12. Contact</SectionHeading>
             <div className="rounded-2xl border border-border/30 bg-background/40 p-4 sm:p-5">
               <p>
-                <strong className="text-foreground">Suprah AI</strong> —{" "}
+                <strong className="text-foreground">Suprah AI</strong>{" "}—{" "}
                 <a
                   href="https://www.suprah-app.com"
                   className="text-emerald-500 hover:text-emerald-400 transition-colors"
@@ -582,7 +582,7 @@ export default function PrivacyPolicyPage() {
                 For dealership-specific questions, contact the Dealership Client directly:
               </p>
               <p className="mt-1.5">
-                <strong className="text-foreground">Action Auto Utah</strong> (Action Auto Sales
+                <strong className="text-foreground">Action Auto Utah</strong>{" "}(Action Auto Sales
                 and Finance, LLC), 170 W State Street, Lehi, UT 84043 —{" "}
                 <a
                   href="tel:+13852303168"
