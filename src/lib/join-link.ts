@@ -26,7 +26,7 @@ export function joinFormNote(accountType: JoinAccountType, orgName: string): str
   if (accountType === "driver") {
     return "This creates a driver account. Next, you'll confirm your email with a 6-digit code, then finish your application (documents and agreement). The Suprah AI team reviews it before you can take loads."
   }
-  return `This creates a customer account with ${orgName}, where you can shop cars, save favorites and follow shipments. Next, you'll confirm your email with a 6-digit code.`
+  return `This creates a customer account with ${orgName}, where you can see your car in My Garage, shop cars, save favorites and follow shipments. Next, you'll confirm your email with a 6-digit code.`
 }
 
 /** Shown instead of the form when someone is already signed in. */

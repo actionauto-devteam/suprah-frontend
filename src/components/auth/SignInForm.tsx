@@ -324,6 +324,9 @@ export function SignInForm({ onToggleMode }: { onToggleMode?: () => void }) {
             Sign Up
           </button>
         </p>
+        <p className="mt-2 text-zinc-500 text-sm font-light">
+          Bought a car? Use the invite link from your dealership, or sign in if you already have an account.
+        </p>
       </div>
 
     </div>

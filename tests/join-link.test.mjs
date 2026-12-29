@@ -47,6 +47,6 @@ test('the form says what the link creates and what comes next', () => {
   assert.match(joinFormNote('driver', 'Suprah AI'), /^This creates a driver account\. Next, you'll confirm your email with a 6-digit code, then finish your application/);
   assert.equal(
     joinFormNote('customer', 'Action Auto Utah'),
-    'This creates a customer account with Action Auto Utah, where you can shop cars, save favorites and follow shipments. Next, you\'ll confirm your email with a 6-digit code.',
+    'This creates a customer account with Action Auto Utah, where you can see your car in My Garage, shop cars, save favorites and follow shipments. Next, you\'ll confirm your email with a 6-digit code.',
   );
 });

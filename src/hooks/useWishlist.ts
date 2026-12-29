@@ -60,6 +60,8 @@ export function useWishlist() {
 
   return {
     isLoading: query.isLoading,
+    isError: query.isError,
+    refetch: query.refetch,
     /** Saved cars still for sale, in the order they were saved. */
     available,
     /** Saved cars that were sold or taken off sale. */

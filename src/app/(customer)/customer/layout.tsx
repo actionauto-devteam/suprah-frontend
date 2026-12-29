@@ -101,7 +101,7 @@ function CustomerLayoutContent({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="flex items-center gap-1">
-              <MountainTimeClock compact />
+              <MountainTimeClock compact className="max-[420px]:hidden" />
               <ThemeModeToggle compact />
               <NotificationBell />
 

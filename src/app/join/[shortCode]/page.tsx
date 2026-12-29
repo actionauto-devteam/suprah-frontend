@@ -28,7 +28,7 @@ import {
 } from "@/lib/join-link";
 
 type Step = "loading" | "invalid" | "form" | "submitting";
-type InvalidReason = "not_found" | "used" | "expired";
+type InvalidReason = "not_found" | "used" | "expired" | "unavailable";
 
 interface OrgInfo {
   orgName: string;
@@ -41,6 +41,7 @@ const REASON_MSG: Record<InvalidReason, string> = {
   not_found: "This invite link doesn't exist.",
   used: "This invite link has already been used.",
   expired: "This invite link has expired.",
+  unavailable: "We couldn't check this invite link. Check your internet connection and try again.",
 };
 
 export default function JoinPage() {
@@ -62,9 +63,9 @@ export default function JoinPage() {
   const { isSignedIn, signOut } = useAuth();
   const { user } = useUser();
 
-  // Validate the invite link on mount
-  React.useEffect(() => {
+  const checkInvite = React.useCallback(() => {
     if (!shortCode) return;
+    setStep("loading");
     apiClient
       .get(`/api/auth/invite/${shortCode}`)
       .then((res) => {
@@ -83,10 +84,15 @@ export default function JoinPage() {
         }
       })
       .catch(() => {
-        setInvalidReason("not_found");
+        setInvalidReason("unavailable");
         setStep("invalid");
       });
   }, [shortCode]);
+
+  // Validate the invite link on mount
+  React.useEffect(() => {
+    checkInvite();
+  }, [checkInvite]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,9 +151,30 @@ export default function JoinPage() {
                   {REASON_MSG[invalidReason]}
                 </p>
               </div>
-              <p className="text-xs text-white/30">
-                Please contact the dealership for a new invite link.
+              <p className="text-xs text-white/50">
+                {invalidReason === "unavailable"
+                  ? "If this keeps happening, ask the dealership for a new invite link."
+                  : "Ask the dealership for a new invite link. If you already have an account, sign in."}
               </p>
+              <div className="flex w-full flex-col gap-2">
+                {invalidReason === "unavailable" && (
+                  <Button
+                    type="button"
+                    onClick={checkInvite}
+                    className="w-full h-11 bg-emerald-600 hover:bg-emerald-500 text-white"
+                  >
+                    Try again
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => router.push("/sign-in")}
+                  className="w-full h-11 border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white"
+                >
+                  Sign in
+                </Button>
+              </div>
             </div>
           )}
 
@@ -210,7 +237,7 @@ export default function JoinPage() {
                   <Label htmlFor="name" className="text-white/70 text-sm">Full name</Label>
                   <Input
                     id="name"
-                    placeholder="Juan dela Cruz"
+                    placeholder="Your full name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="bg-white/5 border-white/10 text-white placeholder:text-white/25"
@@ -250,7 +277,7 @@ export default function JoinPage() {
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white/70 transition-colors"
-                      tabIndex={-1}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>

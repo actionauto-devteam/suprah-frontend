@@ -18,6 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { OwnedVehicle } from "@/lib/api/vehicles";
 import { resolveImageUrl, cn } from "@/lib/utils";
+import { SUPPORT_EMAIL } from "@/lib/support-contact";
+import { useIsNativeApp } from "@/components/mobile/useIsNativeApp";
 
 const calculateServiceProgress = (current: number, nextDue: number) => {
   if (!nextDue || nextDue <= current) return 100;
@@ -26,10 +28,7 @@ const calculateServiceProgress = (current: number, nextDue: number) => {
   return Math.max(0, Math.min(((current - base) / interval) * 100, 100));
 };
 
-function buildVehiclePhotoFallback(vehicle: Pick<OwnedVehicle, "year" | "make" | "model">) {
-  const query = encodeURIComponent(`${vehicle.year} ${vehicle.make} ${vehicle.model} car`);
-  return `https://source.unsplash.com/featured/1600x900/?${query}`;
-}
+const VEHICLE_PHOTO_PLACEHOLDER = "/vehicle-placeholder.jpg";
 
 function getVehicleImageSrc(vehicle: OwnedVehicle) {
   const rawCandidates = [vehicle.images?.[0], (vehicle as any).imageUrl, (vehicle as any).image];
@@ -37,14 +36,12 @@ function getVehicleImageSrc(vehicle: OwnedVehicle) {
     const resolved = resolveImageUrl(candidate);
     if (resolved) return resolved;
   }
-  return buildVehiclePhotoFallback(vehicle);
+  return VEHICLE_PHOTO_PLACEHOLDER;
 }
 
 function GarageVehicleImage({ vehicle }: { vehicle: OwnedVehicle }) {
   const initialSrc = React.useMemo(() => getVehicleImageSrc(vehicle), [vehicle]);
-  const placeholderSrc = React.useMemo(() => buildVehiclePhotoFallback(vehicle), [vehicle]);
   const [src, setSrc] = React.useState(initialSrc);
-  const [fallbackTried, setFallbackTried] = React.useState(false);
   React.useEffect(() => { setSrc(initialSrc); }, [initialSrc]);
   return (
     <img
@@ -52,8 +49,7 @@ function GarageVehicleImage({ vehicle }: { vehicle: OwnedVehicle }) {
       alt={`${vehicle.year} ${vehicle.make} ${vehicle.model}`}
       className="w-full h-full object-cover opacity-70 group-hover:opacity-85 transition-opacity duration-500"
       onError={() => {
-        if (!fallbackTried) { setFallbackTried(true); setSrc(placeholderSrc); return; }
-        setSrc("/placeholder-avatar.png");
+        if (src !== VEHICLE_PHOTO_PLACEHOLDER) setSrc(VEHICLE_PHOTO_PLACEHOLDER);
       }}
     />
   );
@@ -62,6 +58,8 @@ function GarageVehicleImage({ vehicle }: { vehicle: OwnedVehicle }) {
 interface VehiclesTabProps {
   vehicles: OwnedVehicle[] | undefined;
   isLoading: boolean;
+  isError?: boolean;
+  onRetry?: () => void;
   onAdd: () => void;
   onEdit: (vehicle: OwnedVehicle) => void;
   onDelete: (vehicle: OwnedVehicle) => void;
@@ -72,12 +70,15 @@ interface VehiclesTabProps {
 export function VehiclesTab({
   vehicles,
   isLoading,
+  isError = false,
+  onRetry,
   onAdd,
   onEdit,
   onDelete,
   onLogService,
   onUpdateMileage,
 }: VehiclesTabProps) {
+  const isNativeApp = useIsNativeApp();
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
@@ -108,25 +109,47 @@ export function VehiclesTab({
             <div key={i} className="h-64 rounded-2xl bg-muted animate-pulse dark:bg-zinc-900" />
           ))}
         </div>
+      ) : isError ? (
+        <div className="flex flex-col items-center justify-center py-20 gap-4 text-center rounded-2xl border border-dashed border-border/50 bg-muted/20">
+          <div className="space-y-1">
+            <h3 className="text-base font-bold text-foreground">Couldn&apos;t load your garage</h3>
+            <p className="text-xs text-muted-foreground max-w-xs">
+              Check your internet connection and try again. If you just bought a car, it may still be on the way to this account.
+            </p>
+          </div>
+          {onRetry && (
+            <Button size="sm" onClick={onRetry} className="rounded-xl">
+              Try again
+            </Button>
+          )}
+        </div>
       ) : !vehicles || vehicles.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 gap-4 text-center rounded-2xl border border-dashed border-border/50 bg-muted/20">
           <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted">
             <CarFront className="h-7 w-7 text-muted-foreground/30" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-base font-bold text-foreground">No Vehicles Yet</h3>
+            <h3 className="text-base font-bold text-foreground">No vehicles yet</h3>
             <p className="text-xs text-muted-foreground max-w-xs">
-              Your vehicle hasn&apos;t been synced yet, or you haven&apos;t added one.
+              If you just bought a car, the dealership may still be adding it. You can also add a vehicle yourself with the VIN.
             </p>
           </div>
-          <div className="flex gap-2">
-            <Button asChild size="sm" className="rounded-xl gap-1.5">
-              <Link href="/customer/support">
-                <LifeBuoy className="h-3.5 w-3.5" /> Contact Support
-              </Link>
-            </Button>
+          <div className="flex flex-wrap justify-center gap-2">
+            {isNativeApp ? (
+              <Button asChild size="sm" className="rounded-xl gap-1.5">
+                <a href={`mailto:${SUPPORT_EMAIL}`}>
+                  <LifeBuoy className="h-3.5 w-3.5" /> Email support
+                </a>
+              </Button>
+            ) : (
+              <Button asChild size="sm" className="rounded-xl gap-1.5">
+                <Link href="/customer/support">
+                  <LifeBuoy className="h-3.5 w-3.5" /> Contact Support
+                </Link>
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={onAdd} className="rounded-xl gap-1.5">
-              <Plus className="h-3.5 w-3.5" /> Add Manually
+              <Plus className="h-3.5 w-3.5" /> Add with VIN
             </Button>
           </div>
         </div>
@@ -148,14 +171,18 @@ export function VehiclesTab({
                   {/* Top-right action buttons */}
                   <div className="absolute top-3 right-3 flex gap-2 z-10">
                     <button
+                      type="button"
                       onClick={() => onEdit(vehicle)}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white transition-colors"
+                      aria-label={`Edit ${vehicle.year} ${vehicle.make} ${vehicle.model}`}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white transition-colors"
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
                     <button
+                      type="button"
                       onClick={() => onDelete(vehicle)}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-500/70 hover:bg-red-500 backdrop-blur-md border border-red-500/40 text-white transition-colors"
+                      aria-label={`Remove ${vehicle.year} ${vehicle.make} ${vehicle.model}`}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-500/70 hover:bg-red-500 backdrop-blur-md border border-red-500/40 text-white transition-colors"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -248,18 +275,18 @@ export function VehiclesTab({
                       onClick={() => onLogService(vehicle)}
                     >
                       <ClipboardList className="h-3.5 w-3.5 shrink-0" />
-                      <span className="hidden xxs:inline sm:hidden">Log</span>
+                      <span className="sm:hidden">Log</span>
                       <span className="hidden sm:inline">Log Service</span>
                     </Button>
-                    <Button
-                      size="sm"
-                      className="w-full h-9 rounded-xl font-semibold text-xs gap-1 sm:gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
-                      onClick={() => { window.location.href = "/customer/network"; }}
-                    >
-                      <MapPin className="h-3.5 w-3.5 shrink-0" />
-                      <span className="hidden xxs:inline sm:hidden">Find</span>
-                      <span className="hidden sm:inline">Find Shop</span>
-                    </Button>
+                    {!isNativeApp && (
+                      <Button asChild size="sm" className="w-full h-9 rounded-xl font-semibold text-xs gap-1 sm:gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white">
+                        <Link href="/customer/network">
+                          <MapPin className="h-3.5 w-3.5 shrink-0" />
+                          <span className="sm:hidden">Find</span>
+                          <span className="hidden sm:inline">Find Shop</span>
+                        </Link>
+                      </Button>
+                    )}
                   </div>
                 </div>
               </div>

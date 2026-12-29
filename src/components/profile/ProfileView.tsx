@@ -327,6 +327,26 @@ export const ProfileView: React.FC = () => {
     return <ProfileSkeleton />;
   }
 
+  if (!profile) {
+    return (
+      <div className="mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-16 text-center">
+        <p className="text-base font-bold text-foreground">Couldn&apos;t load your profile</p>
+        <p className="text-sm text-muted-foreground">Check your internet connection and try again.</p>
+        <button
+          type="button"
+          className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+          onClick={() => {
+            toastShownRef.current = false;
+            setIsLoading(true);
+            void fetchProfile();
+          }}
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
   const tabs = [
     { value: "overview", label: "Overview", icon: Sparkles },
     { value: "personal", label: "Personal", icon: UserCog },
