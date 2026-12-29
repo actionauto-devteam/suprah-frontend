@@ -1439,8 +1439,12 @@ function AppointmentsPageInner() {
   }[searchTab];
   const kindsTab = searchTab === "calendar" || searchTab === "upcoming" || searchTab === "history";
   const kindFilter = <AppointmentKindFilter hidden={hiddenKinds} onChange={chooseKinds} />;
-  // Sends my own appointments to my Google Calendar; shown only when it's connected (2026-12-28).
-  const googleSend = <AppointmentGoogleSend getAuthHeaders={getAuthHeaders} />;
+  // Sends my own appointments to my Google Calendar; shown only when it's connected (2026-12-28),
+  // beside Sync Calendar in both headers (2026-12-30). On 768–1023 px screens the side menu leaves
+  // the normal header no room beside the title, so there it sits under "Show appointments for".
+  const googleSend = (props: { compact?: boolean; className?: string } = {}) => (
+    <AppointmentGoogleSend getAuthHeaders={getAuthHeaders} {...props} />
+  );
 
   const carSearchBar = (
     <AppointmentCarSearch
@@ -1492,6 +1496,7 @@ function AppointmentsPageInner() {
       <div className="mt-4 flex w-full flex-wrap items-center gap-2 md:mt-0 md:w-auto md:justify-end md:self-start">
         <PaneToolbar tabOptions={TAB_OPTIONS} />
         <CrmCalendarSyncButton onSyncComplete={handleSyncComplete} compactOnMobile />
+        {googleSend({ compact: true, className: "md:max-lg:hidden" })}
         <Button
           asChild
           variant="outline"
@@ -1535,6 +1540,7 @@ function AppointmentsPageInner() {
       <div className="flex items-center gap-1.5 sm:gap-2">
         <PaneToolbar tabOptions={TAB_OPTIONS} />
         <CrmCalendarSyncButton onSyncComplete={handleSyncComplete} compactOnMobile />
+        {googleSend({ compact: true })}
         <Button
           asChild
           variant="outline"
@@ -1577,7 +1583,6 @@ function AppointmentsPageInner() {
           {isFullscreen && (
             <div className="max-h-[45dvh] shrink-0 space-y-2 overflow-y-auto border-b border-border/50 bg-card px-3 py-2 sm:px-5">
               {staffFilter()}
-              {googleSend}
               <PayPeriodSwitcher value={periodChoice} onChange={choosePeriod} label={periodLabel} />
               <PayPeriodSummary counts={overviewCounts} />
               {kindFilter}
@@ -1602,10 +1607,8 @@ function AppointmentsPageInner() {
 
               <BookedTodayCard />
 
-              <div className="space-y-2">
-                {staffFilter()}
-                {googleSend}
-              </div>
+              {staffFilter()}
+              {googleSend({ className: "hidden md:max-lg:inline-flex" })}
 
               <PayPeriodSwitcher value={periodChoice} onChange={choosePeriod} label={periodLabel} />
               <PayPeriodSummary counts={overviewCounts} />

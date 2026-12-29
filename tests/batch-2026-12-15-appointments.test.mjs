@@ -842,22 +842,36 @@ test('the button shows only when Google Calendar is connected, and sends nothing
   assert.match(button, /refetchOnWindowFocus: true/);
   // After Google's sign-in window closes on a computer; only while not connected.
   assert.match(button, /if \(connected\) return\n\s*const checkAgain = \(\) => void refetch\(\)\n\s*window\.addEventListener\("focus", checkAgain\)\n\s*return \(\) => window\.removeEventListener\("focus", checkAgain\)/);
-  assert.match(button, /if \(!connected && !answer\) return null/);
-  assert.match(button, /\{connected && \(/);
-  assert.match(button, /onError: \(\) => void refetch\(\)/);
-  assert.match(button, /userErrorMessage\(send\.error, "send your appointments to Google Calendar"\)/);
+  assert.match(button, /if \(!connected\) return null/);
+  assert.match(button, /SHOW_ANSWER\.problem\(userErrorMessage\(error, "send your appointments to Google Calendar"\)\)\n\s*\/\/ Disconnected meanwhile, for example: the button goes away with the next check\.\n\s*void refetch\(\)/);
   assert.match(button, /disabled=\{send\.isPending\}/);
 });
 
-test('the button says what it is doing, fits a phone, and never scrolls sideways', () => {
+test('the button says what it is doing, fits each header, and never scrolls sideways', () => {
   const button = read('components/appointments/AppointmentGoogleSend.tsx');
   assert.match(button, /aria-busy=\{send\.isPending \|\| undefined\}/);
-  assert.match(button, /aria-describedby=\{hintId\}/);
-  assert.match(button, /aria-live="polite"/);
-  assert.match(button, /"Sending to Google Calendar…" : "Send my appointments to Google Calendar"/);
-  assert.match(button, /h-auto min-h-11 max-w-full gap-1\.5 whitespace-normal py-2 text-left sm:min-h-9/);
-  assert.match(button, /text-emerald-700 dark:text-emerald-400/);
+  // In a header (2026-12-30): only the icon below 1024 px (screen readers still get the words),
+  // "Send to Google" up to 1536 px, then the full words. Measured: nothing spills or covers the title.
+  assert.match(button, /<span className="sr-only lg:not-sr-only">Send<span className="hidden 2xl:inline"> my appointments<\/span> to Google<span className="hidden 2xl:inline"> Calendar<\/span><\/span>/);
+  assert.match(button, /<span className="sr-only lg:not-sr-only">Sending<span className="hidden 2xl:inline"> to Google Calendar<\/span>…<\/span>/);
+  // Anywhere else: the full words.
+  assert.match(button, /: <span>\{send\.isPending \? "Sending to Google Calendar…" : "Send my appointments to Google Calendar"\}<\/span>/);
+  assert.match(button, /compact = false,/);
+  // Same size and look as the header's other buttons; square when it's only the icon.
+  assert.match(button, /variant="outline"\n\s*size="sm"\n\s*className=\{cn\("gap-1\.5", compact \? "px-2\.5 lg:px-4" : "px-3 sm:px-4", className\)\}/);
   assert.doesNotMatch(button, /\btruncate\b|overflow-x-(auto|scroll)|style=\{|dangerouslySetInnerHTML/);
+});
+
+test('each answer is a pop-up message, one at a time, also if the button went away meanwhile', () => {
+  const button = read('components/appointments/AppointmentGoogleSend.tsx');
+  assert.match(button, /import \{ toast \} from "@\/lib\/readable-toast"/);
+  assert.match(button, /const SEND_TOAST_ID = "appointments-google-send"/);
+  assert.match(button, /done: text => void toast\.success\(text, \{ id: SEND_TOAST_ID \}\),\n\s*problem: text => void toast\.error\(text, \{ id: SEND_TOAST_ID \}\),\n\s*info: text => void toast\.info\(text, \{ id: SEND_TOAST_ID \}\),/);
+  // On the mutation itself, not on the press, so it still runs after the button goes away.
+  assert.match(button, /onSuccess: result => SHOW_ANSWER\[sendResultTone\(result\)\]\(sendResultText\(result\)\),/);
+  assert.match(button, /onClick=\{\(\) => send\.mutate\(\)\}/);
+  // Nothing written under the button any more.
+  assert.doesNotMatch(button, /aria-live|const answer|TONE_STYLE/);
 });
 
 test('Disconnect hides the button at once, without its last answer', async () => {
@@ -873,19 +887,29 @@ test('Disconnect hides the button at once, without its last answer', async () =>
   assert.match(connect, /setIsConnected\(false\)\n\s*announceGoogleCalendarChange\(\)\n\s*toast\.success\("Google Calendar disconnected\."\)/);
   assert.equal(connect.match(/announceGoogleCalendarChange\(\)/g).length, 1);
   const button = read('components/appointments/AppointmentGoogleSend.tsx');
-  assert.match(button, /const disconnected = \(\) => \{ reset\(\); void refetch\(\) \}\n\s*window\.addEventListener\(GOOGLE_CALENDAR_CHANGED, disconnected\)\n\s*return \(\) => window\.removeEventListener\(GOOGLE_CALENDAR_CHANGED, disconnected\)/);
+  assert.match(button, /const disconnected = \(\) => \{ toast\.dismiss\(SEND_TOAST_ID\); void refetch\(\) \}\n\s*window\.addEventListener\(GOOGLE_CALENDAR_CHANGED, disconnected\)\n\s*return \(\) => window\.removeEventListener\(GOOGLE_CALENDAR_CHANGED, disconnected\)/);
 });
 
 test('the hint says connecting sends them, and that Google changes change Suprah without messaging the customer', () => {
   const button = read('components/appointments/AppointmentGoogleSend.tsx');
+  // Shown on hover or keyboard focus only (2026-12-30).
+  assert.match(button, /<Tooltip>\n\s*<TooltipTrigger asChild>\n\s*<Button/);
+  assert.match(button, /<TooltipContent side="bottom" sideOffset=\{6\} collisionPadding=\{8\} className="max-w-xs text-left \[overflow-wrap:anywhere\]">\n\s*Connecting sends/);
   assert.match(button, /Connecting sends the appointments you booked from the last 3 months on, all but cancelled ones; this adds any that are missing\. Nobody gets an invitation\./);
   assert.match(button, /Moving or deleting one in Google Calendar also moves or cancels it here, and the customer isn&apos;t messaged\. A Completed or No-show one stays as it is here\./);
 });
 
-test('the page puts it under "Show appointments for", in the normal view and in full screen', () => {
+test('the page puts it beside Sync Calendar, in the normal header and in full screen', () => {
   const page = read('app/(dashboard)/crm/appointments/page.tsx');
-  assert.match(page, /const googleSend = <AppointmentGoogleSend getAuthHeaders=\{getAuthHeaders\} \/>;/);
-  assert.equal(page.match(/\{googleSend\}/g).length, 2);
-  assert.match(page, /\{staffFilter\(\)\}\n\s*\{googleSend\}\n\s*<PayPeriodSwitcher/);
-  assert.match(page, /<div className="space-y-2">\n\s*\{staffFilter\(\)\}\n\s*\{googleSend\}\n\s*<\/div>/);
+  assert.match(page, /const googleSend = \(props: \{ compact\?: boolean; className\?: string \} = \{\}\) => \(\n\s*<AppointmentGoogleSend getAuthHeaders=\{getAuthHeaders\} \{\.\.\.props\} \/>\n\s*\);/);
+  assert.equal(page.match(/\{googleSend\(/g).length, 3);
+  const sync = '<CrmCalendarSyncButton onSyncComplete={handleSyncComplete} compactOnMobile />';
+  // Normal header: beside Sync Calendar, except on 768–1023 px screens, where the side menu leaves
+  // no room beside the title; there it sits under "Show appointments for" instead.
+  assert.ok(page.includes(`${sync}\n        {googleSend({ compact: true, className: "md:max-lg:hidden" })}\n        <Button\n          asChild`));
+  assert.match(page, /\{staffFilter\(\)\}\n\s*\{googleSend\(\{ className: "hidden md:max-lg:inline-flex" \}\)\}\n\s*<PayPeriodSwitcher/);
+  // Full screen: always beside Sync Calendar.
+  assert.ok(page.includes(`${sync}\n        {googleSend({ compact: true })}\n        <Button\n          asChild`));
+  // Nothing left in the full screen filter area.
+  assert.match(page, /overflow-y-auto border-b border-border\/50 bg-card px-3 py-2 sm:px-5">\n\s*\{staffFilter\(\)\}\n\s*<PayPeriodSwitcher/);
 });

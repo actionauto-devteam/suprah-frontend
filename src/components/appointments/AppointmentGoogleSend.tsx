@@ -7,33 +7,42 @@
  * 2026-12-29), that Google doesn't have yet; the
  * server decides which ones, from the sign-in alone. Connecting sends them by
  * itself too (2026-12-29); this is for any left over.
+ * It sits beside Sync Calendar in the header; its note shows on hover or
+ * keyboard focus, and each answer is a pop-up message (2026-12-30).
  */
 import * as React from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { AlertCircle, CalendarArrowUp, CheckCircle2, Info, Loader2 } from "lucide-react"
+import { CalendarArrowUp, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { apiClient } from "@/lib/api-client"
-import { GOOGLE_CALENDAR_CHANGED, readSendResult, sendResultText, sendResultTone } from "@/lib/appointment-google-send"
+import { GOOGLE_CALENDAR_CHANGED, readSendResult, sendResultText, sendResultTone, type SendResultTone } from "@/lib/appointment-google-send"
+import { toast } from "@/lib/readable-toast"
 import { userErrorMessage } from "@/lib/user-error"
 import { cn } from "@/lib/utils"
 
 /** Shared with nothing else: whether this person's Google Calendar is connected. */
 export const GOOGLE_CONNECTED_QUERY_KEY = ["appointments-google-connected"] as const
 
-const TONE_STYLE = {
-  done: { icon: CheckCircle2, className: "text-emerald-700 dark:text-emerald-400" },
-  problem: { icon: AlertCircle, className: "text-destructive" },
-  info: { icon: Info, className: "text-muted-foreground" },
-} as const
+/** One id, so a new answer replaces the last one. */
+const SEND_TOAST_ID = "appointments-google-send"
+
+const SHOW_ANSWER: Record<SendResultTone, (text: string) => void> = {
+  done: text => void toast.success(text, { id: SEND_TOAST_ID }),
+  problem: text => void toast.error(text, { id: SEND_TOAST_ID }),
+  info: text => void toast.info(text, { id: SEND_TOAST_ID }),
+}
 
 export function AppointmentGoogleSend({
   getAuthHeaders,
+  compact = false,
   className,
 }: {
   getAuthHeaders: () => Promise<{ headers: Record<string, string> }>
+  /** In a header row: only the icon below 1024 px, "Send to Google" up to 1536 px, then the full words. */
+  compact?: boolean
   className?: string
 }) {
-  const hintId = React.useId()
   // Checked again when someone comes back to the tab, e.g. after connecting in Google's window.
   const { data: connected = false, refetch } = useQuery({
     queryKey: GOOGLE_CONNECTED_QUERY_KEY,
@@ -54,58 +63,57 @@ export function AppointmentGoogleSend({
     window.addEventListener("focus", checkAgain)
     return () => window.removeEventListener("focus", checkAgain)
   }, [connected, refetch])
+  // The answers are set here, not on the press, so they still show if the
+  // button goes away meanwhile (full screen switched, or disconnected).
   const send = useMutation({
     mutationFn: async () => {
       // The server stops starting new ones after 20 seconds; this waits long enough for its answer.
       const response = await apiClient.post("/api/crm/calendar/appointments/send-to-google", {}, { ...(await getAuthHeaders()), timeout: 60_000 })
       return readSendResult(response.data)
     },
-    // Disconnected meanwhile, for example: the button goes away with the next check.
-    onError: () => void refetch(),
+    onSuccess: result => SHOW_ANSWER[sendResultTone(result)](sendResultText(result)),
+    onError: error => {
+      SHOW_ANSWER.problem(userErrorMessage(error, "send your appointments to Google Calendar"))
+      // Disconnected meanwhile, for example: the button goes away with the next check.
+      void refetch()
+    },
   })
-  // Disconnect on this page hides it at once, without the last answer (2026-12-29).
-  const { reset } = send
+  // Disconnect on this page hides it at once, and takes its last answer away (2026-12-29).
   React.useEffect(() => {
-    const disconnected = () => { reset(); void refetch() }
+    const disconnected = () => { toast.dismiss(SEND_TOAST_ID); void refetch() }
     window.addEventListener(GOOGLE_CALENDAR_CHANGED, disconnected)
     return () => window.removeEventListener(GOOGLE_CALENDAR_CHANGED, disconnected)
-  }, [reset, refetch])
+  }, [refetch])
 
-  const answer = send.isError
-    ? { text: userErrorMessage(send.error, "send your appointments to Google Calendar"), tone: "problem" as const }
-    : send.data
-      ? { text: sendResultText(send.data), tone: sendResultTone(send.data) }
-      : null
-  if (!connected && !answer) return null
-  const Tone = answer ? TONE_STYLE[answer.tone].icon : null
+  if (!connected) return null
+
+  // In a header the words fit only from 1024 px; below that screen readers still get them.
+  const label = compact
+    ? send.isPending
+      ? <span className="sr-only lg:not-sr-only">Sending<span className="hidden 2xl:inline"> to Google Calendar</span>…</span>
+      : <span className="sr-only lg:not-sr-only">Send<span className="hidden 2xl:inline"> my appointments</span> to Google<span className="hidden 2xl:inline"> Calendar</span></span>
+    : <span>{send.isPending ? "Sending to Google Calendar…" : "Send my appointments to Google Calendar"}</span>
 
   return (
-    <div className={cn("flex min-w-0 flex-col gap-1.5", className)}>
-      {connected && (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-auto min-h-11 max-w-full gap-1.5 whitespace-normal py-2 text-left sm:min-h-9"
-            onClick={() => send.mutate()}
-            disabled={send.isPending}
-            aria-busy={send.isPending || undefined}
-            aria-describedby={hintId}
-          >
-            {send.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <CalendarArrowUp className="size-4" aria-hidden />}
-            {send.isPending ? "Sending to Google Calendar…" : "Send my appointments to Google Calendar"}
-          </Button>
-          <p id={hintId} className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-            Connecting sends the appointments you booked from the last 3 months on, all but cancelled ones; this adds any that are missing. Nobody gets an invitation.
-            Moving or deleting one in Google Calendar also moves or cancels it here, and the customer isn&apos;t messaged. A Completed or No-show one stays as it is here.
-          </p>
-        </div>
-      )}
-      <p aria-live="polite" className={cn("min-w-0 text-sm [overflow-wrap:anywhere]", answer ? "flex items-start gap-1.5" : "sr-only", answer && TONE_STYLE[answer.tone].className)}>
-        {Tone && <Tone className="mt-0.5 size-4 shrink-0" aria-hidden />}
-        {answer?.text}
-      </p>
-    </div>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={cn("gap-1.5", compact ? "px-2.5 lg:px-4" : "px-3 sm:px-4", className)}
+          onClick={() => send.mutate()}
+          disabled={send.isPending}
+          aria-busy={send.isPending || undefined}
+        >
+          {send.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <CalendarArrowUp className="size-4" aria-hidden />}
+          {label}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" sideOffset={6} collisionPadding={8} className="max-w-xs text-left [overflow-wrap:anywhere]">
+        Connecting sends the appointments you booked from the last 3 months on, all but cancelled ones; this adds any that are missing. Nobody gets an invitation.
+        Moving or deleting one in Google Calendar also moves or cancels it here, and the customer isn&apos;t messaged. A Completed or No-show one stays as it is here.
+      </TooltipContent>
+    </Tooltip>
   )
 }
