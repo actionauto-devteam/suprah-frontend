@@ -33,12 +33,30 @@ export async function reportPerkNotHonored(body: {
 }
 
 export async function verifyPublicMember(token: string): Promise<PublicMemberVerification> {
-  const res = await apiClient.get(`/api/public/members/${encodeURIComponent(token)}`, {
-    _skipAuthRefresh: true,
-  } as never)
-  const data = res.data?.data ?? res.data
-  if (data && typeof data === "object" && "valid" in data) return data as PublicMemberVerification
-  return { valid: false }
+  const path = `/api/public/members/${encodeURIComponent(token)}`
+  const base = typeof window !== "undefined" ? "" : (process.env.NEXT_PUBLIC_API_URL || "")
+  const url = `${base.replace(/\/$/, "")}${path}`
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 8000)
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    })
+    if (res.status === 404 || res.status === 405 || res.status === 501) {
+      const error = new Error("Launch verification is not available") as Error & { response?: { status: number } }
+      error.response = { status: res.status }
+      throw error
+    }
+    if (!res.ok) return { valid: false }
+    const payload = await res.json().catch(() => null)
+    const data = payload?.data ?? payload
+    if (data && typeof data === "object" && "valid" in data) return data as PublicMemberVerification
+    return { valid: false }
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export async function getConcernRouting(): Promise<SupportRouting> {
