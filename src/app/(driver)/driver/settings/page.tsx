@@ -12,9 +12,9 @@ import { Bell, MapPin, Moon, Wallet, CheckCircle2, Loader2, AlertTriangle, Exter
 import { useTheme } from "@/context/ThemeContext";
 import { StripeConnectStatus, payoutAccountReady } from "@/types/driver-payout";
 import { userErrorMessage } from "@/lib/user-error";
+import { AppSafetySettingsCard } from "@/components/app-safety/AppSafetySettingsCard";
 import { DriverPhoneTrackingCard } from "@/components/driver/DriverPhoneTrackingCard";
 import { PasskeySettingsCard } from "@/components/auth/PasskeySettingsCard";
-import { AppSafetySettingsCard } from "@/components/app-safety/AppSafetySettingsCard";
 
 export default function DriverSettingsPage() {
   const { getToken } = useAuth();

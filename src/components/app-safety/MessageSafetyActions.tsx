@@ -19,7 +19,13 @@ import {
   blockUser,
   listBlocks,
 } from "@/lib/api/app-safety";
-import { readErrorType, type ReportReason, type ReportSurface } from "@/lib/app-safety";
+import {
+  clientReportMessageId,
+  isUnsavedAiMessageId,
+  readErrorType,
+  type ReportReason,
+  type ReportSurface,
+} from "@/lib/app-safety";
 import { userErrorMessage } from "@/lib/user-error";
 
 export interface MessageSafetyActionsProps {
@@ -31,6 +37,7 @@ export interface MessageSafetyActionsProps {
   isOwn?: boolean;
   isAi?: boolean;
   canBlock?: boolean;
+  content?: string | null;
   webchatSession?: { sessionId: string; token: string } | null;
   className?: string;
 }
@@ -44,6 +51,7 @@ export function MessageSafetyActions({
   isOwn,
   isAi,
   canBlock = true,
+  content,
   webchatSession,
   className,
 }: MessageSafetyActionsProps) {
@@ -53,7 +61,8 @@ export function MessageSafetyActions({
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  if (!available || !messageId) return null;
+  if (!available) return null;
+  if (!messageId && !isAi) return null;
   if (isOwn && !isAi) return null;
 
   const showBlock = Boolean(canBlock && senderId && !isAi && !webchatSession);
@@ -71,13 +80,15 @@ export function MessageSafetyActions({
           details: input.details || undefined,
         });
       } else {
+        const unsavedAi = Boolean(isAi && isUnsavedAiMessageId(messageId));
         await createContentReport({
           surface,
           conversationId: conversationId || undefined,
-          messageId,
+          messageId: unsavedAi ? clientReportMessageId(messageId) : messageId,
           reason: input.reason,
           details: input.details || undefined,
           targetKind: isAi ? "ai_reply" : "user_message",
+          ...(unsavedAi ? { content: String(content || "").slice(0, 4000) } : {}),
         });
       }
       toast.success("Report submitted");

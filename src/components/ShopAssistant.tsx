@@ -230,7 +230,7 @@ function MessageBubble({
         )}
 
         {!msg.pending && msg.content && (
-          <MessageSafetyActions surface="shop_assistant" messageId={msg.id} isAi senderName="Shop assistant" canBlock={false} />
+          <MessageSafetyActions surface="shop_assistant" messageId={msg.id} content={msg.content} isAi senderName="Shop assistant" canBlock={false} />
         )}
 
         {msg.recommendations && msg.recommendations.length > 0 && (

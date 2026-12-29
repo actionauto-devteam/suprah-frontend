@@ -200,15 +200,15 @@ export function useSupraLeoChat({
       try {
         abortRef.current?.abort()
         abortRef.current = new AbortController()
-        timeoutId = window.setTimeout(() => {
-          requestTimedOut = true
-          abortRef.current?.abort()
-        }, AI_REQUEST_TIMEOUT_MS)
         const token = getToken()
         if (isNativeApp()) {
           const allowed = await ensureMobileAiConsent()
           if (!allowed) throw new Error('AI sharing was not allowed. Chat and other features stay available.')
         }
+        timeoutId = window.setTimeout(() => {
+          requestTimedOut = true
+          abortRef.current?.abort()
+        }, AI_REQUEST_TIMEOUT_MS)
 
         const sendChat = () => fetch(apiUrl('/api/supraleo/chat'), {
           method: 'POST',
@@ -238,9 +238,17 @@ export function useSupraLeoChat({
             // ignore parse error
           }
           if (isAiConsentRequiredError({ status: res.status, message: errMsg, errorType: errType })) {
+            if (timeoutId) window.clearTimeout(timeoutId)
             const allowed = await handleAiConsentRequired({ status: res.status, message: errMsg, errorType: errType || 'AI_CONSENT_REQUIRED' })
             if (allowed) {
+              abortRef.current = new AbortController()
+              timeoutId = window.setTimeout(() => {
+                requestTimedOut = true
+                abortRef.current?.abort()
+              }, AI_REQUEST_TIMEOUT_MS)
               res = await sendChat()
+            } else {
+              throw new Error('AI sharing was not allowed. Chat and other features stay available.')
             }
           }
           if (!res.ok || !res.body) {
@@ -325,6 +333,8 @@ export function useSupraLeoChat({
               m._id === assistantMsgId ? { ...m, streaming: false } : m
             )
           )
+        } else if (/ai sharing was not allowed/i.test(String(err.message || ''))) {
+          setMessages(prev => prev.filter(m => m._id !== assistantMsgId && m._id !== userMsgId))
         } else {
           const errMsg = requestTimedOut
             ? AI_TIMEOUT_MESSAGE

@@ -56,7 +56,7 @@ export function ReportMessageDialog({
         <DialogHeader>
           <DialogTitle>Report this {isAi ? "AI reply" : "message"}</DialogTitle>
           <DialogDescription>
-            Organization admins review reports. Include enough detail for them to act.
+            Organization admins and the Suprah team review reports. Include enough detail for them to act.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">

@@ -9252,7 +9252,10 @@ function SummarizeModal({ token, conversationId, onClose }: { token: string; con
       if (to) { const d = new Date(to); d.setHours(23, 59, 59, 999); body.to = d.toISOString(); }
       const r = await apiClient.post('/api/supraleo/summarize', body, { headers: { Authorization: `Bearer ${token}` } });
       setSummary(r.data?.data?.summary || 'No summary returned.');
-    } catch (e) { setSummary(getErrorMessage(e, 'Failed to summarize conversation.')); }
+    } catch (e) {
+      const msg = getErrorMessage(e, 'Failed to summarize conversation.');
+      if (!/ai sharing was not allowed/i.test(msg)) setSummary(msg);
+    }
     finally { setLoading(false); }
   };
 
@@ -13232,7 +13235,7 @@ export default function SupraSpacePage() {
       if (nextReply) { syncComposerText(nextReply, true); if (textareaRef.current) textareaRef.current.innerText = nextReply; }
     } catch (err: unknown) {
       const msg = getErrorMessage(err, 'AI service is unavailable');
-      toast.error(msg);
+      if (msg && !/ai sharing was not allowed/i.test(msg)) toast.error(msg);
     } finally { setAutrixLoading(false); }
   };
 

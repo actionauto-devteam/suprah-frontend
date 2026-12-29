@@ -1118,8 +1118,8 @@ function MessageBubble({ msg }: { msg: ChatMessage }) {
           </>
         )}
       </div>
-      {!isStreaming && msg._id && !String(msg._id).startsWith('assistant-') && (
-        <MessageSafetyActions surface="supra_leo" messageId={String(msg._id)} isAi senderName="SupraLeo" canBlock={false} />
+      {!isStreaming && msg.content && (
+        <MessageSafetyActions surface="supra_leo" messageId={String(msg._id || '')} content={msg.content} isAi senderName="SupraLeo" canBlock={false} />
       )}
     </div>
   )

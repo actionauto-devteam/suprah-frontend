@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { providerNames, type AiProviderInfo } from "@/lib/app-safety";
+import { displayProviderName, providerNames, type AiProviderInfo } from "@/lib/app-safety";
 
 export function AiConsentDialog({
   open,
@@ -46,7 +46,7 @@ export function AiConsentDialog({
                 <ul className="list-disc space-y-1 pl-5 text-foreground/80">
                   {providers.map((provider) => (
                     <li key={provider.id}>
-                      <span className="font-medium text-foreground">{provider.name}</span>
+                      <span className="font-medium text-foreground">{displayProviderName(provider)}</span>
                       {provider.usedFor?.length ? ` — ${provider.usedFor.join("; ")}` : ""}
                     </li>
                   ))}

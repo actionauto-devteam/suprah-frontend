@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 // Fully static — no request-time data.
 export const dynamic = "force-static";
 
-const LAST_UPDATED = "December 29, 2026";
+const LAST_UPDATED = "December 28, 2026";
 
 const SECTIONS = [
   { id: "information-we-collect", label: "1. Information We Collect" },
@@ -243,8 +243,8 @@ export default function PrivacyPolicyPage() {
                 summary, suggested reply, or deal summary. That content can include meeting or
                 call recordings, messages, and deal documents. Deal AI is set up not to receive
                 the Social Security number. The AI providers that can receive this content are
-                Google Gemini, OpenAI, Anthropic, Groq, AWS Bedrock, and a Grok webhook used
-                for SupraSpace channel agents. On the Suprah AI iOS and Android apps, a person
+                Google Gemini, OpenAI, Anthropic, Groq, AWS Bedrock, and a Grok agent that a
+                dealership connects for SupraSpace channels. On the Suprah AI iOS and Android apps, a person
                 is asked to allow this sharing before a user-initiated AI feature sends
                 personal data. Declining keeps chat and other non-AI features available.
               </li>
@@ -371,8 +371,8 @@ export default function PrivacyPolicyPage() {
                 operate the platform (such as hosting, telephony, messaging carriers, payment
                 processing, maps, and AI processing), only so they can perform services on our
                 or the Dealership Client&rsquo;s behalf. AI processing may be performed by
-                Google Gemini, OpenAI, Anthropic, Groq, AWS Bedrock, or a configured Grok
-                webhook;
+                Google Gemini, OpenAI, Anthropic, Groq, AWS Bedrock, or a Grok agent that a
+                dealership connects for SupraSpace channels;
               </li>
               <li>
                 With <strong className="text-foreground">people in the same organization</strong>,
@@ -545,8 +545,8 @@ export default function PrivacyPolicyPage() {
               </li>
               <li>
                 <strong className="text-foreground">Reporting and blocking:</strong>{" "}you can
-                report a message or AI reply from chat. Organization admins review those
-                reports. You can also block another person so their messages are hidden from
+                report a message or AI reply from chat. Organization admins and the Suprah
+                team review those reports. You can also block another person so their messages are hidden from
                 you, and you can unblock them later in profile or settings.
               </li>
               <li>

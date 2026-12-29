@@ -88,9 +88,9 @@ export const FALLBACK_AI_PROVIDERS: AiProviderInfo[] = [
   },
   {
     id: "grok_webhook",
-    name: "Grok webhook",
+    name: "Grok agent connected by the dealership",
     kind: "webhook",
-    usedFor: ["SupraSpace channel messages forwarded to the configured Grok agent webhook"],
+    usedFor: ["SupraSpace channel messages sent to the Grok agent the dealership connects"],
   },
   {
     id: "groq",
@@ -173,6 +173,31 @@ export interface CreateReportInput {
   reason: ReportReason;
   details?: string;
   targetKind?: "user_message" | "ai_reply";
+  /** Reply text for an unsaved AI message. Max 4000 characters. */
+  content?: string;
+}
+
+export function isUnsavedAiMessageId(messageId: string | null | undefined): boolean {
+  const id = String(messageId || "").trim();
+  return !id || id.startsWith("assistant-") || id.startsWith("hist-") || id.startsWith("client-") || id.startsWith("user-");
+}
+
+export function clientReportMessageId(messageId: string | null | undefined): string {
+  const id = String(messageId || "").trim();
+  if (id.startsWith("client-")) return id;
+  if (id) return `client-${id}`;
+  return `client-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function isAiConsentDeclinedError(error: unknown): boolean {
+  return readErrorType(error) === "AI_CONSENT_DECLINED" ||
+    /ai sharing was not allowed/i.test(String((error as { message?: string } | null)?.message || ""));
+}
+
+export function isBackgroundAiRequest(url: string | undefined | null, method?: string | null): boolean {
+  const verb = String(method || "get").toLowerCase();
+  if (verb === "get" || verb === "head") return true;
+  return false;
 }
 
 const GATED_AI_PATHS = [
@@ -269,9 +294,16 @@ export function unwrapApiData<T>(payload: unknown): T {
   return payload as T;
 }
 
+export function displayProviderName(provider: AiProviderInfo): string {
+  if (provider.id === "grok_webhook" || /^grok webhook$/i.test(provider.name)) {
+    return "Grok agent connected by the dealership";
+  }
+  return provider.name;
+}
+
 export function providerNames(providers: AiProviderInfo[] | undefined | null): string {
   const names = (providers && providers.length ? providers : FALLBACK_AI_PROVIDERS)
-    .map((provider) => provider.name)
+    .map((provider) => displayProviderName(provider))
     .filter(Boolean);
   if (names.length === 0) return "the AI providers listed in the privacy policy";
   if (names.length === 1) return names[0];

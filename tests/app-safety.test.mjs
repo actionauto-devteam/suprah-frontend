@@ -70,23 +70,34 @@ test("blocked senders are hidden using user and CRM ids", () => {
 
 test("provider names are listed for the consent prompt", () => {
   const names = safety.providerNames(safety.FALLBACK_AI_PROVIDERS);
-  for (const name of ["Google Gemini", "OpenAI", "Anthropic", "Grok webhook", "Groq", "AWS Bedrock"]) {
+  for (const name of ["Google Gemini", "OpenAI", "Anthropic", "Grok agent connected by the dealership", "Groq", "AWS Bedrock"]) {
     assert.match(names, new RegExp(name));
   }
 });
 
+test("unsaved AI replies get a client- report id", () => {
+  assert.equal(safety.isUnsavedAiMessageId("assistant-123"), true);
+  assert.equal(safety.isUnsavedAiMessageId(""), true);
+  assert.equal(safety.clientReportMessageId("assistant-123"), "client-assistant-123");
+  assert.equal(safety.isBackgroundAiRequest("/api/leads/abc/ai-summary", "get"), true);
+  assert.equal(safety.isBackgroundAiRequest("/api/supraleo/chat", "post"), false);
+});
+
 test("privacy policy names AI providers and mentions reporting and blocking", () => {
   const policy = readSrc("src/app/privacy-policy/page.tsx");
-  for (const name of ["Google Gemini", "OpenAI", "Anthropic", "Groq", "AWS Bedrock", "Grok webhook"]) {
+  for (const name of ["Google Gemini", "OpenAI", "Anthropic", "Groq", "AWS Bedrock"]) {
     assert.match(policy, new RegExp(name));
   }
-  assert.match(policy, /Reporting and blocking/);
-  assert.match(policy, /December 29, 2026/);
+  assert.match(policy, /Grok agent that a/);
+  assert.match(policy, /dealership connects/);
+  assert.doesNotMatch(policy, /Grok webhook/);
+  assert.match(policy, /Organization admins and the Suprah/);
+  assert.match(policy, /December 28, 2026/);
 });
 
 test("chat surfaces expose report actions and hide controls when the API is missing", () => {
   const actions = readSrc("src/components/app-safety/MessageSafetyActions.tsx");
-  assert.match(actions, /if \(!available \|\| !messageId\) return null/);
+  assert.match(actions, /if \(!available\) return null/);
   const surfaces = [
     "src/app/(chat)/supraspace/page.tsx",
     "src/components/supraspace/ChatPopupManager.tsx",
@@ -102,6 +113,8 @@ test("chat surfaces expose report actions and hide controls when the API is miss
   for (const rel of surfaces) {
     assert.match(readSrc(rel), /MessageSafetyActions/);
   }
+  assert.doesNotMatch(readSrc("src/app/(dashboard)/crm/supra-leo/page.tsx"), /startsWith\('assistant-'\)/);
+  assert.match(readSrc("src/components/app-safety/MessageSafetyActions.tsx"), /clientReportMessageId/);
 });
 
 test("native AI calls send the mobile client header and wait for consent", () => {

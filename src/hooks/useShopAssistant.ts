@@ -167,6 +167,10 @@ export function useShopAssistant() {
         setPreferences(data.preferences || EMPTY_PREFS);
         setSuggestions(data.suggestions || []);
       } catch (err) {
+        if (/ai sharing was not allowed/i.test(String((err as Error)?.message || ''))) {
+          setMessages((prev) => prev.filter((m) => m.id !== pendingMsg.id && m.id !== userMsg.id));
+          return;
+        }
         setMessages((prev) =>
           prev.map((m) =>
             m.id === pendingMsg.id

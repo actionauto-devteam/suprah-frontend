@@ -22,7 +22,7 @@ import {
 } from "@/lib/app-safety-runtime";
 import { userErrorMessage } from "@/lib/user-error";
 
-export function AppSafetyProvider({ children }: { children: React.ReactNode }) {
+export function AppSafetyProvider({ children }: { children?: React.ReactNode }) {
   const { isLoaded, isSignedIn } = useAuth();
   const [, bump] = React.useReducer((n: number) => n + 1, 0);
   const [busy, setBusy] = React.useState(false);
