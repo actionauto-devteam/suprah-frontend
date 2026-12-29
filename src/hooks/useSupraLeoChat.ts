@@ -8,6 +8,9 @@
  */
 
 import { useState, useRef, useCallback, useEffect } from 'react'
+import { isNativeApp } from '@/lib/native-app'
+import { ensureMobileAiConsent, handleAiConsentRequired, mobileClientHeaders } from '@/lib/app-safety-runtime'
+import { isAiConsentRequiredError } from '@/lib/app-safety'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -197,35 +200,60 @@ export function useSupraLeoChat({
       try {
         abortRef.current?.abort()
         abortRef.current = new AbortController()
+        const token = getToken()
+        if (isNativeApp()) {
+          const allowed = await ensureMobileAiConsent()
+          if (!allowed) throw new Error('AI sharing was not allowed. Chat and other features stay available.')
+        }
         timeoutId = window.setTimeout(() => {
           requestTimedOut = true
           abortRef.current?.abort()
         }, AI_REQUEST_TIMEOUT_MS)
-        const token = getToken()
 
-        const res = await fetch(apiUrl('/api/supraleo/chat'), {
+        const sendChat = () => fetch(apiUrl('/api/supraleo/chat'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
+            ...mobileClientHeaders(),
           },
           body: JSON.stringify({
             message: trimmed,
             module,
             stream: true,
           }),
-          signal: abortRef.current.signal,
+          signal: abortRef.current!.signal,
         })
+
+        let res = await sendChat()
 
         if (!res.ok || !res.body) {
           let errMsg = `Server error (${res.status})`
+          let errType = ''
           try {
             const errData = await res.json()
             errMsg = errData?.message || errMsg
+            errType = errData?.errorType || ''
           } catch {
             // ignore parse error
           }
-          throw new Error(normalizeAiErrorMessage(errMsg, res.status))
+          if (isAiConsentRequiredError({ status: res.status, message: errMsg, errorType: errType })) {
+            if (timeoutId) window.clearTimeout(timeoutId)
+            const allowed = await handleAiConsentRequired({ status: res.status, message: errMsg, errorType: errType || 'AI_CONSENT_REQUIRED' })
+            if (allowed) {
+              abortRef.current = new AbortController()
+              timeoutId = window.setTimeout(() => {
+                requestTimedOut = true
+                abortRef.current?.abort()
+              }, AI_REQUEST_TIMEOUT_MS)
+              res = await sendChat()
+            } else {
+              throw new Error('AI sharing was not allowed. Chat and other features stay available.')
+            }
+          }
+          if (!res.ok || !res.body) {
+            throw new Error(normalizeAiErrorMessage(errMsg, res.status))
+          }
         }
 
         // ── SSE streaming reader ──
@@ -305,6 +333,8 @@ export function useSupraLeoChat({
               m._id === assistantMsgId ? { ...m, streaming: false } : m
             )
           )
+        } else if (/ai sharing was not allowed/i.test(String(err.message || ''))) {
+          setMessages(prev => prev.filter(m => m._id !== assistantMsgId && m._id !== userMsgId))
         } else {
           const errMsg = requestTimedOut
             ? AI_TIMEOUT_MESSAGE

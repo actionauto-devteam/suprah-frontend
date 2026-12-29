@@ -46,10 +46,11 @@ export function describeAiDraftFailure(error: unknown): AiDraftFailure {
   const response = (error as { response?: { status?: number; data?: { message?: unknown; errors?: Array<{ code?: unknown }> } } })?.response;
   const code = typeof response?.data?.errors?.[0]?.code === "string" ? String(response.data.errors[0].code) : null;
   const serverMessage = typeof response?.data?.message === "string" ? response.data.message.trim() : "";
+  const declined = /ai sharing was not allowed/i.test(String((error as { message?: string } | null)?.message || ""));
   const keep = Boolean(code && KEEP_SERVER_MESSAGE.has(code) && serverMessage);
   return {
     code,
-    message: keep ? serverMessage : AI_DRAFT_FAILED_MESSAGE,
+    message: declined ? "" : keep ? serverMessage : AI_DRAFT_FAILED_MESSAGE,
     retryable: !code || !NOT_RETRYABLE.has(code),
     nameRequired: code === AI_AGENT_NAME_REQUIRED_CODE,
   };

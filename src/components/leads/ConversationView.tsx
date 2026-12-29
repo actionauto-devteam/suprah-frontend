@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { MessageSafetyActions } from "@/components/app-safety/MessageSafetyActions";
 import {
   ArrowDown,
   ArrowLeft,
@@ -1380,6 +1381,18 @@ export function ConversationView({
                               <TextMessageMedia messageId={String(message?._id || "")} media={textMedia} outbound={outbound} />
                             )}
                           </div>
+                          {(channelOf(message, lead) === "webchat") && (message?._id || message?.id) && (
+                            <MessageSafetyActions
+                              surface="webchat"
+                              conversationId={String(lead?._id || "")}
+                              messageId={String(message._id || message.id)}
+                              senderId={message?.sentBy?.userId && message.sentBy.userId !== "ai-agent" ? String(message.sentBy.userId) : null}
+                              senderName={senderLabel}
+                              isOwn={outbound && !isAiAgentMessage}
+                              isAi={isAiAgentMessage || assistantSent}
+                              canBlock={Boolean(message?.sentBy?.userId && message.sentBy.userId !== "ai-agent" && !outbound)}
+                            />
+                          )}
 
                           <span className="mt-1 flex items-center gap-1 lead-text-11 text-slate-400 dark:text-slate-500">
                             {isAiAgentMessage && lead?._id && (message?._id || message?.id) && (

@@ -75,6 +75,7 @@ import { AppMain } from "@/components/layout/AppMain";
 import { NativeAppGate } from "@/components/mobile/NativeAppGate";
 import { HideInNativeApp } from "@/components/mobile/HideInNativeApp";
 import { NativeDeepLinkHandler } from "@/components/mobile/NativeDeepLinkHandler";
+import { AppSafetyProvider } from "@/components/app-safety/AppSafetyProvider";
 // ────────────────────────────────────────────────────────────────
 
 export default function RootLayout({
@@ -120,6 +121,7 @@ export default function RootLayout({
               </QueryProvider>
             </AppMain>
             <PasskeyEnrollPrompt />
+            <AppSafetyProvider />
             <Toaster position="top-right" />
             <HideOnEmbed>
               <SystemStatusBanner />

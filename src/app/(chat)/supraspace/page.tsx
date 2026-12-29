@@ -15,6 +15,9 @@ import { MessageTimeline } from '@/components/supraspace/messages/MessageTimelin
 import { UnreadMessagesDivider } from '@/components/supraspace/messages/UnreadMessagesDivider';
 import { EventModal, PollModal } from '@/components/supraspace/ConversationCreationModals';
 import { ThreadReportModal, type ThreadReportAction } from '@/components/supraspace/ThreadReportModal';
+import { MessageSafetyActions } from '@/components/app-safety/MessageSafetyActions';
+import { isSenderCurrentlyBlocked } from '@/lib/app-safety-runtime';
+import { useAppSafety } from '@/hooks/useAppSafety';
 import { ManageMembersModal } from '@/components/supraspace/ManageMembersModal';
 import { ConversationSettingsModal } from '@/components/supraspace/ConversationSettingsModal';
 import { NotificationSettingsModal } from '@/components/supraspace/NotificationSettingsModal';
@@ -7154,6 +7157,20 @@ const Bubble = React.memo(function Bubble({
                           <span style={{ fontSize: 13, color: '#f87171' }}>Delete message</span>
                         </button>
                       )}
+                      {(!isOwn || isBotMessageAuthor(message.sender)) && (
+                        <div className="px-2 py-1">
+                          <MessageSafetyActions
+                            surface="supraspace"
+                            conversationId={message.conversationId}
+                            messageId={message._id}
+                            senderId={message.sender?._id}
+                            senderName={message.sender?.fullName}
+                            isOwn={isOwn}
+                            isAi={isBotMessageAuthor(message.sender)}
+                            canBlock={!isBotMessageAuthor(message.sender)}
+                          />
+                        </div>
+                      )}
                     </div>
                   </div>,
                   document.body
@@ -7472,7 +7489,20 @@ const Bubble = React.memo(function Bubble({
               <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" onClick={() => { onForward?.(message); setMobileMoreOpen(false); }}>Forward</button>
               {canEditMessage && <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" onClick={() => { enterEdit(); setMobileMoreOpen(false); }}>Edit</button>}
               <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" onClick={() => toast.info('Make AI image coming soon')}>Make AI image</button>
-              <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" onClick={() => toast.info('Report submitted to admins')}>Report</button>
+              {(!isOwn || isBotMessageAuthor(message.sender)) && (
+                <div className="pt-1">
+                  <MessageSafetyActions
+                    surface="supraspace"
+                    conversationId={message.conversationId}
+                    messageId={message._id}
+                    senderId={message.sender?._id}
+                    senderName={message.sender?.fullName}
+                    isOwn={isOwn}
+                    isAi={isBotMessageAuthor(message.sender)}
+                    canBlock={!isBotMessageAuthor(message.sender)}
+                  />
+                </div>
+              )}
             </div>
           </div>
         </div>,
@@ -9222,7 +9252,10 @@ function SummarizeModal({ token, conversationId, onClose }: { token: string; con
       if (to) { const d = new Date(to); d.setHours(23, 59, 59, 999); body.to = d.toISOString(); }
       const r = await apiClient.post('/api/supraleo/summarize', body, { headers: { Authorization: `Bearer ${token}` } });
       setSummary(r.data?.data?.summary || 'No summary returned.');
-    } catch (e) { setSummary(getErrorMessage(e, 'Failed to summarize conversation.')); }
+    } catch (e) {
+      const msg = getErrorMessage(e, 'Failed to summarize conversation.');
+      if (!/ai sharing was not allowed/i.test(msg)) setSummary(msg);
+    }
     finally { setLoading(false); }
   };
 
@@ -9604,6 +9637,7 @@ const ConvRow = React.memo(function ConvRow({
 });
 
 export default function SupraSpacePage() {
+  const { blockedIds } = useAppSafety();
   // Relative timestamps depend on the clock, not only conversation updates.
   // Keep one minute-aligned clock for this surface and pass it into memoized rows.
   const [relativeTimeNow, setRelativeTimeNow] = React.useState(() => Date.now());
@@ -10448,7 +10482,7 @@ export default function SupraSpacePage() {
   }, [convos, notifPrefs, setNotifPrefs, token]);
 
   const activeConv = convos.find(c => c._id === activeId);
-  const activeMsgs = activeId ? (msgs[activeId] || []) : [];
+  const activeMsgs = activeId ? (msgs[activeId] || []).filter(message => !blockedIds.has(String(message.sender?._id || ''))) : [];
   const activeMediaGallery = React.useMemo<SS4MediaViewerItem[]>(() => activeMsgs.flatMap(message =>
     (message.attachments || []).flatMap((attachment, attachmentIndex) => {
       if (!isImageAttachment(attachment) && !isVideoAttachment(attachment)) return [];
@@ -11348,6 +11382,7 @@ export default function SupraSpacePage() {
     const onMsg = ({ conversationId, message }: { conversationId: string; message: SSMessage }) => {
       const conversation = convosRef.current.find(item => item._id === conversationId);
       if ((conversation?.archivedBy || []).map(String).includes(uid)) return;
+      if (isSenderCurrentlyBlocked(message.sender?._id)) return;
       appendMessageLocal(conversationId, message);
       // A realtime confirmation can arrive after the HTTP request timed out. It
       // is authoritative, so remove the local retry affordance for that message.
@@ -13200,7 +13235,7 @@ export default function SupraSpacePage() {
       if (nextReply) { syncComposerText(nextReply, true); if (textareaRef.current) textareaRef.current.innerText = nextReply; }
     } catch (err: unknown) {
       const msg = getErrorMessage(err, 'AI service is unavailable');
-      toast.error(msg);
+      if (msg && !/ai sharing was not allowed/i.test(msg)) toast.error(msg);
     } finally { setAutrixLoading(false); }
   };
 

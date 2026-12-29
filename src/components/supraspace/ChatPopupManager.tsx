@@ -38,6 +38,9 @@ import { AdaptiveAttachmentImage, getSupraSpaceImageFileDimensions } from './Ada
 import { SeenBySummary } from './SeenBySummary';
 import { MessageSearchModal } from './MessageSearchModal';
 import { mergeMessages } from './messages/message-state';
+import { MessageSafetyActions } from '@/components/app-safety/MessageSafetyActions';
+import { isSenderCurrentlyBlocked } from '@/lib/app-safety-runtime';
+import { useAppSafety } from '@/hooks/useAppSafety';
 import { toast } from 'sonner';
 import type { AxiosRequestConfig } from 'axios';
 import { GrokChannelBadge } from '@/components/supraspace/GrokChannelBadge';
@@ -4220,6 +4223,7 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const router = useRouter();
   const [messages, setMessages] = React.useState<SSMessage[]>([]);
+  const { blockedIds } = useAppSafety();
   const [unreadBoundaryMessageId, setUnreadBoundaryMessageId] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [fetchError, setFetchError] = React.useState(false);
@@ -5873,7 +5877,7 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
   };
 
   // ── Seen avatars — supplement stale conv.members with fresh sender data from messages ──
-  const visibleMessages = React.useMemo(() => messages.filter(message => !message.isDeleted), [messages]);
+  const visibleMessages = React.useMemo(() => messages.filter(message => !message.isDeleted && !blockedIds.has(String(message.sender?._id || ''))), [messages, blockedIds]);
   const msgSeenByMembers = React.useMemo(() => {
     const freshAvatar: Record<string, string | undefined> = {};
     const freshName: Record<string, string | undefined> = {};
@@ -6126,6 +6130,7 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
     if (!socket) return;
     const handler = ({ conversationId, message }: { conversationId: string; message: SSMessage }) => {
       if (conversationId !== conv._id) return;
+      if (isSenderCurrentlyBlocked(message.sender?._id)) return;
       setMessages(prev => {
         if (prev.find(m => m._id === message._id)) {
           return prev.map(m => m._id === message._id ? message : m);
@@ -8742,6 +8747,20 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
                       <span style={{ fontSize: 13, color: '#f87171' }}>Delete message</span>
                     </button>
                   </>
+                )}
+                {msg && (!isOwnMsg || isBotMessageAuthor(msg.sender)) && (
+                  <div className="px-2 py-1">
+                    <MessageSafetyActions
+                      surface="supraspace"
+                      conversationId={msg.conversationId}
+                      messageId={msg._id}
+                      senderId={msg.sender?._id}
+                      senderName={msg.sender?.fullName}
+                      isOwn={isOwnMsg}
+                      isAi={isBotMessageAuthor(msg.sender)}
+                      canBlock={!isBotMessageAuthor(msg.sender)}
+                    />
+                  </div>
                 )}
               </div>
             );

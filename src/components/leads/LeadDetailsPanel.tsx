@@ -226,7 +226,8 @@ export function LeadDetailsPanel({
       }
     } catch (error) {
       console.error("Failed to regenerate AI summary:", error);
-      toast.error(userErrorMessage(error, "make a new AI summary"));
+      const message = userErrorMessage(error, "make a new AI summary");
+      if (message) toast.error(message);
     } finally {
       setSummaryLoading(false);
     }

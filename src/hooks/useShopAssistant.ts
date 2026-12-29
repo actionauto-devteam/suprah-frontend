@@ -1,6 +1,9 @@
 'use client';
 
 import * as React from 'react';
+import { isNativeApp } from '@/lib/native-app';
+import { fetchShopAiConsent } from '@/lib/api/app-safety';
+import { getAppSafetyAvailability, requestAiConsentPrompt, setCachedConsent } from '@/lib/app-safety-runtime';
 
 export interface Recommendation {
   id: string;
@@ -102,11 +105,55 @@ export function useShopAssistant() {
       setSending(true);
 
       try {
+        if (isNativeApp() && getAppSafetyAvailability() !== 'unavailable') {
+          try {
+            const consent = await fetchShopAiConsent(sessionId);
+            setCachedConsent(consent);
+            if (!consent.granted) {
+              const allowed = await requestAiConsentPrompt({ kind: 'shop', sessionId });
+              if (!allowed) throw new Error('AI sharing was not allowed.');
+            }
+          } catch (consentError) {
+            if ((consentError as Error)?.message === 'AI sharing was not allowed.') throw consentError;
+          }
+        }
         const res = await fetch(`${API_BASE}/chat`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-shop-session-id': sessionId },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-shop-session-id': sessionId,
+            ...(isNativeApp() ? { 'X-Suprah-Client': 'mobile' } : {}),
+          },
           body: JSON.stringify({ message: text, sessionId }),
         });
+        if (res.status === 403) {
+          const body = await res.json().catch(() => ({}));
+          if (body?.errorType === 'AI_CONSENT_REQUIRED') {
+            const allowed = await requestAiConsentPrompt({ kind: 'shop', sessionId });
+            if (!allowed) throw new Error('AI sharing was not allowed.');
+            const retry = await fetch(`${API_BASE}/chat`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-shop-session-id': sessionId,
+                'X-Suprah-Client': 'mobile',
+              },
+              body: JSON.stringify({ message: text, sessionId }),
+            });
+            if (!retry.ok) throw new Error('Request failed');
+            const { data } = await retry.json();
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === pendingMsg.id
+                  ? { ...m, content: data.message, recommendations: data.recommendations, pending: false }
+                  : m
+              )
+            );
+            setPreferences(data.preferences || EMPTY_PREFS);
+            setSuggestions(data.suggestions || []);
+            return;
+          }
+        }
         if (!res.ok) throw new Error('Request failed');
         const { data } = await res.json();
 
@@ -120,6 +167,10 @@ export function useShopAssistant() {
         setPreferences(data.preferences || EMPTY_PREFS);
         setSuggestions(data.suggestions || []);
       } catch (err) {
+        if (/ai sharing was not allowed/i.test(String((err as Error)?.message || ''))) {
+          setMessages((prev) => prev.filter((m) => m.id !== pendingMsg.id && m.id !== userMsg.id));
+          return;
+        }
         setMessages((prev) =>
           prev.map((m) =>
             m.id === pendingMsg.id
