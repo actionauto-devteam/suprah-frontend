@@ -25,6 +25,8 @@ import type { Vehicle, ShippingQuoteFormData } from "@/types/inventory";
 import { Button } from "@/components/ui/button";
 import { PillSelect } from "@/components/shop-inventory-filters";
 import { resolveImageUrl } from "@/lib/utils";
+import { usePaymentDifferenceShoppingMode } from "@/hooks/usePaymentDifferenceShoppingMode";
+import { vehicleAltText, vehicleTitle } from "@/lib/payment-difference-shopping";
 
 type SortKey = "default" | "priceAsc" | "priceDesc" | "yearDesc";
 
@@ -38,7 +40,12 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
 function WishlistContent() {
   const { getToken } = useAuth();
   const customerContact = useCustomerQuoteContact();
+  const shoppingMode = usePaymentDifferenceShoppingMode();
+  const hidePrice = shoppingMode.active;
   const [sortBy, setSortBy] = React.useState<SortKey>("default");
+  const sortOptions = hidePrice
+    ? SORT_OPTIONS.filter((option) => option.value !== "priceAsc" && option.value !== "priceDesc")
+    : SORT_OPTIONS;
 
   // Cars still for sale show as cards; sold or removed ones are listed below
   // so they can be removed (2026-11-09).
@@ -95,11 +102,11 @@ function WishlistContent() {
 
   const sortedVehicles = React.useMemo(() => {
     const arr = [...(savedVehicles as Vehicle[])];
-    if (sortBy === "priceAsc") return arr.sort((a, b) => (a.price ?? 0) - (b.price ?? 0));
-    if (sortBy === "priceDesc") return arr.sort((a, b) => (b.price ?? 0) - (a.price ?? 0));
+    if (!hidePrice && sortBy === "priceAsc") return arr.sort((a, b) => (a.price ?? 0) - (b.price ?? 0));
+    if (!hidePrice && sortBy === "priceDesc") return arr.sort((a, b) => (b.price ?? 0) - (a.price ?? 0));
     if (sortBy === "yearDesc") return arr.sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
     return arr;
-  }, [savedVehicles, sortBy]);
+  }, [savedVehicles, sortBy, hidePrice]);
 
   const vehicleCount = (savedVehicles as Vehicle[]).length;
   const hasVehicles = vehicleCount > 0;
@@ -159,7 +166,7 @@ function WishlistContent() {
                   </span>
                 )}
 
-                {!isLoading && vehicleCount > 1 && (
+                {!hidePrice && !isLoading && vehicleCount > 1 && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-border/40 bg-background/60 px-3 py-1 text-xs text-muted-foreground tabular-nums">
                     avg ${Math.round(avgPrice).toLocaleString()}
                   </span>
@@ -195,14 +202,14 @@ function WishlistContent() {
             active
             ariaLabel="Sort saved vehicles"
             className="h-9 w-full min-w-0 justify-between rounded-xl px-3 shadow-sm sm:w-56"
-            options={SORT_OPTIONS}
+            options={sortOptions}
           />
         </div>
       )}
 
       {/* ─── Content ──────────────────────────────────────────────────── */}
       <div className="flex-1 min-h-0">
-        {isLoading ? (
+        {isLoading || !shoppingMode.ready ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {[...Array(6)].map((_, i) => (
               <div
@@ -255,6 +262,32 @@ function WishlistContent() {
 
           /* ── Vehicle Grid ──────────────────────────────────────────── */
           <div className="space-y-4">
+            {hidePrice ? (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  Open Shop to see the estimated payment change for these cars. Listed prices stay hidden in this mode.
+                </p>
+                {sortedVehicles.map((vehicle) => (
+                  <div key={vehicle.id} className="flex items-center gap-3 rounded-2xl border border-border/50 bg-card px-3 py-3">
+                    <img
+                      src={resolveImageUrl(vehicle.image) || "/vehicle-placeholder.jpg"}
+                      alt={vehicleAltText(vehicle)}
+                      className="h-14 w-20 rounded-xl object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold">{vehicleTitle(vehicle)}</p>
+                      <p className="text-xs text-muted-foreground">{Number(vehicle.mileage || 0).toLocaleString()} mi</p>
+                    </div>
+                    <Button variant="outline" size="sm" className="rounded-xl" onClick={() => toggleSave(vehicle, false)}>
+                      Remove
+                    </Button>
+                  </div>
+                ))}
+                <Link href="/customer/shop">
+                  <Button className="h-10 w-full rounded-xl">See estimates in Shop</Button>
+                </Link>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
               {sortedVehicles.map((vehicle) => (
                 <CarInventoryCard
@@ -271,6 +304,7 @@ function WishlistContent() {
                 />
               ))}
             </div>
+            )}
             <p className="text-center text-xs text-muted-foreground/50 pb-2">
               Tap the{" "}
               <span className="inline-flex items-center gap-0.5 align-baseline text-rose-400">

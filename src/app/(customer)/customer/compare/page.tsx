@@ -26,6 +26,9 @@ import {
   GitCompareArrows,
 } from "lucide-react";
 import Link from "next/link";
+import { usePaymentDifferenceShoppingMode } from "@/hooks/usePaymentDifferenceShoppingMode";
+import { fetchShoppingVehicle } from "@/lib/api/paymentDifferenceShopping";
+import { paymentDifferenceCaption, type ShoppingVehicle } from "@/lib/payment-difference-shopping";
 
 const FALLBACK = "/vehicle-placeholder.jpg";
 
@@ -60,15 +63,40 @@ function CompareContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { getToken } = useAuth();
+  const shoppingMode = usePaymentDifferenceShoppingMode();
+  const hidePrice = shoppingMode.active;
   const customerContact = useCustomerQuoteContact();
 
   const rawIds = searchParams.get("ids") || "";
   const ids = Array.from(new Set(rawIds.split(",").filter(Boolean))).slice(0, 3);
 
   const { data: vehicles = [], isLoading, isError } = useQuery({
-    queryKey: ["compareVehicles", ids],
+    queryKey: ["compareVehicles", ids, hidePrice, shoppingMode.ready],
     queryFn: async () => {
       const token = await getToken();
+      if (hidePrice && token) {
+        const results = await Promise.allSettled(ids.map((id) => fetchShoppingVehicle(token, id)));
+        return results
+          .filter((r): r is PromiseFulfilledResult<ShoppingVehicle> => r.status === "fulfilled")
+          .map((r) => ({
+            id: r.value.id,
+            stockNumber: r.value.stockNumber,
+            year: Number(r.value.year) || 0,
+            make: r.value.make,
+            model: r.value.model,
+            trim: r.value.trim,
+            price: 0,
+            mileage: r.value.mileage,
+            vin: r.value.vin,
+            image: r.value.image,
+            images: r.value.images,
+            location: r.value.location,
+            bodyStyle: r.value.bodyStyle,
+            transmission: r.value.transmission,
+            fuelType: r.value.fuelType,
+            paymentDifferenceLabel: paymentDifferenceCaption(r.value),
+          })) as Vehicle[];
+      }
       const results = await Promise.allSettled(
         ids.map((id) =>
           apiClient
@@ -80,7 +108,7 @@ function CompareContent() {
         .filter((r): r is PromiseFulfilledResult<Vehicle> => r.status === "fulfilled")
         .map((r) => r.value as Vehicle);
     },
-    enabled: ids.length > 0,
+    enabled: ids.length > 0 && shoppingMode.ready,
   });
 
   const [shippingRates, setShippingRates] = React.useState<Record<string, number>>({});
@@ -132,7 +160,7 @@ function CompareContent() {
     );
   }
 
-  if (isLoading) {
+  if (isLoading || !shoppingMode.ready) {
     return (
       <div className="space-y-5">
         <div className="h-8 w-48 rounded-lg bg-muted animate-pulse" />
@@ -234,7 +262,10 @@ function CompareContent() {
           ))}
 
           {/* ── Spec rows ── */}
-          {SPEC_ROWS.map((row, rowIdx) => (
+          {(hidePrice
+            ? [{ label: "Payment change", key: "paymentDifferenceLabel" }, ...SPEC_ROWS.filter((row) => row.key !== "price")]
+            : SPEC_ROWS
+          ).map((row, rowIdx) => (
             <React.Fragment key={row.key as string}>
               {/* Label cell */}
               <div
@@ -251,7 +282,7 @@ function CompareContent() {
                 const formatted = formatValue(row.key as string, rawVal);
 
                 const isLowest =
-                  (row.key === "price" && vehicle.price === lowestPrice && lowestPrice > 0) ||
+                  (!hidePrice && row.key === "price" && vehicle.price === lowestPrice && lowestPrice > 0) ||
                   (row.key === "mileage" && vehicle.mileage === lowestMileage && lowestMileage > 0);
 
                 return (
@@ -282,6 +313,7 @@ function CompareContent() {
               key={vehicle.id}
               className="min-w-0 p-2 border-t border-border/40 border-l border-l-border/20 bg-muted/10 space-y-2 sm:p-3"
             >
+              {!hidePrice && (
               <Button
                 size="sm"
                 className="h-auto min-h-8 w-full gap-1.5 whitespace-normal py-1.5 text-center text-xs font-bold leading-tight"
@@ -289,6 +321,7 @@ function CompareContent() {
               >
                 <DollarSign className="h-3.5 w-3.5" /> Apply for Financing
               </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"
