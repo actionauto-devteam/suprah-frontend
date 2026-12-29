@@ -32,6 +32,7 @@ import { OPEN_STAGES, CORE_COLUMNS, STAGE_META, duration, money, cn, slaState, c
 import { isDcEntryRequested } from '@/lib/deal-desk/dcHandoff';
 import { isOutcomePending } from '@/lib/deal-desk/approvalAccuracy';
 import { configuredBotReviewerIds, countUnclaimedDeals, isUnclaimedDeal } from '@/lib/deal-desk/unclaimed';
+import { deskOwnerShown } from '@/lib/deal-desk/deskOwner';
 import type { DealScope, DealSummary, DealStage } from '@/lib/deal-desk/types';
 import { canMoveToFollowUp, followUpBackLabel, followUpReturnStage, isFollowUpStage } from '@/lib/deal-desk/followUp';
 
@@ -822,11 +823,15 @@ const STAGE_HELP: Partial<Record<DealStage, string>> = {
 };
 
 /** Short "what happens next" line for each card. */
-function nextStep(d: DealSummary, meId?: string, purchaseContract = false): string {
+function nextStep(d: DealSummary, meId?: string, purchaseContract = false, showDeskOwner = true): string {
   switch (d.stage) {
     case 'submitted':
       return 'Needs pickup';
     case 'picked_up':
+      if (!showDeskOwner) {
+        const fm = d.financeManager;
+        return fm?.id && fm.id === meId ? 'Run the Deal Builder' : `${fm?.name?.split(' ')[0] || 'The desk'} is reviewing`;
+      }
       return d.reviewer?.id === meId ? 'Run the Deal Builder' : `${d.reviewer?.name?.split(' ')[0] || 'Desk'} is reviewing`;
     case 'processing':
       return 'AI is pricing lenders…';
@@ -1064,10 +1069,10 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
   const state = slaState(deal.stage, deal.stageEnteredAt, sla, now);
   const offeredToMe = deal.stage === 'offered' && deal.offer?.fmId === meId;
   const lender = deal.selectedLender || deal.bestLender;
-  const people = [deal.salesperson, deal.reviewer, deal.financeManager].filter(Boolean) as { name: string }[];
+  const people = [deal.salesperson, ...(deskOwnerShown(boot) ? [deal.reviewer] : []), deal.financeManager].filter(Boolean) as { name: string }[];
   const compact = prefs.density === 'compact';
   const href = `/crm/deal-desk/${deal.id}`;
-  const step = nextStep(deal, meId, purchaseContract);
+  const step = nextStep(deal, meId, purchaseContract, deskOwnerShown(boot));
   const isManager = React.useContext(ManagerCtx);
   const canDelete = deal.stage === 'draft' && (isManager || (!!meId && (deal.createdBy?.id === meId || deal.salesperson?.id === meId)));
   const [confirmDelete, setConfirmDelete] = React.useState(false);
@@ -1426,6 +1431,7 @@ function DealList({ deals, sla, flash, meId, isReviewer, isFm, prefs, onClaimed 
 }
 
 function ListRow({ d, sla, flashAt, onClaimed }: { d: DealSummary; sla?: Record<string, number>; flashAt?: number; onClaimed?: () => void }) {
+  const { boot } = useBootstrap();
   const router = useRouter();
   const now = useNow();
   const flashing = !!flashAt && now - flashAt < 2500;
@@ -1480,7 +1486,7 @@ function ListRow({ d, sla, flashAt, onClaimed }: { d: DealSummary; sla?: Record<
       </td>
       <td className="px-3 py-3">
         <div className="flex items-center -space-x-1.5">
-          {[d.salesperson, d.reviewer, d.financeManager].filter(Boolean).map((p, i) => (
+          {[d.salesperson, ...(deskOwnerShown(boot) ? [d.reviewer] : []), d.financeManager].filter(Boolean).map((p, i) => (
             <Avatar key={i} name={p!.name} size="xs" ring="ring-2 ring-background" />
           ))}
         </div>

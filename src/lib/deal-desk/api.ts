@@ -100,8 +100,8 @@ export const dealDeskApi = {
   acceptOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/accept`, { body: {} }),
   declineOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/decline`, { body: {} }),
   release: (id: string, reason?: string) => request<{ deal: DealDetail }>(`/deals/${id}/release`, { body: { reason } }),
-  changeStage: (id: string, to: DealStage | string, reason?: string, dcDealNumber?: number) =>
-    request<{ deal: DealDetail; warning?: string; warnings?: { code: string; message: string }[] }>(`/deals/${id}/stage`, { body: { to, reason, ...(dcDealNumber != null ? { dcDealNumber } : {}) } }),
+  changeStage: (id: string, to: DealStage | string, reason?: string, dcDealNumber?: number, confirm?: { fmConfirmed: boolean }) =>
+    request<{ deal: DealDetail; warning?: string; warnings?: { code: string; message: string }[] }>(`/deals/${id}/stage`, { body: { to, reason, ...(dcDealNumber != null ? { dcDealNumber } : {}), ...(confirm || {}) } }),
   /** Move to an earlier stage. Sets a manual-move-back lock so auto-advance will not re-advance. */
   moveStageBack: (id: string, body: { reason: string; to?: DealStage | string }) =>
     request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/stage/back`, { body }),
