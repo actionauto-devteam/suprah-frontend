@@ -3,7 +3,7 @@
 import SubscriptionPlans from "@/components/expand/SubscriptionPlans";
 import { useIsNativeApp } from "@/components/mobile/useIsNativeApp";
 
-export const NATIVE_SUBSCRIPTION_UNAVAILABLE =
+const NATIVE_SUBSCRIPTION_UNAVAILABLE =
     "This page isn't available in the app. Contact your dealership administrator.";
 
 export default function SubscriptionPage() {
