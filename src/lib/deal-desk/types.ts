@@ -1,3 +1,4 @@
+import type { SignedConfirmation } from './signedConfirm';
 export type DealStage =
   | 'draft'
   | 'submitted'
@@ -208,6 +209,7 @@ export interface DealAlternatives {
   options?: AlternativeOption[];
 }
 
+
 export interface DealSummary {
   id: string;
   dealNumber: number;
@@ -299,6 +301,8 @@ export interface DealSummary {
   autoAdvanceHold?: AutoAdvanceHold | null;
   /** Numeric DealersCloud deal number, once one has been recorded. */
   dcDealNumber?: number | null;
+  /** FM confirmation recorded when the deal was marked Signed. Absent on older payloads. */
+  signedConfirmation?: SignedConfirmation | null;
   /**
    * The desk predicted a DealersCloud result and nobody has recorded it yet.
    * Missing or false hides the queue badge.
@@ -801,6 +805,8 @@ export interface Bootstrap {
     aiEnabled: boolean;
     assignmentMode?: 'manual' | 'auto';
     showLiveEstimate?: boolean;
+    /** Desk owner setting. Off or absent (default): show the Finance Manager in place of the desk owner. */
+    showDeskOwner?: boolean;
   };
   capabilities: { aiProvider: 'anthropic' | 'openai' | 'none'; piiEncryption: boolean };
   myPresence: { available: boolean; activeDealCount: number } | null;
@@ -880,6 +886,8 @@ export interface DealDeskSettings {
   requireDocsToSubmit: boolean;
   assignmentMode: 'manual' | 'auto';
   showLiveEstimate: boolean;
+  /** Show the separate desk owner. Off by default. */
+  showDeskOwner?: boolean;
   /** Present once the server stores lender-rule governance. Absent on an older settings payload. */
   lenderRuleApproverRoles?: Array<'employee' | 'manager' | 'admin'>;
   lenderRuleApproverIds?: string[];

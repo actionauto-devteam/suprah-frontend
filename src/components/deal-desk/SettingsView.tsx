@@ -56,6 +56,7 @@ export function SettingsView() {
         requireDocsToSubmit: s.requireDocsToSubmit,
         assignmentMode: s.assignmentMode || 'manual',
         showLiveEstimate: s.showLiveEstimate !== false,
+        showDeskOwner: s.showDeskOwner === true,
         ...(settingsHasLenderRuleConfig(s)
           ? {
               ...(typeof s.lenderRuleStaleDays === 'number' ? { lenderRuleStaleDays: s.lenderRuleStaleDays } : {}),
@@ -168,6 +169,7 @@ export function SettingsView() {
               <Switch checked={s.aiEnabled} onChange={(v) => patch({ aiEnabled: v })} label="AI document reading" description={boot?.capabilities.aiProvider === 'none' ? 'No AI provider key is configured on the server yet — the rules engine and template summary still work.' : `Provider: ${boot?.capabilities.aiProvider}. Reads Four Squares, credit apps and IDs to fill empty fields.`} />
               <Switch checked={s.requireDocsToSubmit} onChange={(v) => patch({ requireDocsToSubmit: v })} label="Require documents to submit" description="Finance deals need the credit application and driver’s license uploaded; cash deals need only the license. The Four Square is filled in on screen, so no upload is needed." />
               <Switch checked={s.showLiveEstimate !== false} onChange={(v) => patch({ showLiveEstimate: v })} label="Show live estimate while entering a deal" description="The payment and likely-lenders panel beside the deal form. Turn off if salespeople shouldn’t quote numbers before the desk structures the deal." />
+              <Switch checked={s.showDeskOwner === true} onChange={(v) => patch({ showDeskOwner: v })} label="Show desk owner" description="Off by default. When off, the queue and deal page show the Finance Manager in place of the desk owner, and filters and Needs me key off the Finance Manager. Turn on to show the desk owner again." />
             </div>
           </div>
         </Card>
