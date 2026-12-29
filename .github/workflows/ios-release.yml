@@ -1,0 +1,218 @@
+name: iOS App Store Release
+
+on:
+  push:
+    branches:
+      - ios-app-store-build
+      - cursor/ios-app-store-build-dace
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archive-and-upload:
+    name: Archive and upload to TestFlight
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      MARKETING_VERSION: "1.0"
+      IOS_BUNDLE_ID: com.suprahai.app
+      ASC_APP_ID: "6853339631"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Require App Store Connect secrets
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          missing=()
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8_BASE64; do
+            if [ -z "${!name}" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -ne 0 ]; then
+            echo "::error::Missing required GitHub Secrets: ${missing[*]}. Add ASC_KEY_ID, ASC_ISSUER_ID, and ASC_KEY_P8_BASE64 under Settings → Secrets and variables → Actions, then re-run this workflow. APPLE_TEAM_ID is optional."
+            exit 1
+          fi
+          echo "All 3 App Store Connect API key secrets are present."
+
+      - name: Select Xcode 26
+        run: |
+          if [ -d /Applications/Xcode_26.6.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.6.app
+          elif [ -d /Applications/Xcode.app ]; then
+            sudo xcode-select -s /Applications/Xcode.app
+          fi
+          xcodebuild -version
+          sdk="$(xcodebuild -showsdks | awk '/iphoneos/ { print $NF }' | tail -n 1)"
+          echo "Using iOS SDK: ${sdk:-unknown}"
+          case "$sdk" in
+            iphoneos26*|iphoneos27*) ;;
+            *)
+              echo "::error::App Store Connect requires the iOS 26 SDK or later. Selected SDK: ${sdk:-unknown}"
+              exit 1
+              ;;
+          esac
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build web
+        run: |
+          # The Capacitor shells load https://www.suprah-app.com. dist/ is the
+          # committed webDir placeholder used by cap sync, matching Android.
+          # The Next.js production site continues to deploy from Vercel.
+          if [ ! -f dist/index.html ]; then
+            echo "::error::Capacitor webDir is missing dist/index.html"
+            exit 1
+          fi
+          echo "Capacitor web assets are present in dist/."
+
+      - name: Sync Capacitor iOS project
+        run: npx cap sync ios
+
+      - name: Enforce iOS bundle ID and version
+        run: |
+          PBX="ios/App/App.xcodeproj/project.pbxproj"
+          sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = [^;]*;/PRODUCT_BUNDLE_IDENTIFIER = ${IOS_BUNDLE_ID};/g" "$PBX"
+          if ! grep -q "PRODUCT_BUNDLE_IDENTIFIER = ${IOS_BUNDLE_ID};" "$PBX"; then
+            echo "::error::Failed to set PRODUCT_BUNDLE_IDENTIFIER to ${IOS_BUNDLE_ID}"
+            exit 1
+          fi
+          if grep -q "PRODUCT_BUNDLE_IDENTIFIER = com.suprah.app;" "$PBX"; then
+            echo "::error::iOS project still contains Android applicationId com.suprah.app"
+            exit 1
+          fi
+          BUILD_NUMBER="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          echo "CURRENT_PROJECT_VERSION=${BUILD_NUMBER}" >> "$GITHUB_ENV"
+          echo "iOS bundle ID ${IOS_BUNDLE_ID}, marketing version ${MARKETING_VERSION}, build ${BUILD_NUMBER}"
+
+      - name: Decode App Store Connect API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          KEY_DIR="$RUNNER_TEMP/private_keys"
+          mkdir -p "$KEY_DIR" "$HOME/private_keys" "$HOME/.appstoreconnect/private_keys"
+          KEY_PATH="$KEY_DIR/AuthKey_${ASC_KEY_ID}.p8"
+          if ! printf '%s' "$ASC_KEY_P8_BASE64" | base64 --decode > "$KEY_PATH" 2>/dev/null; then
+            printf '%s' "$ASC_KEY_P8_BASE64" | base64 -D > "$KEY_PATH"
+          fi
+          if ! grep -q "BEGIN PRIVATE KEY" "$KEY_PATH"; then
+            printf '%s\n' "$ASC_KEY_P8_BASE64" > "$KEY_PATH"
+          fi
+          if ! grep -q "BEGIN PRIVATE KEY" "$KEY_PATH"; then
+            echo "::error::Failed to decode secrets.ASC_KEY_P8_BASE64 into an App Store Connect .p8 key."
+            exit 1
+          fi
+          chmod 600 "$KEY_PATH"
+          cp "$KEY_PATH" "$HOME/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          cp "$KEY_PATH" "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+          echo "API_PRIVATE_KEYS_DIR=$KEY_DIR" >> "$GITHUB_ENV"
+
+      - name: Verify App Store Connect app access
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/asc-venv"
+          "$RUNNER_TEMP/asc-venv/bin/pip" install --quiet 'PyJWT[crypto]'
+          "$RUNNER_TEMP/asc-venv/bin/python" scripts/asc-verify-app.py
+
+      - name: Resolve Apple team ID
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          TEAM_ID="$APPLE_TEAM_ID"
+          if [ -z "$TEAM_ID" ]; then
+            TEAM_ID="$ASC_DERIVED_TEAM_ID"
+          fi
+          if [ -z "$TEAM_ID" ]; then
+            TEAM_ID="$(awk -F'= ' '/DEVELOPMENT_TEAM = / { gsub(/;/, "", $2); print $2; exit }' ios/App/App.xcodeproj/project.pbxproj)"
+          fi
+          if [ -z "$TEAM_ID" ]; then
+            echo "::error::APPLE_TEAM_ID is not set and the Xcode project has no DEVELOPMENT_TEAM. Add the optional APPLE_TEAM_ID secret for Suprah.ai LLC."
+            exit 1
+          fi
+          echo "APPLE_TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
+          echo "Using Apple team ID ${TEAM_ID}"
+
+      - name: Archive iOS app
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          ARCHIVE_PATH="$RUNNER_TEMP/SuprahAI.xcarchive"
+          # Archive unsigned on CI, then sign during export with the API key.
+          # Automatic development signing on a runner fails without an Xcode account.
+          xcodebuild archive \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$ARCHIVE_PATH" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            PRODUCT_BUNDLE_IDENTIFIER="$IOS_BUNDLE_ID" \
+            MARKETING_VERSION="$MARKETING_VERSION" \
+            CURRENT_PROJECT_VERSION="$CURRENT_PROJECT_VERSION" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          echo "ARCHIVE_PATH=$ARCHIVE_PATH" >> "$GITHUB_ENV"
+
+      - name: Create App Store signing assets
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          "$RUNNER_TEMP/asc-venv/bin/python" scripts/asc-manual-sign.py
+
+      - name: Export App Store IPA
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          EXPORT_PATH="$RUNNER_TEMP/export"
+          xcodebuild -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportOptionsPlist "$EXPORT_PLIST" \
+            -exportPath "$EXPORT_PATH"
+          IPA_PATH="$(find "$EXPORT_PATH" -name '*.ipa' | head -n 1)"
+          if [ -z "$IPA_PATH" ] || [ ! -f "$IPA_PATH" ]; then
+            echo "::error::xcodebuild -exportArchive did not produce an IPA"
+            exit 1
+          fi
+          echo "IPA_PATH=$IPA_PATH" >> "$GITHUB_ENV"
+          ls -lh "$IPA_PATH"
+
+      - name: Upload to App Store Connect / TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          echo "Uploading ${IPA_PATH} for App Store Connect app ${ASC_APP_ID} (${IOS_BUNDLE_ID})"
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA_PATH" \
+            --apiKey "$ASC_KEY_ID" \
+            --apiIssuer "$ASC_ISSUER_ID"
+
+      - name: Remove App Store Connect API key
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/private_keys" "$HOME/private_keys" "$HOME/.appstoreconnect/private_keys" "$RUNNER_TEMP/asc-signing"
+          if [ -n "${SIGNING_KEYCHAIN:-}" ]; then
+            security delete-keychain "$SIGNING_KEYCHAIN" || true
+          fi

@@ -3,13 +3,17 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Suprah meet uses the microphone for meetings and voice features.</string>
+	<string>Suprah uses the microphone for meetings, voice messages, and calls.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Suprah Meet uses the camera for video meetings.</string>
+	<string>Suprah uses the camera for video meetings, document photos, and delivery proof.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Suprah uses your photo library so you can attach photos and documents.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Suprah uses your location for Driver Tracker live tracking and Timeproof shift verification, including while the app is in the background.</string>
+	<string>Suprah uses your location for TimeProof check-in, employee location sharing, and driver dispatch while you use the app.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Driver Tracker shares your live location with dispatch, including while the app is in the backgroud.</string>
+	<string>Suprah uses your location in the background for driver dispatch and live employee location sharing.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>CAPACITOR_DEBUG</key>
 	<string>$(CAPACITOR_DEBUG)</string>
 	<key>CFBundleDevelopmentRegion</key>
@@ -28,6 +32,18 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.suprahai.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.suprahai.app</string>
+				<string>com.suprah.app</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
@@ -66,13 +82,6 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
-	</array>
-	<key>UISupportedInterfaceOrientations~ipad</key>
-	<array>
-		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>

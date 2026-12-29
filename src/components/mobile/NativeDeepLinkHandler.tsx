@@ -13,7 +13,7 @@ const APP_HOSTS = new Set([
 function navigateToDeepLink(rawUrl: string) {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol === "com.suprah.app:") {
+    if (parsed.protocol === "com.suprah.app:" || parsed.protocol === "com.suprahai.app:") {
       const path = `${parsed.pathname || "/"}${parsed.search}${parsed.hash}`;
       window.location.assign(path.startsWith("/") ? path : `/${path}`);
       return;

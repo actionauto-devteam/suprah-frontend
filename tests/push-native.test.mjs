@@ -53,7 +53,7 @@ test('native push runs only in the Capacitor iOS shell', () => {
 test('registration posts the shared contract to the signed-in sessions and skips a repeat', () => {
   assert.equal(api.MAIN_NATIVE_PUSH_REGISTER_PATH, '/api/push/native/register');
   assert.equal(api.CRM_NATIVE_PUSH_REGISTER_PATH, '/api/crm/push/native/register');
-  assert.equal(api.NATIVE_IOS_BUNDLE_ID, 'com.suprah.app');
+  assert.equal(api.NATIVE_IOS_BUNDLE_ID, 'com.suprahai.app');
   assert.equal(api.SUPRASPACE_PUSH_HOSTNAME, reminder.SUPRASPACE_HOSTNAME);
   assert.equal(api.nativePushAppSource('space.suprah-app.com'), 'supraspace');
   assert.equal(api.nativePushAppSource('www.suprah-app.com'), 'main');
@@ -72,7 +72,7 @@ test('registration posts the shared contract to the signed-in sessions and skips
     platform: 'ios',
     environment: 'sandbox',
     appSource: 'supraspace',
-    bundleId: 'com.suprah.app',
+    bundleId: 'com.suprahai.app',
   });
   assert.deepEqual(api.buildNativePushRegisterBody({ token: TOKEN }), {
     token: TOKEN,
@@ -344,13 +344,19 @@ test('the iOS project forwards APNs to Capacitor and the web app uses the same a
   assert.match(debugEntitlements, /<key>aps-environment<\/key>\s*<string>development<\/string>/);
   assert.match(releaseEntitlements, /<key>aps-environment<\/key>\s*<string>production<\/string>/);
   assert.match(project, /CODE_SIGN_STYLE = Automatic;/);
-  assert.match(project, /DEVELOPMENT_TEAM = 93S98Q5FSQ;/);
-  assert.match(project, /PRODUCT_BUNDLE_IDENTIFIER = com\.suprah\.app;/);
+  assert.match(project, /DEVELOPMENT_TEAM = 8X8475JNKR;/);
+  assert.match(project, /PRODUCT_BUNDLE_IDENTIFIER = com\.suprahai\.app;/);
   assert.match(project, /APS_ENVIRONMENT = development;/);
   assert.match(project, /CODE_SIGN_ENTITLEMENTS = App\/App\.entitlements;/);
   assert.match(project, /APS_ENVIRONMENT = production;/);
   assert.match(project, /CODE_SIGN_ENTITLEMENTS = App\/AppRelease\.entitlements;/);
   assert.match(info, /<string>location<\/string>/);
+  assert.match(info, /NSLocationWhenInUseUsageDescription/);
+  assert.match(info, /NSLocationAlwaysAndWhenInUseUsageDescription/);
+  assert.match(info, /NSCameraUsageDescription/);
+  assert.match(info, /NSMicrophoneUsageDescription/);
+  assert.match(info, /NSPhotoLibraryUsageDescription/);
+  assert.match(info, /ITSAppUsesNonExemptEncryption/);
   assert.doesNotMatch(info, /remote-notification/);
 
   assert.match(hook, /Capacitor\.isNativePlatform\(\)/);
