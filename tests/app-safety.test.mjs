@@ -115,6 +115,12 @@ test("chat surfaces expose report actions and hide controls when the API is miss
   }
   assert.doesNotMatch(readSrc("src/app/(dashboard)/crm/supra-leo/page.tsx"), /startsWith\('assistant-'\)/);
   assert.match(readSrc("src/components/app-safety/MessageSafetyActions.tsx"), /clientReportMessageId/);
+  const space = readSrc("src/app/(chat)/supraspace/page.tsx");
+  assert.match(space, /presentation="host"/);
+  assert.match(space, />Report</);
+  assert.match(space, />Block</);
+  assert.match(space, /label: 'Report'/);
+  assert.match(space, /label: 'Block'/);
 });
 
 test("native AI calls send the mobile client header and wait for consent", () => {
