@@ -24,6 +24,9 @@ import {
   redirectToSignInIfNeeded,
   readStoredCrmToken,
 } from "@/lib/crm-token";
+import { isNativeApp } from "@/lib/native-app";
+import { isGatedAiRequestUrl } from "@/lib/app-safety";
+import { ensureMobileAiConsent, handleAiConsentRequired } from "@/lib/app-safety-runtime";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
@@ -435,6 +438,27 @@ class ApiClient {
           }
         }
 
+        if (typeof window !== "undefined" && isNativeApp()) {
+          config.headers["X-Suprah-Client"] = "mobile";
+        }
+
+        const requestPath = String(config.url || "");
+        if (
+          typeof window !== "undefined" &&
+          isNativeApp() &&
+          isGatedAiRequestUrl(requestPath) &&
+          !(config as { _aiConsentRetried?: boolean })._aiConsentRetried
+        ) {
+          const allowed = await ensureMobileAiConsent();
+          if (!allowed) {
+            return Promise.reject(
+              Object.assign(new Error("AI sharing was not allowed."), {
+                errorType: "AI_CONSENT_DECLINED",
+              }),
+            );
+          }
+        }
+
         return config;
       },
       (error) => {
@@ -462,6 +486,18 @@ class ApiClient {
 
         const originalRequest = error.config;
         const requestUrl = String(originalRequest?.url || "");
+
+        if (
+          originalRequest &&
+          error.response?.data?.errorType === "AI_CONSENT_REQUIRED" &&
+          !(originalRequest as { _aiConsentRetried?: boolean })._aiConsentRetried
+        ) {
+          (originalRequest as { _aiConsentRetried?: boolean })._aiConsentRetried = true;
+          const allowed = await handleAiConsentRequired(error);
+          if (allowed) {
+            return this.client(originalRequest);
+          }
+        }
 
         const skipAuthRefresh = shouldSkipMainAuthRefresh({
           skipAuthRefresh: Boolean((originalRequest as any)?._skipAuthRefresh),

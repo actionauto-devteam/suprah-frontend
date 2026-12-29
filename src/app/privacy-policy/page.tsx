@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 // Fully static — no request-time data.
 export const dynamic = "force-static";
 
-const LAST_UPDATED = "December 28, 2026";
+const LAST_UPDATED = "December 29, 2026";
 
 const SECTIONS = [
   { id: "information-we-collect", label: "1. Information We Collect" },
@@ -242,7 +242,11 @@ export default function PrivacyPolicyPage() {
                 content already on the platform to an AI service to produce a transcript,
                 summary, suggested reply, or deal summary. That content can include meeting or
                 call recordings, messages, and deal documents. Deal AI is set up not to receive
-                the Social Security number.
+                the Social Security number. The AI providers that can receive this content are
+                Google Gemini, OpenAI, Anthropic, Groq, AWS Bedrock, and a Grok webhook used
+                for SupraSpace channel agents. On the Suprah AI iOS and Android apps, a person
+                is asked to allow this sharing before a user-initiated AI feature sends
+                personal data. Declining keeps chat and other non-AI features available.
               </li>
               <li>
                 <strong className="text-foreground">Website usage information:</strong>{" "}basic
@@ -366,7 +370,9 @@ export default function PrivacyPolicyPage() {
                 With <strong className="text-foreground">service providers</strong>{" "}that help
                 operate the platform (such as hosting, telephony, messaging carriers, payment
                 processing, maps, and AI processing), only so they can perform services on our
-                or the Dealership Client&rsquo;s behalf;
+                or the Dealership Client&rsquo;s behalf. AI processing may be performed by
+                Google Gemini, OpenAI, Anthropic, Groq, AWS Bedrock, or a configured Grok
+                webhook;
               </li>
               <li>
                 With <strong className="text-foreground">people in the same organization</strong>,
@@ -531,6 +537,17 @@ export default function PrivacyPolicyPage() {
               <li>
                 <strong className="text-foreground">Notifications:</strong>{" "}you can turn off
                 notification permission in the device or browser settings.
+              </li>
+              <li>
+                <strong className="text-foreground">AI sharing:</strong>{" "}on the Suprah AI apps,
+                you can allow or decline sharing with the AI providers named in this policy,
+                and you can revoke that choice later in profile or settings.
+              </li>
+              <li>
+                <strong className="text-foreground">Reporting and blocking:</strong>{" "}you can
+                report a message or AI reply from chat. Organization admins review those
+                reports. You can also block another person so their messages are hidden from
+                you, and you can unblock them later in profile or settings.
               </li>
               <li>
                 <strong className="text-foreground">Access, correction, or deletion:</strong>{" "}

@@ -32,6 +32,9 @@ import {
   AttachmentLightbox,
   type LightboxAttachment,
 } from "@/components/chat/AttachmentLightbox";
+import { MessageSafetyActions } from "@/components/app-safety/MessageSafetyActions";
+import { useAppSafety } from "@/hooks/useAppSafety";
+import { isSenderCurrentlyBlocked } from "@/lib/app-safety-runtime";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -200,12 +203,14 @@ function ConcernBubble({
   groupStart,
   groupEnd,
   onOpenMedia,
+  conversationId,
 }: {
   message: ConcernMessage;
   crmUserId: string;
   groupStart: boolean;
   groupEnd: boolean;
   onOpenMedia: (att: LightboxAttachment) => void;
+  conversationId?: string | null;
 }) {
   const isCustomer =
     message.metadata?.isCustomerMessage === true ||
@@ -256,6 +261,15 @@ function ConcernBubble({
           >
             {linkifyText(message.content)}
           </div>
+        )}
+        {!isOwn && (
+          <MessageSafetyActions
+            surface="support_chat"
+            conversationId={conversationId}
+            messageId={message._id}
+            senderId={message.sender?._id}
+            senderName={senderName}
+          />
         )}
 
         {message.attachments?.length > 0 && (
@@ -422,6 +436,7 @@ function PendingFile({ file, onRemove }: { file: File; onRemove: () => void }) {
 export function CustomersConcernTab() {
   const { getToken } = useAuth();
   const queryClient = useQueryClient();
+  const { blockedIds } = useAppSafety();
 
   const [search, setSearch] = React.useState("");
   const [debSearch, setDebSearch] = React.useState("");
@@ -560,6 +575,7 @@ export function CustomersConcernTab() {
 
     const onMsg = ({ conversationId, message }: any) => {
       if (conversationId === activeId) {
+        if (isSenderCurrentlyBlocked(message.sender?._id)) return;
         setMessages((p) => p.find((m) => m._id === message._id) ? p : [...p, message]);
       }
       queryClient.invalidateQueries({ queryKey: ["concern-conversations"] });
@@ -930,9 +946,9 @@ export function CustomersConcernTab() {
                   </p>
                 </div>
               ) : (
-                messages.map((msg, i) => {
-                  const prev = messages[i - 1];
-                  const next = messages[i + 1];
+                messages.filter((msg) => !blockedIds.has(String(msg.sender?._id || ""))).map((msg, i, visible) => {
+                  const prev = visible[i - 1];
+                  const next = visible[i + 1];
                   const showDate = !prev || fmtDate(msg.createdAt) !== fmtDate(prev.createdAt);
                   const groupStart = showDate || !sameGroup(prev, msg);
                   const groupEnd = !next || fmtDate(next.createdAt) !== fmtDate(msg.createdAt) || !sameGroup(msg, next);
@@ -945,6 +961,7 @@ export function CustomersConcernTab() {
                         groupStart={groupStart}
                         groupEnd={groupEnd}
                         onOpenMedia={setLightbox}
+                        conversationId={activeId}
                       />
                     </React.Fragment>
                   );

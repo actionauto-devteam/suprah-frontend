@@ -75,6 +75,7 @@ import { AppMain } from "@/components/layout/AppMain";
 import { NativeAppGate } from "@/components/mobile/NativeAppGate";
 import { HideInNativeApp } from "@/components/mobile/HideInNativeApp";
 import { NativeDeepLinkHandler } from "@/components/mobile/NativeDeepLinkHandler";
+import { AppSafetyProvider } from "@/components/app-safety/AppSafetyProvider";
 // ────────────────────────────────────────────────────────────────
 
 export default function RootLayout({
@@ -102,49 +103,51 @@ export default function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <AuthProvider>
-          <ThemeProvider>
-            {/* Keeps native-app (iOS) users inside the v1 routes; no-op on the website */}
-            <NativeAppGate />
-            <NativeDeepLinkHandler />
+          <AppSafetyProvider>
+            <ThemeProvider>
+              {/* Keeps native-app (iOS) users inside the v1 routes; no-op on the website */}
+              <NativeAppGate />
+              <NativeDeepLinkHandler />
 
-            <HideOnEmbed>
-              <SplashScreen />
-            </HideOnEmbed>
-            <AppMain>
-              <QueryProvider>
-                <Suspense fallback={null}>
-                  <ReferralCatcher />
-                  <PageViewLogger />
-                </Suspense>
-                {children}
-              </QueryProvider>
-            </AppMain>
-            <PasskeyEnrollPrompt />
-            <Toaster position="top-right" />
-            <HideOnEmbed>
-              <SystemStatusBanner />
-            </HideOnEmbed>
-            <HideOnEmbed keepInFrame>
-              <ImpersonationBanner />
-            </HideOnEmbed>
-            <HideOnEmbed>
-              {process.env.NEXT_PUBLIC_ENABLE_DEV_TOOLS === "true" && <DevRoleSwitcher />}
-              <BlobNavigationGuard />
-              <ServiceWorkerRegistration />
-              <TrayAutoConnect />
-              {/* Browser install and web-push prompts stay off in the native
-                  shell. The December reminder stays mounted so Capacitor iOS
-                  can ask for APNs from the same card. */}
-              <NativePushManager>
-                <HideInNativeApp>
-                  <InstallPrompt />
-                  <PushPrompt />
-                  <IOSInstallHint />
-                </HideInNativeApp>
-                <PushReminder />
-              </NativePushManager>
-            </HideOnEmbed>
-          </ThemeProvider>
+              <HideOnEmbed>
+                <SplashScreen />
+              </HideOnEmbed>
+              <AppMain>
+                <QueryProvider>
+                  <Suspense fallback={null}>
+                    <ReferralCatcher />
+                    <PageViewLogger />
+                  </Suspense>
+                  {children}
+                </QueryProvider>
+              </AppMain>
+              <PasskeyEnrollPrompt />
+              <Toaster position="top-right" />
+              <HideOnEmbed>
+                <SystemStatusBanner />
+              </HideOnEmbed>
+              <HideOnEmbed keepInFrame>
+                <ImpersonationBanner />
+              </HideOnEmbed>
+              <HideOnEmbed>
+                {process.env.NEXT_PUBLIC_ENABLE_DEV_TOOLS === "true" && <DevRoleSwitcher />}
+                <BlobNavigationGuard />
+                <ServiceWorkerRegistration />
+                <TrayAutoConnect />
+                {/* Browser install and web-push prompts stay off in the native
+                    shell. The December reminder stays mounted so Capacitor iOS
+                    can ask for APNs from the same card. */}
+                <NativePushManager>
+                  <HideInNativeApp>
+                    <InstallPrompt />
+                    <PushPrompt />
+                    <IOSInstallHint />
+                  </HideInNativeApp>
+                  <PushReminder />
+                </NativePushManager>
+              </HideOnEmbed>
+            </ThemeProvider>
+          </AppSafetyProvider>
         </AuthProvider>
       </body>
     </html>
