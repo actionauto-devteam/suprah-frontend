@@ -155,8 +155,9 @@ export default function DeleteAccountPage() {
           </li>
           <li>
             Other personal data tied only to the account, such as a customer Wishlist
-            and saved garage cars, or a driver&rsquo;s saved signature, documents, and
-            location history used for that driver account.
+            and saved garage cars, an employee&rsquo;s location history, or a
+            driver&rsquo;s saved signature, documents, and location history used for
+            that driver account.
           </li>
         </ul>
       </section>
