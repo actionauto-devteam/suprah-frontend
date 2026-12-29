@@ -140,29 +140,11 @@ def ensure_profile(token: str, bundle: dict, certificate_id: str, profile_name: 
 
 def install_identity(work: Path, key_path: Path, cert_der: bytes, p12_password: str) -> str:
     cert_path = work / "distribution.cer"
-    pem_path = work / "distribution.pem"
-    p12_path = work / "distribution.p12"
     wwdr_path = work / "AppleWWDRCAG3.cer"
     keychain = work / "signing.keychain-db"
     keychain_password = "suprah-ci-signing"
 
     cert_path.write_bytes(cert_der)
-    run(["openssl", "x509", "-inform", "DER", "-in", str(cert_path), "-out", str(pem_path)])
-    run(
-        [
-            "openssl",
-            "pkcs12",
-            "-export",
-            "-inkey",
-            str(key_path),
-            "-in",
-            str(pem_path),
-            "-out",
-            str(p12_path),
-            "-passout",
-            f"pass:{p12_password}",
-        ]
-    )
     urllib.request.urlretrieve(
         "https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer",
         wwdr_path,
@@ -179,11 +161,22 @@ def install_identity(work: Path, key_path: Path, cert_der: bytes, p12_password: 
         [
             "security",
             "import",
-            str(p12_path),
+            str(key_path),
             "-k",
             str(keychain),
-            "-P",
-            p12_password,
+            "-T",
+            "/usr/bin/codesign",
+            "-T",
+            "/usr/bin/security",
+        ]
+    )
+    run(
+        [
+            "security",
+            "import",
+            str(cert_path),
+            "-k",
+            str(keychain),
             "-T",
             "/usr/bin/codesign",
             "-T",
