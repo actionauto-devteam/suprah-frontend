@@ -8,15 +8,20 @@
     "start": "next start",
     "lint": "eslint",
     "test:supraspace-rich-links": "node scripts/test-supraspace-rich-links.mjs",
-    "test:supraspace": "node scripts/test-supraspace-rich-links.mjs && node scripts/test-supraspace-voice-recording.mjs && node scripts/test-supraspace-unread-boundary.mjs && node scripts/test-supraspace-conversation-search.mjs && node scripts/test-supraspace-forwarded-media-layout.mjs && node tests/supraspace-lifecycle.test.mjs"
+    "test:supraspace": "node scripts/test-supraspace-rich-links.mjs && node scripts/test-supraspace-voice-recording.mjs && node scripts/test-supraspace-unread-boundary.mjs && node scripts/test-supraspace-conversation-search.mjs && node scripts/test-supraspace-forwarded-media-layout.mjs && node tests/supraspace-lifecycle.test.mjs",
+    "test:app-safety": "node --test tests/app-safety.test.mjs"
   },
   "dependencies": {
     "@capacitor-community/background-geolocation": "^1.3.1",
+    "@capacitor/android": "^8.5.3",
+    "@capacitor/app": "^8.1.3",
     "@capacitor/cli": "^8.5.3",
     "@capacitor/core": "^8.5.3",
     "@capacitor/geolocation": "^8.2.4",
     "@capacitor/ios": "^8.5.3",
     "@capacitor/push-notifications": "^8.1.3",
+    "@capacitor/splash-screen": "^8.0.3",
+    "@capacitor/status-bar": "^8.0.6",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",

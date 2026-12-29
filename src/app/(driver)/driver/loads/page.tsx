@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { useAuth } from '@/providers/AuthProvider';
+import { requestNativeLocationDisclosure } from '@/lib/native-location-disclosure';
 import { apiClient } from '@/lib/api-client';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -381,6 +382,13 @@ export default function DriverLoadsPage() {
     if (!id) {
       toast.error("This load couldn't be opened. Go back to your loads and open it again.");
       return;
+    }
+    if (action === "accept-load") {
+      const disclosed = await requestNativeLocationDisclosure();
+      if (!disclosed) {
+        toast.error("Location sharing stays off until you accept the location notice.");
+        return;
+      }
     }
     setActionLoading(id);
     try {

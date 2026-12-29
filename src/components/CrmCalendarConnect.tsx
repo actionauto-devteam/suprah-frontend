@@ -4,6 +4,10 @@ import * as React from "react"
 import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { apiClient } from "@/lib/api-client"
+import {
+  NATIVE_EXTERNAL_CONNECT_MESSAGE,
+  shouldBlockNativeExternalFlow,
+} from "@/lib/native-external-flow"
 import { announceGoogleCalendarChange } from "@/lib/appointment-google-send"
 
 const GoogleIcon = () => (
@@ -72,6 +76,10 @@ export function CrmCalendarConnect({ returnTo }: { returnTo?: '/crm/suprah-meet'
   const handleConnect = async () => {
     const token = localStorage.getItem("crm_token")
     if (!token) return
+    if (shouldBlockNativeExternalFlow()) {
+      toast.error(NATIVE_EXTERNAL_CONNECT_MESSAGE)
+      return
+    }
     try {
       setIsConnecting(true)
       const res = await apiClient.get("/api/crm/calendar/auth", {

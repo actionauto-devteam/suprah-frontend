@@ -32,6 +32,8 @@ import {
   type ShipmentChatSocketEvent,
   type ShipmentChatSource,
 } from "@/lib/api/shipmentChat";
+import { MessageSafetyActions } from "@/components/app-safety/MessageSafetyActions";
+import { useAppSafety } from "@/hooks/useAppSafety";
 import {
   CHAT_FALLBACK_REFRESH_MS,
   CHAT_PHOTO_ACCEPT,
@@ -88,12 +90,21 @@ function PhotoGrid({ message, onOpen }: { message: ShipmentChatMessage; onOpen: 
   );
 }
 
-function MessageBubble({ message, onOpenPhoto }: { message: ShipmentChatMessage; onOpenPhoto: (attachment: LightboxAttachment) => void }) {
+function MessageBubble({
+  message,
+  conversationId,
+  onOpenPhoto,
+}: {
+  message: ShipmentChatMessage;
+  conversationId?: string | null;
+  onOpenPhoto: (attachment: LightboxAttachment) => void;
+}) {
   const time = chatTime(message.createdAt);
   return (
     <li className={cn("flex", message.mine ? "justify-end" : "justify-start")}>
       <div className={cn("max-w-[85%] space-y-1 sm:max-w-[75%]", message.mine && "items-end")}>
         {!message.mine && <p className="px-1 text-[11px] font-bold text-muted-foreground">{message.senderName}</p>}
+        <div className={cn("flex items-start gap-1", message.mine && "flex-row-reverse")}>
         <div
           className={cn(
             "space-y-1.5 rounded-2xl px-3 py-2 text-sm",
@@ -104,6 +115,17 @@ function MessageBubble({ message, onOpenPhoto }: { message: ShipmentChatMessage;
         >
           <PhotoGrid message={message} onOpen={onOpenPhoto} />
           {message.content && <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{message.content}</p>}
+        </div>
+        {!message.mine && (
+          <MessageSafetyActions
+            surface="shipment_chat"
+            conversationId={conversationId}
+            messageId={message.id}
+            senderId={message.senderId}
+            senderName={message.senderName}
+            canBlock={Boolean(message.senderId)}
+          />
+        )}
         </div>
         <p className={cn("flex items-center gap-1 px-1 text-[11px] text-muted-foreground", message.mine && "justify-end")}>
           <span>{time}</span>
@@ -172,6 +194,16 @@ export function ShipmentChatPanel({ source, fallbackName, onActivity }: Shipment
     retry: 1,
   });
   const chat = data?.chat ?? null;
+  const { isBlocked } = useAppSafety();
+  const visibleMessages = React.useMemo(
+    () =>
+      messages.filter((message) => {
+        if (message.mine) return true;
+        if (message.senderId && isBlocked(message.senderId)) return false;
+        return true;
+      }),
+    [isBlocked, messages],
+  );
 
   // The latest page replaces that stretch of the conversation, keeping older
   // pages already loaded and anything that arrived live after it was fetched.
@@ -204,7 +236,9 @@ export function ShipmentChatPanel({ source, fallbackName, onActivity }: Shipment
     let socket: ReturnType<typeof initializeSocket> | null = null;
     const onMessage = (event: ShipmentChatSocketEvent) => {
       if (!eventIsFor(source, event) || !event.message) return;
-      setMessages((previous) => mergeChatMessages(previous, [event.message as ShipmentChatMessage]));
+      const incoming = event.message as ShipmentChatMessage;
+      if (incoming.senderId && isBlocked(incoming.senderId)) return;
+      setMessages((previous) => mergeChatMessages(previous, [incoming]));
     };
     const onRefresh = (event: ShipmentChatSocketEvent) => {
       if (eventIsFor(source, event)) void refetch();
@@ -226,7 +260,7 @@ export function ShipmentChatPanel({ source, fallbackName, onActivity }: Shipment
       socket?.off(SHIPMENT_CHAT_EVENTS.changed, onRefresh);
       socket?.off("connect", onConnect);
     };
-  }, [getToken, refetch, source]);
+  }, [getToken, isBlocked, refetch, source]);
 
   // Keep the newest message in view.
   const newest = newestMessageAt(messages);
@@ -409,7 +443,7 @@ export function ShipmentChatPanel({ source, fallbackName, onActivity }: Shipment
               : "No messages in this chat."}
           </li>
         )}
-        {messages.map((message) => {
+        {visibleMessages.map((message) => {
           const day = chatDayKey(message.createdAt);
           const showDay = day !== lastDay;
           lastDay = day;
@@ -422,7 +456,7 @@ export function ShipmentChatPanel({ source, fallbackName, onActivity }: Shipment
                   </span>
                 </li>
               )}
-              <MessageBubble message={message} onOpenPhoto={setLightbox} />
+              <MessageBubble message={message} conversationId={chat.threadId} onOpenPhoto={setLightbox} />
             </React.Fragment>
           );
         })}

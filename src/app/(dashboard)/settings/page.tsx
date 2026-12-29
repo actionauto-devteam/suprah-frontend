@@ -21,6 +21,8 @@ import { OrganizationMembersSettings } from "@/components/settings/org-members-s
 import { StaffDeletionRequestsPanel } from "@/components/settings/StaffDeletionRequestsPanel";
 import { ReportsFilesTab } from "@/components/settings/ReportsFilesTab";
 import { SystemSettingsTab } from "@/components/settings/SystemSettingsTab";
+import { AppSafetySettingsCard } from "@/components/app-safety/AppSafetySettingsCard";
+import Link from "next/link";
 
 function SettingsContent() {
   const searchParams = useSearchParams();
@@ -67,8 +69,14 @@ function SettingsContent() {
           <ReportsFilesTab />
         </TabsContent>
 
-        <TabsContent value="settings" className="m-0">
+        <TabsContent value="settings" className="m-0 space-y-4">
           <SystemSettingsTab />
+          <AppSafetySettingsCard reportsHref="/settings/content-reports" />
+          <p className="text-sm">
+            <Link href="/settings/content-reports" className="font-medium text-emerald-600 hover:underline">
+              Review content reports
+            </Link>
+          </p>
         </TabsContent>
 
         <TabsContent value="dealership" className="m-0">

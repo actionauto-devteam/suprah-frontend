@@ -13,6 +13,7 @@ import { EyeOff } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
 import type { PlanListings } from "@/lib/plan-features"
+import { useIsNativeApp } from "@/components/mobile/useIsNativeApp"
 
 export function usePlanListings(enabled: boolean) {
   return useQuery({
@@ -27,6 +28,7 @@ export function usePlanListings(enabled: boolean) {
 const cars = (n: number) => `${n} ${n === 1 ? "car" : "cars"}`
 
 export function PlanListingNotice({ capped }: { capped: PlanListings }) {
+  const nativeApp = useIsNativeApp()
   const waiting = Math.max(0, capped.ready - capped.limit)
   return (
     <div
@@ -42,9 +44,11 @@ export function PlanListingNotice({ capped }: { capped: PlanListings }) {
           Your plan shows {cars(capped.limit)} in Shop: {capped.limit === 1 ? "the one" : `the ${capped.limit}`} listed longest. The other {waiting}{" "}
           {waiting === 1 ? "waits" : "wait"} and {waiting === 1 ? "shows" : "show"} in that order as listed cars sell or are
           removed. Cars marked Waiting below aren&apos;t shown yet.{" "}
+          {nativeApp ? null : (
           <Link href="/subscription" className="font-semibold underline underline-offset-2">
             See plans
           </Link>
+          )}
         </p>
       </div>
     </div>
@@ -53,6 +57,26 @@ export function PlanListingNotice({ capped }: { capped: PlanListings }) {
 
 /** Under a car customers can't see yet. */
 export function PlanWaitingTag({ className }: { className?: string }) {
+  const nativeApp = useIsNativeApp()
+  const tag = (
+    <>
+      <EyeOff className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 break-words [overflow-wrap:anywhere]">Waiting: not shown to customers yet (plan limit)</span>
+    </>
+  )
+  if (nativeApp) {
+    return (
+      <div
+        className={cn(
+          "flex w-full min-w-0 items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium",
+          "border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200",
+          className,
+        )}
+      >
+        {tag}
+      </div>
+    )
+  }
   return (
     <Link
       href="/subscription"

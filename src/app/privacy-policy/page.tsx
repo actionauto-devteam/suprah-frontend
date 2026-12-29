@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 // Fully static — no request-time data.
 export const dynamic = "force-static";
 
-const LAST_UPDATED = "October 30, 2026";
+const LAST_UPDATED = "December 28, 2026";
 
 const SECTIONS = [
   { id: "information-we-collect", label: "1. Information We Collect" },
@@ -31,12 +31,13 @@ const SECTIONS = [
   { id: "sms-text-messaging", label: "3. SMS / Text Messaging" },
   { id: "how-information-is-shared", label: "4. How Information Is Shared" },
   { id: "cookies", label: "5. Cookies and Website Analytics" },
-  { id: "data-security", label: "6. Data Security" },
-  { id: "data-retention", label: "7. Data Retention" },
-  { id: "your-choices", label: "8. Your Choices and Rights" },
-  { id: "childrens-privacy", label: "9. Children's Privacy" },
-  { id: "changes", label: "10. Changes to This Policy" },
-  { id: "contact", label: "11. Contact" },
+  { id: "browser-extension", label: "6. Suprah CRM Browser Extension" },
+  { id: "data-security", label: "7. Data Security" },
+  { id: "data-retention", label: "8. Data Retention" },
+  { id: "your-choices", label: "9. Your Choices and Rights" },
+  { id: "childrens-privacy", label: "10. Children's Privacy" },
+  { id: "changes", label: "11. Changes to This Policy" },
+  { id: "contact", label: "12. Contact" },
 ];
 
 function SectionHeading({ id, children }: { id: string; children: React.ReactNode }) {
@@ -92,12 +93,14 @@ export default function PrivacyPolicyPage() {
             Suprah AI (&ldquo;Suprah,&rdquo; &ldquo;we,&rdquo; &ldquo;us,&rdquo; or
             &ldquo;our&rdquo;) provides a customer relationship management and communications
             platform used by automotive dealerships to manage customer inquiries, appointments,
-            purchases, and communications, including text messaging.
+            purchases, and communications, including text messaging. The same platform is used
+            in the Suprah AI iOS and Android apps, including by dealership staff, drivers, and
+            customers.
           </p>
           <p>
-            This Privacy Policy applies to the Suprah AI platform and to customer communications
-            sent through it on behalf of the dealerships that use our platform (&ldquo;Dealership
-            Clients&rdquo;).{" "}
+            This Privacy Policy applies to the Suprah AI platform, the Suprah AI apps, and to
+            customer communications sent through the platform on behalf of the dealerships that
+            use it (&ldquo;Dealership Clients&rdquo;).{" "}
             <strong className="font-bold text-foreground">
               All Dealership Clients on the Suprah AI platform — including Action Auto Utah
               (Action Auto Sales and Finance, LLC), 170 W State Street, Lehi, UT 84043 — adhere
@@ -137,24 +140,116 @@ export default function PrivacyPolicyPage() {
           {/* 1 */}
           <section className="space-y-3">
             <SectionHeading id="information-we-collect">1. Information We Collect</SectionHeading>
-            <p>Through the platform, we and our Dealership Clients may collect:</p>
+            <p>
+              Through the platform and the Suprah AI apps, we and our Dealership Clients may
+              collect the information below. What we collect depends on whether you are a
+              dealership customer, a customer with an account, a dealership employee, or a
+              driver.
+            </p>
             <ul className="list-disc space-y-2 pl-5">
               <li>
-                <strong className="text-foreground">Contact information:</strong> your name,
-                phone number, email address, and mailing address.
+                <strong className="text-foreground">Contact information:</strong>{" "}name, phone
+                number, email address, and mailing address. Account holders can save a phone
+                number on their profile. Drivers also provide a phone number during
+                verification.
+              </li>
+              <li>
+                <strong className="text-foreground">Account information:</strong>{" "}sign-in
+                details, account role, organization, and profile details such as a profile
+                photo, job title, and department.
               </li>
               <li>
                 <strong className="text-foreground">Inquiry and transaction information:</strong>{" "}
                 the vehicles you ask about, appointments you schedule, and details related to
                 your purchase, trade-in, financing, or service visit with a Dealership Client.
+                Deal records can include customer contact details, vehicle and deal terms,
+                notes, documents, and credit-application details entered for a deal.
               </li>
               <li>
-                <strong className="text-foreground">Communications:</strong> records of calls,
-                emails, and text messages exchanged with a Dealership Client through the
-                platform.
+                <strong className="text-foreground">Financing applications:</strong>{" "}if a
+                financing application is submitted, it can include name, contact details, date
+                of birth, Social Security number, driver&rsquo;s license number, address,
+                employment and income, housing payment, references, and trade-in details.
               </li>
               <li>
-                <strong className="text-foreground">Website usage information:</strong> basic
+                <strong className="text-foreground">Communications:</strong>{" "}records of calls,
+                emails, text messages, and in-app messages exchanged through the platform,
+                including messages between dealership staff, drivers, and customers.
+              </li>
+              <li>
+                <strong className="text-foreground">Precise location:</strong>{" "}employees and
+                drivers can share precise GPS location. Sharing starts when the person taps to
+                share, when an employee clocks in on TimeProof if that department requires
+                location, or when a driver accepts a load. While sharing is active, location
+                can continue to be collected when the app is in the background. Some
+                departments cannot turn sharing off during a shift. Drivers cannot turn
+                sharing off while they have an accepted load. A driver may also link a
+                separate phone-tracking app that sends location for dispatch. Customers who
+                follow a shipment can see the driver&rsquo;s location from pickup until
+                delivery. A customer&rsquo;s own location, if used to center a map on the
+                device, is not stored as a location history.
+              </li>
+              <li>
+                <strong className="text-foreground">Device data sent with employee location:</strong>{" "}
+                when an employee shares location, the ping can include speed, heading,
+                accuracy, battery level, whether the device is charging, whether it is online,
+                device type, and connection details such as connection type when the device
+                provides them. Driver location pings include coordinates, the time of the
+                reading, and accuracy. Speed and heading are stored with a driver trip when
+                the tracking source provides them.
+              </li>
+              <li>
+                <strong className="text-foreground">Photos and documents:</strong>{" "}profile
+                photos; photos attached to messages; proof-of-pickup and proof-of-delivery
+                photos; vehicle condition photos; and documents a person uploads, such as deal
+                files or driver compliance documents.
+              </li>
+              <li>
+                <strong className="text-foreground">Voice, calls, and meetings:</strong>{" "}voice
+                messages, phone calls placed or received through the platform, call recordings
+                and voicemail when recording is enabled, and meeting audio and video. Meetings
+                can be recorded. Guests who join a meeting provide a name and may provide an
+                email address.
+              </li>
+              <li>
+                <strong className="text-foreground">Driver verification:</strong>{" "}driver&rsquo;s
+                license number, issuing state, and expiration; license photos; the last 4
+                digits of the Social Security number; background-check consent; home address;
+                and uploaded documents such as insurance, registration, a medical card, or a
+                W-9. Equipment details such as truck, trailer, plate, and VIN are also stored
+                with the driver profile.
+              </li>
+              <li>
+                <strong className="text-foreground">Payout details:</strong>{" "}drivers can connect
+                a payout account. The platform stores payout status and limited account details
+                such as a bank name and last 4 digits when those are returned. Full bank or
+                card details entered with the payment provider are handled by that provider.
+              </li>
+              <li>
+                <strong className="text-foreground">Push notification tokens:</strong>{" "}if
+                notifications are allowed, we store a device push token or web-push
+                subscription so the platform can send alerts to that device. The token is tied
+                to the signed-in account.
+              </li>
+              <li>
+                <strong className="text-foreground">TimeProof work records:</strong>{" "}clock-in
+                and clock-out times, and location used for shift verification when the
+                department requires it. On a computer, TimeProof can also collect screenshots
+                and idle recordings while a shift is active.
+              </li>
+              <li>
+                <strong className="text-foreground">AI processing:</strong>{" "}some features send
+                content already on the platform to an AI service to produce a transcript,
+                summary, suggested reply, or deal summary. That content can include meeting or
+                call recordings, messages, and deal documents. Deal AI is set up not to receive
+                the Social Security number. The AI providers that can receive this content are
+                Google Gemini, OpenAI, Anthropic, Groq, AWS Bedrock, and a Grok agent that a
+                dealership connects for SupraSpace channels. On the Suprah AI iOS and Android apps, a person
+                is asked to allow this sharing before a user-initiated AI feature sends
+                personal data. Declining keeps chat and other non-AI features available.
+              </li>
+              <li>
+                <strong className="text-foreground">Website usage information:</strong>{" "}basic
                 technical data such as IP address, browser type, and pages visited, collected
                 through cookies and similar technologies on our website.
               </li>
@@ -179,7 +274,19 @@ export default function PrivacyPolicyPage() {
                 Send occasional promotional offers from the Dealership Client if you have
                 consented to receive them;
               </li>
-              <li>Operate, secure, and improve the Suprah AI platform; and</li>
+              <li>Operate, secure, and improve the Suprah AI platform;</li>
+              <li>
+                Verify shifts, show employee location to the organization while sharing is on,
+                and keep a location history for that employee and organization admins;
+              </li>
+              <li>
+                Dispatch loads, show a driver&rsquo;s live location to the responsible
+                dispatcher and organization admins, and show shipment location to the customer
+                receiving the vehicle;
+              </li>
+              <li>Review driver verification documents and delivery proof;</li>
+              <li>Send push notifications the account has allowed;</li>
+              <li>Create transcripts, summaries, and suggested replies where those features are used; and</li>
               <li>Comply with legal and regulatory requirements.</li>
             </ul>
           </section>
@@ -198,22 +305,22 @@ export default function PrivacyPolicyPage() {
               </p>
               <ul className="list-disc space-y-1.5 pl-5">
                 <li>
-                  <strong className="text-foreground">Message frequency varies.</strong>
+                  <strong className="text-foreground">Message frequency varies.</strong>{" "}
                 </li>
                 <li>
-                  <strong className="text-foreground">Message and data rates may apply.</strong>
+                  <strong className="text-foreground">Message and data rates may apply.</strong>{" "}
                 </li>
                 <li>
                   <strong className="text-foreground">
                     Consent is not a condition of purchase.
-                  </strong>
+                  </strong>{" "}
                 </li>
                 <li>
-                  Reply <strong className="text-foreground">STOP</strong> at any time to opt out
+                  Reply <strong className="text-foreground">STOP</strong>{" "}at any time to opt out
                   of text messages.
                 </li>
                 <li>
-                  Reply <strong className="text-foreground">HELP</strong> for assistance, or
+                  Reply <strong className="text-foreground">HELP</strong>{" "}for assistance, or
                   contact the dealership directly. For Action Auto Utah:{" "}
                   <a
                     href="https://www.actionautoutah.com"
@@ -260,16 +367,28 @@ export default function PrivacyPolicyPage() {
                 relationship and is not shared with other dealerships on the platform;
               </li>
               <li>
-                With <strong className="text-foreground">service providers</strong> that help
-                operate the platform (such as hosting, telephony, and messaging carriers), only
-                so they can perform services on our or the Dealership Client&rsquo;s behalf;
+                With <strong className="text-foreground">service providers</strong>{" "}that help
+                operate the platform (such as hosting, telephony, messaging carriers, payment
+                processing, maps, and AI processing), only so they can perform services on our
+                or the Dealership Client&rsquo;s behalf. AI processing may be performed by
+                Google Gemini, OpenAI, Anthropic, Groq, AWS Bedrock, or a Grok agent that a
+                dealership connects for SupraSpace channels;
+              </li>
+              <li>
+                With <strong className="text-foreground">people in the same organization</strong>,
+                as the product requires: signed-in members of an organization can see current
+                employee locations while sharing is on; organization admins and the employee
+                can see that employee&rsquo;s location history; the dispatcher responsible for
+                an accepted load and the organization&rsquo;s admins can see that driver&rsquo;s
+                live location and trip history; and the customer receiving a vehicle can see
+                the driver&rsquo;s location from pickup until delivery;
               </li>
               <li>
                 With <strong className="text-foreground">lenders and financial institutions</strong>,
                 at your request, to process a financing application with the Dealership Client;
               </li>
               <li>
-                With <strong className="text-foreground">government agencies</strong> as required
+                With <strong className="text-foreground">government agencies</strong>{" "}as required
                 for vehicle titling, registration, and other legal obligations;
               </li>
               <li>
@@ -356,18 +475,39 @@ export default function PrivacyPolicyPage() {
               in this policy, to meet the Dealership Client&rsquo;s legal obligations (such as
               vehicle sales and financing record-keeping requirements), and to resolve disputes.
             </p>
+            <p>These location records have a set retention period:</p>
+            <ul className="list-disc space-y-2 pl-5">
+              <li>
+                <strong className="text-foreground">Employee location history</strong>{" "}is kept
+                for 90 days, then deleted automatically. The employee and organization admins
+                can view it during that period.
+              </li>
+              <li>
+                <strong className="text-foreground">Driver trip points</strong>{" "}for a tracked
+                load are kept for 30 days after each position was measured, then deleted
+                automatically. The load&rsquo;s responsible dispatcher and the
+                organization&rsquo;s admins can view them during that period.
+              </li>
+            </ul>
+            <p>
+              TimeProof screenshots are kept until 15 days after the payroll cut-off for the
+              half of the month in which they were captured. Idle recordings are deleted
+              automatically; the default retention is 2 days unless a different period is
+              configured. Call recordings are kept according to the dealership&rsquo;s
+              recording settings.
+            </p>
             <p>
               When an account is deleted, we remove its sign-in details and the personal details
               stored on the account. Some information is kept afterwards:
             </p>
             <ul className="list-disc space-y-2 pl-5">
               <li>
-                <strong className="text-foreground">Kept by Suprah AI:</strong> some transaction
+                <strong className="text-foreground">Kept by Suprah AI:</strong>{" "}some transaction
                 records and personal information, such as loads, shipments, payouts, and payment
                 records, for legal compliance, accounting, tax laws, and fraud prevention.
               </li>
               <li>
-                <strong className="text-foreground">Kept by Dealership Clients:</strong> their own
+                <strong className="text-foreground">Kept by Dealership Clients:</strong>{" "}their own
                 business records, such as leads, sales, financing, and employee records, to meet
                 their legal obligations.
               </li>
@@ -379,19 +519,46 @@ export default function PrivacyPolicyPage() {
             <SectionHeading id="your-choices">9. Your Choices and Rights</SectionHeading>
             <ul className="list-disc space-y-2 pl-5">
               <li>
-                <strong className="text-foreground">Text messages:</strong> reply STOP to any
+                <strong className="text-foreground">Text messages:</strong>{" "}reply STOP to any
                 message to opt out at any time.
               </li>
               <li>
-                <strong className="text-foreground">Marketing emails:</strong> use the
+                <strong className="text-foreground">Marketing emails:</strong>{" "}use the
                 unsubscribe link in any promotional email.
+              </li>
+              <li>
+                <strong className="text-foreground">Location:</strong>{" "}you can stop sharing
+                when your department or load rules allow it. Ending a shift stops required
+                employee sharing. Driver sharing required by an accepted load stops when that
+                load is delivered, released, cancelled, or reassigned. You can also turn off
+                location permission in the device settings, which stops the app from reading
+                location.
+              </li>
+              <li>
+                <strong className="text-foreground">Notifications:</strong>{" "}you can turn off
+                notification permission in the device or browser settings.
+              </li>
+              <li>
+                <strong className="text-foreground">AI sharing:</strong>{" "}on the Suprah AI apps,
+                you can allow or decline sharing with the AI providers named in this policy,
+                and you can revoke that choice later in profile or settings.
+              </li>
+              <li>
+                <strong className="text-foreground">Reporting and blocking:</strong>{" "}you can
+                report a message or AI reply from chat. Organization admins and the Suprah
+                team review those reports. You can also block another person so their messages are hidden from
+                you, and you can unblock them later in profile or settings.
               </li>
               <li>
                 <strong className="text-foreground">Access, correction, or deletion:</strong>{" "}
                 you may request access to, correction of, or deletion of your personal
                 information by contacting the Dealership Client you interacted with, or by
                 contacting us using the details below. Requests will be honored as required by
-                applicable law.
+                applicable law. Account deletion is described on the{" "}
+                <Link href="/delete-account" className="text-emerald-500 hover:text-emerald-400 transition-colors">
+                  Account Deletion
+                </Link>{" "}
+                page.
               </li>
             </ul>
           </section>
@@ -420,7 +587,7 @@ export default function PrivacyPolicyPage() {
             <SectionHeading id="contact">12. Contact</SectionHeading>
             <div className="rounded-2xl border border-border/30 bg-background/40 p-4 sm:p-5">
               <p>
-                <strong className="text-foreground">Suprah AI</strong> —{" "}
+                <strong className="text-foreground">Suprah AI</strong>{" "}—{" "}
                 <a
                   href="https://www.suprah-app.com"
                   className="text-emerald-500 hover:text-emerald-400 transition-colors"
@@ -432,7 +599,7 @@ export default function PrivacyPolicyPage() {
                 For dealership-specific questions, contact the Dealership Client directly:
               </p>
               <p className="mt-1.5">
-                <strong className="text-foreground">Action Auto Utah</strong> (Action Auto Sales
+                <strong className="text-foreground">Action Auto Utah</strong>{" "}(Action Auto Sales
                 and Finance, LLC), 170 W State Street, Lehi, UT 84043 —{" "}
                 <a
                   href="tel:+13852303168"
@@ -457,6 +624,19 @@ export default function PrivacyPolicyPage() {
           <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50">
             © {new Date().getFullYear()} Suprah AI · Last updated {LAST_UPDATED}
           </p>
+          <nav aria-label="Legal and support" className="mb-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs font-medium">
+            <Link href="/terms" className="text-emerald-500 transition-colors hover:text-emerald-400">
+              Terms of Service
+            </Link>
+            <span className="text-muted-foreground/40">·</span>
+            <Link href="/support" className="text-emerald-500 transition-colors hover:text-emerald-400">
+              Support
+            </Link>
+            <span className="text-muted-foreground/40">·</span>
+            <Link href="/delete-account" className="text-emerald-500 transition-colors hover:text-emerald-400">
+              Account Deletion
+            </Link>
+          </nav>
           <Link
             href="/"
             className="mt-2 inline-block text-xs font-medium text-emerald-500 transition-colors hover:text-emerald-400"

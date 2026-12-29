@@ -5,6 +5,7 @@ import { OpenInGoogleMapsButton } from "@/components/driver/OpenInGoogleMapsButt
 import { DriverArrivalButton } from "@/components/driver/DriverArrivalButton";
 import { VehicleConditionButton } from "@/components/driver/VehicleConditionButton";
 import { geolocation } from "@/lib/geolocation";
+import { requestNativeLocationDisclosure } from "@/lib/native-location-disclosure";
 import {
   isNoConnectionError,
   useSendWhenBackOnline,
@@ -1147,6 +1148,11 @@ export default function DriverDashboardPage() {
     async (load: any, signatureDataUrl: string, signerName: string) => {
       if (!workEligibility.canTakeNewWork) {
         toast.error(workEligibility.blockReason || "You are not eligible to accept a new load right now.");
+        return;
+      }
+      const disclosed = await requestNativeLocationDisclosure();
+      if (!disclosed) {
+        toast.error("Location sharing stays off until you accept the location notice.");
         return;
       }
       setAccepting(load._id);

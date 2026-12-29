@@ -26,6 +26,9 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { MessageSafetyActions } from "@/components/app-safety/MessageSafetyActions";
+import { isSenderCurrentlyBlocked } from "@/lib/app-safety-runtime";
+import { useAppSafety } from "@/hooks/useAppSafety";
 import {
   Avatar,
   AvatarFallback,
@@ -1550,6 +1553,7 @@ export function DispatchChatDialog({
 }: DispatchChatDialogProps) {
   const { getToken, isSignedIn } = useAuth();
   const { user } = useUser();
+  const { blockedIds } = useAppSafety();
   const [messages, setMessages] = React.useState<DispatchChatMessage[]>([]);
   // Newest message on screen: "mark as read" covers only what the reader has seen.
   const latestShownMessageAtRef = React.useRef<string | null>(null);
@@ -2404,6 +2408,7 @@ export function DispatchChatDialog({
 
       const onMessage = (message: DispatchChatMessage) => {
         if (!message || String(message.driverId) !== String(driverId)) return;
+        if (isSenderCurrentlyBlocked(message.sender?.id)) return;
 
         // Defense in depth for staff: the backend already emits only to the two
         // thread participants, but never render a message tagged for a different
@@ -2691,7 +2696,9 @@ export function DispatchChatDialog({
   ]);
 
   const timeline = React.useMemo(() => {
-    const messageItems = messages.map((message) => ({
+    const messageItems = messages
+      .filter((message) => message.messageType === "system" || !isSenderCurrentlyBlocked(message.sender?.id))
+      .map((message) => ({
       itemType: "message" as const,
       id: `message:${message.id}`,
       createdAt: message.createdAt,
@@ -2709,7 +2716,7 @@ export function DispatchChatDialog({
         new Date(a.createdAt).getTime() -
         new Date(b.createdAt).getTime(),
     );
-  }, [messages, systemEvents]);
+  }, [blockedIds, messages, systemEvents]);
 
   // The conversation is rendered in normal chronological order
   // (oldest -> newest). On every open/thread load, keep the timeline hidden
@@ -3590,6 +3597,7 @@ export function DispatchChatDialog({
                         )}
                       </div>
 
+                      <div className={`flex items-start gap-1 ${mine ? "flex-row-reverse" : ""}`}>
                       <div
                         className={
                           mine
@@ -3613,6 +3621,16 @@ export function DispatchChatDialog({
                             />
                           ),
                         )}
+                      </div>
+                      {!mine && message.messageType !== "system" && (
+                        <MessageSafetyActions
+                          surface="dispatch_chat"
+                          conversationId={message.threadId}
+                          messageId={message.id}
+                          senderId={message.sender.id}
+                          senderName={message.sender.name}
+                        />
+                      )}
                       </div>
 
                       <div className="mt-1 flex items-center gap-1 px-1 text-[11px] text-muted-foreground/70">

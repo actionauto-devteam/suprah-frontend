@@ -48,6 +48,8 @@ export interface ShipmentChatMessage {
   mine: boolean;
   senderRole: "customer" | "driver" | "dispatcher";
   senderName: string;
+  /** Present when the API includes the sender's user id. */
+  senderId?: string;
   content: string;
   photos: ShipmentChatPhoto[];
   createdAt: string;

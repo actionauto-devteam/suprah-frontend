@@ -13,6 +13,10 @@ import { SupraLeoAvatar, type LeoState } from './SupraLeoAvatar'
 import { apiClient } from '@/lib/api-client'
 import { useRouter } from 'next/navigation'
 import { useSupraLeoChat, type ChatModule as PersistentChatModule } from '@/hooks/useSupraLeoChat'
+import { isNativeApp } from '@/lib/native-app'
+import { ensureMobileAiConsent, handleAiConsentRequired, mobileClientHeaders } from '@/lib/app-safety-runtime'
+import { isAiConsentRequiredError } from '@/lib/app-safety'
+import { MessageSafetyActions } from '@/components/app-safety/MessageSafetyActions'
 
 export type SpeakState =
   | 'idle' | 'fetching' | 'speaking' | 'paused'
@@ -1131,27 +1135,45 @@ function normalizeAiErrorMessage(message: string, status?: number): string {
 
 async function aiGenerate(prompt: string, module: string): Promise<string> {
   const token = getToken()
-  const controller = new AbortController()
-  const timeoutId = window.setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS)
-  let res: Response
-  try {
-    res = await fetch(apiUrl('/api/supraleo/chat'), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ message: prompt, module, stream: false }),
-      signal: controller.signal,
-    })
-  } catch (error: any) {
-    throw new Error(normalizeAiErrorMessage(error?.message || 'Request timeout'))
-  } finally {
-    window.clearTimeout(timeoutId)
+  if (isNativeApp()) {
+    const allowed = await ensureMobileAiConsent()
+    if (!allowed) throw new Error('AI sharing was not allowed. Chat and other features stay available.')
   }
+  const send = (signal: AbortSignal) => fetch(apiUrl('/api/supraleo/chat'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...mobileClientHeaders(),
+    },
+    body: JSON.stringify({ message: prompt, module, stream: false }),
+    signal,
+  })
+  const sendWithTimeout = async () => {
+    const controller = new AbortController()
+    const timeoutId = window.setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS)
+    try {
+      return await send(controller.signal)
+    } catch (error: any) {
+      throw new Error(normalizeAiErrorMessage(error?.message || 'Request timeout'))
+    } finally {
+      window.clearTimeout(timeoutId)
+    }
+  }
+  let res = await sendWithTimeout()
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}))
-    throw new Error(normalizeAiErrorMessage(errBody?.message || `AI error ${res.status}`, res.status))
+    if (isAiConsentRequiredError({ status: res.status, message: errBody?.message, errorType: errBody?.errorType })) {
+      const allowed = await handleAiConsentRequired({ status: res.status, message: errBody?.message, errorType: errBody?.errorType || 'AI_CONSENT_REQUIRED' })
+      if (allowed) {
+        res = await sendWithTimeout()
+      } else {
+        throw new Error('AI sharing was not allowed. Chat and other features stay available.')
+      }
+    }
+    if (!res.ok) {
+      throw new Error(normalizeAiErrorMessage(errBody?.message || `AI error ${res.status}`, res.status))
+    }
   }
   const data = await res.json()
   return data?.data?.message || ''
@@ -1250,6 +1272,9 @@ function ChatTab({ activeModule = 'general' }: { activeModule?: string }) {
                 </>
               )}
             </div>
+            {msg.role === 'assistant' && !msg.streaming && msg.content && (
+              <MessageSafetyActions surface="supra_leo" messageId={String(msg._id || '')} content={msg.content} isAi senderName="SupraLeo" canBlock={false} />
+            )}
           </div>
         ))}
       </div>
@@ -1776,7 +1801,7 @@ function ReplyComposerCard({ message }: { message: SupraLeoMessage | null }) {
       const text = await aiGenerate(prompt, 'appointments')
       setResult(text)
     } catch (e: any) {
-      setError(e?.message || 'Failed to generate. Please try again.')
+      if (!/ai sharing was not allowed/i.test(String(e?.message || ''))) setError(e?.message || 'Failed to generate. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -1872,7 +1897,7 @@ Provide:
       const text = await aiGenerate(prompt, 'appointments')
       setResult(text)
     } catch (e: any) {
-      setError(e?.message || 'Failed to summarize.')
+      if (!/ai sharing was not allowed/i.test(String(e?.message || ''))) setError(e?.message || 'Failed to summarize.')
     } finally {
       setLoading(false)
     }
@@ -1933,7 +1958,7 @@ For each step: Step & Timing, Channel, Key talking points (2-3), Goal. Be specif
       )
       setResult(text)
     } catch (e: any) {
-      setError(e?.message || 'Failed to generate strategy.')
+      if (!/ai sharing was not allowed/i.test(String(e?.message || ''))) setError(e?.message || 'Failed to generate strategy.')
     } finally {
       setLoading(false)
     }

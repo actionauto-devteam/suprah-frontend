@@ -27,6 +27,8 @@ import { useSupraSpaceSocket } from "@/hooks/useSupraSpaceSocket";
 import { fmtTimeMDT, fmtFullDateTimeMDT, MDT_TZ } from "@/lib/timezone";
 import { JitsiMeet } from "@/components/communications/JitsiMeet";
 import { linkifyText } from "@/lib/chatFormat";
+import { MessageSafetyActions } from "@/components/app-safety/MessageSafetyActions";
+import { isSenderCurrentlyBlocked } from "@/lib/app-safety-runtime";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -231,6 +233,14 @@ function TimelineRow({ msg }: { msg: CallMessage }) {
         <span className="text-[10px] text-muted-foreground/50 tabular-nums font-mono">
           {fmtFull(msg.createdAt)}
         </span>
+        {isCustomer && (
+          <MessageSafetyActions
+            surface="support_chat"
+            messageId={msg._id}
+            senderName={senderName}
+            canBlock={false}
+          />
+        )}
       </div>
     </div>
   );
@@ -342,6 +352,7 @@ export function CustomerCallsTab() {
 
     const onAny = (payload: any) => {
       if (payload?.conversationId === activeId && payload?.message) {
+        if (isSenderCurrentlyBlocked(payload.message?.sender?._id)) return;
         setMessages((p) => (p.find((m) => m._id === payload.message._id) ? p : [...p, payload.message]));
       }
       queryClient.invalidateQueries({ queryKey: ["call-conversations"] });

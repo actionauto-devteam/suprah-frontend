@@ -53,6 +53,9 @@ import { ChatDetailsPanel, type ChatDetailsMessage, type ChatDetailsTab } from "
 import { AttachmentView } from "@/components/dispatch-chat/DispatchChatDialog";
 import { SupraStyleComposer } from "@/components/dispatch-chat/SupraStyleComposer";
 import { AttachmentLightbox, type LightboxAttachment } from "@/components/chat/AttachmentLightbox";
+import { MessageSafetyActions } from "@/components/app-safety/MessageSafetyActions";
+import { isSenderCurrentlyBlocked } from "@/lib/app-safety-runtime";
+import { useAppSafety } from "@/hooks/useAppSafety";
 
 const MAX_MESSAGE_LENGTH = 4000;
 // Within this distance of the bottom, new messages keep the view scrolled down.
@@ -122,6 +125,7 @@ export function ChannelConversation({
   className?: string;
 }) {
   const { getToken, userId } = useAuth();
+  const { blockedIds } = useAppSafety();
   const viewerId = String(userId ?? "");
   const [channel, setChannel] = React.useState<ChannelDetail | null>(null);
   const [messages, setMessages] = React.useState<ChannelMessage[]>([]);
@@ -219,6 +223,7 @@ export function ChannelConversation({
     const onMessage = (payload: { channelId?: string; message?: ChannelMessage }) => {
       if (cancelled || payload?.channelId !== channelId || !payload.message) return;
       const incoming = payload.message;
+      if (isSenderCurrentlyBlocked(incoming.sender?.id)) return;
       setMessages((current) => mergeMessages(current, [incoming]));
       if (stickToBottom.current) {
         scrollToBottom();
@@ -586,7 +591,7 @@ export function ChannelConversation({
                 </Button>
               </div>
             )}
-            {messages.map((message) => {
+            {messages.filter((message) => message.messageType === "system" || !blockedIds.has(String(message.sender?.id || ""))).map((message) => {
               if (message.messageType === "system") {
                 return (
                   <div
@@ -687,7 +692,9 @@ export function ChannelConversation({
                           ))}
                         </div>
                       )}
-                      {(canEdit || canDelete) && !isEditing && (
+                      {(canEdit || canDelete || !mine) && !isEditing && !deleted && (
+                        <div className="flex items-start">
+                        {(canEdit || canDelete) && (
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button
@@ -713,6 +720,17 @@ export function ChannelConversation({
                             )}
                           </DropdownMenuContent>
                         </DropdownMenu>
+                        )}
+                        {!mine && (
+                          <MessageSafetyActions
+                            surface="dispatch_channel"
+                            conversationId={channelId}
+                            messageId={message.id}
+                            senderId={message.sender.id}
+                            senderName={message.sender.name}
+                          />
+                        )}
+                        </div>
                       )}
                     </div>
 

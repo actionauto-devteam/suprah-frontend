@@ -16,6 +16,12 @@ const CONTACT_SUPPORT = `contact Suprah AI support at ${SUPPORT_EMAIL}`;
  */
 export function userErrorMessage(error: unknown, action: string): string {
   const err = error as any;
+  if (
+    err?.errorType === "AI_CONSENT_DECLINED" ||
+    /ai sharing was not allowed/i.test(String(err?.message || ""))
+  ) {
+    return "";
+  }
   const serverMessage = err?.response?.data?.message;
   if (typeof serverMessage === "string" && serverMessage.trim()) {
     return serverMessage.trim();

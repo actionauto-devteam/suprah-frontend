@@ -4,6 +4,11 @@ import * as React from "react"
 import { Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { useAuth } from "@/providers/AuthProvider"
+import { toast } from "sonner"
+import {
+  NATIVE_EXTERNAL_CONNECT_MESSAGE,
+  shouldBlockNativeExternalFlow,
+} from "@/lib/native-external-flow"
 
 const GoogleIcon = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
@@ -47,6 +52,10 @@ export function GoogleCalendarConnect() {
   }
 
   const handleConnect = async () => {
+    if (shouldBlockNativeExternalFlow()) {
+      toast.error(NATIVE_EXTERNAL_CONNECT_MESSAGE)
+      return
+    }
     try {
       setIsConnecting(true)
       const token = await getToken()

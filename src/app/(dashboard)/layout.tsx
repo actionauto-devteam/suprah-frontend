@@ -103,7 +103,7 @@ import {
  * or DashboardLayoutContent mounts, so none of the auth logic ever runs for
  * these paths.
  * ──────────────────────────────────────────────────────────────────────────── */
-const PUBLIC_PATHS = ["/privacy-policy", "/terms", "/meet", "/crm/appointments/tv"];
+const PUBLIC_PATHS = ["/privacy-policy", "/terms", "/support", "/delete-account", "/meet", "/crm/appointments/tv"];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"));
@@ -124,8 +124,12 @@ function DashboardLayoutContent({
   // web-push prompt inside the app shell.
   const isNativeApp = useIsNativeApp();
   const embedded = useEmbedMode();
-  const bottomNavItems = dealershipNav;
-  const bottomNavModules = dealershipMobileModules;
+  const bottomNavItems = isNativeApp
+    ? dealershipNav.filter((item) => item.href !== "/subscription")
+    : dealershipNav;
+  const bottomNavModules = isNativeApp
+    ? dealershipMobileModules.filter((item) => item.href !== "/subscription")
+    : dealershipMobileModules;
   useCrmWebPush();
   usePresence();
   usePresenceSocket();

@@ -22,6 +22,10 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  NATIVE_EXTERNAL_CONNECT_MESSAGE,
+  shouldBlockNativeExternalFlow,
+} from "@/lib/native-external-flow";
 
 import {
   DropdownMenu,
@@ -1178,6 +1182,10 @@ export default function SuprahMailPage() {
 
   const handleConnect = async () => {
     if (!token) return;
+    if (shouldBlockNativeExternalFlow()) {
+      toast.error(NATIVE_EXTERNAL_CONNECT_MESSAGE);
+      return;
+    }
     setConnecting(true);
 
     try {

@@ -49,3 +49,12 @@ AGENTS.md
 /public/sw.js
 /public/sw.js.map
 /public/swe-worker-*.js
+
+# Android signing secrets — never commit keystores or local signing props
+*.jks
+*.keystore
+keystore.properties
+
+# App Store Connect API keys
+AuthKey_*.p8
+*.p8

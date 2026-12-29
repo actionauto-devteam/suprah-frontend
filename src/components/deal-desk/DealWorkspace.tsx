@@ -382,7 +382,7 @@ function NextStep({
         if (gate) {
           setBlocked(gate);
           toast({ title: gate.title, body: gate.body, tone: 'warn' }, 12000);
-        } else {
+        } else if (!/ai sharing was not allowed/i.test(String(e?.message || ''))) {
           toast({ title: 'That didn’t work', body: e.message, tone: 'error' }, 8000);
         }
       }
