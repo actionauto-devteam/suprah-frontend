@@ -24,7 +24,7 @@ import { OutcomeCard } from './OutcomeCard';
 import { CustomerStatusPanel } from './CustomerStatusPanel';
 import { Linkify } from './Linkify';
 import { StageBadge, DealSourceBadge, CreditAppReceivedBadge, DealWarningChips, DealWarningNotes, SmsConsentBadge, MissingChecklist, CompletenessChecklist, IncompleteBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
-import { afcuDtiFallbackNotice, cyprusFallbackVisible, ratesUnverifiedVisible, signedResponseWarnings, RATES_UNVERIFIED_LABEL } from '@/lib/deal-desk/cashWarnings';
+import { afcuDtiFallbackNotice, cyprusFallbackVisible, rankUnverifiedLendersForDisplay, ratesUnverifiedVisible, signedResponseWarnings, RATES_UNVERIFIED_LABEL } from '@/lib/deal-desk/cashWarnings';
 import { canEditDeal, isEditableIncompleteStage } from '@/lib/deal-desk/completeness';
 import { deskOwnerShown } from '@/lib/deal-desk/deskOwner';
 import { confirmingFm, signedConfirmBody, signedConfirmLabel, signedConfirmationText, signedEventConfirmationText } from '@/lib/deal-desk/signedConfirm';
@@ -240,7 +240,7 @@ function Header({ deal, sla, perms, onDeal, leadId, onOpenCrmChat }: { deal: Dea
       setPdfBusy(false);
     }
   };
-  const lender = deal.selectedLender || deal.lenderMatches.find((m) => m.fit !== 'fail');
+  const lender = deal.selectedLender || rankUnverifiedLendersForDisplay(deal.lenderMatches).find((m) => m.fit !== 'fail');
 
   return (
     <div className="relative isolate pt-4 sm:pt-5">
@@ -1176,7 +1176,7 @@ function Overview({ deal, perms, openAssign }: { deal: DealDetail; perms: DealPe
   const ca = deal.creditApp;
   const ws = deal.worksheet || {};
   const price = fs.salePrice ?? v.price;
-  const lender = deal.selectedLender || deal.lenderMatches.find((m) => m.fit !== 'fail');
+  const lender = deal.selectedLender || rankUnverifiedLendersForDisplay(deal.lenderMatches).find((m) => m.fit !== 'fail');
   const contractMode = readFeatures(boot).purchaseContract && (fs.purchaseType || deal.purchaseType) === 'purchase_contract';
   const tradeList = summaryTradeLines(deal);
   return (
@@ -1340,7 +1340,7 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
       </Card>
     );
   const cash = deal.fourSquare?.purchaseType === 'cash';
-  const matches = Array.isArray(deal.lenderMatches) ? deal.lenderMatches : [];
+  const matches = rankUnverifiedLendersForDisplay(Array.isArray(deal.lenderMatches) ? deal.lenderMatches : []);
   const fits = contractMode ? [] : matches.filter((m) => m.fit !== 'fail');
   const fails = matches.filter((m) => m.fit === 'fail');
   const blocked = contractMode ? [] : doesntQualifyList(deal);
@@ -1462,7 +1462,7 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
         <div className="mb-2 flex items-end justify-between gap-2">
           <div>
             <h3 className="text-base font-semibold">Lenders that fit</h3>
-            <p className="text-xs text-muted-foreground">{fits.length} ranked{blocked.length ? ` · ${blocked.length} don’t qualify` : ''} · lowest rate first · priced from each lender’s rate sheet</p>
+            <p className="text-xs text-muted-foreground">{fits.length} ranked{blocked.length ? ` · ${blocked.length} don’t qualify` : ''} · best fit first · unverified lenders after the core credit unions · priced from each lender’s rate sheet</p>
           </div>
         </div>
         {afcuDtiFallbackNotice(deal) && (
@@ -1582,7 +1582,7 @@ function LenderCard({ m, deal, perms, onDeal, best, chosen, isSelected }: { m: L
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               {chosen && <Pill className="border-primary/30 bg-primary text-primary-foreground"><Star className="size-3" />Chosen lender</Pill>}
-              {!chosen && best && <Pill className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">Lowest rate</Pill>}
+              {!chosen && best && <Pill className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">Best fit</Pill>}
               {!chosen && isSelected && <Pill className="border-primary/30 bg-primary/10 text-primary">Selected</Pill>}
               <FitPill fit={m.fit} />
               {eligibilityStatus(m) === 'unknown' && <UnknownChip />}
