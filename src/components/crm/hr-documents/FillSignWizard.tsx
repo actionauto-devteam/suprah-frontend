@@ -376,7 +376,7 @@ export function FillSignWizard({
             />
           </div>
         )}
-        <div className="min-w-0 overflow-x-hidden rounded-2xl border border-border/40 bg-card p-4 sm:p-5">
+        <div className="min-w-0 rounded-2xl border border-border/40 bg-card p-4 sm:p-5">
           {step === 1 && (
             <section className="space-y-4">
               <div>
@@ -542,7 +542,10 @@ export function FillSignWizard({
                 <p className="text-xs text-muted-foreground">{composed.email}</p>
                 <p className="mt-2 text-xs text-muted-foreground">
                   {PERSONAL_INFO_FIELDS.filter((field) => composed[field.key]).length} personal details saved ·{" "}
-                  {uniqueFields.filter((field) => values[field.name]).length} form answers ·{" "}
+                  {uniqueFields.filter((field) => values[field.name]).length === 1
+                    ? "1 form answer"
+                    : `${uniqueFields.filter((field) => values[field.name]).length} form answers`}{" "}
+                  ·{" "}
                   {policiesAcknowledged ? "Packet acknowledged" : "Packet still needs acknowledgment"}
                 </p>
               </div>
@@ -556,7 +559,7 @@ export function FillSignWizard({
                   onChange={(event) => setSignerName(event.target.value)}
                 />
               </div>
-              <div className="min-w-0 space-y-1.5 overflow-x-hidden">
+              <div className="min-w-0 space-y-1.5 [&_.flex.items-center.gap-2]:flex-wrap">
                 <Label>Adopt & apply signature</Label>
                 <SignaturePad
                   value={signature}

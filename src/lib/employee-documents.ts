@@ -1043,6 +1043,16 @@ export function mergeCanonicalIntoValues(
     const shared = composed[field.canonicalKey] || (field.canonicalKey === "streetAddress" ? composed.address : "");
     if (isFilledValue(shared)) next[field.name] = formatCanonicalForField(field, shared);
   }
+  const uscisValue = fields
+    .map((field) => next[field.name])
+    .find((value, index) => isFilledValue(value) && /uscis|a-?number|anumber/i.test(`${fields[index].name} ${fields[index].label}`));
+  if (uscisValue) {
+    for (const field of fields) {
+      if (/uscis|a-?number|anumber/i.test(`${field.name} ${field.label}`) && !isFilledValue(next[field.name])) {
+        next[field.name] = uscisValue;
+      }
+    }
+  }
   return applyPdfDateFormats(fields, next);
 }
 
@@ -1074,7 +1084,9 @@ export function uniqueFormFields(fields: DocumentField[], policySections: Policy
     if (isComposedField(field)) continue;
     if (isSignatureOrDateField(field) && (field.type === "signature" || field.canonicalKey === "signedDate")) continue;
     if (isPolicyField(field, policySections)) continue;
-    const key = slug(field.label || field.name);
+    const key = /uscis|a-?number|anumber/i.test(`${field.name} ${field.label}`)
+      ? "uscisanumber"
+      : slug(field.label || field.name);
     if (field.repeated || seen.has(key)) continue;
     seen.add(key);
     unique.push(field);
