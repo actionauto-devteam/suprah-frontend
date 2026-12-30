@@ -1042,6 +1042,8 @@ export interface Person {
   role?: string;
   avatar?: string;
   department?: string;
+  isFinanceManager?: boolean;
+  canBeFinanceManager?: boolean;
 }
 
 export interface Lender {

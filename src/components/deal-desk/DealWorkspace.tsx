@@ -446,6 +446,7 @@ function NextStep({
       title = perms.analyze ? 'Run the Deal Builder' : `${(deskOwnerShown(boot) ? deal.reviewer?.name : deal.financeManager?.name || deal.reviewer?.name) || 'The desk'} is reviewing the deal`;
       body = perms.analyze ? 'It reads the documents, works out LTV / DTI / PTI and prices every partner lender from its rate sheet. Takes a few seconds.' : 'Next it gets priced with every lender.';
       if (perms.analyze) main.push({ key: 'analyze', label: deal.analysis ? 'Re-run Deal Builder' : 'Run Deal Builder', icon: <Bot className="size-4" />, gate: true, run: () => dealDeskApi.analyze(deal.id) });
+      if (perms.assignFm) main.push({ key: 'assign', label: deal.financeManager ? 'Change FM…' : 'Assign FM…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('fm') });
       break;
     case 'processing': {
       tone = 'violet';
@@ -494,6 +495,7 @@ function NextStep({
           onClick: blocking.length ? () => openModal('approve') : undefined,
           run: blocking.length ? undefined : () => dealDeskApi.approve(deal.id, soldOverride), ok: 'Approved — finding a Finance Manager',
         });
+      if (perms.assignFm) main.push({ key: 'assign', label: deal.financeManager ? 'Change FM…' : 'Assign FM…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('fm') });
       break;
     }
     case 'working': {
@@ -1077,7 +1079,9 @@ function AssignModal({ open, onClose, deal, perms, role, setRole, onDeal }: { op
   if (perms.assignReviewer && deskOwnerShown(boot)) roles.push({ value: 'reviewer', label: 'Desk owner' });
   if (perms.assignSalesperson) roles.push({ value: 'salesperson', label: 'Salesperson' });
   const current = role === 'fm' ? deal.financeManager || (deal.stage === 'offered' ? { id: deal.offer?.fmId, name: deal.offer?.fmName || '' } : null) : role === 'reviewer' ? deal.reviewer : deal.salesperson;
-  const filtered = (people || []).filter((p) => !q || `${p.name} ${p.email || ''} ${p.role || ''} ${p.department || ''}`.toLowerCase().includes(q.toLowerCase())).slice(0, 60);
+  const flaggedFinanceManagers = (people || []).some((p) => p.canBeFinanceManager || p.isFinanceManager);
+  const pool = role === 'fm' && flaggedFinanceManagers ? (people || []).filter((p) => p.canBeFinanceManager || p.isFinanceManager) : (people || []);
+  const filtered = pool.filter((p) => !q || `${p.name} ${p.email || ''} ${p.role || ''} ${p.department || ''}`.toLowerCase().includes(q.toLowerCase())).slice(0, role === 'fm' ? 200 : 60);
   const effect =
     role === 'fm'
       ? deal.stage === 'structured'

@@ -4832,7 +4832,11 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
   }, []);
 
   const sendPendingAttachments = React.useCallback(async (caption: string) => {
-    if (isReadOnlyConversation || !pendingAttachments.length || !crmToken || sending || sendInFlightRef.current) return false;
+    if (!crmToken) {
+      toast.error('Sign in again to send this message.');
+      return false;
+    }
+    if (isReadOnlyConversation || !pendingAttachments.length || sending || sendInFlightRef.current) return false;
     sendInFlightRef.current = true;
     setSending(true);
     const deliveryKey = `files:${caption.trim()}:${replyTo?._id || ''}:${pendingAttachments.map(item => attachmentFileKey(item.file)).join('|')}`;
@@ -4969,15 +4973,22 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
   };
 
   const handleSendThumbsUp = async () => {
-    if (isReadOnlyConversation || sending || !crmToken) return;
+    if (isReadOnlyConversation || sending) return;
+    if (!crmToken) {
+      toast.error('Sign in again to send this message.');
+      return;
+    }
     setSending(true);
     try {
       const r = await apiClient.post(`/api/supraspace/conversations/${conv._id}/messages`,
         { content: conv.theme?.emoji || '👍' },
         { headers: { Authorization: `Bearer ${crmToken}` }, _skipAuthRefresh: true } as RequestConfigWithSkipRefresh);
       const sent: SSMessage = r.data?.data;
-      if (sent) setMessages(prev => prev.find(m => m._id === sent._id) ? prev : [...prev, sent]);
-    } catch { /* ignored */ } finally { setSending(false); }
+      if (!sent) throw new Error('Message delivery was not confirmed.');
+      setMessages(prev => prev.find(m => m._id === sent._id) ? prev : [...prev, sent]);
+    } catch (error) {
+      toast.error(getSupraSpaceDeliveryFailureMessage(error, 'message'));
+    } finally { setSending(false); }
   };
 
   // ── GIF ──
@@ -4988,7 +4999,11 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
   }, []);
 
   const sendPendingGif = React.useCallback(async (caption: string) => {
-    if (isReadOnlyConversation || !pendingGif || !crmToken || sending || sendInFlightRef.current) return false;
+    if (!crmToken) {
+      toast.error('Sign in again to send this message.');
+      return false;
+    }
+    if (isReadOnlyConversation || !pendingGif || sending || sendInFlightRef.current) return false;
     sendInFlightRef.current = true;
     setSending(true);
     const gif = pendingGif;
@@ -6276,7 +6291,11 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
       await sendPendingGif(text);
       return;
     }
-    if (!text || sending || sendInFlightRef.current || !crmToken) return;
+    if (!crmToken) {
+      toast.error('Sign in again to send this message.');
+      return;
+    }
+    if (!text || sending || sendInFlightRef.current) return;
     const currentReplyTo = retry?.reply ?? replyTo;
     const deliveryKey = `text:${text}:${currentReplyTo?._id || ''}`;
     const clientMessageId = deliveryIdFor(deliveryKey);
