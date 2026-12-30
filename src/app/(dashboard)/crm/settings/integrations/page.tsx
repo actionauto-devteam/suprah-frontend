@@ -27,6 +27,7 @@ import {
   ListChecks,
 } from "lucide-react"
 import { CrmSettingsNav } from "@/components/crm/settings/CrmSettingsNav";
+import { GrokSalesRepApiKeysCard } from "@/components/crm/settings/GrokSalesRepApiKeysCard";
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -1284,6 +1285,8 @@ export default function IntegrationsSettingsPage() {
                                 )}
                             </div>
                         </div>
+
+                        {token && <GrokSalesRepApiKeysCard token={token} confirm={confirm} />}
 
                     </div>
                 </div>
