@@ -12,7 +12,7 @@ export const DC_NEGATIVE_EQUITY_CODE = 'dc_negative_equity';
 export const AFCU_DTI_FALLBACK_CODE = 'afcu_dti_cyprus_fallback';
 export const AFCU_DTI_FALLBACK_MESSAGE =
   'America First cut this deal back for DTI. Try Cyprus Credit Union as the fallback.';
-export const RATES_UNVERIFIED_LABEL = 'Rates unverified';
+export const RATES_UNVERIFIED_LABEL = "Unverified: hasn't matched recent funded deals";
 export const CYPRUS_FALLBACK_FOR = 'america-first-cu';
 
 const WARNING_LABELS: Record<string, string> = {
