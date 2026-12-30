@@ -247,7 +247,7 @@ test("custom recon packet fields map to backend canonical keys and clean labels"
   assert.equal(dlState.label, "Driver's license issued in");
   assert.equal(w4City.canonicalKey, undefined);
   assert.equal(w4First.canonicalKey, undefined);
-  assert.equal(credits.label, "Step 3 total credits");
+  assert.equal(credits.label, "Step 3 total of qualifying children and other dependents");
   assert.equal(employer.role, "manager");
   assert.equal(i9Employer.role, "manager");
   assert.equal(signature.type, "signature");
@@ -341,6 +341,12 @@ test("signer form hides employer fields and treats I-9 and W-4 choices as exclus
   const filingVisible = docs.uniqueFormFields(packet.fields, docs.derivePolicySections(packet));
   assert.equal(filingVisible.some((field) => field.name === filing.name), true);
   assert.equal(docs.isEmployerOrManagerField(docs.normalizeField({ name: "Document Number 0 (if any)", label: "Document Number 0 (if any)", page: 7 })), true);
+  const lprNumber = docs.normalizeField({
+    name: "3 A lawful permanent resident Enter USCIS or ANumber",
+    label: "3 A lawful permanent resident Enter USCIS or ANumber",
+    page: 7,
+  });
+  assert.equal(docs.exclusiveChoiceGroup(lprNumber), undefined);
 });
 
 test("custom packets without policy sections still require a full packet review", () => {

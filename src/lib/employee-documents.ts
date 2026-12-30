@@ -1300,9 +1300,9 @@ export function cleanFieldLabel(label: string, name = "", pdfName = ""): string 
     [/f1_05/i, "Social Security number"],
     [/f1_06/i, "Qualifying children amount"],
     [/f1_07/i, "Other dependents amount"],
-    [/f1_08|step 3 total/i, "Step 3 total credits"],
-    [/f1_09/i, "Other income"],
-    [/f1_10/i, "Deductions"],
+    [/f1_08|step 3 total/i, "Step 3 total of qualifying children and other dependents"],
+    [/f1_09/i, "Other income (not from jobs)"],
+    [/f1_10/i, "Deductions (from the deductions worksheet)"],
     [/f1_11/i, "Extra withholding"],
     [/c1_1\[0\]|single or married filing separately/i, "Single or married filing separately"],
     [/c1_1\[1\]|married filing jointly/i, "Married filing jointly"],
@@ -1453,7 +1453,7 @@ function inferPacketPageTitles(template: DocumentTemplate): Record<number, strin
 
 export function exclusiveChoiceGroup(field: DocumentField): string | undefined {
   const haystack = `${field.name} ${field.label} ${field.pdfName || ""}`;
-  if (/^CB_[1-4]$/.test(field.name) || /i-9:|u\.s\. citizen|noncitizen national|lawful permanent|authorized to work/i.test(haystack)) {
+  if (field.type === "checkbox" && (/^CB_[1-4]$/.test(field.name) || /i-9:|u\.s\. citizen|noncitizen national|lawful permanent resident$|alien authorized to work/i.test(field.label))) {
     return "i9-citizenship";
   }
   if (/c1_1\[|filing status/i.test(haystack)) return "w4-filing-status";

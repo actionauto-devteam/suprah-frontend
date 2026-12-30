@@ -376,7 +376,7 @@ export function FillSignWizard({
             />
           </div>
         )}
-        <div className="rounded-2xl border border-border/40 bg-card p-4 sm:p-5">
+        <div className="min-w-0 overflow-x-hidden rounded-2xl border border-border/40 bg-card p-4 sm:p-5">
           {step === 1 && (
             <section className="space-y-4">
               <div>
@@ -712,11 +712,11 @@ function ChoiceAwareFields({
                     : "Pay method"}
               </legend>
               {options.map((option) => (
-                <label key={option.id} className="flex items-start gap-3 text-sm">
+                <label key={option.id} className="flex min-h-12 items-center gap-3 text-base">
                   <input
                     type="radio"
                     name={group}
-                    className="mt-1 h-5 w-5"
+                    className="h-5 w-5"
                     checked={values[option.name] === "true"}
                     onChange={() => onToggle(option, true)}
                   />
