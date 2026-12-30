@@ -757,7 +757,7 @@ function CountersignDialog({
         const next: Record<string, string> = {};
         for (const field of fields) {
           const haystack = `${field.name} ${field.label}`.toLowerCase();
-          if (/date/.test(haystack)) next[field.name] = today;
+          if (/date reviewed|date signed/.test(haystack)) next[field.name] = today;
         }
         setManagerFields(fields);
         setManagerValues(next);
@@ -772,7 +772,7 @@ function CountersignDialog({
 
   return (
     <Dialog open={Boolean(assignment)} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl">
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-4xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Countersign {assignment?.templateTitle}</DialogTitle>
           <DialogDescription>
@@ -780,11 +780,11 @@ function CountersignDialog({
           </DialogDescription>
         </DialogHeader>
         {assignment && (
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="h-[50vh]">
+          <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+            <div className="h-[50vh] min-w-0 overflow-hidden">
               <PdfFrame token={token} assignmentId={assignment._id} kind="signed" title="Signed PDF" />
             </div>
-            <div className="space-y-3">
+            <div className="min-w-0 space-y-3">
               <div className="space-y-1.5">
                 <Label htmlFor="countersign-name">Your name</Label>
                 <Input id="countersign-name" value={signerName} onChange={(event) => setSignerName(event.target.value)} />
