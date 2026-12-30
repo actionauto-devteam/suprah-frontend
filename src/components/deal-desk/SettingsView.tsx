@@ -125,6 +125,12 @@ export function SettingsView() {
             ))}
           </div>
           <div className="grid gap-4 p-4 sm:grid-cols-3 sm:p-5">
+            <Field label="FM clock opens" hint="Business hours, America/Denver by default">
+              <Input value={s.fmClockHours?.start || '09:00'} onChange={(e) => patch({ fmClockHours: { timezone: s.fmClockHours?.timezone || 'America/Denver', days: s.fmClockHours?.days || [1, 2, 3, 4, 5, 6], start: e.target.value, end: s.fmClockHours?.end || '19:30' } })} />
+            </Field>
+            <Field label="FM clock closes">
+              <Input value={s.fmClockHours?.end || '19:30'} onChange={(e) => patch({ fmClockHours: { timezone: s.fmClockHours?.timezone || 'America/Denver', days: s.fmClockHours?.days || [1, 2, 3, 4, 5, 6], start: s.fmClockHours?.start || '09:00', end: e.target.value } })} />
+            </Field>
             <Field label="Time to accept" hint={(s.assignmentMode || 'manual') === 'manual' ? 'Only used in automatic rotation' : 'Then the deal moves to the next FM'}>
               <Select value={s.acceptWindowSeconds} onChange={(e) => patch({ acceptWindowSeconds: Number(e.target.value) })}>
                 {[120, 180, 300, 420, 600, 900].map((v) => (

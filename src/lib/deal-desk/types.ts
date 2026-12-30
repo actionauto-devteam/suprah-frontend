@@ -221,6 +221,7 @@ export interface DealSummary {
   leadSource?: string | null;
   stage: DealStage;
   stageLabel: string;
+  fmClock?: { remainingMinutes?: number; tone?: 'green' | 'yellow' | 'red'; paused?: boolean; overdue?: boolean; jasonFlag?: boolean; label?: string } | null;
   closedAs?: DealClosedAs | null;
   /** Set while the deal is marked Dead (on the Dead deals tab). */
   dead?: DeadInfo | null;
@@ -901,6 +902,7 @@ export interface DealDeskSettings {
   showLiveEstimate: boolean;
   /** Show the separate desk owner. Off by default. */
   showDeskOwner?: boolean;
+  fmClockHours?: { timezone: string; days: number[]; start: string; end: string };
   /** Present once the server stores lender-rule governance. Absent on an older settings payload. */
   lenderRuleApproverRoles?: Array<'employee' | 'manager' | 'admin'>;
   lenderRuleApproverIds?: string[];
