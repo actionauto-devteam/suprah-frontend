@@ -247,7 +247,7 @@ test("custom recon packet fields map to backend canonical keys and clean labels"
   assert.equal(dlState.label, "Driver's License State");
   assert.equal(w4City.canonicalKey, undefined);
   assert.equal(w4First.canonicalKey, undefined);
-  assert.equal(credits.label, "Step 3 Total of Qualifying Children and Other Dependents");
+  assert.equal(credits.label, "Step 3 Total Credits");
   const readableCitizen = docs.normalizeField({ name: "I-9 U.S. Citizen", label: "U.S. Citizen", type: "checkbox", page: 7 });
   assert.equal(docs.exclusiveChoiceGroup(readableCitizen), "i9-citizenship");
   const codedCitizen = docs.normalizeField({ name: "CB_1", label: "CB_1", type: "checkbox", page: 7 });
@@ -334,6 +334,17 @@ test("signer form hides employer fields and treats I-9 and W-4 choices as exclus
   const unique = docs.uniqueFormFields(fields, []);
   assert.equal(unique.some((field) => field.name === "hr_manager_name"), false);
   assert.equal(docs.inferSection(fields[3]), "Driver license");
+  assert.equal(docs.inferSection(docs.normalizeField({ name: "Pay by Physical Check", label: "Pay by Physical Check", type: "checkbox", page: 1 })), "Pay method");
+  assert.equal(docs.inferSection(docs.normalizeField({ name: "Pay by Direct Deposit", label: "Pay by Direct Deposit", type: "checkbox", page: 1 })), "Pay method");
+  assert.equal(docs.inferSection(docs.normalizeField({ name: "Preferred 5-Digit Key Machine Code", label: "Preferred 5-Digit Key Machine Code", page: 1 })), "Job details");
+  assert.equal(docs.inferSection(docs.normalizeField({ name: "Employee Other Last Names Used (if any)", label: "Other last names used", page: 7 })), "Work authorization (I-9)");
+  const emergency = docs.normalizeField({ name: "Emergency Contact Name and Relationship", label: "Emergency Contact Name and Relationship", canonicalKey: "emergencyContactName", page: 1 });
+  assert.equal(
+    docs.mergeCanonicalIntoValues([emergency], {}, { emergencyContactName: "Alex Hale", emergencyContactRelationship: "Spouse" })["Emergency Contact Name and Relationship"],
+    "Alex Hale, Spouse",
+  );
+  assert.equal(docs.toTitleCaseLabel("Pay by Direct Deposit"), "Pay by Direct Deposit");
+  assert.equal(docs.toTitleCaseLabel("I-9 Employer List A Document 1 Title"), "I-9 Employer List A Document 1 Title");
   const otherLast = docs.normalizeField({
     name: "Employee Other Last Names Used (if any)",
     label: "Other last names used",

@@ -25,6 +25,7 @@ import {
   exclusiveChoiceGroup,
   groupFieldsByPage,
   groupFieldsBySection,
+  i9ConditionalFieldVisible,
   inputModeForCanonical,
   isSensitiveField,
   mergeCanonicalIntoValues,
@@ -426,7 +427,7 @@ export function FillSignWizard({
               </div>
               {showAllFields ? (
                 <PageFields
-                  fields={signerFields}
+                  fields={signerFields.filter((field) => i9ConditionalFieldVisible(field, template.fields, values))}
                   values={values}
                   canonicalValues={composed}
                   inputClass={inputClass}
@@ -436,7 +437,7 @@ export function FillSignWizard({
               ) : uniqueFields.length === 0 ? (
                 <p className="text-sm text-muted-foreground">This packet has no extra questions beyond your info, packet review, and signature.</p>
               ) : (
-                groupFieldsBySection(uniqueFields).map((group) => (
+                groupFieldsBySection(uniqueFields.filter((field) => i9ConditionalFieldVisible(field, template.fields, values))).map((group) => (
                   <div key={group.section} className="space-y-3">
                     <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{group.section}</p>
                     <ChoiceAwareFields
@@ -461,7 +462,7 @@ export function FillSignWizard({
                 </p>
               </div>
               {pdfAvailable ? (
-                <div className="h-[62vh]">
+                <div className="h-[72vh]">
                   <PdfFrame
                     token={token}
                     assignmentId={assignment._id}
@@ -500,10 +501,9 @@ export function FillSignWizard({
               <div>
                 <h2 className="text-base font-bold">Review & Sign Once</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  One adopted signature is applied to every employee signature line. Today&apos;s date is filled as MM/DD/YYYY.
-                  {template.fields.some((field) => /w-4 employee signature/i.test(`${field.name} ${field.label}`))
-                    ? "Your adopted signature is applied to every employee signature line, including the W-4."
-                    : "Your adopted signature is applied to every employee signature line. The electronic signature certificate covers forms without a signature box."}
+                  One adopted signature is applied to every employee signature line
+                  {template.fields.some((field) => /w-4 employee signature/i.test(`${field.name} ${field.label}`)) ? ", including the W-4" : ""}.
+                  Today&apos;s date is filled as MM/DD/YYYY.
                 </p>
               </div>
               <div className="rounded-xl border border-border/40 bg-muted/20 px-3 py-3 text-sm">

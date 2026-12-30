@@ -165,11 +165,39 @@ export function PdfFrame({
 
   return (
     <div className="flex h-full min-h-[280px] flex-col overflow-hidden rounded-2xl border border-border/40 bg-muted/20">
-      <div className="flex items-center justify-between gap-2 border-b border-border/30 px-3 py-2">
-        <p className="truncate text-[11px] font-semibold text-muted-foreground">{title}</p>
-        <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/30 px-3 py-2">
+        <p className="min-w-0 flex-1 truncate text-[11px] font-semibold text-muted-foreground">{title}</p>
+        <div className="flex flex-wrap items-center gap-1">
           {useCanvas && (
             <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 px-2"
+                disabled={currentPage <= 1}
+                onClick={() => {
+                  const next = Math.max(1, currentPage - 1);
+                  setCurrentPage(next);
+                  onPageChange?.(next);
+                }}
+              >
+                Prev
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 px-2"
+                disabled={pageCount > 0 && currentPage >= pageCount}
+                onClick={() => {
+                  const next = currentPage + 1;
+                  setCurrentPage(next);
+                  onPageChange?.(next);
+                }}
+              >
+                Next
+              </Button>
               <Button type="button" variant="ghost" size="sm" className="h-9 px-2" onClick={() => setZoom((value) => Math.max(1, Number((value - 0.3).toFixed(1))))} aria-label="Zoom out">
                 <ZoomOut className="h-4 w-4" />
               </Button>
@@ -203,7 +231,7 @@ export function PdfFrame({
             <canvas ref={canvasRef} className="block" />
           </div>
           <p className="px-3 pt-1 text-center text-[11px] text-muted-foreground">Pinch or use zoom, then drag to read the page.</p>
-          <div className="flex items-center justify-between gap-2 border-t border-border/30 px-3 py-2">
+          <div className="sticky bottom-0 z-10 flex shrink-0 items-center justify-between gap-2 border-t border-border/30 bg-background px-3 py-2">
             <Button
               type="button"
               variant="outline"

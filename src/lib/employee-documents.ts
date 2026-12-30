@@ -1153,15 +1153,15 @@ export function groupFieldsBySection(fields: DocumentField[]): Array<{ section: 
 
 export function inferSection(field: DocumentField): string {
   const haystack = slug(`${field.name} ${field.label} ${field.pdfName || ""}`);
-  if (/(bank|routing|account|deposit|directdeposit|paymethod)/.test(haystack)) return "Direct deposit";
+  if (/(bank|routing|account|deposit|directdeposit|paymethod|physicalcheck|paycheck)/.test(haystack)) return "Pay method";
   if (/(w4|withhold|filingstatus|allowance|dependent|f1 0|f1 1|c1 1|c1 2|c1 3)/.test(haystack) || /f1_0|f1_1|c1_1|c1_2|c1_3/.test(field.name)) {
     return "Tax withholding (W-4)";
   }
-  if (/(i9|citizen|alien|uscis|passport|cb1|cb2|cb3|cb4)/.test(haystack) || /^CB_[1-4]$/.test(field.name)) {
+  if (/(i9|citizen|alien|uscis|passport|cb1|cb2|cb3|cb4|otherlastnames|i94|admissionnumber)/.test(haystack) || /^CB_[1-4]$/.test(field.name)) {
     return "Work authorization (I-9)";
   }
   if (/(tc303|tc257|license|driver|dlnumber|dlstate)/.test(haystack)) return "Driver license";
-  if (/(tshirt|keycode|department|dayoff|start date|startdate)/.test(haystack)) return "Job details";
+  if (/(tshirt|keycode|keymachine|department|dayoff|start date|startdate)/.test(haystack)) return "Job details";
   return "Other details";
 }
 
@@ -1358,7 +1358,7 @@ export function cleanFieldLabel(label: string, name = "", pdfName = ""): string 
     [/f1_05/i, "Social Security number"],
     [/f1_06|qualifying children amount/i, "Qualifying Children Amount"],
     [/f1_07|other dependents amount/i, "Other Dependents Amount"],
-    [/f1_08|step 3 total/i, "Step 3 total of qualifying children and other dependents"],
+    [/f1_08|step 3 total/i, "Step 3 Total Credits"],
     [/f1_09|(?:^| )other income$/i, "Other Income"],
     [/f1_10|(?:^| )deductions$/i, "Deductions"],
     [/f1_11|(?:^| )extra withholding$/i, "Extra Withholding"],
@@ -1420,7 +1420,7 @@ export function cleanFieldLabel(label: string, name = "", pdfName = ""): string 
 }
 
 export function toTitleCaseLabel(value: string): string {
-  const small = new Set(["a", "an", "and", "or", "of", "for", "to", "in", "on", "the"]);
+  const small = new Set(["a", "an", "and", "or", "of", "for", "to", "in", "on", "the", "by"]);
   const acronyms = new Set(["SSN", "ZIP", "HR", "PDF", "EIN", "USCIS", "I-9", "W-4", "ID"]);
   return value
     .replace(/\s+/g, " ")
@@ -1477,6 +1477,9 @@ export function composedFieldValue(field: DocumentField, canonicalValues: Record
   }
   if (field.canonicalKey === "streetAddress" && /(including city|full address)/i.test(field.label)) {
     return [composed.streetAddress, composed.apartment, composed.city, composed.state, composed.zip].filter(Boolean).join(", ");
+  }
+  if (/(emergency contact name and relationship|emerg contact name)/.test(haystack)) {
+    return [composed.emergencyContactName, composed.emergencyContactRelationship].filter(Boolean).join(", ");
   }
   if (/(middle initial)/.test(haystack) && composed.middleInitial) return composed.middleInitial;
   if (/(apt number|apartment)/.test(haystack) && composed.apartment) return composed.apartment;
@@ -1576,6 +1579,29 @@ export function signerFormFields(fields: DocumentField[]): DocumentField[] {
 
 export function managerFormFields(fields: DocumentField[]): DocumentField[] {
   return fields.filter((field) => field.role === "manager" || isEmployerOrManagerField(field));
+}
+
+export function managerFieldDisplayLabel(field: DocumentField, section: string): string {
+  const label = toTitleCaseLabel(field.label);
+  if (!/^I-9 List [ABC]/.test(section)) return label;
+  return label
+    .replace(/^I-9 Employer\s+/i, "")
+    .replace(/^List [ABC]\s+/i, "")
+    .replace(/^Document \d+\s+/i, "")
+    .trim() || label;
+}
+
+export function i9ConditionalFieldVisible(field: DocumentField, fields: DocumentField[], values: Record<string, string>): boolean {
+  const haystack = `${field.name} ${field.label} ${field.pdfName || ""}`.toLowerCase();
+  const selected = (pattern: RegExp) =>
+    fields.some((item) => exclusiveChoiceGroup(item) === "i9-citizenship" && pattern.test(`${item.name} ${item.label}`) && values[item.name] === "true");
+  if (field.type !== "checkbox" && /uscis|a-?number|alien number/.test(haystack) && !/expiration|i-?94|passport/.test(haystack)) {
+    return selected(/lawful permanent resident/i) || selected(/alien authorized/i);
+  }
+  if (field.type !== "checkbox" && /(work authorization expiration|i-?94|admission number|foreign passport)/.test(haystack)) {
+    return selected(/alien authorized/i);
+  }
+  return true;
 }
 
 export function groupManagerFields(fields: DocumentField[]): Array<{ section: string; fields: DocumentField[] }> {

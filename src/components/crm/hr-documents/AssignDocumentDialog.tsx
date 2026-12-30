@@ -100,7 +100,15 @@ export function AssignDocumentDialog({
     setTab(initialTab);
     setResult(null);
     setCopied(false);
-    setSelectedTemplates(templateId ? [templateId] : templates[0]?._id ? [templates[0]._id] : []);
+    const initialIds = templateId ? [templateId] : templates[0]?._id ? [templates[0]._id] : [];
+    setSelectedTemplates(initialIds);
+    setRequireCountersign(
+      templates.some(
+        (template) =>
+          initialIds.includes(template._id) &&
+          (template.requiresCountersign || template.fields.some((field) => field.role === "manager")),
+      ),
+    );
     apiClient
       .get("/api/crm/users?limit=200&status=active", documentsAuthConfig(token))
       .then((res) => {
@@ -161,8 +169,16 @@ export function AssignDocumentDialog({
       toast.error("Enter the new hire's full name");
       return;
     }
-    if (!isValidMobilePhone(recipientPhone)) {
+    if (sendSms && !isValidMobilePhone(recipientPhone)) {
       toast.error("Enter a valid mobile phone number");
+      return;
+    }
+    if (!sendSms && recipientPhone.trim() && !isValidMobilePhone(recipientPhone)) {
+      toast.error("Enter a valid mobile phone number, or leave it blank");
+      return;
+    }
+    if (!sendSms && !sendEmail && !recipientPhone.trim() && !recipientEmail.trim()) {
+      toast.error("Add a mobile phone or an email address");
       return;
     }
     if (selectedTemplates.length === 0) {
@@ -178,7 +194,7 @@ export function AssignDocumentDialog({
       const created = await createDocumentAssignments(token, {
         recipientType: "external_new_hire",
         recipientName: recipientName.trim(),
-        recipientPhone: toSmsPhone(recipientPhone),
+        recipientPhone: recipientPhone.trim() ? toSmsPhone(recipientPhone) : "",
         recipientEmail: recipientEmail.trim() || undefined,
         templateIds: selectedTemplates,
         dueDate: dueDate || undefined,
@@ -257,7 +273,7 @@ export function AssignDocumentDialog({
           <DialogTitle>{tab === "new_hire" ? "Send Onboarding Docs" : "Assign Document"}</DialogTitle>
           <DialogDescription>
             {tab === "new_hire"
-              ? "Create a mobile signing link for a new hire. You can text it, copy it, or email it from your mail app."
+              ? "Create a signing link for a new hire. You can text it, email it from Suprah, or copy it."
               : "Send a packet to specific people or a whole group."}
           </DialogDescription>
         </DialogHeader>
@@ -356,7 +372,7 @@ export function AssignDocumentDialog({
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <Label htmlFor="new-hire-phone">Mobile phone</Label>
+                    <Label htmlFor="new-hire-phone">{sendSms ? "Mobile phone" : "Mobile phone (optional)"}</Label>
                     <Input
                       id="new-hire-phone"
                       inputMode="tel"
@@ -366,7 +382,7 @@ export function AssignDocumentDialog({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="new-hire-email">Email (optional)</Label>
+                    <Label htmlFor="new-hire-email">{sendEmail ? "Email" : "Email (optional)"}</Label>
                     <Input
                       id="new-hire-email"
                       type="email"
@@ -384,11 +400,19 @@ export function AssignDocumentDialog({
                         <label key={template._id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-muted/40">
                           <Checkbox
                             checked={checked}
-                            onCheckedChange={(value) =>
-                              setSelectedTemplates((current) =>
-                                value ? [...current, template._id] : current.filter((id) => id !== template._id),
-                              )
-                            }
+                            onCheckedChange={(value) => {
+                              setSelectedTemplates((current) => {
+                                const next = value ? [...current, template._id] : current.filter((id) => id !== template._id);
+                                setRequireCountersign(
+                                  templates.some(
+                                    (item) =>
+                                      next.includes(item._id) &&
+                                      (item.requiresCountersign || item.fields.some((field) => field.role === "manager")),
+                                  ),
+                                );
+                                return next;
+                              });
+                            }}
                           />
                           <span className="min-w-0 truncate">{template.title}</span>
                         </label>

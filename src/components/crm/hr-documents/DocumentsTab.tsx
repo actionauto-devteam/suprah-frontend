@@ -52,6 +52,7 @@ import {
   type DocumentAssignment,
   type DocumentStats,
   groupManagerFields,
+  managerFieldDisplayLabel,
   managerFormFields,
   toTitleCaseLabel,
   todayUsDate,
@@ -804,7 +805,7 @@ function CountersignDialog({
                       <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{group.section}</p>
                       {group.fields.map((field) => (
                         <div key={field.id} className="space-y-1">
-                          <Label htmlFor={`manager-${field.id}`}>{toTitleCaseLabel(field.label)}</Label>
+                          <Label htmlFor={`manager-${field.id}`}>{managerFieldDisplayLabel(field, group.section)}</Label>
                           {field.type === "checkbox" ? (
                             <label className="flex items-center gap-2 text-sm">
                               <input
@@ -814,7 +815,7 @@ function CountersignDialog({
                                   setManagerValues((current) => ({ ...current, [field.name]: event.target.checked ? "true" : "" }))
                                 }
                               />
-                              {toTitleCaseLabel(field.label)}
+                              {managerFieldDisplayLabel(field, group.section)}
                             </label>
                           ) : (
                             <Input
