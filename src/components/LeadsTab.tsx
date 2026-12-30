@@ -3753,7 +3753,7 @@ export function LeadsTab({
               setOnlineRepFilter(null);
               setCurrentPage(1);
             }}
-            title={key === "others" ? "Emails and contacts marked Not a lead" : undefined}
+            title={key === "others" ? "Emails and contacts marked Not a lead" : key === "all" ? "Open leads only. Closed leads and Others are not counted." : undefined}
             className={cn(
               "flex min-h-11 min-w-0 flex-auto flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-1 outline-none min-[360px]:px-1 transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500/50 md:min-h-10",
               selected

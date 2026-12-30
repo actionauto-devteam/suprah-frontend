@@ -33,7 +33,7 @@ const VIEW_OPTIONS: Array<{ value: RecordsView; label: string }> = [
 
 const VIEW_SUBTITLES: Record<RecordsView, string> = {
   leads: "Every lead, newest first. Open one to see the conversation.",
-  customers: "Customers and the leads connected to them by a matching email or phone number.",
+  customers: "One customer per person, matched by email or phone. Counts closed and Others leads too, so it won't match All Leads.",
 };
 
 const readView = (value: string | null): RecordsView => (value === "customers" ? "customers" : "leads");
@@ -221,7 +221,7 @@ export function CustomerRecordsList() {
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 basis-72">
           <h1 className="flex items-center gap-2 text-lg font-semibold">
             <Contact className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
             Customer Records
