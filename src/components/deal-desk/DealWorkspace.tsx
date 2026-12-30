@@ -33,6 +33,7 @@ import { canShowSalespersonClaim, isUnassignedDeal } from '@/lib/deal-desk/sales
 import { DuplicateStockWarning } from './DuplicateStockWarning';
 import { VehicleSoldBanner } from './VehicleSoldBanner';
 import { DcContractedBanner } from './DcContractedAlert';
+import { DcMismatchBanner } from './DcMismatchWarning';
 import { TurnCarsPanel } from './TurnCarsPanel';
 import { parseVehicleUnavailable, isFiBlockedBySoldVehicle } from '@/lib/deal-desk/vehicleSold';
 import { parseTurnCarsList, shouldOpenTurnCarsTab, turnCarsTabCount } from '@/lib/deal-desk/turnCars';
@@ -172,6 +173,7 @@ export function DealWorkspace({ id }: { id: string }) {
       <CustomerStatusPanel deal={deal} />
       <VehicleSoldBanner deal={deal} onDeal={refresh} canMarkDead={!!permissions.markDead} onMarkDead={() => setModal('dead')} />
       <DcContractedBanner deal={deal} />
+      <DcMismatchBanner deal={deal} canRelease={!!permissions.releaseHeldCar} onDeal={refresh} />
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
@@ -1818,6 +1820,7 @@ const EVENT_LABEL: Record<string, string> = {
   lender_selected: 'Lender chosen',
   lender_cleared: 'Lender choice cleared',
   stepped_back: 'Moved back a step',
+  held_car_released: 'Released held car',
   summary_downloaded: 'Summary PDF downloaded',
 };
 

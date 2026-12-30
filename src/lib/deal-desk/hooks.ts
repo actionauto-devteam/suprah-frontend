@@ -344,6 +344,9 @@ export function useDeal(id: string | undefined) {
       if (deal && !('dcContractedAlert' in deal) && b.deal?.dcContractedAlert && String(b.deal.id) === String(deal.id)) {
         return { ...b, deal: { ...deal, dcContractedAlert: b.deal.dcContractedAlert } };
       }
+      if (deal && !('dcMismatchWarning' in deal) && b.deal?.dcMismatchWarning && String(b.deal.id) === String(deal.id)) {
+        return { ...b, deal: { ...deal, dcMismatchWarning: b.deal.dcMismatchWarning } };
+      }
       return { ...b, deal };
     });
     scheduleRefetch();
