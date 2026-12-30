@@ -14,6 +14,7 @@ import {
   isSalesVolumeLane,
   leaderboardDataNotes,
   financeDealsPvrBottom,
+  financeContractedCaption,
   financeDealsPvrCaption,
   financeDealsPvrField,
   financeDealsPvrRank,
@@ -312,6 +313,11 @@ export function SalesFinanceLeaderboard({
               </div>
               <DataNotesButton notes={leaderboardDataNotes(board, lane)} />
             </div>
+            {lane === "finance" ? (
+              <p className="text-[11px] font-semibold text-muted-foreground">
+                {financeContractedCaption(board.totals.missingBackendCount, board.totals.contractedDeals ?? board.totals.units)}
+              </p>
+            ) : null}
 
             {board.dealDeskPenaltiesPaused && lane === "finance" ? (
               <p className="inline-flex rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">

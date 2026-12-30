@@ -42,8 +42,13 @@ export function signedConfirmLabel(fm: ConfirmPerson | null | undefined): string
 }
 
 /** Extra fields for POST /deals/:id/stage. */
-export function signedConfirmBody(opts: { confirmed: boolean }): { fmConfirmed: boolean } {
-  return { fmConfirmed: !!opts.confirmed };
+export function signedConfirmBody(opts: { confirmed: boolean; backendProfit?: string | number | null }): { fmConfirmed: boolean; backendProfit?: number } {
+  const body: { fmConfirmed: boolean; backendProfit?: number } = { fmConfirmed: !!opts.confirmed };
+  if (opts.backendProfit !== undefined && opts.backendProfit !== null && String(opts.backendProfit).trim() !== '') {
+    const amount = Number(String(opts.backendProfit).replace(/[$,\s]/g, ''));
+    if (Number.isFinite(amount)) body.backendProfit = amount;
+  }
+  return body;
 }
 
 /** Header / timeline text, e.g. "Confirmed by Erik Schofield" or "Confirmed by Steena Berry for Erik Schofield". */
