@@ -94,7 +94,7 @@ test('lender rows and the AFCU DTI fallback read the backend flags', () => {
     analysis: { warnings: [{ code: 'afcu_dti_cyprus_fallback', message: AFCU_DTI_FALLBACK_MESSAGE }] },
   }), AFCU_DTI_FALLBACK_MESSAGE);
   assert.equal(afcuDtiFallbackNotice({ analysis: { flags: [] } }), null);
-  assert.equal(RATES_UNVERIFIED_LABEL, 'Rates unverified');
+  assert.equal(RATES_UNVERIFIED_LABEL, "Unverified: hasn't matched recent funded deals");
 });
 
 test('queue, workspace, and Deal Builder render the new warning labels', () => {
