@@ -903,6 +903,7 @@ export interface DealDeskSettings {
   /** Show the separate desk owner. Off by default. */
   showDeskOwner?: boolean;
   fmClockHours?: { timezone: string; days: number[]; start: string; end: string };
+  fmClockExistingGraceMinutes?: number;
   /** Present once the server stores lender-rule governance. Absent on an older settings payload. */
   lenderRuleApproverRoles?: Array<'employee' | 'manager' | 'admin'>;
   lenderRuleApproverIds?: string[];
