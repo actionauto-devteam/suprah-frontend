@@ -79,6 +79,7 @@ export function AssignDocumentDialog({
   const [requireCountersign, setRequireCountersign] = React.useState(false);
   const [customSmsMessage, setCustomSmsMessage] = React.useState("");
   const [sendSms, setSendSms] = React.useState(true);
+  const [sendEmail, setSendEmail] = React.useState(false);
   const [expiresInDays, setExpiresInDays] = React.useState("14");
 
   const [alsoTextEmployee, setAlsoTextEmployee] = React.useState(false);
@@ -88,6 +89,7 @@ export function AssignDocumentDialog({
   const [result, setResult] = React.useState<{
     signingUrl?: string;
     smsResult: SmsSendResult;
+    emailResult?: { sent: boolean; status: string; error?: string; toEmail?: string };
     recipientLabel: string;
     recipientEmail?: string;
   } | null>(null);
@@ -123,6 +125,7 @@ export function AssignDocumentDialog({
     setRequireCountersign(false);
     setCustomSmsMessage("");
     setSendSms(true);
+    setSendEmail(false);
     setExpiresInDays("14");
     setAlsoTextEmployee(false);
     setEmployeePhone("");
@@ -166,6 +169,10 @@ export function AssignDocumentDialog({
       toast.error("Choose at least one onboarding document");
       return;
     }
+    if (sendEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail.trim())) {
+      toast.error("Enter a valid email address before sending");
+      return;
+    }
     setSaving(true);
     try {
       const created = await createDocumentAssignments(token, {
@@ -177,18 +184,22 @@ export function AssignDocumentDialog({
         dueDate: dueDate || undefined,
         requireCountersign,
         sendSms,
+        sendEmail,
         customSmsMessage: customSmsMessage.trim() || undefined,
         expiresInDays: expiresInDays ? Number(expiresInDays) : undefined,
       });
       setResult({
         signingUrl: created.signingUrl,
         smsResult: created.smsResult,
+        emailResult: created.emailResult,
         recipientLabel: recipientName.trim(),
         recipientEmail: recipientEmail.trim() || undefined,
       });
       if (created.smsResult.status === "sent") toast.success("Onboarding text sent");
       else if (created.smsResult.status === "failed") toast.error(created.smsResult.error || "SMS failed to send");
-      else toast.success("Signing link created");
+      if (sendEmail && created.emailResult?.status === "sent") toast.success("Onboarding email sent");
+      else if (sendEmail && created.emailResult?.status === "failed") toast.error(created.emailResult.error || "Email failed to send");
+      else if (!sendSms && !sendEmail) toast.success("Signing link created");
       onAssigned();
     } catch (error) {
       toast.error(userErrorMessage(error, "text these onboarding documents"));
@@ -273,6 +284,12 @@ export function AssignDocumentDialog({
               )}
               {result.smsResult.status === "not_sent" && (
                 <p>Signing link created for {result.recipientLabel}. SMS was not sent.</p>
+              )}
+              {result.emailResult?.status === "sent" && (
+                <p>Email sent{result.emailResult.toEmail ? ` to ${result.emailResult.toEmail}` : ""}.</p>
+              )}
+              {result.emailResult?.status === "failed" && (
+                <p>Email failed{result.emailResult.error ? `: ${result.emailResult.error}` : "."} You can still copy the signing link or open it in your mail app.</p>
               )}
             </div>
             {result.signingUrl && (
@@ -412,6 +429,10 @@ export function AssignDocumentDialog({
                 <label className="flex items-center justify-between rounded-xl border border-border/40 px-3 py-2 text-sm">
                   Send SMS immediately
                   <Switch checked={sendSms} onCheckedChange={setSendSms} />
+                </label>
+                <label className="flex items-center justify-between rounded-xl border border-border/40 px-3 py-2 text-sm">
+                  Send email from Suprah
+                  <Switch checked={sendEmail} onCheckedChange={setSendEmail} />
                 </label>
               </div>
             ) : (
@@ -559,7 +580,7 @@ export function AssignDocumentDialog({
               {tab === "new_hire" ? (
                 <Button disabled={saving} onClick={submitNewHire}>
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageSquare className="h-4 w-4" />}
-                  {sendSms ? "Send Text" : "Create Link"}
+                  {sendEmail && sendSms ? "Send Text and Email" : sendEmail ? "Send Email" : sendSms ? "Send Text" : "Create Link"}
                 </Button>
               ) : (
                 <Button

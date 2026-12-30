@@ -239,15 +239,19 @@ test("custom recon packet fields map to backend canonical keys and clean labels"
   const i9Employer = docs.normalizeField({ name: "List B Document 1 Title", label: "List B Document 1 Title", page: 7 });
   const signature = docs.normalizeField({ name: "sig_payroll_info", label: "sig payroll info", type: "text", page: 1 });
 
-  assert.equal(first.label, "First name");
+  assert.equal(first.label, "First Name");
   assert.equal(first.canonicalKey, "firstName");
   assert.equal(address.canonicalKey, "streetAddress");
   assert.equal(emergPhone.canonicalKey, "emergencyContactPhone");
   assert.equal(dlState.canonicalKey, undefined);
-  assert.equal(dlState.label, "Driver's license issued in");
+  assert.equal(dlState.label, "Driver's License State");
   assert.equal(w4City.canonicalKey, undefined);
   assert.equal(w4First.canonicalKey, undefined);
-  assert.equal(credits.label, "Step 3 total of qualifying children and other dependents");
+  assert.equal(credits.label, "Step 3 Total of Qualifying Children and Other Dependents");
+  const readableCitizen = docs.normalizeField({ name: "I-9 U.S. Citizen", label: "U.S. Citizen", type: "checkbox", page: 7 });
+  assert.equal(docs.exclusiveChoiceGroup(readableCitizen), "i9-citizenship");
+  const codedCitizen = docs.normalizeField({ name: "CB_1", label: "CB_1", type: "checkbox", page: 7 });
+  assert.equal(docs.exclusiveChoiceGroup(codedCitizen), "i9-citizenship");
   assert.equal(employer.role, "manager");
   assert.equal(i9Employer.role, "manager");
   assert.equal(signature.type, "signature");
@@ -289,6 +293,17 @@ test("personal info composes W-4 combined fields and MM/DD/YYYY dates", () => {
   assert.equal(merged["topmostSubform[0].Page1[0].Step1a[0].f1_01[0]"], "Jordan M");
   assert.equal(merged["topmostSubform[0].Page1[0].Step1a[0].f1_04[0]"], "Orem, UT 84057");
   assert.equal(merged["Date of Birth mmddyyyy"], "03/08/1994");
+  const w4Street = docs.normalizeField({ name: "W-4 Street Address", label: "W-4 Street Address", canonicalKey: "streetAddress", page: 9 });
+  const withApt = docs.mergeCanonicalIntoValues([w4Street], {}, { streetAddress: "452 E Center St", apartment: "2" });
+  assert.equal(withApt["W-4 Street Address"], "452 E Center St, 2");
+  const middleA = docs.normalizeField({ name: "Employee Middle Name Initial", label: "Employee Middle Name Initial", page: 1 });
+  const middleB = docs.normalizeField({ name: "Employee Middle Initial (if any)", label: "Middle initial", page: 7 });
+  assert.equal(middleA.canonicalKey, "middleInitial");
+  assert.equal(middleB.canonicalKey, "middleInitial");
+  const readableCitizen = docs.normalizeField({ name: "I-9 U.S. Citizen", label: "I-9: U.S. citizen", type: "checkbox", page: 7 });
+  assert.equal(docs.exclusiveChoiceGroup(readableCitizen), "i9-citizenship");
+  const renamedCitizen = docs.normalizeField({ name: "I-9 US Citizen", label: "I-9: U.S. citizen", type: "checkbox", page: 7 });
+  assert.equal(docs.exclusiveChoiceGroup(renamedCitizen), "i9-citizenship");
   assert.equal(docs.toUsDate("2026-12-30"), "12/30/2026");
   assert.equal(docs.validateCanonicalStep(canonical).ok, false);
   assert.equal(
@@ -347,6 +362,41 @@ test("signer form hides employer fields and treats I-9 and W-4 choices as exclus
     page: 7,
   });
   assert.equal(docs.exclusiveChoiceGroup(lprNumber), undefined);
+});
+
+test("custom packets require citizenship, filing status, and direct deposit bank details", () => {
+  const template = docs.normalizeTemplate({
+    _id: "custom",
+    title: "Custom",
+    builtIn: false,
+    fields: [
+      { name: "I-9 US Citizen", label: "I-9: U.S. citizen", type: "checkbox", page: 7 },
+      { name: "I-9 Noncitizen National", label: "I-9: Noncitizen national", type: "checkbox", page: 7 },
+      { name: "W-4 Filing Status Single or Married Filing Separately", label: "W-4 Filing Status Single or Married Filing Separately", type: "checkbox", page: 9 },
+      { name: "W-4 Exempt from Withholding", label: "W-4 exempt from withholding", type: "checkbox", page: 9 },
+      { name: "Pay by Direct Deposit", label: "Pay by Direct Deposit", type: "checkbox", page: 1 },
+      { name: "Bank Name", label: "Bank Name", canonicalKey: "bankName", page: 1 },
+      { name: "Bank Routing Number", label: "Bank Routing Number", canonicalKey: "routingNumber", page: 1 },
+      { name: "Bank Account Number", label: "Bank Account Number", canonicalKey: "accountNumber", page: 1 },
+    ],
+  });
+  const empty = docs.validateCustomPacketChoices(template, { "Pay by Direct Deposit": "true" }, {});
+  assert.equal(empty.ok, false);
+  assert.deepEqual(empty.missing, [
+    "Citizenship or immigration status",
+    "W-4 filing status",
+    "Bank Name",
+    "Bank Routing Number",
+    "Bank Account Number",
+  ]);
+  const exempt = docs.validateCustomPacketChoices(
+    template,
+    { "I-9 US Citizen": "true", "W-4 Exempt from Withholding": "true" },
+    {},
+  );
+  assert.equal(exempt.ok, true);
+  const builtIn = docs.validateCustomPacketChoices({ ...template, builtIn: true }, {}, {});
+  assert.equal(builtIn.ok, true);
 });
 
 test("custom packets without policy sections still require a full packet review", () => {

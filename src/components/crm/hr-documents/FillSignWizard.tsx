@@ -34,6 +34,7 @@ import {
   uniqueFormFields,
   validateCanonicalStep,
   validatePacketReviewStep,
+  validateCustomPacketChoices,
   validateRequiredFields,
   validateSignStep,
   wizardProgressPercent,
@@ -222,6 +223,11 @@ export function FillSignWizard({
         toast.error(`Please complete: ${check.missing.map((field) => field.label).join(", ")}`);
         return;
       }
+      const choices = validateCustomPacketChoices(template, values, composeDerivedCanonicalValues(canonicalValues));
+      if (!choices.ok) {
+        toast.error(`Please complete: ${choices.missing.join(", ")}`);
+        return;
+      }
     }
     if (step === 3) {
       const check = validatePacketReviewStep(
@@ -244,6 +250,12 @@ export function FillSignWizard({
     const signCheck = validateSignStep({ signerName, signatureDataUrl: signature, consentAccepted });
     if (!signCheck.ok) {
       toast.error(signCheck.missing.join(". "));
+      return;
+    }
+    const choices = validateCustomPacketChoices(template, values, composed);
+    if (!choices.ok) {
+      toast.error(`Please complete: ${choices.missing.join(", ")}`);
+      setStep(2);
       return;
     }
     setSubmitting(true);
@@ -469,54 +481,9 @@ export function FillSignWizard({
                   {pdfUnavailableReason}
                 </p>
               )}
-              {!pdfAvailable && (
-                <div className="flex items-center justify-between gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-11"
-                    disabled={reviewPage <= 1}
-                    onClick={() => setReviewPage((page) => Math.max(1, page - 1))}
-                  >
-                    Previous page
-                  </Button>
-                  <p className="text-sm font-semibold">
-                    {reviewPage} / {pdfPageCount || template.pageCount || policySections.length || 1}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-11"
-                    disabled={(pdfPageCount || template.pageCount) > 0 && reviewPage >= (pdfPageCount || template.pageCount)}
-                    onClick={() => setReviewPage((page) => page + 1)}
-                  >
-                    Next page
-                  </Button>
-                </div>
-              )}
-              <div className="space-y-2">
-                {policySections.map((section) => (
-                  <div key={section.id} className="rounded-xl border border-border/40 px-3 py-3">
-                    <p className="text-sm font-semibold">{section.title}</p>
-                    {section.summary && <p className="mt-1 text-xs text-muted-foreground">{section.summary}</p>}
-                    {section.body && <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{section.body}</p>}
-                    {section.page && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="mt-2 h-9 text-[12px]"
-                        onClick={() => {
-                          setReviewPage(section.page || 1);
-                          setShowPdf(true);
-                        }}
-                      >
-                        Go to page {section.page}
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </div>
+              <p className="text-sm text-muted-foreground">
+                Reviewed {viewedPages.length} of {pdfPageCount || template.pageCount || 1} pages. Use Next until you reach the last page.
+              </p>
               <label className="flex items-start gap-3 rounded-xl border border-border/40 px-3 py-3 text-sm">
                 <Checkbox
                   checked={policiesAcknowledged}
@@ -534,7 +501,9 @@ export function FillSignWizard({
                 <h2 className="text-base font-bold">Review & Sign Once</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
                   One adopted signature is applied to every employee signature line. Today&apos;s date is filled as MM/DD/YYYY.
-                  The IRS W-4 has no employee signature box; your electronic signature certificate covers that form.
+                  {template.fields.some((field) => /w-4 employee signature/i.test(`${field.name} ${field.label}`))
+                    ? "Your adopted signature is applied to every employee signature line, including the W-4."
+                    : "Your adopted signature is applied to every employee signature line. The electronic signature certificate covers forms without a signature box."}
                 </p>
               </div>
               <div className="rounded-xl border border-border/40 bg-muted/20 px-3 py-3 text-sm">
@@ -566,6 +535,7 @@ export function FillSignWizard({
                   onChange={setSignature}
                   saveToProfile={saveSignatureToProfile}
                   heightClassName={touchFriendly ? "h-48" : "h-40"}
+                  trimMargins
                 />
               </div>
               <label className="flex items-start gap-3 rounded-xl border border-border/40 px-3 py-3 text-sm">
@@ -714,18 +684,34 @@ function ChoiceAwareFields({
                     ? "Filing status"
                     : "Pay method"}
               </legend>
-              {options.map((option) => (
-                <label key={option.id} className="flex min-h-12 items-center gap-3 text-base">
-                  <input
-                    type="radio"
-                    name={group}
-                    className="h-5 w-5"
-                    checked={values[option.name] === "true"}
-                    onChange={() => onToggle(option, true)}
-                  />
-                  {option.label}
-                </label>
-              ))}
+              {options.map((option) => {
+                const selected = values[option.name] === "true";
+                return (
+                  <label
+                    key={option.id}
+                    className={`flex min-h-12 items-center gap-3 rounded-xl border px-3 text-base ${
+                      selected ? "border-emerald-400 bg-emerald-500/15 font-semibold text-foreground" : "border-border/50"
+                    }`}
+                  >
+                    <span
+                      aria-hidden
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
+                        selected ? "border-emerald-400 bg-emerald-500" : "border-muted-foreground bg-background"
+                      }`}
+                    >
+                      {selected && <span className="h-2 w-2 rounded-full bg-white" />}
+                    </span>
+                    <input
+                      type="radio"
+                      name={group}
+                      className="sr-only"
+                      checked={selected}
+                      onChange={() => onToggle(option, true)}
+                    />
+                    {option.label}
+                  </label>
+                );
+              })}
             </fieldset>
           );
         }

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronLeft, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Loader2, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fetchAssignmentPdf, fetchTemplatePdf, openBlobInNewTab } from "@/lib/api/employee-documents";
 
@@ -42,8 +42,12 @@ export function PdfFrame({
   const [loading, setLoading] = React.useState(true);
   const [pageCount, setPageCount] = React.useState(0);
   const [currentPage, setCurrentPage] = React.useState(page || 1);
+  const [zoom, setZoom] = React.useState(1.6);
   const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const scrollerRef = React.useRef<HTMLDivElement | null>(null);
+  const dragRef = React.useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const [useCanvas, setUseCanvas] = React.useState(false);
+  const pdfDocRef = React.useRef<{ numPages: number; getPage: (n: number) => Promise<any> } | null>(null);
 
   React.useEffect(() => {
     if (page) setCurrentPage(page);
@@ -91,23 +95,30 @@ export function PdfFrame({
     (async () => {
       try {
         const pdfjs = await loadPdfJs();
-        const data = new Uint8Array(await blob.arrayBuffer());
-        const doc = await pdfjs.getDocument({ data }).promise;
-        if (cancelled) return;
+        if (!pdfDocRef.current) {
+          const data = new Uint8Array(await blob.arrayBuffer());
+          pdfDocRef.current = await pdfjs.getDocument({ data }).promise;
+        }
+        const doc = pdfDocRef.current;
+        if (!doc || cancelled) return;
         setPageCount(doc.numPages);
         onPageCount?.(doc.numPages);
         const pageNumber = Math.min(Math.max(currentPage, 1), doc.numPages);
         const pdfPage = await doc.getPage(pageNumber);
         const canvas = canvasRef.current;
         if (!canvas || cancelled) return;
-        const viewport = pdfPage.getViewport({ scale: 1 });
-        const width = canvas.parentElement?.clientWidth || 360;
-        const scale = Math.max(0.6, width / viewport.width);
-        const scaled = pdfPage.getViewport({ scale });
+        const base = pdfPage.getViewport({ scale: 1 });
+        const width = scrollerRef.current?.clientWidth || canvas.parentElement?.clientWidth || 360;
+        const fit = Math.max(0.8, (width - 8) / base.width);
+        const scaled = pdfPage.getViewport({ scale: fit * zoom });
         const context = canvas.getContext("2d");
         if (!context) return;
-        canvas.width = scaled.width;
-        canvas.height = scaled.height;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(scaled.width * dpr);
+        canvas.height = Math.floor(scaled.height * dpr);
+        canvas.style.width = `${Math.floor(scaled.width)}px`;
+        canvas.style.height = `${Math.floor(scaled.height)}px`;
+        context.setTransform(dpr, 0, 0, dpr, 0, 0);
         await pdfPage.render({ canvasContext: context, viewport: scaled }).promise;
       } catch {
         if (!cancelled) setUseCanvas(false);
@@ -116,31 +127,62 @@ export function PdfFrame({
     return () => {
       cancelled = true;
     };
-  }, [blob, currentPage, onPageCount, useCanvas]);
+  }, [blob, currentPage, onPageCount, useCanvas, zoom]);
 
   const openTab = async () => {
     try {
-      const nextBlob = loadBlob
-        ? await loadBlob()
-        : assignmentId && token
-          ? await fetchAssignmentPdf(token, assignmentId, kind)
-          : templateId && token
-            ? await fetchTemplatePdf(token, templateId)
-            : blob;
+      const nextBlob = blob
+        ? blob
+        : loadBlob
+          ? await loadBlob()
+          : assignmentId && token
+            ? await fetchAssignmentPdf(token, assignmentId, kind)
+            : templateId && token
+              ? await fetchTemplatePdf(token, templateId)
+              : null;
       if (nextBlob) openBlobInNewTab(nextBlob);
     } catch {
       setError("Could not open the PDF.");
     }
   };
 
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    dragRef.current = { x: event.clientX, y: event.clientY, left: scroller.scrollLeft, top: scroller.scrollTop };
+    scroller.setPointerCapture(event.pointerId);
+  };
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const scroller = scrollerRef.current;
+    const drag = dragRef.current;
+    if (!scroller || !drag) return;
+    scroller.scrollLeft = drag.left - (event.clientX - drag.x);
+    scroller.scrollTop = drag.top - (event.clientY - drag.y);
+  };
+  const onPointerUp = () => {
+    dragRef.current = null;
+  };
+
   return (
     <div className="flex h-full min-h-[280px] flex-col overflow-hidden rounded-2xl border border-border/40 bg-muted/20">
       <div className="flex items-center justify-between gap-2 border-b border-border/30 px-3 py-2">
         <p className="truncate text-[11px] font-semibold text-muted-foreground">{title}</p>
-        <Button type="button" variant="ghost" size="sm" className="h-9 gap-1 text-[12px]" onClick={openTab}>
-          <ExternalLink className="h-3 w-3" />
-          Open PDF
-        </Button>
+        <div className="flex items-center gap-1">
+          {useCanvas && (
+            <>
+              <Button type="button" variant="ghost" size="sm" className="h-9 px-2" onClick={() => setZoom((value) => Math.max(1, Number((value - 0.3).toFixed(1))))} aria-label="Zoom out">
+                <ZoomOut className="h-4 w-4" />
+              </Button>
+              <Button type="button" variant="ghost" size="sm" className="h-9 px-2" onClick={() => setZoom((value) => Math.min(3, Number((value + 0.3).toFixed(1))))} aria-label="Zoom in">
+                <ZoomIn className="h-4 w-4" />
+              </Button>
+            </>
+          )}
+          <Button type="button" variant="ghost" size="sm" className="h-9 gap-1 text-[12px]" onClick={openTab}>
+            <ExternalLink className="h-3 w-3" />
+            Open PDF
+          </Button>
+        </div>
       </div>
       {loading ? (
         <div className="flex flex-1 items-center justify-center">
@@ -150,9 +192,17 @@ export function PdfFrame({
         <div className="flex flex-1 items-center justify-center px-4 text-center text-xs text-muted-foreground">{error}</div>
       ) : useCanvas ? (
         <div className="flex flex-1 flex-col">
-          <div className="flex-1 overflow-auto bg-white p-2">
-            <canvas ref={canvasRef} className="mx-auto h-auto w-full" />
+          <div
+            ref={scrollerRef}
+            className="flex-1 cursor-grab overflow-auto bg-white p-1 active:cursor-grabbing"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+          >
+            <canvas ref={canvasRef} className="block" />
           </div>
+          <p className="px-3 pt-1 text-center text-[11px] text-muted-foreground">Pinch or use zoom, then drag to read the page.</p>
           <div className="flex items-center justify-between gap-2 border-t border-border/30 px-3 py-2">
             <Button
               type="button"

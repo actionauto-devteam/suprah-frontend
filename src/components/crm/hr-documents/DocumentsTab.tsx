@@ -51,6 +51,11 @@ import {
   mailtoSigningLink,
   type DocumentAssignment,
   type DocumentStats,
+  groupManagerFields,
+  managerFormFields,
+  toTitleCaseLabel,
+  todayUsDate,
+  type DocumentField,
   type DocumentTemplate,
 } from "@/lib/employee-documents";
 import {
@@ -58,10 +63,13 @@ import {
   countersignDocumentAssignment,
   downloadBlob,
   fetchAssignmentPdf,
+  emailSendFailureMessage,
   getAssignmentSigningLink,
+  getDocumentAssignment,
   listDocumentAssignments,
   listDocumentTemplates,
   remindDocumentAssignment,
+  sendAssignmentEmail,
   sendAssignmentSms,
   uploadDocumentTemplate,
   voidDocumentAssignment,
@@ -97,7 +105,7 @@ export function DocumentsTab({ token }: { token: string }) {
     try {
       const [nextTemplates, nextAssignments] = await Promise.all([
         listDocumentTemplates(token),
-        listDocumentAssignments(token, { status, search }),
+        listDocumentAssignments(token, { status: status === "submitted" ? undefined : status, search }),
       ]);
       setTemplates(nextTemplates);
       setAssignments(nextAssignments.assignments);
@@ -116,7 +124,10 @@ export function DocumentsTab({ token }: { token: string }) {
     load();
   }, [load]);
 
-  const visibleAssignments = assignments.filter((assignment) => assignmentMatchesSearch(assignment, search));
+  const visibleAssignments = assignments.filter((assignment) => {
+    if (status && status !== "all" && assignment.status !== status) return false;
+    return assignmentMatchesSearch(assignment, search);
+  });
 
   const kpis = [
     { label: "Total assigned", value: stats.total, icon: FileText },
@@ -421,6 +432,26 @@ export function DocumentsTab({ token }: { token: string }) {
                         <Mail className="h-3 w-3" />
                         Email Link
                       </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 gap-1 text-[11px]"
+                        onClick={async () => {
+                          try {
+                            const result = await sendAssignmentEmail(token, assignment._id, {
+                              email: email || undefined,
+                            });
+                            if (result.emailResult.status === "sent") toast.success("Signing link emailed");
+                            else toast.error(result.emailResult.error || "Email failed to send");
+                            load();
+                          } catch (error) {
+                            toast.error(emailSendFailureMessage(error));
+                          }
+                        }}
+                      >
+                        <Mail className="h-3 w-3" />
+                        Send Email
+                      </Button>
                     </>
                   )}
                   <Button
@@ -704,14 +735,39 @@ function CountersignDialog({
   const [signerName, setSignerName] = React.useState("");
   const [note, setNote] = React.useState("");
   const [saving, setSaving] = React.useState(false);
+  const [managerFields, setManagerFields] = React.useState<DocumentField[]>([]);
+  const [managerValues, setManagerValues] = React.useState<Record<string, string>>({});
 
   React.useEffect(() => {
     if (!assignment) {
       setSignature(null);
       setSignerName("");
       setNote("");
+      setManagerFields([]);
+      setManagerValues({});
+      return;
     }
-  }, [assignment]);
+    let cancelled = false;
+    getDocumentAssignment(token, assignment._id)
+      .then((detail) => {
+        if (cancelled || !detail) return;
+        const fields = managerFormFields(detail.template.fields).filter((field) => field.type !== "signature");
+        const today = todayUsDate();
+        const next: Record<string, string> = {};
+        for (const field of fields) {
+          const haystack = `${field.name} ${field.label}`.toLowerCase();
+          if (/date/.test(haystack)) next[field.name] = today;
+        }
+        setManagerFields(fields);
+        setManagerValues(next);
+      })
+      .catch(() => {
+        if (!cancelled) setManagerFields([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [assignment, token]);
 
   return (
     <Dialog open={Boolean(assignment)} onOpenChange={onOpenChange}>
@@ -719,8 +775,7 @@ function CountersignDialog({
         <DialogHeader>
           <DialogTitle>Countersign {assignment?.templateTitle}</DialogTitle>
           <DialogDescription>
-            Review {assignment?.employeeName}&apos;s signed packet, then apply your manager signature.
-            Employer boxes such as I-9 Section 2 and the W-4 employer section stay blank until a backend countersign update can save them.
+            Review {assignment?.employeeName}&apos;s signed packet, complete the employer fields, then apply your manager signature.
           </DialogDescription>
         </DialogHeader>
         {assignment && (
@@ -735,12 +790,45 @@ function CountersignDialog({
               </div>
               <div className="space-y-1.5">
                 <Label>Manager signature</Label>
-                <SignaturePad value={signature} onChange={setSignature} />
+                <SignaturePad value={signature} onChange={setSignature} trimMargins />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="countersign-note">Note</Label>
                 <Textarea id="countersign-note" value={note} onChange={(event) => setNote(event.target.value)} />
               </div>
+              {managerFields.length > 0 && (
+                <div className="max-h-[40vh] space-y-3 overflow-y-auto rounded-xl border border-border/40 p-3">
+                  <p className="text-sm font-semibold">Employer Fields</p>
+                  {groupManagerFields(managerFields).map((group) => (
+                    <div key={group.section} className="space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{group.section}</p>
+                      {group.fields.map((field) => (
+                        <div key={field.id} className="space-y-1">
+                          <Label htmlFor={`manager-${field.id}`}>{toTitleCaseLabel(field.label)}</Label>
+                          {field.type === "checkbox" ? (
+                            <label className="flex items-center gap-2 text-sm">
+                              <input
+                                type="checkbox"
+                                checked={managerValues[field.name] === "true"}
+                                onChange={(event) =>
+                                  setManagerValues((current) => ({ ...current, [field.name]: event.target.checked ? "true" : "" }))
+                                }
+                              />
+                              {toTitleCaseLabel(field.label)}
+                            </label>
+                          ) : (
+                            <Input
+                              id={`manager-${field.id}`}
+                              value={managerValues[field.name] || ""}
+                              onChange={(event) => setManagerValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -758,6 +846,7 @@ function CountersignDialog({
                   signatureDataUrl: signature,
                   signerName: signerName || undefined,
                   note: note || undefined,
+                  values: Object.keys(managerValues).length ? managerValues : undefined,
                 });
                 toast.success("Document countersigned");
                 onDone();
