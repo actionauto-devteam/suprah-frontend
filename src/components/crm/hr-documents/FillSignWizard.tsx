@@ -30,6 +30,7 @@ import {
   mergeCanonicalIntoValues,
   signerFormFields,
   toIsoDateInput,
+  fieldValue,
   uniqueFormFields,
   validateCanonicalStep,
   validatePacketReviewStep,
@@ -468,29 +469,31 @@ export function FillSignWizard({
                   {pdfUnavailableReason}
                 </p>
               )}
-              <div className="flex items-center justify-between gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-11"
-                  disabled={reviewPage <= 1}
-                  onClick={() => setReviewPage((page) => Math.max(1, page - 1))}
-                >
-                  Previous page
-                </Button>
-                <p className="text-sm font-semibold">
-                  {reviewPage} / {pdfPageCount || template.pageCount || policySections.length || 1}
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-11"
-                  disabled={(pdfPageCount || template.pageCount) > 0 && reviewPage >= (pdfPageCount || template.pageCount)}
-                  onClick={() => setReviewPage((page) => page + 1)}
-                >
-                  Next page
-                </Button>
-              </div>
+              {!pdfAvailable && (
+                <div className="flex items-center justify-between gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11"
+                    disabled={reviewPage <= 1}
+                    onClick={() => setReviewPage((page) => Math.max(1, page - 1))}
+                  >
+                    Previous page
+                  </Button>
+                  <p className="text-sm font-semibold">
+                    {reviewPage} / {pdfPageCount || template.pageCount || policySections.length || 1}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11"
+                    disabled={(pdfPageCount || template.pageCount) > 0 && reviewPage >= (pdfPageCount || template.pageCount)}
+                    onClick={() => setReviewPage((page) => page + 1)}
+                  >
+                    Next page
+                  </Button>
+                </div>
+              )}
               <div className="space-y-2">
                 {policySections.map((section) => (
                   <div key={section.id} className="rounded-xl border border-border/40 px-3 py-3">
@@ -553,7 +556,7 @@ export function FillSignWizard({
                   onChange={(event) => setSignerName(event.target.value)}
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5 overflow-x-hidden">
                 <Label>Adopt & apply signature</Label>
                 <SignaturePad
                   value={signature}
@@ -633,6 +636,14 @@ function CanonicalInput({
   );
 }
 
+function docsFieldDisplay(
+  field: DocumentField,
+  values: Record<string, string>,
+  canonicalValues: Record<string, string>,
+) {
+  return fieldValue(field, values, canonicalValues);
+}
+
 function PageFields({
   fields,
   values,
@@ -705,7 +716,7 @@ function ChoiceAwareFields({
                   <input
                     type="radio"
                     name={group}
-                    className="mt-1 h-4 w-4"
+                    className="mt-1 h-5 w-5"
                     checked={values[option.name] === "true"}
                     onChange={() => onToggle(option, true)}
                   />
@@ -720,9 +731,8 @@ function ChoiceAwareFields({
             key={field.id}
             field={field}
             value={
-              field.canonicalKey
-                ? canonicalValues?.[field.canonicalKey] || values[field.name] || ""
-                : values[field.name] || ""
+              values[field.name] ||
+              (canonicalValues ? docsFieldDisplay(field, values, canonicalValues) : "")
             }
             inputClass={inputClass}
             onChange={(value) => onChange(field.name, value)}
@@ -732,6 +742,11 @@ function ChoiceAwareFields({
       })}
     </div>
   );
+}
+
+function isDateLikeField(field: DocumentField): boolean {
+  if (field.type === "date") return true;
+  return /\b(date|dob|mmddyyyy|mm\/dd)\b/i.test(`${field.name} ${field.label}`);
 }
 
 function FieldControl({
@@ -776,9 +791,9 @@ function FieldControl({
       ) : (
         <Input
           id={`field-${field.id}`}
-          type={field.type === "date" ? "date" : field.type === "email" ? "email" : field.type === "phone" ? "tel" : field.type === "number" ? "number" : "text"}
+          type={isDateLikeField(field) ? "date" : field.type === "email" ? "email" : field.type === "phone" ? "tel" : field.type === "number" ? "number" : "text"}
           inputMode={field.type === "phone" || field.sensitive ? "numeric" : field.type === "email" ? "email" : "text"}
-          value={field.type === "date" ? toIsoDateInput(value) : value}
+          value={isDateLikeField(field) ? toIsoDateInput(value) : value}
           className={inputClass}
           onChange={(event) => onChange(event.target.value)}
         />

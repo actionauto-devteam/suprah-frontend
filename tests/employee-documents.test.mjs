@@ -319,6 +319,28 @@ test("signer form hides employer fields and treats I-9 and W-4 choices as exclus
   const unique = docs.uniqueFormFields(fields, []);
   assert.equal(unique.some((field) => field.name === "hr_manager_name"), false);
   assert.equal(docs.inferSection(fields[3]), "Driver license");
+  const otherLast = docs.normalizeField({
+    name: "Employee Other Last Names Used (if any)",
+    label: "Other last names used",
+    page: 7,
+  });
+  assert.equal(otherLast.canonicalKey, undefined);
+  const filing = docs.normalizeField({
+    name: "topmostSubform[0].Page1[0].c1_1[0]",
+    label: "W-4 filing status: Single or married filing separately",
+    type: "checkbox",
+    page: 9,
+  });
+  const packet = docs.normalizeTemplate({
+    _id: "recon",
+    title: "Recon",
+    pageCount: 10,
+    fields: [filing, otherLast],
+    policySections: [],
+  });
+  const filingVisible = docs.uniqueFormFields(packet.fields, docs.derivePolicySections(packet));
+  assert.equal(filingVisible.some((field) => field.name === filing.name), true);
+  assert.equal(docs.isEmployerOrManagerField(docs.normalizeField({ name: "Document Number 0 (if any)", label: "Document Number 0 (if any)", page: 7 })), true);
 });
 
 test("custom packets without policy sections still require a full packet review", () => {

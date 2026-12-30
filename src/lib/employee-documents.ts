@@ -426,7 +426,7 @@ export function inferCanonicalKey(name: string, label = ""): CanonicalKey | unde
   ];
   for (const key of preferred) {
     const aliases = CANONICAL_ALIASES[key].map(slug);
-    if (candidates.some((candidate) => aliases.includes(candidate) || aliases.some((alias) => alias.length >= 4 && candidate.includes(alias)))) {
+    if (candidates.some((candidate) => aliases.includes(candidate))) {
       if (key === "state" && /(dl|license|issued)/.test(haystack)) continue;
       if (key === "address" || key === "streetAddress") {
         if (/(email|e-mail)/.test(haystack)) continue;
@@ -1056,8 +1056,13 @@ function isPolicyField(field: DocumentField, policySections: PolicySection[]): b
   if (field.policyId) return true;
   if (field.type !== "checkbox") return false;
   const haystack = slug(`${field.name} ${field.label} ${field.section || ""}`);
-  if (/(acknowledg|policy|handbook|nda|consent|agree)/.test(haystack)) return true;
-  return policySections.some((section) => haystack.includes(slug(section.title)));
+  if (/(acknowledg|handbook|nda|consent)/.test(haystack)) return true;
+  if (/\bpolicy\b/.test(`${field.name} ${field.label}`.toLowerCase())) return true;
+  return policySections.some((section) => {
+    const title = slug(section.title);
+    if (!title || /^page\d+$/.test(title) || title.startsWith("page")) return false;
+    return haystack.includes(title);
+  });
 }
 
 export function uniqueFormFields(fields: DocumentField[], policySections: PolicySection[] = []): DocumentField[] {
@@ -1091,7 +1096,7 @@ export function groupFieldsBySection(fields: DocumentField[]): Array<{ section: 
 export function inferSection(field: DocumentField): string {
   const haystack = slug(`${field.name} ${field.label} ${field.pdfName || ""}`);
   if (/(bank|routing|account|deposit|directdeposit|paymethod)/.test(haystack)) return "Direct deposit";
-  if (/(w4|withhold|filingstatus|allowance|dependent|f1 0|c1 1|c1 2|c1 3)/.test(haystack) || /f1_0|c1_1|c1_2|c1_3/.test(field.name)) {
+  if (/(w4|withhold|filingstatus|allowance|dependent|f1 0|f1 1|c1 1|c1 2|c1 3)/.test(haystack) || /f1_0|f1_1|c1_1|c1_2|c1_3/.test(field.name)) {
     return "Tax withholding (W-4)";
   }
   if (/(i9|citizen|alien|uscis|passport|cb1|cb2|cb3|cb4)/.test(haystack) || /^CB_[1-4]$/.test(field.name)) {
@@ -1266,10 +1271,11 @@ export function isEmployerOrManagerField(
     return true;
   }
   if (
-    /(list a|list b|list c|issuing authority|firstdayemployed|first day of employment|s2 todays date|cb_alt|31800578|additional information|document title|employers business)/.test(
+    /(list a|list b|list c|issuing authority|firstdayemployed|first day of employment|s2 todays date|cb_alt|cb alt|31800578|additional information|document title|employers business|document number|expiration date if any)/.test(
       haystack,
     )
   ) {
+    if (/(uscis|i-?94|passport|work authorization|alien)/.test(haystack)) return false;
     return true;
   }
   return false;
@@ -1305,7 +1311,8 @@ export function cleanFieldLabel(label: string, name = "", pdfName = ""): string 
     [/c1_3|exempt from withholding/i, "Exempt from withholding"],
     [/^CB_1$|u\.s\. citizen/i, "U.S. citizen"],
     [/^CB_2$|noncitizen national/i, "Noncitizen national"],
-    [/^CB_3$|lawful permanent resident/i, "Lawful permanent resident"],
+    [/3 a lawful permanent resident|enter uscis or anumber/i, "USCIS or A-Number for permanent resident"],
+    [/^CB_3$|i-9: lawful permanent resident/i, "Lawful permanent resident"],
     [/^CB_4$|alien authorized to work/i, "Alien authorized to work"],
     [/emp_first_name|employee first name/i, "First name"],
     [/emp_last_name|employee last name/i, "Last name"],
