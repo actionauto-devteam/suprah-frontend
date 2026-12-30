@@ -310,6 +310,11 @@ export interface DealSummary {
    */
   dcContractedAlert?: import('./dcContractedAlert').DcContractedAlert | null;
   /**
+   * Set when DealersCloud disagrees with the desk on stock, cash vs finance,
+   * or lender. Amber warning. Null when they agree; missing when the flag is off.
+   */
+  dcMismatchWarning?: import('./dcMismatchWarning').DcMismatchWarning | null;
+  /**
    * The desk predicted a DealersCloud result and nobody has recorded it yet.
    * Missing or false hides the queue badge.
    */
@@ -760,6 +765,8 @@ export interface DealPermissions {
   declineOffer: boolean;
   release: boolean;
   markSigned: boolean;
+  /** Signed or funded deal whose DealersCloud car differs, and the hold is still in place. */
+  releaseHeldCar?: boolean;
   /** Reviewer, manager, or admin, and the deal has an earlier stage. */
   moveBack?: boolean;
   markFunded: boolean;

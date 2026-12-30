@@ -6,6 +6,7 @@ import { Timer, AlertTriangle, ShieldAlert, FileText, RotateCw, Flame } from 'lu
 import { Pill, Avatar } from './ui';
 import { DupStockBadge } from './DuplicateStockWarning';
 import { DcContractedBadge } from './DcContractedAlert';
+import { DcMismatchBadge } from './DcMismatchWarning';
 import { AutoAdvanceChip } from './AutoAdvance';
 import { useNow } from '@/lib/deal-desk/hooks';
 import { STAGE_META, SLA_TONE, slaState, clock, money, cn } from '@/lib/deal-desk/format';
@@ -472,6 +473,7 @@ export function DealCard({ deal, sla, flashAt, meId, compact }: { deal: DealSumm
             <DealWarningChips deal={deal} />
             <DupStockBadge show={deal.hasDuplicateStock} />
             <DcContractedBadge deal={deal} />
+            <DcMismatchBadge deal={deal} />
             <DcStatusChip status={deal.dcHandoff?.status} />
             <IncompleteBadge deal={deal} />
             {deal.escalated && <ShieldAlert className="size-3.5 text-rose-500" aria-label="Escalated" />}

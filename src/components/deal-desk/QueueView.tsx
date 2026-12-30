@@ -23,6 +23,7 @@ import { AccuracyWeekLink } from './AccuracyView';
 import { DupStockBadge } from './DuplicateStockWarning';
 import { VehicleSoldBadge } from './VehicleSoldBanner';
 import { DcContractedBadge } from './DcContractedAlert';
+import { DcMismatchBadge } from './DcMismatchWarning';
 import { isDcContracted } from '@/lib/deal-desk/dcContractedAlert';
 import { isVehicleSold } from '@/lib/deal-desk/vehicleSold';
 import { AutoAdvanceChip } from './AutoAdvance';
@@ -1199,6 +1200,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               <DupStockBadge show={deal.hasDuplicateStock} />
               <VehicleSoldBadge deal={deal} />
               <DcContractedBadge deal={deal} />
+              <DcMismatchBadge deal={deal} />
               <DcStatusChip status={deal.dcHandoff?.status} />
               <NeedsDcResultBadge pending={deal.outcomePending} />
               <UnclaimedBadge show={isUnclaimedDeal(deal, { botReviewerIds: configuredBotReviewerIds() })} />
@@ -1389,6 +1391,7 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
             <DupStockBadge show={d.hasDuplicateStock} />
             <VehicleSoldBadge deal={d} />
             <DcContractedBadge deal={d} />
+            <DcMismatchBadge deal={d} />
             <DcStatusChip status={d.dcHandoff?.status} />
             <NeedsDcResultBadge pending={d.outcomePending} />
             <IncompleteBadge deal={d} />
@@ -1473,6 +1476,7 @@ function ListRow({ d, sla, flashAt, onClaimed }: { d: DealSummary; sla?: Record<
           <DupStockBadge show={d.hasDuplicateStock} />
           <VehicleSoldBadge deal={d} />
           <DcContractedBadge deal={d} />
+          <DcMismatchBadge deal={d} />
           <DcStatusChip status={d.dcHandoff?.status} />
           <NeedsDcResultBadge pending={d.outcomePending} />
           <UnclaimedBadge show={isUnclaimedDeal(d, { botReviewerIds: configuredBotReviewerIds() })} />
