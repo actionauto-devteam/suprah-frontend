@@ -5,6 +5,7 @@ import { cn, resolveImageUrl } from "@/lib/utils"
 import {
   financeDealsPvrCaption,
   financeGrossLabel,
+  financeRetailTitle,
   formatLaneVolume,
   formatScore,
   isUnassignedStore,
@@ -108,7 +109,7 @@ function RepButton({
         </div>
       </div>
       <div className="shrink-0 text-right">
-        <p className="text-sm font-black tabular-nums text-foreground">
+        <p className="text-sm font-black tabular-nums text-foreground" title={financeSales ? financeRetailTitle(row) : undefined}>
           {mode === "sales"
             ? (financeSales ? financeGrossLabel(row) : formatLaneVolume(lane, row.units))
             : formatScore(row.score)}

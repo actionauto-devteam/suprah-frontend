@@ -798,12 +798,10 @@ function DealModals({
       setSignedError(null);
       // Pre-checked so confirming stays one click on "Mark signed".
       setFmConfirmed(true);
-      const deskAmount = deal.fourSquare?.backendProducts;
-      const deskText = deskAmount == null || deskAmount === '' ? '' : String(deskAmount);
-      setBackendProfit(deskText);
+      setBackendProfit('');
       dealDeskApi.backendProfitPrefill(deal.id).then((prefill) => {
-        if (prefill?.amount == null || !Number.isFinite(prefill.amount)) return;
-        setBackendProfit((current) => (current === deskText ? String(prefill.amount) : current));
+        if (prefill?.source !== 'dc' || prefill?.amount == null || !Number.isFinite(prefill.amount)) return;
+        setBackendProfit((current) => (current === '' ? String(prefill.amount) : current));
       }).catch(() => undefined);
     }
     if (modal === 'moveBack') {
@@ -986,10 +984,13 @@ function DealModals({
             value={backendProfit}
             onChange={(e) => setBackendProfit(e.target.value)}
             inputMode="decimal"
-            placeholder="0"
+            placeholder="Enter back-end profit (products + reserve)"
             aria-label="Back-end profit"
           />
         </Field>
+        {!backendProfit.trim() && (
+          <p className="mt-1.5 text-xs text-muted-foreground">Enter back-end profit (products + reserve)</p>
+        )}
         {signedFormatWarning && !signedError && (
           <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300" role="status">{signedFormatWarning}</p>
         )}

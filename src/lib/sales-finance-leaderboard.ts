@@ -103,6 +103,7 @@ export type LeaderboardRepRow = {
   avgBackendPerDeal: number | null
   backEndGross?: number | null
   pvr?: number | null
+  dcAftermarketRetail?: number | null
   salesRank: number | null
   performanceRank: number | null
   score: number
@@ -879,6 +880,12 @@ export function financeGrossLabel(row: LeaderboardRepRow): string {
   return formatMoney(financeBackEndGross(row)) || "$0"
 }
 
+export function financeRetailTitle(row: LeaderboardRepRow): string | undefined {
+  const retail = row.dcAftermarketRetail
+  if (retail == null || !Number.isFinite(retail)) return undefined
+  return `DC aftermarket retail ${formatMoney(retail) || "$0"}`
+}
+
 export function financePvrLabel(row: LeaderboardRepRow): string {
   return `${formatMoney(financePvr(row)) || "$0"} PVR`
 }
@@ -1144,6 +1151,7 @@ export function normalizeRepRow(input: unknown): LeaderboardRepRow | null {
     avgBackendPerDeal: asNullableNumber(row.avgBackendPerDeal ?? row.pvr ?? row.avgPvr),
     backEndGross: asNullableNumber(row.backEndGross ?? row.backendGross ?? row.totalBackEndGross ?? row.totalBackendGross ?? row.backendTotal),
     pvr: asNullableNumber(row.pvr ?? row.avgPvr ?? row.avgBackendPerDeal),
+    dcAftermarketRetail: asNullableNumber(row.dcAftermarketRetail),
     salesRank: asNullableNumber(row.salesRank),
     performanceRank: asNullableNumber(row.performanceRank),
     score: asNumber(row.score),

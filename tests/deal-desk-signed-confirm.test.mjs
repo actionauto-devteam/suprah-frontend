@@ -56,6 +56,8 @@ test('Mark signed dialog, header and timeline render the confirmation', () => {
   assert.match(ws, /signedConfirmBody\(\{ confirmed: fmConfirmed, backendProfit \}/);
   assert.match(ws, /Back-end profit/);
   assert.match(ws, /backendProfitPrefill/);
+  assert.match(ws, /Enter back-end profit \(products \+ reserve\)/);
+  assert.match(ws, /prefill\?\.source !== 'dc'/);
   assert.match(ws, /disabled=\{!dcNumber\.trim\(\) \|\| !fmConfirmed\}/);
   assert.match(ws, /signedConfirmationText\(deal\.signedConfirmation\)/);
   assert.match(ws, /signedEventConfirmationText\(e\.meta\)/);
