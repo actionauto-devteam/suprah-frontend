@@ -160,6 +160,7 @@ export const dealDeskApi = {
     request<{ message: DealMessage }>(`/deals/${id}/messages`, { body: { body, mentions } }),
 
   metrics: (range: string) => request<QueueMetrics>(`/metrics${qs({ range, tzOffset: -new Date().getTimezoneOffset() })}`),
+  fmClockScoreboard: () => request<{ day: string; hardDealDefinition: string; rows: Array<{ fmId: string; name: string; dealsWorked: number; hardDeals: number; reassignedAway: number; averageFirstResponseMs: number | null; medianFirstResponseMs: number | null }> }>('/fm-clock/scoreboard'),
   presence: () => request<{ presence: FmPresence[] }>('/fm'),
   setAvailability: (available: boolean) => request<{ available: boolean; activeDealCount: number }>('/fm/availability', { body: { available } }),
 

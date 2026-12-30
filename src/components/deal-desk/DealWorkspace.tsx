@@ -33,6 +33,7 @@ import { canShowSalespersonClaim, isUnassignedDeal } from '@/lib/deal-desk/sales
 import { DuplicateStockWarning } from './DuplicateStockWarning';
 import { VehicleSoldBanner } from './VehicleSoldBanner';
 import { DcContractedBanner } from './DcContractedAlert';
+import { FmClockChip } from './FmClockChip';
 import { DcMismatchBanner } from './DcMismatchWarning';
 import { TurnCarsPanel } from './TurnCarsPanel';
 import { parseVehicleUnavailable, isFiBlockedBySoldVehicle } from '@/lib/deal-desk/vehicleSold';
@@ -262,6 +263,7 @@ function Header({ deal, sla, perms, onDeal, leadId, onOpenCrmChat }: { deal: Dea
             <DealSourceBadge deal={deal} />
             <CreditAppReceivedBadge deal={deal} />
             <DealWarningChips deal={deal} />
+            <FmClockChip clock={deal.fmClock} />
             <SmsConsentBadge consent={deal.smsConsent} className="max-sm:hidden" />
             {deal.dead && <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><Archive className="size-3" />Dead</span>}
             <StageBadge stage={deal.stage} />

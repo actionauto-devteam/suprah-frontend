@@ -28,6 +28,8 @@ import { isDcContracted } from '@/lib/deal-desk/dcContractedAlert';
 import { isVehicleSold } from '@/lib/deal-desk/vehicleSold';
 import { AutoAdvanceChip } from './AutoAdvance';
 import { InsightsView } from './InsightsView';
+import { FmClockChip } from './FmClockChip';
+import { FmScoreboardView } from './FmScoreboardView';
 import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap, useBootstrap } from '@/lib/deal-desk/hooks';
 import { queueTradeLabel, readFeatures } from '@/lib/deal-desk/trades';
 import { dealDeskApi } from '@/lib/deal-desk/api';
@@ -43,7 +45,7 @@ type View = 'board' | 'list';
 
 /** Managers can delete anyone's draft; everyone else only their own. */
 const ManagerCtx = React.createContext(false);
-type Tab = 'queue' | 'insights';
+type Tab = 'queue' | 'insights' | 'scoreboard';
 
 /* glass surface used across the page */
 const glass =
@@ -218,6 +220,10 @@ export function QueueView() {
       {tab === 'insights' ? (
         <div className="mt-5">
           <InsightsView />
+        </div>
+      ) : tab === 'scoreboard' ? (
+        <div className="mt-5">
+          <FmScoreboardView />
         </div>
       ) : (
         <>
@@ -470,6 +476,7 @@ function TabSwitch({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
       {([
         { v: 'queue', label: 'Queue', icon: Inbox },
         { v: 'insights', label: 'Insights', icon: BarChart3 },
+        { v: 'scoreboard', label: 'Scoreboard', icon: BarChart3 },
       ] as const).map(({ v, label, icon: Icon }) => (
         <button
           key={v}
@@ -1197,6 +1204,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               <DealSourceBadge deal={deal} compact />
               <CreditAppReceivedBadge deal={deal} />
               <DealWarningChips deal={deal} />
+              <FmClockChip clock={deal.fmClock} />
               <DupStockBadge show={deal.hasDuplicateStock} />
               <VehicleSoldBadge deal={deal} />
               <DcContractedBadge deal={deal} />
@@ -1388,6 +1396,7 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
             <DealSourceBadge deal={d} compact />
             <CreditAppReceivedBadge deal={d} />
             <DealWarningChips deal={d} />
+            <FmClockChip clock={d.fmClock} />
             <DupStockBadge show={d.hasDuplicateStock} />
             <VehicleSoldBadge deal={d} />
             <DcContractedBadge deal={d} />
@@ -1473,6 +1482,7 @@ function ListRow({ d, sla, flashAt, onClaimed }: { d: DealSummary; sla?: Record<
           <DealSourceBadge deal={d} />
           <CreditAppReceivedBadge deal={d} />
           <DealWarningChips deal={d} />
+          <FmClockChip clock={d.fmClock} />
           <DupStockBadge show={d.hasDuplicateStock} />
           <VehicleSoldBadge deal={d} />
           <DcContractedBadge deal={d} />
