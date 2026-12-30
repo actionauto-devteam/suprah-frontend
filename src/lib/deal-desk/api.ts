@@ -100,8 +100,9 @@ export const dealDeskApi = {
   acceptOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/accept`, { body: {} }),
   declineOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/decline`, { body: {} }),
   release: (id: string, reason?: string) => request<{ deal: DealDetail }>(`/deals/${id}/release`, { body: { reason } }),
-  changeStage: (id: string, to: DealStage | string, reason?: string, dcDealNumber?: number) =>
-    request<{ deal: DealDetail; warning?: string; warnings?: { code: string; message: string }[] }>(`/deals/${id}/stage`, { body: { to, reason, ...(dcDealNumber != null ? { dcDealNumber } : {}) } }),
+  releaseHeldCar: (id: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/release-held-car`, { body: {} }),
+  changeStage: (id: string, to: DealStage | string, reason?: string, dcDealNumber?: number, confirm?: { fmConfirmed: boolean }) =>
+    request<{ deal: DealDetail; warning?: string; warnings?: { code: string; message: string }[] }>(`/deals/${id}/stage`, { body: { to, reason, ...(dcDealNumber != null ? { dcDealNumber } : {}), ...(confirm || {}) } }),
   /** Move to an earlier stage. Sets a manual-move-back lock so auto-advance will not re-advance. */
   moveStageBack: (id: string, body: { reason: string; to?: DealStage | string }) =>
     request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/stage/back`, { body }),
@@ -159,6 +160,7 @@ export const dealDeskApi = {
     request<{ message: DealMessage }>(`/deals/${id}/messages`, { body: { body, mentions } }),
 
   metrics: (range: string) => request<QueueMetrics>(`/metrics${qs({ range, tzOffset: -new Date().getTimezoneOffset() })}`),
+  fmClockScoreboard: () => request<{ day: string; hardDealDefinition: string; rows: Array<{ fmId: string; name: string; dealsWorked: number; hardDeals: number; reassignedAway: number; averageFirstResponseMs: number | null; medianFirstResponseMs: number | null }> }>('/fm-clock/scoreboard'),
   presence: () => request<{ presence: FmPresence[] }>('/fm'),
   setAvailability: (available: boolean) => request<{ available: boolean; activeDealCount: number }>('/fm/availability', { body: { available } }),
 

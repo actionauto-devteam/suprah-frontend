@@ -257,9 +257,10 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
         },
         { headers: { Authorization: `Bearer ${token}` } },
       )
-      toast.success("Lead added")
+      const created = res.data?.data
+      toast.success(created?.assignedTo || created?.onlineRep ? "Lead added and assigned to you" : "Lead added")
       onOpenChange(false)
-      const createdId: string | undefined = res.data?.data?._id
+      const createdId: string | undefined = created?._id
       if (messaging && createdId) onOpenLead?.(createdId, trimmedPhone ? "sms" : "email")
       if (wantsAppointment && createdId) {
         const [year, month, day] = apptDate.split("-").map(Number)

@@ -94,7 +94,15 @@ test('lender rows and the AFCU DTI fallback read the backend flags', () => {
     analysis: { warnings: [{ code: 'afcu_dti_cyprus_fallback', message: AFCU_DTI_FALLBACK_MESSAGE }] },
   }), AFCU_DTI_FALLBACK_MESSAGE);
   assert.equal(afcuDtiFallbackNotice({ analysis: { flags: [] } }), null);
-  assert.equal(RATES_UNVERIFIED_LABEL, 'Rates unverified');
+  assert.equal(RATES_UNVERIFIED_LABEL, "Unverified: hasn't matched recent funded deals");
+  const { rankUnverifiedLendersForDisplay } = loadLib('deal-desk/cashWarnings');
+  const ranked = rankUnverifiedLendersForDisplay([
+    { name: 'Ridgeline Federal Credit Union', partnerKey: 'ridgeline-fcu', fit: 'good', rate: 4.99 },
+    { name: 'America First Credit Union', partnerKey: 'america-first-cu', fit: 'good', rate: 6.5 },
+    { name: 'UCCU', partnerKey: 'uccu', fit: 'good', rate: 6.1 },
+  ]);
+  assert.equal(ranked[0].name, 'America First Credit Union');
+  assert.equal(ranked.at(-1).name, 'Ridgeline Federal Credit Union');
 });
 
 test('queue, workspace, and Deal Builder render the new warning labels', () => {

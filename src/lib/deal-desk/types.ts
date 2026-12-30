@@ -1,3 +1,4 @@
+import type { SignedConfirmation } from './signedConfirm';
 export type DealStage =
   | 'draft'
   | 'submitted'
@@ -208,6 +209,7 @@ export interface DealAlternatives {
   options?: AlternativeOption[];
 }
 
+
 export interface DealSummary {
   id: string;
   dealNumber: number;
@@ -219,6 +221,7 @@ export interface DealSummary {
   leadSource?: string | null;
   stage: DealStage;
   stageLabel: string;
+  fmClock?: { remainingMinutes?: number; tone?: 'green' | 'yellow' | 'red'; paused?: boolean; overdue?: boolean; jasonFlag?: boolean; label?: string } | null;
   closedAs?: DealClosedAs | null;
   /** Set while the deal is marked Dead (on the Dead deals tab). */
   dead?: DeadInfo | null;
@@ -299,6 +302,19 @@ export interface DealSummary {
   autoAdvanceHold?: AutoAdvanceHold | null;
   /** Numeric DealersCloud deal number, once one has been recorded. */
   dcDealNumber?: number | null;
+  /** FM confirmation recorded when the deal was marked Signed. Absent on older payloads. */
+  signedConfirmation?: SignedConfirmation | null;
+  /**
+   * Set when the read-only DealersCloud closed-deals sync shows this open deal's
+   * DC deal #, VIN or stock number as Contracted or Funded. Amber alert only.
+   * Null when nothing matches; missing when the alert flag is off.
+   */
+  dcContractedAlert?: import('./dcContractedAlert').DcContractedAlert | null;
+  /**
+   * Set when DealersCloud disagrees with the desk on stock, cash vs finance,
+   * or lender. Amber warning. Null when they agree; missing when the flag is off.
+   */
+  dcMismatchWarning?: import('./dcMismatchWarning').DcMismatchWarning | null;
   /**
    * The desk predicted a DealersCloud result and nobody has recorded it yet.
    * Missing or false hides the queue badge.
@@ -750,6 +766,8 @@ export interface DealPermissions {
   declineOffer: boolean;
   release: boolean;
   markSigned: boolean;
+  /** Signed or funded deal whose DealersCloud car differs, and the hold is still in place. */
+  releaseHeldCar?: boolean;
   /** Reviewer, manager, or admin, and the deal has an earlier stage. */
   moveBack?: boolean;
   markFunded: boolean;
@@ -801,6 +819,8 @@ export interface Bootstrap {
     aiEnabled: boolean;
     assignmentMode?: 'manual' | 'auto';
     showLiveEstimate?: boolean;
+    /** Desk owner setting. Off or absent (default): show the Finance Manager in place of the desk owner. */
+    showDeskOwner?: boolean;
   };
   capabilities: { aiProvider: 'anthropic' | 'openai' | 'none'; piiEncryption: boolean };
   myPresence: { available: boolean; activeDealCount: number } | null;
@@ -880,6 +900,10 @@ export interface DealDeskSettings {
   requireDocsToSubmit: boolean;
   assignmentMode: 'manual' | 'auto';
   showLiveEstimate: boolean;
+  /** Show the separate desk owner. Off by default. */
+  showDeskOwner?: boolean;
+  fmClockHours?: { timezone: string; days: number[]; start: string; end: string };
+  fmClockExistingGraceMinutes?: number;
   /** Present once the server stores lender-rule governance. Absent on an older settings payload. */
   lenderRuleApproverRoles?: Array<'employee' | 'manager' | 'admin'>;
   lenderRuleApproverIds?: string[];
