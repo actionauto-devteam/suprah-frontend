@@ -321,6 +321,26 @@ export async function fetchPublicDocumentPdf(token: string): Promise<Blob> {
   return response.blob();
 }
 
+export async function fetchPublicTemplatePdf(token: string): Promise<Blob> {
+  const attempts = [
+    publicEmployeeDocumentPath(token, "/pdf?kind=template"),
+    publicEmployeeDocumentPath(token, "/template-pdf"),
+  ];
+  let lastError: PublicDocumentError | null = null;
+  for (const path of attempts) {
+    const response = await fetch(path, { cache: "no-store" });
+    if (response.ok) {
+      const blob = await response.blob();
+      if (blob.size > 0 && (blob.type.includes("pdf") || blob.type === "application/octet-stream" || blob.type === "")) {
+        return blob;
+      }
+    } else {
+      lastError = await readPublicError(response);
+    }
+  }
+  throw lastError || new PublicDocumentError("INVALID", "The packet PDF is not available to preview yet.", 404);
+}
+
 export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

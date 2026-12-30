@@ -17,6 +17,7 @@ import {
   X,
   Ban,
   Copy,
+  Mail,
   MessageSquare,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -47,6 +48,7 @@ import {
   formatDocDate,
   formatPhoneDisplay,
   isExternalNewHire,
+  mailtoSigningLink,
   type DocumentAssignment,
   type DocumentStats,
   type DocumentTemplate,
@@ -160,7 +162,7 @@ export function DocumentsTab({ token }: { token: string }) {
               }}
             >
               <MessageSquare className="h-3.5 w-3.5" />
-              Text Onboarding Docs
+              Send Onboarding Docs
             </Button>
             <Button
               size="sm"
@@ -397,6 +399,27 @@ export function DocumentsTab({ token }: { token: string }) {
                       >
                         <Copy className="h-3 w-3" />
                         Copy Link
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 gap-1 text-[11px]"
+                        onClick={async () => {
+                          try {
+                            const link = await getAssignmentSigningLink(token, assignment._id);
+                            if (!link.signingUrl) throw new Error("No signing link returned");
+                            window.location.href = mailtoSigningLink({
+                              email: email || undefined,
+                              recipientName: assignmentRecipientName(assignment),
+                              signingUrl: link.signingUrl,
+                            });
+                          } catch (error) {
+                            toast.error(userErrorMessage(error, "email the signing link"));
+                          }
+                        }}
+                      >
+                        <Mail className="h-3 w-3" />
+                        Email Link
                       </Button>
                     </>
                   )}
@@ -697,6 +720,7 @@ function CountersignDialog({
           <DialogTitle>Countersign {assignment?.templateTitle}</DialogTitle>
           <DialogDescription>
             Review {assignment?.employeeName}&apos;s signed packet, then apply your manager signature.
+            Employer boxes such as I-9 Section 2 and the W-4 employer section stay blank until a backend countersign update can save them.
           </DialogDescription>
         </DialogHeader>
         {assignment && (

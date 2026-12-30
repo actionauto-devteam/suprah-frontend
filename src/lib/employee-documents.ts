@@ -27,7 +27,12 @@ export type DocumentFieldType =
 
 export type CanonicalKey =
   | "fullName"
+  | "firstName"
+  | "lastName"
+  | "middleInitial"
   | "address"
+  | "streetAddress"
+  | "apartment"
   | "city"
   | "state"
   | "zip"
@@ -37,7 +42,17 @@ export type CanonicalKey =
   | "ssn"
   | "emergencyContactName"
   | "emergencyContactPhone"
-  | "emergencyContactRelationship";
+  | "emergencyContactEmail"
+  | "emergencyContactRelationship"
+  | "bankName"
+  | "routingNumber"
+  | "accountNumber"
+  | "signedDate"
+  | "tshirtSize"
+  | "startDate"
+  | "keyCode";
+
+export type DocumentFieldRole = "employee" | "manager";
 
 export interface DocumentField {
   id: string;
@@ -52,6 +67,8 @@ export interface DocumentField {
   options?: string[];
   repeated?: boolean;
   policyId?: string;
+  role?: DocumentFieldRole;
+  pdfName?: string;
 }
 
 export interface PolicySection {
@@ -183,8 +200,13 @@ export interface CanonicalFieldDef {
 }
 
 export const CANONICAL_FIELDS: CanonicalFieldDef[] = [
+  { key: "firstName", label: "First name", type: "text", required: true },
+  { key: "lastName", label: "Last name", type: "text", required: true },
+  { key: "middleInitial", label: "Middle initial", type: "text" },
   { key: "fullName", label: "Full name", type: "text", required: true },
+  { key: "streetAddress", label: "Street address", type: "text", required: true },
   { key: "address", label: "Street address", type: "text", required: true },
+  { key: "apartment", label: "Apartment or unit", type: "text" },
   { key: "city", label: "City", type: "text", required: true },
   { key: "state", label: "State", type: "text", required: true },
   { key: "zip", label: "ZIP", type: "text", required: true },
@@ -195,7 +217,38 @@ export const CANONICAL_FIELDS: CanonicalFieldDef[] = [
   { key: "emergencyContactName", label: "Emergency contact name", type: "text", required: true },
   { key: "emergencyContactPhone", label: "Emergency contact phone", type: "phone", required: true },
   { key: "emergencyContactRelationship", label: "Relationship", type: "text" },
+  { key: "emergencyContactEmail", label: "Emergency contact email", type: "email" },
+  { key: "bankName", label: "Bank name", type: "text" },
+  { key: "routingNumber", label: "Routing number", type: "text", sensitive: true },
+  { key: "accountNumber", label: "Account number", type: "text", sensitive: true },
+  { key: "tshirtSize", label: "T-shirt size", type: "text" },
+  { key: "startDate", label: "Official start date", type: "date" },
+  { key: "keyCode", label: "Preferred 5-digit key machine code", type: "text" },
+  { key: "signedDate", label: "Date signed", type: "date" },
 ];
+
+export const PERSONAL_INFO_FIELDS: CanonicalFieldDef[] = [
+  { key: "firstName", label: "First name", type: "text", required: true },
+  { key: "lastName", label: "Last name", type: "text", required: true },
+  { key: "middleInitial", label: "Middle initial", type: "text" },
+  { key: "streetAddress", label: "Street address", type: "text", required: true },
+  { key: "apartment", label: "Apartment or unit", type: "text" },
+  { key: "city", label: "City", type: "text", required: true },
+  { key: "state", label: "State", type: "text", required: true },
+  { key: "zip", label: "ZIP", type: "text", required: true },
+  { key: "phone", label: "Mobile phone", type: "phone", required: true },
+  { key: "email", label: "Personal email", type: "email", required: true },
+  { key: "dob", label: "Date of birth", type: "date", required: true },
+  { key: "ssn", label: "Social Security number", type: "ssn", sensitive: true, required: true },
+  { key: "emergencyContactName", label: "Emergency contact name", type: "text", required: true },
+  { key: "emergencyContactRelationship", label: "Relationship", type: "text" },
+  { key: "emergencyContactPhone", label: "Emergency contact phone", type: "phone", required: true },
+  { key: "emergencyContactEmail", label: "Emergency contact email", type: "email" },
+];
+
+export const STEP1_CANONICAL_KEYS = new Set<CanonicalKey>(PERSONAL_INFO_FIELDS.map((field) => field.key).concat(["fullName", "address"]));
+
+export const AUTOSAVE_DEBOUNCE_MS = 5000;
 
 export const ADMIN_STATUS_FILTERS = [
   { id: "all", label: "All" },
@@ -209,28 +262,43 @@ export const ADMIN_STATUS_FILTERS = [
 export const WIZARD_STEPS = [
   { id: 1, key: "info", label: "Your Info" },
   { id: 2, key: "details", label: "Pay, Tax & Forms" },
-  { id: 3, key: "policies", label: "Policies" },
+  { id: 3, key: "policies", label: "Read Packet" },
   { id: 4, key: "sign", label: "Review & Sign" },
 ] as const;
 
+const CANONICAL_KEY_SET = new Set<string>(CANONICAL_FIELDS.map((field) => field.key));
+
 const CANONICAL_ALIASES: Record<CanonicalKey, string[]> = {
   fullName: ["fullname", "full_name", "employee_name", "employeename", "name", "legalname", "legal_name"],
-  address: ["address", "street", "streetaddress", "street_address", "address1", "homeaddress", "home_address"],
-  city: ["city"],
-  state: ["state", "province"],
-  zip: ["zip", "zipcode", "zip_code", "postal", "postalcode", "postal_code"],
-  phone: ["phone", "phonenumber", "phone_number", "mobile", "cellphone", "cell"],
-  email: ["email", "emailaddress", "email_address"],
-  dob: ["dob", "dateofbirth", "date_of_birth", "birthdate", "birth_date"],
-  ssn: ["ssn", "socialsecurity", "social_security", "socialsecuritynumber", "social_security_number"],
-  emergencyContactName: ["emergencycontactname", "emergency_contact_name", "emergencyname", "emergency_name"],
-  emergencyContactPhone: ["emergencycontactphone", "emergency_contact_phone", "emergencyphone", "emergency_phone"],
+  firstName: ["firstname", "first_name", "empfirstname", "emp_first_name", "givenname", "employeefirstname"],
+  lastName: ["lastname", "last_name", "emplastname", "emp_last_name", "familyname", "employeelastname"],
+  middleInitial: ["middleinitial", "middle_initial", "empmiddleinitial", "emp_middle_initial", "mi"],
+  address: ["address", "street", "streetaddress", "street_address", "address1", "homeaddress", "home_address", "empaddress", "emp_address"],
+  streetAddress: ["streetaddress", "street_address", "address", "street", "empaddress", "emp_address", "homeaddress", "home_address"],
+  apartment: ["apartment", "apt", "aptnumber", "apartmentnumber", "unit"],
+  city: ["city", "empcity", "emp_city", "cityortown"],
+  state: ["state", "province", "empstate", "emp_state"],
+  zip: ["zip", "zipcode", "zip_code", "postal", "postalcode", "postal_code", "empzip", "emp_zip"],
+  phone: ["phone", "phonenumber", "phone_number", "mobile", "cellphone", "cell", "empphone", "emp_phone", "mobilephonenumber"],
+  email: ["email", "emailaddress", "email_address", "empemail", "emp_email", "personalemailaddress"],
+  dob: ["dob", "dateofbirth", "date_of_birth", "birthdate", "birth_date", "empdob", "emp_dob"],
+  ssn: ["ssn", "socialsecurity", "social_security", "socialsecuritynumber", "social_security_number", "empssn", "emp_ssn"],
+  emergencyContactName: ["emergencycontactname", "emergency_contact_name", "emergencyname", "emergency_name", "emergcontactname", "emerg_contact_name"],
+  emergencyContactPhone: ["emergencycontactphone", "emergency_contact_phone", "emergencyphone", "emergency_phone", "emergcontactphone", "emerg_contact_phone"],
+  emergencyContactEmail: ["emergencycontactemail", "emergency_contact_email", "emergcontactemail", "emerg_contact_email"],
   emergencyContactRelationship: [
     "emergencycontactrelationship",
     "emergency_contact_relationship",
     "emergencyrelationship",
     "relationship",
   ],
+  bankName: ["bankname", "bank_name"],
+  routingNumber: ["routingnumber", "routing_number", "bankrouting", "bank_routing", "routing"],
+  accountNumber: ["accountnumber", "account_number", "bankaccount", "bank_account"],
+  signedDate: ["signeddate", "signed_date", "datesigned", "date_signed", "signdate", "sign_date"],
+  tshirtSize: ["tshirtsize", "tshirt_size", "emp_tshirt_size", "emptshirtsize"],
+  startDate: ["startdate", "start_date", "empstartdate", "emp_start_date", "officialstartdate"],
+  keyCode: ["keycode", "key_code", "empkeycode", "emp_key_code"],
 };
 
 export function documentsAuthConfig(token: string) {
@@ -321,12 +389,56 @@ export function isOverdue(dueDate: unknown, status: DocumentAssignmentStatus, no
 }
 
 export function inferCanonicalKey(name: string, label = ""): CanonicalKey | undefined {
-  const candidates = [slug(name), slug(label), slug(`${name} ${label}`)].filter(Boolean);
-  for (const field of CANONICAL_FIELDS) {
-    const aliases = CANONICAL_ALIASES[field.key].map(slug);
-    if (candidates.some((candidate) => aliases.includes(candidate))) return field.key;
+  const haystack = `${name} ${label}`.toLowerCase();
+  const compact = slug(`${name} ${label}`);
+  if (/(emerg|emergency)/.test(haystack) && /(email|e-mail)/.test(haystack)) return "emergencyContactEmail";
+  if (/(emerg|emergency)/.test(haystack) && /(phone|tel)/.test(haystack)) return "emergencyContactPhone";
+  if (/(emerg|emergency)/.test(haystack) && /(name)/.test(haystack)) return "emergencyContactName";
+  if (/(emerg|emergency)/.test(haystack) && /(relation)/.test(haystack)) return "emergencyContactRelationship";
+  if (/(dl.?state|license issued|issued in)/.test(haystack) || compact.includes("empdlstate")) return undefined;
+  if (/(city).*(state).*(zip)|city state and zip/.test(haystack)) return undefined;
+  if (/first name and middle/.test(haystack) || /f1.?01/.test(haystack)) return undefined;
+  if (/w-4 address|street number and name/.test(haystack)) return "streetAddress";
+
+  const candidates = [slug(name), slug(label), compact].filter(Boolean);
+  const preferred: CanonicalKey[] = [
+    "firstName",
+    "lastName",
+    "middleInitial",
+    "streetAddress",
+    "apartment",
+    "city",
+    "zip",
+    "dob",
+    "ssn",
+    "phone",
+    "email",
+    "bankName",
+    "routingNumber",
+    "accountNumber",
+    "signedDate",
+    "tshirtSize",
+    "startDate",
+    "keyCode",
+    "fullName",
+    "state",
+    "address",
+  ];
+  for (const key of preferred) {
+    const aliases = CANONICAL_ALIASES[key].map(slug);
+    if (candidates.some((candidate) => aliases.includes(candidate) || aliases.some((alias) => alias.length >= 4 && candidate.includes(alias)))) {
+      if (key === "state" && /(dl|license|issued)/.test(haystack)) continue;
+      if (key === "address" || key === "streetAddress") {
+        if (/(email|e-mail)/.test(haystack)) continue;
+      }
+      return key === "address" ? "streetAddress" : key;
+    }
   }
   return undefined;
+}
+
+export function isCanonicalKey(value: unknown): value is CanonicalKey {
+  return typeof value === "string" && CANONICAL_KEY_SET.has(value);
 }
 
 export function isSensitiveField(field: Pick<DocumentField, "name" | "label" | "type" | "sensitive" | "canonicalKey">): boolean {
@@ -352,23 +464,39 @@ function normalizeFieldType(raw: unknown, name: string, label: string): Document
 export function normalizeField(raw: unknown, index = 0): DocumentField {
   const item = asRecord(raw);
   const name = asString(item.name || item.key || item.id || item.fieldName, `field_${index + 1}`);
-  const label = asString(item.label || item.title || name);
-  const canonicalKey =
-    (asString(item.canonicalKey) as CanonicalKey) || inferCanonicalKey(name, label) || undefined;
-  const type = normalizeFieldType(item.type || item.fieldType, name, label);
+  const rawLabel = asString(item.label || item.title || name);
+  const pdfName = asString(item.pdfName) || name;
+  const inferred = inferCanonicalKey(name, rawLabel) || inferCanonicalKey(pdfName, rawLabel);
+  const backendKey = asString(item.canonicalKey);
+  let canonicalKey = isCanonicalKey(backendKey) ? backendKey : inferred;
+  if (canonicalKey === "address") canonicalKey = "streetAddress";
+  if (canonicalKey === "city" && /(city).*(state).*(zip)|city, state, and zip/i.test(`${rawLabel} ${name} ${pdfName}`)) {
+    canonicalKey = undefined;
+  }
+  if (canonicalKey === "firstName" && /first name and middle/i.test(rawLabel)) canonicalKey = undefined;
+  if (canonicalKey === "state" && /(dl.?state|license issued|issued in)/i.test(`${name} ${rawLabel} ${pdfName}`)) {
+    canonicalKey = undefined;
+  }
+  if (canonicalKey === "phone" && /(emerg|emergency)/i.test(`${name} ${rawLabel} ${pdfName}`)) canonicalKey = "emergencyContactPhone";
+  if (canonicalKey === "email" && /(emerg|emergency)/i.test(`${name} ${rawLabel} ${pdfName}`)) canonicalKey = "emergencyContactEmail";
+  const role = inferFieldRole(item.role, name, rawLabel, pdfName);
+  let type = normalizeFieldType(item.type || item.fieldType, name, rawLabel);
+  if (isSignatureLikeField({ name, label: rawLabel, pdfName, type })) type = "signature";
   const field: DocumentField = {
     id: asString(item.id || item._id || name),
     name,
-    label,
+    label: cleanFieldLabel(rawLabel, name, pdfName),
     type,
     page: Math.max(1, asNumber(item.page || item.pageNumber, 1)),
     required: asBool(item.required, false),
     sensitive: false,
-    canonicalKey: CANONICAL_FIELDS.some((entry) => entry.key === canonicalKey) ? canonicalKey : undefined,
+    canonicalKey: role === "manager" ? undefined : canonicalKey,
     section: asString(item.section || item.group) || undefined,
     options: Array.isArray(item.options) ? item.options.map((option) => asString(option)).filter(Boolean) : undefined,
     repeated: asBool(item.repeated, false),
     policyId: asString(item.policyId) || undefined,
+    role,
+    pdfName,
   };
   field.sensitive = isSensitiveField({ ...field, sensitive: asBool(item.sensitive, false) });
   return field;
@@ -426,7 +554,7 @@ export function normalizeAssignment(raw: unknown): DocumentAssignment {
   const employee = item.employee || item.user;
   const status = normalizeStatus(item.status);
   const dueDate = asString(item.dueDate) || undefined;
-  const values = asRecord(item.values);
+  const values = Object.keys(asRecord(item.values)).length > 0 ? asRecord(item.values) : asRecord(item.fieldValues);
   const canonicalValues = asRecord(item.canonicalValues);
   const stringMap = (source: Record<string, unknown>) => {
     const out: Record<string, string> = {};
@@ -650,8 +778,10 @@ export function buildPublicDraftPayload(
   canonicalValues: Record<string, string>,
   extras: Record<string, unknown> = {},
 ) {
+  const composed = composeDerivedCanonicalValues(canonicalValues);
   return {
-    fieldValues: { ...values, ...canonicalValues, ...asStringMap(extras) },
+    fieldValues: { ...values, ...asStringMap(extras) },
+    canonicalValues: composed,
     step: extras.step,
   };
 }
@@ -667,9 +797,9 @@ export function buildPublicSubmitPayload(input: {
   return {
     fieldValues: {
       ...input.values,
-      ...input.canonicalValues,
       policiesAcknowledged: input.policiesAcknowledged ? "true" : "",
     },
+    canonicalValues: composeDerivedCanonicalValues(input.canonicalValues),
     signatureDataUrl: input.signatureDataUrl,
     typedSignatureName: input.signerName,
     consentAccepted: true as const,
@@ -753,6 +883,10 @@ export function unwrapPrefill(payload: unknown): DocumentPrefill {
   }
   if (!out.fullName) out.fullName = asString(prefill.name || prefill.employeeName) || undefined;
   if (!out.startDate) out.startDate = asString(prefill.hireDate) || undefined;
+  if (!out.firstName && out.fullName) out.firstName = out.fullName.trim().split(/\s+/)[0];
+  if (!out.lastName && out.fullName) out.lastName = out.fullName.trim().split(/\s+/).slice(1).join(" ");
+  if (!out.streetAddress && out.address) out.streetAddress = out.address;
+  if (!out.address && out.streetAddress) out.address = out.streetAddress;
   return out;
 }
 
@@ -820,8 +954,13 @@ export function fieldValue(
   values: Record<string, string>,
   canonicalValues: Record<string, string>,
 ): string {
+  const composed = composedFieldValue(field, canonicalValues);
+  if (isFilledValue(composed)) return composed;
   if (field.canonicalKey && isFilledValue(canonicalValues[field.canonicalKey])) {
-    return canonicalValues[field.canonicalKey];
+    return formatCanonicalForField(field, canonicalValues[field.canonicalKey]);
+  }
+  if (field.canonicalKey === "streetAddress" && isFilledValue(canonicalValues.address)) {
+    return canonicalValues.address;
   }
   return asString(values[field.name] ?? values[field.id]);
 }
@@ -864,9 +1003,12 @@ export function applyPrefill(
   const next = { ...canonicalValues };
   const mapping: Array<[CanonicalKey, string | undefined]> = [
     ["fullName", prefill.fullName],
+    ["firstName", prefill.firstName],
+    ["lastName", prefill.lastName],
     ["email", prefill.email],
     ["phone", prefill.phone],
     ["address", prefill.address],
+    ["streetAddress", prefill.streetAddress || prefill.address],
     ["city", prefill.city],
     ["state", prefill.state],
     ["zip", prefill.zip],
@@ -875,11 +1017,12 @@ export function applyPrefill(
     ["emergencyContactName", prefill.emergencyContactName],
     ["emergencyContactPhone", prefill.emergencyContactPhone],
     ["emergencyContactRelationship", prefill.emergencyContactRelationship],
+    ["emergencyContactEmail", prefill.emergencyContactEmail],
   ];
   for (const [key, value] of mapping) {
     if (!isFilledValue(next[key]) && isFilledValue(value)) next[key] = String(value);
   }
-  return next;
+  return composeDerivedCanonicalValues(next);
 }
 
 export function mergeCanonicalIntoValues(
@@ -887,13 +1030,20 @@ export function mergeCanonicalIntoValues(
   values: Record<string, string>,
   canonicalValues: Record<string, string>,
 ): Record<string, string> {
+  const composed = composeDerivedCanonicalValues(canonicalValues);
   const next = { ...values };
   for (const field of fields) {
+    if (field.role === "manager" || isEmployerOrManagerField(field)) continue;
+    const derived = composedFieldValue(field, composed);
+    if (isFilledValue(derived)) {
+      next[field.name] = derived;
+      continue;
+    }
     if (!field.canonicalKey) continue;
-    const shared = canonicalValues[field.canonicalKey];
-    if (isFilledValue(shared)) next[field.name] = shared;
+    const shared = composed[field.canonicalKey] || (field.canonicalKey === "streetAddress" ? composed.address : "");
+    if (isFilledValue(shared)) next[field.name] = formatCanonicalForField(field, shared);
   }
-  return next;
+  return applyPdfDateFormats(fields, next);
 }
 
 function isSignatureOrDateField(field: DocumentField): boolean {
@@ -914,10 +1064,12 @@ export function uniqueFormFields(fields: DocumentField[], policySections: Policy
   const seen = new Set<string>();
   const unique: DocumentField[] = [];
   for (const field of fields) {
-    if (field.canonicalKey) continue;
-    if (isSignatureOrDateField(field)) continue;
+    if (field.role === "manager" || isEmployerOrManagerField(field)) continue;
+    if (field.canonicalKey && STEP1_CANONICAL_KEYS.has(field.canonicalKey) && field.canonicalKey !== "signedDate") continue;
+    if (isComposedField(field)) continue;
+    if (isSignatureOrDateField(field) && (field.type === "signature" || field.canonicalKey === "signedDate")) continue;
     if (isPolicyField(field, policySections)) continue;
-    const key = slug(field.canonicalKey || field.label || field.name);
+    const key = slug(field.label || field.name);
     if (field.repeated || seen.has(key)) continue;
     seen.add(key);
     unique.push(field);
@@ -936,54 +1088,86 @@ export function groupFieldsBySection(fields: DocumentField[]): Array<{ section: 
   return [...groups.entries()].map(([section, sectionFields]) => ({ section, fields: sectionFields }));
 }
 
-function inferSection(field: DocumentField): string {
-  const haystack = slug(`${field.name} ${field.label}`);
-  if (/(bank|routing|account|deposit|directdeposit)/.test(haystack)) return "Direct deposit";
-  if (/(w4|withhold|filingstatus|allowance|dependent)/.test(haystack)) return "Tax withholding";
-  if (/(i9|citizen|alien|uscis|passport)/.test(haystack)) return "Work authorization";
-  if (/(tc303|tc257|license|driver)/.test(haystack)) return "License & sales forms";
+export function inferSection(field: DocumentField): string {
+  const haystack = slug(`${field.name} ${field.label} ${field.pdfName || ""}`);
+  if (/(bank|routing|account|deposit|directdeposit|paymethod)/.test(haystack)) return "Direct deposit";
+  if (/(w4|withhold|filingstatus|allowance|dependent|f1 0|c1 1|c1 2|c1 3)/.test(haystack) || /f1_0|c1_1|c1_2|c1_3/.test(field.name)) {
+    return "Tax withholding (W-4)";
+  }
+  if (/(i9|citizen|alien|uscis|passport|cb1|cb2|cb3|cb4)/.test(haystack) || /^CB_[1-4]$/.test(field.name)) {
+    return "Work authorization (I-9)";
+  }
+  if (/(tc303|tc257|license|driver|dlnumber|dlstate)/.test(haystack)) return "Driver license";
+  if (/(tshirt|keycode|department|dayoff|start date|startdate)/.test(haystack)) return "Job details";
   return "Other details";
 }
 
 export function derivePolicySections(template: DocumentTemplate): PolicySection[] {
   if (template.policySections.length > 0) return template.policySections;
   const fromFields = template.fields.filter((field) => isPolicyField(field, []));
-  if (fromFields.length === 0) return [];
-  const seen = new Set<string>();
-  const sections: PolicySection[] = [];
-  for (const field of fromFields) {
-    const title = field.section || field.label;
-    const key = slug(title);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    sections.push({
-      id: field.policyId || field.id,
-      title,
-      summary: "Please read this section in the packet PDF, then acknowledge it below.",
-      page: field.page,
-    });
+  if (fromFields.length > 0) {
+    const seen = new Set<string>();
+    const sections: PolicySection[] = [];
+    for (const field of fromFields) {
+      const title = field.section || field.label;
+      const key = slug(title);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      sections.push({
+        id: field.policyId || field.id,
+        title,
+        summary: "Please read this section in the packet PDF, then acknowledge it below.",
+        page: field.page,
+      });
+    }
+    return sections;
   }
-  return sections;
+  return packetReviewSections(template);
 }
 
 export function canonicalFieldsForTemplate(fields: DocumentField[]): CanonicalFieldDef[] {
-  if (fields.length === 0) return CANONICAL_FIELDS;
-  const used = new Set(fields.map((field) => field.canonicalKey).filter(Boolean));
-  const matched = CANONICAL_FIELDS.filter((field) => used.has(field.key));
-  return matched.length > 0 ? matched : CANONICAL_FIELDS;
+  if (fields.length === 0) return PERSONAL_INFO_FIELDS;
+  return PERSONAL_INFO_FIELDS;
 }
 
 export function validateCanonicalStep(
   canonicalValues: Record<string, string>,
-  fields: CanonicalFieldDef[] = CANONICAL_FIELDS,
+  fields: CanonicalFieldDef[] = PERSONAL_INFO_FIELDS,
 ): { ok: boolean; missing: string[] } {
-  const missing = fields.filter((field) => field.required && !isFilledValue(canonicalValues[field.key])).map((field) => field.label);
+  const composed = composeDerivedCanonicalValues(canonicalValues);
+  const missing = fields
+    .filter((field) => {
+      if (!field.required) return false;
+      if (field.key === "streetAddress") return !isFilledValue(composed.streetAddress || composed.address);
+      return !isFilledValue(composed[field.key]);
+    })
+    .map((field) => field.label);
   return { ok: missing.length === 0, missing };
 }
 
 export function validatePoliciesStep(acknowledged: boolean, policySections: PolicySection[]): { ok: boolean; missing: string[] } {
   if (policySections.length === 0) return { ok: true, missing: [] };
   return acknowledged ? { ok: true, missing: [] } : { ok: false, missing: ["Acknowledge all policies in this packet"] };
+}
+
+export function validatePacketReviewStep(
+  acknowledged: boolean,
+  viewedPages: number[],
+  pageCount: number,
+  pdfAvailable: boolean,
+): { ok: boolean; missing: string[] } {
+  const missing: string[] = [];
+  if (pdfAvailable && pageCount > 0) {
+    const viewed = new Set(viewedPages);
+    for (let page = 1; page <= pageCount; page += 1) {
+      if (!viewed.has(page)) {
+        missing.push("Read every page of the packet");
+        break;
+      }
+    }
+  }
+  if (!acknowledged) missing.push("Acknowledge that you have read this packet");
+  return { ok: missing.length === 0, missing };
 }
 
 export function validateSignStep(input: {
@@ -1031,6 +1215,305 @@ export function buildSubmitPayload(input: {
 
 export function todayIsoDate(now = new Date()): string {
   return now.toISOString().slice(0, 10);
+}
+
+export function todayUsDate(now = new Date()): string {
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return `${mm}/${dd}/${now.getFullYear()}`;
+}
+
+export function toIsoDateInput(value: string): string {
+  const text = String(value || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const us = text.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+  if (!us) return "";
+  return `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}`;
+}
+
+export function toUsDate(value: string): string {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) return `${iso[2]}/${iso[3]}/${iso[1]}`;
+  const us = text.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+  if (!us) return text;
+  const year = us[3].length === 2 ? `20${us[3]}` : us[3];
+  return `${us[1].padStart(2, "0")}/${us[2].padStart(2, "0")}/${year}`;
+}
+
+function inferFieldRole(rawRole: unknown, name: string, label: string, pdfName: string): DocumentFieldRole {
+  const role = asString(rawRole).toLowerCase();
+  if (role === "manager") return "manager";
+  if (isEmployerOrManagerField({ name, label, pdfName, role: "employee" })) return "manager";
+  return "employee";
+}
+
+export function isEmployerOrManagerField(
+  field: Pick<DocumentField, "name" | "label" | "pdfName" | "role">,
+): boolean {
+  if (field.role === "manager") return true;
+  const haystack = `${field.name} ${field.label} ${field.pdfName || ""}`.toLowerCase();
+  if (/(signature of employee|employee signature|applicant signature)/.test(haystack)) return false;
+  if (
+    /(^|[^a-z])(hr[_\s-]|manager|employer|authorized representative|authorised representative|company representative)/.test(
+      haystack,
+    )
+  ) {
+    return true;
+  }
+  if (/\b(f1_12|f1_13|f1_14)\b/.test(haystack) || /f1_1[234]/.test(field.name) || /f1_1[234]/.test(field.pdfName || "")) {
+    return true;
+  }
+  if (
+    /(list a|list b|list c|issuing authority|firstdayemployed|first day of employment|s2 todays date|cb_alt|31800578|additional information|document title|employers business)/.test(
+      haystack,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function isSignatureLikeField(
+  field: Pick<DocumentField, "name" | "label" | "type"> & { pdfName?: string },
+): boolean {
+  if (field.type === "signature") return true;
+  const haystack = `${field.name} ${field.label} ${field.pdfName || ""}`.toLowerCase();
+  if (/(^|[^a-z])sig[_\s-]/.test(haystack) || /\bsignature\b/.test(haystack)) return true;
+  return false;
+}
+
+export function cleanFieldLabel(label: string, name = "", pdfName = ""): string {
+  const source = `${label} ${name} ${pdfName}`;
+  const known: Array<[RegExp, string]> = [
+    [/f1_01|first name and middle/i, "First name and middle initial"],
+    [/f1_02/i, "Last name"],
+    [/f1_03/i, "Home address"],
+    [/f1_04|city, state, and zip/i, "City, state, and ZIP"],
+    [/f1_05/i, "Social Security number"],
+    [/f1_06/i, "Qualifying children amount"],
+    [/f1_07/i, "Other dependents amount"],
+    [/f1_08|step 3 total/i, "Step 3 total credits"],
+    [/f1_09/i, "Other income"],
+    [/f1_10/i, "Deductions"],
+    [/f1_11/i, "Extra withholding"],
+    [/c1_1\[0\]|single or married filing separately/i, "Single or married filing separately"],
+    [/c1_1\[1\]|married filing jointly/i, "Married filing jointly"],
+    [/c1_1\[2\]|head of household/i, "Head of household"],
+    [/c1_2|multiple jobs/i, "Multiple jobs or spouse works"],
+    [/c1_3|exempt from withholding/i, "Exempt from withholding"],
+    [/^CB_1$|u\.s\. citizen/i, "U.S. citizen"],
+    [/^CB_2$|noncitizen national/i, "Noncitizen national"],
+    [/^CB_3$|lawful permanent resident/i, "Lawful permanent resident"],
+    [/^CB_4$|alien authorized to work/i, "Alien authorized to work"],
+    [/emp_first_name|employee first name/i, "First name"],
+    [/emp_last_name|employee last name/i, "Last name"],
+    [/emp_middle_initial|middle initial/i, "Middle initial"],
+    [/emp_dob|date of birth/i, "Date of birth"],
+    [/emp_ssn|social security/i, "Social Security number"],
+    [/emp_phone|mobile phone/i, "Mobile phone"],
+    [/emp_address|street address/i, "Street address"],
+    [/emp_city|^city$/i, "City"],
+    [/emp_state|^state$/i, "State"],
+    [/emp_zip|zip code/i, "ZIP code"],
+    [/emp_email|personal email/i, "Personal email"],
+    [/emp_dl_number|driver'?s license number/i, "Driver's license number"],
+    [/emp_dl_state|license issued/i, "Driver's license issued in"],
+    [/emerg_contact_name|emergency contact name/i, "Emergency contact name"],
+    [/emerg_contact_phone|emergency contact phone/i, "Emergency contact phone"],
+    [/emerg_contact_email|emergency contact email/i, "Emergency contact email"],
+    [/pay_method_dd|pay by direct deposit/i, "Pay by direct deposit"],
+    [/pay_method_check|physical check/i, "Pay by physical check"],
+    [/bank_name|^bank name$/i, "Bank name"],
+    [/bank_routing|routing number/i, "Bank routing number"],
+    [/bank_account|account number/i, "Bank account number"],
+    [/emp_department|department or role/i, "Department or role"],
+    [/emp_start_date|official start date/i, "Official start date"],
+    [/emp_tshirt|t-shirt size/i, "T-shirt size"],
+    [/approved day off/i, "Approved day off"],
+    [/key.?code|key machine/i, "Preferred 5-digit key machine code"],
+    [/uscis or a-?number|uscis anumber|3 a lawful/i, "USCIS or A-Number"],
+    [/exp date/i, "Work authorization expiration date"],
+    [/i-?94|admission number/i, "Form I-94 admission number"],
+    [/foreign passport/i, "Foreign passport number and country"],
+    [/other last names/i, "Other last names used"],
+    [/apt number|apartment/i, "Apartment number"],
+  ];
+  for (const [pattern, clean] of known) {
+    if (pattern.test(source) || pattern.test(name) || pattern.test(pdfName) || pattern.test(label)) return clean;
+  }
+  const human = label
+    .replace(/topmostSubform.*?(f\d_\d+|c\d_\d+).*$/i, "$1")
+    .replace(/[_\[\].]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!human) return "Packet field";
+  return human.replace(/\b([a-z])/g, (match) => match.toUpperCase()).replace(/\b(Ssn|Ssn)\b/g, "SSN");
+}
+
+export function composeDerivedCanonicalValues(canonicalValues: Record<string, string>): Record<string, string> {
+  const next = { ...canonicalValues };
+  const first = (next.firstName || "").trim();
+  const last = (next.lastName || "").trim();
+  const middle = (next.middleInitial || "").trim();
+  if (first || last) next.fullName = [first, middle, last].filter(Boolean).join(" ");
+  else if (next.fullName && (!first || !last)) {
+    const parts = next.fullName.trim().split(/\s+/);
+    if (!next.firstName && parts[0]) next.firstName = parts[0];
+    if (!next.lastName && parts.length > 1) next.lastName = parts.slice(parts.length > 2 ? 2 : 1).join(" ") || parts.slice(1).join(" ");
+    if (!next.middleInitial && parts.length > 2) next.middleInitial = parts[1].replace(/\./g, "").slice(0, 1);
+  }
+  if (next.streetAddress && !next.address) next.address = next.streetAddress;
+  if (next.address && !next.streetAddress) next.streetAddress = next.address;
+  if (next.dob) next.dob = toUsDate(next.dob) || next.dob;
+  if (next.startDate) next.startDate = toUsDate(next.startDate) || next.startDate;
+  return next;
+}
+
+export function composedFieldValue(field: DocumentField, canonicalValues: Record<string, string>): string {
+  const composed = composeDerivedCanonicalValues(canonicalValues);
+  const haystack = `${field.name} ${field.label} ${field.pdfName || ""}`.toLowerCase();
+  if (/f1_01|first name and middle/.test(haystack)) {
+    return [composed.firstName, composed.middleInitial].filter(Boolean).join(" ").trim();
+  }
+  if (/f1_04|city, state, and zip/.test(haystack)) {
+    return [composed.city, composed.state, composed.zip].filter(Boolean).join(", ").replace(/, ([A-Z]{2}), /, ", $1 ");
+  }
+  if (field.canonicalKey === "streetAddress" && /(including city|full address)/i.test(field.label)) {
+    return [composed.streetAddress, composed.apartment, composed.city, composed.state, composed.zip].filter(Boolean).join(", ");
+  }
+  if (/(middle initial)/.test(haystack) && composed.middleInitial) return composed.middleInitial;
+  if (/(apt number|apartment)/.test(haystack) && composed.apartment) return composed.apartment;
+  return "";
+}
+
+function formatCanonicalForField(field: DocumentField, value: string): string {
+  if (field.type === "date" || field.canonicalKey === "dob" || field.canonicalKey === "signedDate" || field.canonicalKey === "startDate") {
+    return toUsDate(value) || value;
+  }
+  return value;
+}
+
+function isComposedField(field: DocumentField): boolean {
+  const haystack = `${field.name} ${field.label} ${field.pdfName || ""}`.toLowerCase();
+  return /f1_01|f1_04|first name and middle|city, state, and zip/.test(haystack);
+}
+
+export function applyPdfDateFormats(fields: DocumentField[], values: Record<string, string>): Record<string, string> {
+  const next = { ...values };
+  for (const field of fields) {
+    const current = next[field.name];
+    if (!current) continue;
+    if (field.type === "date" || field.canonicalKey === "dob" || field.canonicalKey === "signedDate" || field.canonicalKey === "startDate" || /date|dob|mmdd/i.test(`${field.name} ${field.label}`)) {
+      next[field.name] = toUsDate(current) || current;
+    }
+  }
+  return next;
+}
+
+export function packetReviewSections(template: DocumentTemplate): PolicySection[] {
+  const pageCount = Math.max(template.pageCount || 0, ...template.fields.map((field) => field.page), 0);
+  if (pageCount <= 0) return [];
+  const titles = inferPacketPageTitles(template);
+  const sections: PolicySection[] = [];
+  for (let page = 1; page <= pageCount; page += 1) {
+    sections.push({
+      id: `page_${page}`,
+      title: titles[page] || `Page ${page}`,
+      summary: "Read this page of the packet before you sign.",
+      page,
+    });
+  }
+  return sections;
+}
+
+function inferPacketPageTitles(template: DocumentTemplate): Record<number, string> {
+  const titles: Record<number, string> = {};
+  const byPage = groupFieldsByPage(template.fields);
+  for (const group of byPage) {
+    const haystack = group.fields.map((field) => `${field.name} ${field.label}`).join(" ").toLowerCase();
+    if (/(w-4|withhold|f1_01|filing status)/.test(haystack)) titles[group.page] = `Page ${group.page}: IRS Form W-4`;
+    else if (/(i-9|citizen|uscis|cb_1)/.test(haystack)) titles[group.page] = `Page ${group.page}: Form I-9`;
+    else if (/(background|mvr)/.test(haystack)) titles[group.page] = `Page ${group.page}: Background check consent`;
+    else if (/(deduction)/.test(haystack)) titles[group.page] = `Page ${group.page}: Payroll deduction authorization`;
+    else if (/(polic)/.test(haystack)) titles[group.page] = `Page ${group.page}: Recon policies`;
+    else if (/(direct deposit|bank|first name|new hire)/.test(haystack)) titles[group.page] = `Page ${group.page}: New hire information`;
+    else titles[group.page] = `Page ${group.page}`;
+  }
+  return titles;
+}
+
+export function exclusiveChoiceGroup(field: DocumentField): string | undefined {
+  const haystack = `${field.name} ${field.label} ${field.pdfName || ""}`;
+  if (/^CB_[1-4]$/.test(field.name) || /i-9:|u\.s\. citizen|noncitizen national|lawful permanent|authorized to work/i.test(haystack)) {
+    return "i9-citizenship";
+  }
+  if (/c1_1\[|filing status/i.test(haystack)) return "w4-filing-status";
+  if (/pay_method_|pay by direct deposit|pay by physical check/i.test(haystack)) return "pay-method";
+  return undefined;
+}
+
+export function applyExclusiveChoice(
+  fields: DocumentField[],
+  values: Record<string, string>,
+  field: DocumentField,
+  checked: boolean,
+): Record<string, string> {
+  const next = { ...values, [field.name]: checked ? "true" : "" };
+  const group = exclusiveChoiceGroup(field);
+  if (!group || !checked) return next;
+  for (const other of fields) {
+    if (other.name !== field.name && exclusiveChoiceGroup(other) === group) next[other.name] = "";
+  }
+  return next;
+}
+
+export function signerFormFields(fields: DocumentField[]): DocumentField[] {
+  return fields.filter((field) => field.role !== "manager" && !isEmployerOrManagerField(field) && field.type !== "signature");
+}
+
+export function managerFormFields(fields: DocumentField[]): DocumentField[] {
+  return fields.filter((field) => field.role === "manager" || isEmployerOrManagerField(field));
+}
+
+export function autocompleteForCanonical(key: CanonicalKey): string | undefined {
+  const map: Partial<Record<CanonicalKey, string>> = {
+    firstName: "given-name",
+    lastName: "family-name",
+    middleInitial: "additional-name",
+    fullName: "name",
+    streetAddress: "address-line1",
+    address: "address-line1",
+    apartment: "address-line2",
+    city: "address-level2",
+    state: "address-level1",
+    zip: "postal-code",
+    phone: "tel",
+    email: "email",
+    dob: "bday",
+  };
+  return map[key];
+}
+
+export function inputModeForCanonical(field: CanonicalFieldDef): ReactInputMode {
+  if (field.type === "phone" || field.key === "ssn" || field.key === "zip" || field.key === "routingNumber" || field.key === "accountNumber") {
+    return "numeric";
+  }
+  if (field.type === "email") return "email";
+  return "text";
+}
+
+type ReactInputMode = "none" | "text" | "tel" | "url" | "email" | "numeric" | "decimal" | "search";
+
+export function mailtoSigningLink(input: { email?: string; recipientName?: string; signingUrl: string; dealershipName?: string }): string {
+  const first = (input.recipientName || "").trim().split(/\s+/)[0] || "there";
+  const subject = encodeURIComponent("Please complete your onboarding documents");
+  const body = encodeURIComponent(
+    `Hi ${first},\n\nPlease fill out and sign your onboarding documents using this link:\n${input.signingUrl}\n\nThank you${input.dealershipName ? `,\n${input.dealershipName}` : ""}`,
+  );
+  const to = input.email ? encodeURIComponent(input.email) : "";
+  return `mailto:${to}?subject=${subject}&body=${body}`;
 }
 
 export function canManageDocuments(role: string | undefined): boolean {

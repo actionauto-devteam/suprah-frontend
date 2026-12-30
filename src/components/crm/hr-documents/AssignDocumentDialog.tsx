@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, Copy, Loader2, MessageSquare } from "lucide-react";
+import { Check, Copy, Loader2, Mail, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,6 +24,7 @@ import {
   documentsAuthConfig,
   formatPhoneInput,
   isValidMobilePhone,
+  mailtoSigningLink,
   previewOnboardingSms,
   toSmsPhone,
   type DocumentTemplate,
@@ -88,6 +89,7 @@ export function AssignDocumentDialog({
     signingUrl?: string;
     smsResult: SmsSendResult;
     recipientLabel: string;
+    recipientEmail?: string;
   } | null>(null);
   const [copied, setCopied] = React.useState(false);
 
@@ -182,6 +184,7 @@ export function AssignDocumentDialog({
         signingUrl: created.signingUrl,
         smsResult: created.smsResult,
         recipientLabel: recipientName.trim(),
+        recipientEmail: recipientEmail.trim() || undefined,
       });
       if (created.smsResult.status === "sent") toast.success("Onboarding text sent");
       else if (created.smsResult.status === "failed") toast.error(created.smsResult.error || "SMS failed to send");
@@ -218,6 +221,7 @@ export function AssignDocumentDialog({
           signingUrl: created.signingUrl,
           smsResult: created.smsResult,
           recipientLabel: employees.find((item) => item._id === selected[0])?.fullName || "Employee",
+          recipientEmail: employees.find((item) => item._id === selected[0])?.email,
         });
         if (created.smsResult.status === "sent") toast.success("Signing link texted");
         else if (created.smsResult.status === "failed") toast.error(created.smsResult.error || "SMS failed to send");
@@ -239,10 +243,10 @@ export function AssignDocumentDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{tab === "new_hire" ? "Text Onboarding Docs" : "Assign Document"}</DialogTitle>
+          <DialogTitle>{tab === "new_hire" ? "Send Onboarding Docs" : "Assign Document"}</DialogTitle>
           <DialogDescription>
             {tab === "new_hire"
-              ? "Send a new hire a mobile link to fill out and sign onboarding packets."
+              ? "Create a mobile signing link for a new hire. You can text it, copy it, or email it from your mail app."
               : "Send a packet to specific people or a whole group."}
           </DialogDescription>
         </DialogHeader>
@@ -281,6 +285,18 @@ export function AssignDocumentDialog({
                     Copy Signing Link
                   </Button>
                 </div>
+                <Button type="button" variant="outline" className="w-full gap-1.5" asChild>
+                  <a
+                    href={mailtoSigningLink({
+                      email: result.recipientEmail,
+                      recipientName: result.recipientLabel,
+                      signingUrl: result.signingUrl,
+                    })}
+                  >
+                    <Mail className="h-4 w-4" />
+                    Email Signing Link
+                  </a>
+                </Button>
               </div>
             )}
             <DialogFooter>
@@ -297,7 +313,7 @@ export function AssignDocumentDialog({
                   tab === "new_hire" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"
                 }`}
               >
-                New Hire (Text via SMS)
+                New Hire Link
               </button>
               <button
                 type="button"

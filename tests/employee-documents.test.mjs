@@ -199,7 +199,8 @@ test("public document helpers unwrap siblings and map expired or voided links", 
   assert.equal(docs.publicDocumentErrorCode(410, { code: "EXPIRED", error: "gone" }), "EXPIRED");
   assert.equal(docs.publicDocumentErrorCode(410, { code: "VOIDED", error: "voided" }), "VOIDED");
   const draft = docs.buildPublicDraftPayload({ bank: "Chase" }, { fullName: "Jordan Lee" }, { step: 2 });
-  assert.equal(draft.fieldValues.fullName, "Jordan Lee");
+  assert.equal(draft.canonicalValues.fullName, "Jordan Lee");
+  assert.equal(draft.fieldValues.bank, "Chase");
   assert.equal(draft.step, 2);
   const submit = docs.buildPublicSubmitPayload({
     values: { bank: "Chase" },
@@ -213,4 +214,128 @@ test("public document helpers unwrap siblings and map expired or voided links", 
   assert.equal(submit.consentAccepted, true);
   assert.equal(docs.unwrapSmsResult({ data: { smsResult: { sent: true, status: "sent", toPhone: "+18015550100" } } }).status, "sent");
   assert.equal(docs.unwrapSigningUrl({ data: { signingUrl: "https://app.test/sign-document/abc" } }).signingUrl, "https://app.test/sign-document/abc");
+});
+
+test("custom recon packet fields map to backend canonical keys and clean labels", () => {
+  const first = docs.normalizeField({ name: "emp_first_name", label: "emp first name", canonicalKey: "firstName", page: 1 });
+  const address = docs.normalizeField({ name: "emp_address", label: "emp address", page: 1 });
+  const emergPhone = docs.normalizeField({ name: "emerg_contact_phone", label: "emerg contact phone", canonicalKey: "phone", page: 1 });
+  const dlState = docs.normalizeField({ name: "emp_dl_state", label: "emp dl state", canonicalKey: "state", page: 1 });
+  const w4City = docs.normalizeField({
+    name: "topmostSubform[0].Page1[0].Step1a[0].f1_04[0]",
+    label: "W-4 city, state, and ZIP",
+    canonicalKey: "city",
+    page: 9,
+  });
+  const w4First = docs.normalizeField({
+    name: "topmostSubform[0].Page1[0].Step1a[0].f1_01[0]",
+    label: "W-4 first name and middle initial",
+    canonicalKey: "firstName",
+    page: 9,
+    required: true,
+  });
+  const credits = docs.normalizeField({ name: "topmostSubform[0].Page1[0].f1_08[0]", label: "f1 08", page: 9 });
+  const employer = docs.normalizeField({ name: "topmostSubform[0].Page1[0].f1_12[0]", label: "W-4 extra withholding (additional)", page: 9 });
+  const i9Employer = docs.normalizeField({ name: "List B Document 1 Title", label: "List B Document 1 Title", page: 7 });
+  const signature = docs.normalizeField({ name: "sig_payroll_info", label: "sig payroll info", type: "text", page: 1 });
+
+  assert.equal(first.label, "First name");
+  assert.equal(first.canonicalKey, "firstName");
+  assert.equal(address.canonicalKey, "streetAddress");
+  assert.equal(emergPhone.canonicalKey, "emergencyContactPhone");
+  assert.equal(dlState.canonicalKey, undefined);
+  assert.equal(dlState.label, "Driver's license issued in");
+  assert.equal(w4City.canonicalKey, undefined);
+  assert.equal(w4First.canonicalKey, undefined);
+  assert.equal(credits.label, "Step 3 total credits");
+  assert.equal(employer.role, "manager");
+  assert.equal(i9Employer.role, "manager");
+  assert.equal(signature.type, "signature");
+});
+
+test("personal info composes W-4 combined fields and MM/DD/YYYY dates", () => {
+  const fields = [
+    docs.normalizeField({ name: "First Name Given Name", label: "First name", canonicalKey: "firstName", page: 7, required: true }),
+    docs.normalizeField({ name: "Address Street Number and Name", label: "Street address", canonicalKey: "streetAddress", page: 7, required: true }),
+    docs.normalizeField({
+      name: "topmostSubform[0].Page1[0].Step1a[0].f1_01[0]",
+      label: "W-4 first name and middle initial",
+      canonicalKey: "firstName",
+      page: 9,
+      required: true,
+    }),
+    docs.normalizeField({
+      name: "topmostSubform[0].Page1[0].Step1a[0].f1_04[0]",
+      label: "W-4 city, state, and ZIP",
+      canonicalKey: "city",
+      page: 9,
+    }),
+    docs.normalizeField({ name: "Date of Birth mmddyyyy", label: "Date of birth", canonicalKey: "dob", type: "date", page: 7, required: true }),
+  ];
+  const canonical = docs.composeDerivedCanonicalValues({
+    firstName: "Jordan",
+    lastName: "Rivera",
+    middleInitial: "M",
+    streetAddress: "452 E Center St",
+    city: "Orem",
+    state: "UT",
+    zip: "84057",
+    dob: "1994-03-08",
+  });
+  assert.equal(canonical.fullName, "Jordan M Rivera");
+  const merged = docs.mergeCanonicalIntoValues(fields, {}, canonical);
+  assert.equal(merged["First Name Given Name"], "Jordan");
+  assert.equal(merged["Address Street Number and Name"], "452 E Center St");
+  assert.equal(merged["topmostSubform[0].Page1[0].Step1a[0].f1_01[0]"], "Jordan M");
+  assert.equal(merged["topmostSubform[0].Page1[0].Step1a[0].f1_04[0]"], "Orem, UT 84057");
+  assert.equal(merged["Date of Birth mmddyyyy"], "03/08/1994");
+  assert.equal(docs.toUsDate("2026-12-30"), "12/30/2026");
+  assert.equal(docs.validateCanonicalStep(canonical).ok, false);
+  assert.equal(
+    docs.validateCanonicalStep({
+      ...canonical,
+      phone: "8015550100",
+      email: "jordan@example.com",
+      ssn: "123456789",
+      emergencyContactName: "Alex Rivera",
+      emergencyContactPhone: "8015550199",
+    }).ok,
+    true,
+  );
+});
+
+test("signer form hides employer fields and treats I-9 and W-4 choices as exclusive", () => {
+  const fields = [
+    docs.normalizeField({ name: "CB_1", label: "I-9: U.S. citizen", type: "checkbox", page: 7 }),
+    docs.normalizeField({ name: "CB_2", label: "I-9: Noncitizen national", type: "checkbox", page: 7 }),
+    docs.normalizeField({ name: "hr_manager_name", label: "hr manager name", role: "manager", page: 5 }),
+    docs.normalizeField({ name: "emp_dl_number", label: "emp dl number", page: 1 }),
+  ];
+  const visible = docs.signerFormFields(fields);
+  assert.deepEqual(visible.map((field) => field.name), ["CB_1", "CB_2", "emp_dl_number"]);
+  const next = docs.applyExclusiveChoice(fields, { CB_2: "true" }, fields[0], true);
+  assert.equal(next.CB_1, "true");
+  assert.equal(next.CB_2, "");
+  const unique = docs.uniqueFormFields(fields, []);
+  assert.equal(unique.some((field) => field.name === "hr_manager_name"), false);
+  assert.equal(docs.inferSection(fields[3]), "Driver license");
+});
+
+test("custom packets without policy sections still require a full packet review", () => {
+  const template = docs.normalizeTemplate({
+    _id: "recon",
+    title: "Recon Onboarding Packet",
+    pageCount: 3,
+    fields: [
+      { name: "emp_first_name", label: "emp first name", page: 1 },
+      { name: "sig_mvr_bg", label: "sig mvr bg", page: 2 },
+    ],
+    policySections: [],
+  });
+  const sections = docs.derivePolicySections(template);
+  assert.equal(sections.length, 3);
+  assert.equal(docs.validatePoliciesStep(false, sections).ok, false);
+  assert.equal(docs.validatePacketReviewStep(true, [1, 2], 3, true).ok, false);
+  assert.equal(docs.validatePacketReviewStep(true, [1, 2, 3], 3, true).ok, true);
+  assert.match(docs.mailtoSigningLink({ email: "jordan@example.com", recipientName: "Jordan Lee", signingUrl: "https://app.test/s" }), /^mailto:/);
 });
