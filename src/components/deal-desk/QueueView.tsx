@@ -1151,7 +1151,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
       : offeredToMe
         ? { label: 'Accept', icon: <Check className="size-3.5" />, run: () => dealDeskApi.acceptOffer(deal.id), ok: `Deal #${deal.dealNumber} is yours — in Working / Deposit`, go: true }
         : deal.stage === 'ready_for_fi' && isFm
-          ? { label: 'Claim', icon: <Hand className="size-3.5" />, run: () => dealDeskApi.claim(deal.id), ok: `Deal #${deal.dealNumber} is yours — in Working / Deposit`, go: true }
+          ? { label: 'Claim', icon: <Hand className="size-3.5" />, run: () => dealDeskApi.claim(deal.id), ok: `Deal #${deal.dealNumber} is yours`, go: true }
           : null;
   const doQuick = async (e: React.MouseEvent) => {
     e.preventDefault();

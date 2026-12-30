@@ -525,8 +525,15 @@ function NextStep({
           ? 'Claim it to take it into F&I, or assign it to whoever already has the customer.'
           : 'A Finance Manager will claim it. If someone already has the customer, assign it to them.'
         : 'It’s offered automatically to the next available FM. If someone already has the customer, assign it to them directly.';
-      if (perms.claim) main.push({ key: 'claim', label: 'Claim deal', icon: <Hand className="size-4" />, variant: 'success', run: () => dealDeskApi.claim(deal.id), ok: 'Deal claimed — it’s in Working / Deposit' });
-      if (perms.assignFm) main.push({ key: 'assign', label: 'Assign FM…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('fm') });
+      if (deal.financeManager?.id) {
+        const dep = deal.deposit;
+        const got = !!dep?.receivedAt;
+        if (canEditDeal({ permissions: perms, deal, meId: boot?.actor.id })) main.push({ key: 'deposit', label: dep?.amount ? 'Update deposit' : 'Record deposit', icon: <Wallet className="size-4" />, variant: got ? 'outline' : 'primary', onClick: () => openModal('deposit') });
+        if (perms.startFi) main.push({ key: 'startFi', label: 'Start F&I', icon: <ArrowRight className="size-4" />, variant: got ? 'success' : 'outline', gate: true, run: () => dealDeskApi.startFi(deal.id, soldOverride), ok: 'In F&I' });
+      } else {
+        if (perms.claim) main.push({ key: 'claim', label: 'Claim deal', icon: <Hand className="size-4" />, variant: 'success', run: () => dealDeskApi.claim(deal.id), ok: 'Deal claimed' });
+        if (perms.assignFm) main.push({ key: 'assign', label: 'Assign FM…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('fm') });
+      }
       break;
     case 'offered':
       tone = 'orange';
@@ -539,7 +546,8 @@ function NextStep({
       } else {
         title = `Offered to ${deal.offer?.fmId === meId ? 'you' : deal.offer?.fmName || 'a Finance Manager'}`;
         body = `Round ${deal.offer?.round || 1}${deal.rotations ? ` · ${deal.rotations} passed so far` : ''}. Already with someone? Assign it to them.`;
-        if (perms.claim) main.push({ key: 'claim', label: 'Claim instead', icon: <Hand className="size-4" />, variant: 'outline', run: () => dealDeskApi.claim(deal.id), ok: 'Deal claimed — it’s in Working / Deposit' });
+        if (deal.financeManager?.id && perms.startFi) main.push({ key: 'startFi', label: 'Start F&I', icon: <ArrowRight className="size-4" />, variant: 'outline', gate: true, run: () => dealDeskApi.startFi(deal.id, soldOverride), ok: 'In F&I' });
+        if (perms.claim) main.push({ key: 'claim', label: 'Claim instead', icon: <Hand className="size-4" />, variant: 'outline', run: () => dealDeskApi.claim(deal.id), ok: 'Deal claimed' });
         if (perms.assignFm) main.push({ key: 'assign', label: 'Assign FM…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('fm') });
       }
       break;
@@ -838,7 +846,7 @@ function DealModals({
       </Modal>
 
       <Modal open={modal === 'back'} onClose={close} title={`Move back to “${STAGE_NAME[perms.backTo || ''] || perms.backTo}”?`} description="Use this when something earlier was entered wrong. Everyone on the deal sees why." footer={<><Button variant="outline" onClick={close}>Cancel</Button><Button loading={busy === 'back'} disabled={note.trim().length < 3} icon={<StepBack className="size-4" />} onClick={() => run('back', () => dealDeskApi.backStep(deal.id, note.trim()), 'Moved back a step')}>Move back</Button></>}>
-        {deal.stage === 'in_fi' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The Finance Manager is taken off the deal. After it’s fixed and approved again it goes back into the rotation.</p>}
+        {deal.stage === 'in_fi' && deal.financeManager?.name && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">{deal.financeManager.name} stays the Finance Manager on this deal.</p>}
         {deal.stage === 'offered' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The current offer to {deal.offer?.fmName || 'the Finance Manager'} is withdrawn.</p>}
         <div className="mb-3 flex flex-wrap gap-1.5">
           {['Wrong sale price', 'Wrong trade payoff', 'Credit score changed', 'Wrong vehicle / VIN', 'Down payment changed', 'Customer changed vehicles'].map((s) => (
@@ -887,7 +895,7 @@ function DealModals({
           </>
         }
       >
-        {deal.stage === 'in_fi' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The Finance Manager is taken off the deal unless you move it back to Working / Deposit or In F&I.</p>}
+        {(deal.stage === 'in_fi' || deal.stage === 'working') && deal.financeManager?.name && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">{deal.financeManager.name} stays the Finance Manager on this deal.</p>}
         {deal.stage === 'offered' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The current offer to {deal.offer?.fmName || 'the Finance Manager'} is withdrawn.</p>}
         <Field label="Earlier stage" required className="mb-3">
           <Select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label="Earlier stage">
