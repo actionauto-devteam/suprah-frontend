@@ -39,6 +39,7 @@ import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/components/ui/sidebar";
 import { AnimatePresence, motion } from "framer-motion";
 import { useInventoryViewPreference } from "@/hooks/useInventoryViewPreference";
+import { PaymentDifferenceShopGate } from "@/components/customer/shopping/PaymentDifferenceShopGate";
 
 const CARD_FALLBACK = "/vehicle-placeholder.jpg";
 
@@ -782,7 +783,7 @@ export default function ShopVehiclesPage() {
         <div className="h-8 w-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
       </div>
     }>
-      <ShopVehiclesContent />
+      <PaymentDifferenceShopGate regularShop={<ShopVehiclesContent />} />
     </React.Suspense>
   );
 }

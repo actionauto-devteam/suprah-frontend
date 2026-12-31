@@ -8,7 +8,10 @@ import {
   Settings as SettingsIcon,
   MapPin,
   Loader2,
+  ArrowLeftRight,
 } from "lucide-react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -22,7 +25,6 @@ import { StaffDeletionRequestsPanel } from "@/components/settings/StaffDeletionR
 import { ReportsFilesTab } from "@/components/settings/ReportsFilesTab";
 import { SystemSettingsTab } from "@/components/settings/SystemSettingsTab";
 import { AppSafetySettingsCard } from "@/components/app-safety/AppSafetySettingsCard";
-import Link from "next/link";
 
 function SettingsContent() {
   const searchParams = useSearchParams();
@@ -38,6 +40,14 @@ function SettingsContent() {
         <p className="text-xs sm:text-sm text-muted-foreground">
           System Administrator Settings
         </p>
+        <div className="pt-2">
+          <Button asChild variant="outline" size="sm" className="rounded-xl gap-1.5">
+            <Link href="/settings/payment-difference">
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              Payment-difference shopping
+            </Link>
+          </Button>
+        </div>
       </div>
 
       <Tabs defaultValue={defaultTab} className="w-full">
