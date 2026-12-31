@@ -427,7 +427,7 @@ function DashboardLayoutContent({
             // contained to the content column instead of pushing the page
             // horizontally.
             "relative bg-background md:pb-0 min-w-0 overflow-x-hidden print:overflow-visible",
-            (leadConvoActive || mailWorkspaceActive || hideShellChrome || embedded) ? "pb-0" : "pb-24",
+            (leadConvoActive || mailWorkspaceActive || hideShellChrome || embedded) ? "pb-0" : "pb-[calc(var(--mobile-bottom-nav-offset,6.25rem)+2.75rem+env(safe-area-inset-bottom,0px))]",
             // Same fixed-viewport-shell + internally-scrolling-main treatment for every
             // route, not just /crm/* — this was previously CRM-only, which left every
             // other page (Team Pulse/Locator, Reports, etc.) with an unbounded page that

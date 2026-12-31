@@ -124,4 +124,5 @@ export default withSerwistInit({
   swSrc: "src/sw.ts",
   swDest: "public/sw.js",
   disable: process.env.NODE_ENV === "development" && !enableSwInDev,
+  additionalPrecacheEntries: [{ url: "/offline", revision: "2026-12-31-offline" }],
 })(nextConfig);

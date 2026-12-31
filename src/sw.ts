@@ -43,6 +43,22 @@ setCacheNameDetails({
 // it can fall back to cache instead of hanging or throwing.
 // ---------------------------------------------------------------------------
 
+const OFFLINE_DOCUMENT = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>You're offline · Suprah</title></head>
+<body style="font-family:system-ui,sans-serif;background:#0a0a0a;color:#fafafa;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;text-align:center">
+<main><h1>You're offline</h1><p>Reconnect to load this page. Previously opened screens may still be available.</p>
+<p><a href="/" style="color:#34d399">Retry</a></p></main></body></html>`;
+
+async function offlineNavigationResponse(): Promise<Response> {
+  const cached = await caches.match("/offline");
+  if (cached) return cached;
+  return new Response(OFFLINE_DOCUMENT, {
+    status: 503,
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
 const navigationFix: RuntimeCaching[] = [
   {
     matcher: ({ request, url: { pathname }, sameOrigin }) =>
@@ -51,7 +67,12 @@ const navigationFix: RuntimeCaching[] = [
       !pathname.startsWith("/api/"),
     handler: new NetworkFirst({
       cacheName: "pages",
-      networkTimeoutSeconds: 10,
+      networkTimeoutSeconds: 8,
+      plugins: [
+        {
+          handlerDidError: async () => offlineNavigationResponse(),
+        },
+      ],
     }),
   },
 ];
@@ -319,6 +340,15 @@ self.addEventListener("fetch", (event: any) => {
     event.respondWith(handleSS4ShareTargetCacheRequest(request, url));
   }
 });
+
+if (typeof serwist.setCatchHandler === "function") {
+  serwist.setCatchHandler(async ({ request }) => {
+    if (request.mode === "navigate" || request.destination === "document") {
+      return offlineNavigationResponse();
+    }
+    return new Response("", { status: 504, statusText: "Offline" });
+  });
+}
 
 serwist.addEventListeners();
 

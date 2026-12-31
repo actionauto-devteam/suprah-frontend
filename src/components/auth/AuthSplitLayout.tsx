@@ -46,7 +46,7 @@ export function AuthSplitLayout({ children }: { children: React.ReactNode }) {
           </a>
         </div>
 
-        <div className="absolute inset-0 hidden dark:block bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-[0.02] pointer-events-none z-40" />
+        <div className="absolute inset-0 hidden dark:block bg-[url('/noise.svg')] opacity-[0.02] pointer-events-none z-40" />
       </div>
 
       <style jsx global>{`
