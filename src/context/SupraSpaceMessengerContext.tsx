@@ -118,6 +118,7 @@ interface MessengerCtxValue {
   messageTextSize: SupraSpaceMessageTextSize;
   updateMessageTextSize: (size: SupraSpaceMessageTextSize) => Promise<void>;
   openChatPopup: (convId: string) => void;
+  openSpaceChatPopup: (convId: string) => Promise<boolean>;
   openDirectChat: (targetUserId: string) => Promise<SSConv>;
   closeChatPopup: (convId: string) => void;
   toggleMinimize: (convId: string) => void;
@@ -145,6 +146,10 @@ export function useSupraSpaceMessenger(): MessengerCtxValue {
   const ctx = React.useContext(MessengerContext);
   if (!ctx) throw new Error('useSupraSpaceMessenger must be inside SupraSpaceMessengerProvider');
   return ctx;
+}
+
+export function useOptionalSupraSpaceMessenger(): MessengerCtxValue | null {
+  return React.useContext(MessengerContext);
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -337,7 +342,9 @@ export function SupraSpaceMessengerProvider({ children }: { children: React.Reac
   const { socket, isConnected, markRead: queueReadReceipt, markAllRead: queueAllReadReceipts } = realtime;
   const [openChats, setOpenChats]         = React.useState<string[]>([]);
   const [minimizedChats, setMinimizedChats] = React.useState<Set<string>>(new Set());
+  const openChatsRef                      = React.useRef<string[]>([]);
   const openChatPopupRef = React.useRef<(conversationId: string) => void>(() => undefined);
+  React.useEffect(() => { openChatsRef.current = openChats; }, [openChats]);
   const [myAvatar, setMyAvatar]           = React.useState<string | undefined>(undefined);
   const [myFullName, setMyFullName]       = React.useState('');
   const [notifPrefs, setNotifPrefs]       = React.useState<Record<string, NotifPref>>({});
@@ -515,7 +522,15 @@ export function SupraSpaceMessengerProvider({ children }: { children: React.Reac
             !snapshotIds.has(conversation._id) &&
             (conversationActivityRevisionByIdRef.current.get(conversation._id) || 0) > activityRevisionAtRequestStart,
           );
-          return sortByLastMessage([...merged, ...localOnly], crmUserId);
+          const keptIds = new Set(localOnly.map((conversation) => conversation._id));
+          // Keep chats that are open in the bottom dock even when they sit
+          // outside the latest conversation page, so a refresh cannot close them.
+          const openKept = current.filter((conversation) =>
+            openChatsRef.current.includes(conversation._id) &&
+            !snapshotIds.has(conversation._id) &&
+            !keptIds.has(conversation._id),
+          );
+          return sortByLastMessage([...merged, ...localOnly, ...openKept], crmUserId);
         });
         const serverPrefs = next.reduce<Record<string, NotifPref>>((acc, conv) => {
           if (conv.notificationPreference) acc[conv._id] = conv.notificationPreference;
@@ -904,6 +919,35 @@ export function SupraSpaceMessengerProvider({ children }: { children: React.Reac
     openChatPopupRef.current = openChatPopup;
   }, [openChatPopup]);
 
+  const ensureConversationLoaded = React.useCallback(async (convId: string): Promise<boolean> => {
+    if (conversationsRef.current.some((conversation) => conversation._id === convId)) return true;
+    if (!crmToken) return false;
+    try {
+      const response = await apiClient.get('/api/supraspace/conversations', {
+        ...authConfig(crmToken, true),
+        params: { limit: 1, offset: 0, includeConversationId: convId },
+      });
+      const found = readConversationPayload(response.data?.data).find((conversation) => conversation._id === convId);
+      if (!found) return false;
+      setConversations((prev) => {
+        if (prev.some((conversation) => conversation._id === found._id)) {
+          return prev.map((conversation) => conversation._id === found._id ? { ...conversation, ...found } : conversation);
+        }
+        return sortByLastMessage([found, ...prev], crmUserId);
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, [crmToken, crmUserId]);
+
+  const openSpaceChatPopup = React.useCallback(async (convId: string): Promise<boolean> => {
+    const loaded = await ensureConversationLoaded(convId);
+    if (!loaded) return false;
+    openChatPopup(convId);
+    return true;
+  }, [ensureConversationLoaded, openChatPopup]);
+
   const openDirectChat = React.useCallback(async (targetUserId: string): Promise<SSConv> => {
     if (!crmToken) {
       const unavailableError = new Error(
@@ -1147,6 +1191,7 @@ export function SupraSpaceMessengerProvider({ children }: { children: React.Reac
         messageTextSize,
         updateMessageTextSize,
         openChatPopup,
+        openSpaceChatPopup,
         openDirectChat,
         closeChatPopup,
         toggleMinimize,
@@ -1160,7 +1205,7 @@ export function SupraSpaceMessengerProvider({ children }: { children: React.Reac
         refreshConversations: fetchConversations,
         refreshSpaces: fetchSpaces,
 
-  }), [conversations, spaces, totalUnread, crmUserId, crmToken, myFullName, isLoadingConversations, conversationError, isConnected, openChats, minimizedChats, socket, myAvatar, notifPrefs, setNotifPrefs, prioritySenders, setPrioritySenders, messageTextSize, updateMessageTextSize, openChatPopup, openDirectChat, closeChatPopup, toggleMinimize, markAsRead, markConversationRead, markAllAsRead, markConversationUnread, archiveConversation, deleteConversation, patchConversation, fetchConversations, fetchSpaces]);
+  }), [conversations, spaces, totalUnread, crmUserId, crmToken, myFullName, isLoadingConversations, conversationError, isConnected, openChats, minimizedChats, socket, myAvatar, notifPrefs, setNotifPrefs, prioritySenders, setPrioritySenders, messageTextSize, updateMessageTextSize, openChatPopup, openSpaceChatPopup, openDirectChat, closeChatPopup, toggleMinimize, markAsRead, markConversationRead, markAllAsRead, markConversationUnread, archiveConversation, deleteConversation, patchConversation, fetchConversations, fetchSpaces]);
   return (
     <RealtimeContext.Provider value={realtime}>
       <MessengerContext.Provider value={value}>
