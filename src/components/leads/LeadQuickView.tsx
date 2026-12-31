@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -52,6 +53,8 @@ import { toast } from "@/lib/readable-toast";
 import { injectLeadDetailsPanelStyles, injectSS4Styles } from "@/lib/ss4-styles";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
+
+const TestDriveAgreementCard = dynamic(() => import("@/components/leads/TestDriveAgreementCard"), { ssr: false });
 
 const POLL_MS = 20_000;
 const LEADS_SOURCE_EMAIL = "leads@dealerscloud.com";
@@ -903,6 +906,9 @@ function QuickViewBody({
             inboxHref={leadHref}
             onNavigate={onNavigate}
           />
+          <div className="border-b px-3 py-2">
+            <TestDriveAgreementCard leadId={leadId} />
+          </div>
           <div className="relative flex min-h-0 flex-1 flex-col [&_.suprah-conversation-shell>header]:hidden">
             <ConversationView
               lead={lead}

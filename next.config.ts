@@ -70,6 +70,13 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/test-drive-agreement/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+      {
         source: "/sw.js",
         headers: [
           {

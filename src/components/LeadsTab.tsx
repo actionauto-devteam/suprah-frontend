@@ -1169,6 +1169,7 @@ export function LeadsTab({
   const [apptOpen, setApptOpen] = React.useState(false);
   const [apptPreset, setApptPreset] = React.useState<{ leadId: string; date: Date; time: string; shown: boolean } | null>(null);
   const [addLeadOpen, setAddLeadOpen] = React.useState(false);
+  const [agreementLeadId, setAgreementLeadId] = React.useState<string | null>(null);
   const [newAction, setNewAction] = React.useState<NewLeadAction | null>(null);
   const [addLeadMode, setAddLeadMode] = React.useState<"scan" | "message">("scan");
   const [isLoadingReschedule, setIsLoadingReschedule] = React.useState(false);
@@ -4870,6 +4871,8 @@ export function LeadsTab({
                       }
                     : undefined
                 }
+                autoOpenTestDriveAgreement={Boolean(selectedLead?._id && agreementLeadId === selectedLead._id)}
+                onAutoOpenTestDriveAgreement={() => setAgreementLeadId(null)}
               />
             </div>
           )}
@@ -4885,6 +4888,12 @@ export function LeadsTab({
         mode={addLeadMode === "message" ? "message" : "add"}
         onOpenLead={openLeadInChannel}
         onBookAppointment={bookNewLeadAppointment}
+        onCreatedForAgreement={(leadId) => {
+          setAgreementLeadId(leadId);
+          setShowLeadDetails(true);
+          openLeadById(leadId);
+          void refetch();
+        }}
       />
       <DialPadDialog open={newAction === "call"} onOpenChange={closeNewAction} />
       <BulkTextDialog open={newAction === "bulk"} onOpenChange={closeNewAction} onSent={() => void refetch()} />
