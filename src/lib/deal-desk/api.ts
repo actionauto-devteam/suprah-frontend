@@ -26,6 +26,7 @@ import type {
   AutoAdvance,
   AutoAdvanceHold,
   DealStage,
+  LikelyDuplicateGroup,
 } from './types';
 
 export interface DealPayload {
@@ -131,6 +132,16 @@ export const dealDeskApi = {
   markDead: (id: string, reason: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/dead`, { body: { reason } }),
   /** Bring a Dead deal back to the stage it was in. */
   restoreDead: (id: string, note?: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/restore`, { body: { note } }),
+  closeAsDuplicate: (id: string, body: { keepDealNumber: number; reason?: string; mergeThread?: boolean }) =>
+    request<{ deal: DealDetail; permissions: DealPermissions; keepDealNumber: number }>(`/deals/${id}/duplicate`, { body }),
+  reopenDuplicate: (id: string, note?: string) =>
+    request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/duplicate/reopen`, { body: { note } }),
+  lookupDeals: (params: { q: string; excludeDealId?: string }, signal?: AbortSignal) =>
+    request<{ deals: { id: string; dealNumber: number; stage: string; customerName: string }[] }>(`/deals/lookup${qs(params)}`, { signal }),
+  likelyDuplicates: (signal?: AbortSignal) =>
+    request<{ groups: LikelyDuplicateGroup[]; scanned: number }>('/duplicates/likely', { signal }),
+  bulkCloseDuplicates: (body: { pairs: { dup: number; keep: number; reason?: string }[]; dryRun?: boolean }) =>
+    request<{ dryRun: boolean; results: { dup: number; keep: number; ok: boolean; skipReason?: string; closed?: boolean }[] }>('/duplicates/close-bulk', { body }),
   /** Admin: a deal marked funded by mistake goes back to Signed. */
   undoFunded: (id: string, reason: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/undo-funded`, { body: { reason } }),
   revealSsn: (id: string) => request<{ ssn: string }>(`/deals/${id}/reveal-ssn`, { body: {} }),
