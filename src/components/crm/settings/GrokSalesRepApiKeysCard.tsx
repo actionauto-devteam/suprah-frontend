@@ -32,6 +32,7 @@ export function GrokSalesRepApiKeysCard({
   const [loading, setLoading] = React.useState(true);
   const [keys, setKeys] = React.useState<ExternalRepApiKeyRow[]>([]);
   const [name, setName] = React.useState("Anna");
+  const [allowCalls, setAllowCalls] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
   const [revokingId, setRevokingId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -72,7 +73,7 @@ export function GrokSalesRepApiKeysCard({
     try {
       const res = await apiClient.post(
         "/api/integrations/external-rep/keys",
-        { name: trimmed, scopes: ["rep:messages"] },
+        { name: trimmed, scopes: allowCalls ? ["rep:messages", "rep:calls"] : ["rep:messages"] },
         AUTH(token),
       );
       const key = readCreatedExternalRepApiKey(res.data);
@@ -157,6 +158,14 @@ export function GrokSalesRepApiKeysCard({
                   className="h-10"
                 />
               </div>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={allowCalls}
+                  onChange={(event) => setAllowCalls(event.target.checked)}
+                />
+                Allow store-line AI calls
+              </label>
               <Button
                 type="button"
                 onClick={() => void createKey()}
@@ -202,6 +211,7 @@ export function GrokSalesRepApiKeysCard({
                         <p className="text-sm font-semibold truncate">{row.name}</p>
                         <p className="text-xs text-muted-foreground break-all">
                           {row.keyPrefix || "No prefix"}
+                          {row.scopes?.includes("rep:calls") ? " · AI calls" : ""}
                           {row.createdAt ? ` · Created ${fmtDateMDT(row.createdAt)}` : ""}
                         </p>
                       </div>

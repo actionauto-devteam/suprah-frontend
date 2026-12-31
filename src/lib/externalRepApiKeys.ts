@@ -2,6 +2,7 @@ export interface ExternalRepApiKeyRow {
   id: string;
   name: string;
   keyPrefix: string;
+  scopes: string[];
   createdAt: string | null;
   revokedAt: string | null;
 }
@@ -27,6 +28,7 @@ export function readExternalRepApiKeys(body: unknown): ExternalRepApiKeyRow[] {
       id,
       name: typeof item?.name === "string" && item.name.trim() ? item.name : "External rep",
       keyPrefix: typeof item?.keyPrefix === "string" ? item.keyPrefix : "",
+      scopes: Array.isArray(item?.scopes) ? item.scopes.map((scope) => String(scope)) : ["rep:messages"],
       createdAt: typeof item?.createdAt === "string" ? item.createdAt : null,
       revokedAt: typeof item?.revokedAt === "string" ? item.revokedAt : null,
     }];
