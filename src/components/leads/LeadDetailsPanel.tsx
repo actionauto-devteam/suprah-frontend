@@ -13,7 +13,7 @@ import {
 } from "@/components/conversation-workspace/adapters/lead-inbox-adapter";
 import type { WorkspaceActivityItem } from "@/components/conversation-workspace/workspace-types";
 import { useCustomerTimeline, type CustomerTimelineItem } from "@/hooks/useCustomerTimeline";
-import { LEAD_STATUS_SELECT_OPTIONS, NOT_A_LEAD_STATUS } from "@/lib/leadStatus";
+import { LEAD_STATUS_SELECT_OPTIONS, isNotALeadStatus } from "@/lib/leadStatus";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/providers/AuthProvider";
 import { AiAgentTasksSection } from "./AiAgentTasksSection";
@@ -493,7 +493,7 @@ export function LeadDetailsPanel({
               ))}
             </div>
           ) : null}
-          {lead?._id && lead?.status !== NOT_A_LEAD_STATUS ? (
+          {lead?._id && !isNotALeadStatus(lead?.status) ? (
             <StartDealButton
               key={`start-deal-${String(lead._id)}`}
               leadId={String(lead._id)}

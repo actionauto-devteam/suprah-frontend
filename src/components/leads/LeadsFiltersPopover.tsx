@@ -13,7 +13,9 @@ import {
   LEAD_STATUS_CATEGORIES,
   MY_LEADS_CLOSED_STATUSES,
   MY_LEADS_OPEN_STATUSES,
+  NOT_A_LEAD_STATUSES,
   getLeadStatusStyle,
+  isNotALeadStatus,
   type LeadStatusCategory,
   type MyLeadsBucket,
 } from "@/lib/leadStatus";
@@ -365,7 +367,7 @@ function MyLeadsStatusOptions({
 }) {
   const sum = (statuses: string[]) => statuses.reduce((total, status) => total + (Number(control.counts[status]) || 0), 0);
   const openTotal = Object.entries(control.counts).reduce(
-    (total, [status, count]) => (MY_LEADS_CLOSED_STATUSES.includes(status) || status === "Not a Lead" ? total : total + (Number(count) || 0)),
+    (total, [status, count]) => (MY_LEADS_CLOSED_STATUSES.includes(status) || isNotALeadStatus(status) ? total : total + (Number(count) || 0)),
     0,
   );
   const closedTotal = sum(MY_LEADS_CLOSED_STATUSES);
@@ -375,6 +377,7 @@ function MyLeadsStatusOptions({
   const groups = [
     ...(control.bucket !== "closed" ? [{ key: "open", title: "Open statuses", statuses: shown(MY_LEADS_OPEN_STATUSES) }] : []),
     ...(control.bucket !== "open" ? [{ key: "closed", title: "Closed statuses", statuses: shown(MY_LEADS_CLOSED_STATUSES) }] : []),
+    { key: "others", title: "Others", statuses: NOT_A_LEAD_STATUSES },
   ].filter((group) => group.statuses.length > 0);
 
   return (

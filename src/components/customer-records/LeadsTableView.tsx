@@ -17,7 +17,7 @@ import { useTeamMembers } from "@/hooks/useTeamPulse";
 import { formatSmsRecipient } from "@/lib/api/leadComposer";
 import { REPORTABLE_LEAD_SOURCE_VALUES, UNMAPPED_LEAD_SOURCE_LABEL } from "@/lib/leadSource";
 import { CustomerSourceIcon } from "@/components/customer-source/CustomerSourceIcon";
-import { MY_LEADS_CLOSED_STATUSES, MY_LEADS_OPEN_STATUSES, getLeadStatusStyle, type MyLeadsBucket } from "@/lib/leadStatus";
+import { MY_LEADS_CLOSED_STATUSES, MY_LEADS_OPEN_STATUSES, NOT_A_LEAD_STATUSES, getLeadStatusStyle, type MyLeadsBucket } from "@/lib/leadStatus";
 import { leadTypeOf } from "@/lib/leadType";
 import { fmtFullDateTimeMDT } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
@@ -48,6 +48,7 @@ const STATUS_BUCKETS: Array<{ value: MyLeadsBucket; label: string }> = [
 const STATUS_GROUPS: Array<{ label: string; statuses: string[] }> = [
   { label: "Open statuses", statuses: MY_LEADS_OPEN_STATUSES },
   { label: "Closed statuses", statuses: MY_LEADS_CLOSED_STATUSES },
+  { label: "Others", statuses: NOT_A_LEAD_STATUSES },
 ];
 
 const SOURCE_OPTIONS: string[] = [...REPORTABLE_LEAD_SOURCE_VALUES, UNMAPPED_LEAD_SOURCE_LABEL];
@@ -73,7 +74,7 @@ const readSize = (value: string | null) => {
 
 const readLeadStatus = (value: string | null): string => {
   if (value === "closed" || value === "all") return value;
-  if (value && (MY_LEADS_OPEN_STATUSES.includes(value) || MY_LEADS_CLOSED_STATUSES.includes(value))) return value;
+  if (value && (MY_LEADS_OPEN_STATUSES.includes(value) || MY_LEADS_CLOSED_STATUSES.includes(value) || NOT_A_LEAD_STATUSES.includes(value))) return value;
   return "open";
 };
 

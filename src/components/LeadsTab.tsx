@@ -91,10 +91,14 @@ import {
   MY_LEADS_CLOSED_STATUSES,
   NOT_A_LEAD_REASONS,
   NOT_A_LEAD_STATUS,
+  NOT_A_LEAD_STATUSES,
   REASON_REQUIRED_STATUSES,
+  TEST_LEAD_STATUS,
   getLeadStatusStyle,
   isContactRestrictedStatus,
+  isNotALeadStatus,
   isTestLeadReason,
+  isTestLeadStatus,
   notALeadReason,
   type LeadStatusCategory,
   type MyLeadsBucket,
@@ -597,10 +601,12 @@ export function LeadsTab({
   const leadsQuery: NonNullable<Parameters<typeof useLeads>[0]> = {
     limit: leadsPerPage,
     search: searchQuery,
-    status: othersView ? NOT_A_LEAD_STATUS : statusFilter,
-    statusGroup: othersView || statusFilter
-      ? null
-      : statusCategory ?? (myLeadsBucket !== "all" ? myLeadsBucket : null),
+    status: othersView ? null : statusFilter,
+    statusGroup: othersView
+      ? "NotALead"
+      : statusFilter
+        ? null
+        : statusCategory ?? (myLeadsBucket !== "all" ? myLeadsBucket : null),
     sortBy: othersView ? DEFAULT_LEAD_SORT : sortBy,
     assignedTo: othersView ? null : assignmentFilter === "mine" ? currentUserId : null,
     salesRep: othersView ? null : salesRepFilter,
@@ -705,9 +711,10 @@ export function LeadsTab({
   const inboxTabTotals = React.useMemo(() => {
     let open = 0;
     for (const [status, count] of Object.entries(leadStatusCounts || {})) {
-      if (status !== NOT_A_LEAD_STATUS && !MY_LEADS_CLOSED_STATUSES.includes(status)) open += Number(count) || 0;
+      if (!isNotALeadStatus(status) && !MY_LEADS_CLOSED_STATUSES.includes(status)) open += Number(count) || 0;
     }
-    return { open, others: Number(leadStatusCounts?.[NOT_A_LEAD_STATUS]) || 0 };
+    const others = NOT_A_LEAD_STATUSES.reduce((sum, status) => sum + (Number(leadStatusCounts?.[status]) || 0), 0);
+    return { open, others };
   }, [leadStatusCounts]);
 
   const categoryTabCounts = React.useMemo(() => {
@@ -2437,7 +2444,7 @@ export function LeadsTab({
     _setSelectedLead((p) => {
       if (!p || p._id !== leadToUpdate._id) return p;
       if (p.status === status) return p;
-      const savedReason = reason?.trim() || (status === NOT_A_LEAD_STATUS ? "Not a lead" : undefined);
+      const savedReason = reason?.trim() || (status === NOT_A_LEAD_STATUS ? "Not a lead" : status === TEST_LEAD_STATUS ? "Test Lead" : undefined);
       const statusHistory = [
         ...(Array.isArray(p.statusHistory) ? p.statusHistory : []),
         { from: String(p.status || ""), to: status, changedAt: new Date().toISOString(), reason: savedReason },
@@ -2450,11 +2457,13 @@ export function LeadsTab({
     }
     addToast(
       "success",
-      status === NOT_A_LEAD_STATUS
-        ? "Moved to Others"
-        : leadToUpdate.status === NOT_A_LEAD_STATUS
-          ? "Moved back to leads"
-          : `Marked as ${status}`,
+      status === TEST_LEAD_STATUS
+        ? "Marked as Test Lead"
+        : status === NOT_A_LEAD_STATUS
+          ? "Moved to Others"
+          : isNotALeadStatus(leadToUpdate.status)
+            ? "Moved back to leads"
+            : `Marked as ${status}`,
     );
   };
 
@@ -2469,7 +2478,13 @@ export function LeadsTab({
 
   const detailsReasonProps: { title: string; description: string; confirmLabel: string; quickReasons?: string[] } | null = !detailsStatusRequest
     ? null
-    : detailsStatusRequest.status === NOT_A_LEAD_STATUS
+    : detailsStatusRequest.status === TEST_LEAD_STATUS
+      ? {
+          title: "Mark as Test Lead",
+          description: "This is a test lead, so it won't count in lead numbers or get automatic texts or emails. You can move it back anytime.",
+          confirmLabel: "Mark as Test Lead",
+        }
+      : detailsStatusRequest.status === NOT_A_LEAD_STATUS
       ? {
           title: "Move to Others",
           description: "This is not a lead, so it won't count in lead numbers or get automatic texts or emails. You can move it back anytime.",
@@ -3754,7 +3769,7 @@ export function LeadsTab({
               setOnlineRepFilter(null);
               setCurrentPage(1);
             }}
-            title={key === "others" ? "Emails and contacts marked Not a lead" : undefined}
+            title={key === "others" ? "Emails and contacts marked Not a lead or Test Lead" : undefined}
             className={cn(
               "flex min-h-11 min-w-0 flex-auto flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-1 outline-none min-[360px]:px-1 transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500/50 md:min-h-10",
               selected
@@ -3827,7 +3842,7 @@ export function LeadsTab({
     Boolean(selectedLead) &&
     !(
       linkedChatTarget ||
-      selectedLead?.status === NOT_A_LEAD_STATUS ||
+      isNotALeadStatus(selectedLead?.status) ||
       (selectedLead &&
         conversationMeta[selectedLead._id]?.composer?.blocked &&
         conversationMeta[selectedLead._id]?.status === selectedLead.status)
@@ -4196,7 +4211,7 @@ export function LeadsTab({
                 title={othersView ? "Others" : "Inquiries & Leads"}
                 subtitle={othersView ? "Not a lead" : "Lead Inbox"}
                 emptyTitle={othersView ? "Nothing in Others" : undefined}
-                emptyHint={othersView ? "Emails and contacts marked Not a lead show up here. They don't count as leads." : undefined}
+                emptyHint={othersView ? "Emails and contacts marked Not a lead or Test Lead show up here. They don't count as leads." : undefined}
                 leads={leads}
                 isLoading={isLoading}
                 loadFailed={leadsLoadFailed && leads.length === 0}
@@ -4246,7 +4261,7 @@ export function LeadsTab({
                   <div className="flex min-w-0 shrink-0 flex-col gap-2 pt-2.5 md:pt-3">
                     {inboxTabList}
                     <p className="px-0.5 text-[12px] leading-snug" style={{ color: "var(--text-tertiary)" }} data-testid="others-hint">
-                      Marked Not a lead by the team or sorted here automatically. Open one and use Move back to leads if it is a real customer.
+                      Marked Not a lead or Test Lead by the team, or sorted here automatically. Open one and use Move back to leads if it is a real customer.
                     </p>
                   </div>
                 ) : (
@@ -4574,15 +4589,15 @@ export function LeadsTab({
                   />
 
                   {linkedChatTarget ||
-                  selectedLead.status === NOT_A_LEAD_STATUS ||
+                  isNotALeadStatus(selectedLead.status) ||
                   (conversationMeta[selectedLead._id]?.composer?.blocked &&
                   conversationMeta[selectedLead._id]?.status === selectedLead.status) ? (
                     <ClosedLeadComposer
                       leadId={selectedLead._id}
                       status={selectedLead.status}
-                      testLead={isTestLeadReason(notALeadReason(selectedLead))}
+                      testLead={isTestLeadStatus(selectedLead.status) || isTestLeadReason(notALeadReason(selectedLead))}
                       onOpenLead={openLeadById}
-                      onReopen={(reason) => handleStatus(selectedLead.status === NOT_A_LEAD_STATUS ? "New" : "Pending", reason)}
+                      onReopen={(reason) => handleStatus(isNotALeadStatus(selectedLead.status) ? "New" : "Pending", reason)}
                       onNotice={addToast}
                       linkedTo={linkedChatTarget}
                       onAddNote={async ({ text, mentionedUserIds, mentionedGroupIds }) => {
@@ -4857,7 +4872,7 @@ export function LeadsTab({
                 onUpdateDetails={handleUpdateSelectedLeadDetails}
                 onAssign={soldAssignLocked ? undefined : salesAssign}
                 onOnlineRep={soldAssignLocked || selectedLeadCombined ? undefined : onlineAssign}
-                onSplit={selectedLead && selectedLead.status !== NOT_A_LEAD_STATUS && !selectedLead.combinedInto?.leadId ? saveSplit : undefined}
+                onSplit={selectedLead && !isNotALeadStatus(selectedLead.status) && !selectedLead.combinedInto?.leadId ? saveSplit : undefined}
                 canManageSplit={Boolean(reviewSummary?.canMerge)}
                 composerBeside={viewportMode !== "narrow"}
                 onMerge={

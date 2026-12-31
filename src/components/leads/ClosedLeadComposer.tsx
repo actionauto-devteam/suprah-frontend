@@ -4,7 +4,7 @@ import * as React from "react";
 import { Archive, ArrowRight, FlaskConical, Loader2, Lock, LockOpen, Plus, StickyNote, Undo2 } from "lucide-react";
 import { StatusReasonModal } from "./StatusReasonModal";
 import { LeadNoteComposer } from "./LeadNoteComposer";
-import { NOT_A_LEAD_STATUS } from "@/lib/leadStatus";
+import { isNotALeadStatus, isTestLeadStatus } from "@/lib/leadStatus";
 
 const MOVE_BACK_REASONS = ["Real customer", "Marked by mistake"];
 import {
@@ -84,7 +84,8 @@ export function ClosedLeadComposer({ leadId, status, onOpenLead, onReopen, onNot
   };
   const [reopenOpen, setReopenOpen] = React.useState(false);
   const linkedLeadId = linkedTo?.leadId || "";
-  const notALead = status === NOT_A_LEAD_STATUS;
+  const notALead = isNotALeadStatus(status);
+  const markedTestLead = testLead || isTestLeadStatus(status);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -223,15 +224,15 @@ export function ClosedLeadComposer({ leadId, status, onOpenLead, onReopen, onNot
           data-testid="not-a-lead-composer"
         >
           <div className="flex items-start gap-2">
-            {testLead ? (
-              <FlaskConical className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+            {markedTestLead ? (
+              <FlaskConical className="mt-0.5 h-4 w-4 shrink-0 text-fuchsia-500" />
             ) : (
               <Archive className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
             )}
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200" data-testid="not-a-lead-composer-title">
-                {testLead
-                  ? "This is a test lead, so it's in Others and replies are turned off here."
+                {markedTestLead
+                  ? "This is a Test Lead, so it's in Others and replies are turned off here."
                   : "This is in Others because it was marked Not a lead, so replies are turned off here."}
               </p>
               <p className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
