@@ -61,7 +61,7 @@ const qs = (o: Record<string, unknown>) => {
 export const dealDeskApi = {
   bootstrap: () => request<Bootstrap>('/me'),
 
-  listDeals: (params: { scope?: DealScope; stage?: string; source?: string; stock?: string; member?: string; q?: string; limit?: number; page?: number; vehicleSold?: boolean | string }, signal?: AbortSignal) =>
+  listDeals: (params: { scope?: DealScope; stage?: string; source?: string; stock?: string; member?: string; q?: string; limit?: number; page?: number; vehicleSold?: boolean | string; movedOffMe?: boolean | string }, signal?: AbortSignal) =>
     request<{ deals: DealSummary[]; total: number; page: number; limit: number }>(`/deals${qs(params)}`, { signal }),
   /** Other deals on this stock number. `excludeDealId` while editing so a deal doesn't match itself. */
   stockCheck: (params: { stockNumber: string; excludeDealId?: string }, signal?: AbortSignal) =>
@@ -147,6 +147,8 @@ export const dealDeskApi = {
   revealSsn: (id: string) => request<{ ssn: string }>(`/deals/${id}/reveal-ssn`, { body: {} }),
   assign: (id: string, role: 'fm' | 'reviewer' | 'salesperson', userId: string, note?: string) =>
     request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/assign`, { body: { role, userId, note } }),
+  clearFm: (id: string, note?: string) =>
+    request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/clear-fm`, { body: { note } }),
   selectLender: (id: string, pick: { lenderId?: string; name?: string; note?: string; clear?: boolean; useAnyway?: boolean }) => request<{ deal: DealDetail }>(`/deals/${id}/select-lender`, { body: pick }),
   /** What the desk predicted, and every DealersCloud result recorded for this deal. `{enabled:false}` when the flag is off. */
   getOutcome: (id: string) => request<Record<string, unknown>>(`/deals/${id}/outcome`),

@@ -157,7 +157,9 @@ function matchesScope(d: DealSummary, f: DealFilters, boot: Bootstrap | null): b
     case 'drafts':
       return d.stage === 'draft' && (boot?.roles.isStaff || d.salesperson?.id === me || d.createdBy?.id === me);
     case 'mine':
-      return mine && d.stage !== 'cancelled';
+      return (mine || !!d.fmClockMovedOff) && d.stage !== 'cancelled';
+    case 'moved_off':
+      return !!d.fmClockMovedOff;
     case 'needs_me': {
       // Keep in step with listDeals (needs_me) in the backend controller
       const r = boot?.roles;
@@ -189,9 +191,11 @@ export function useDeals(filters: DealFilters) {
       try {
         setError(null);
         const followUpTab = filters.scope === 'follow_up';
+        const movedOffTab = filters.scope === 'moved_off';
         const res = await dealDeskApi.listDeals({
-          scope: followUpTab ? undefined : filters.scope,
+          scope: followUpTab || movedOffTab ? undefined : filters.scope,
           stage: followUpTab ? 'follow_up' : undefined,
+          movedOffMe: movedOffTab ? '1' : undefined,
           q: filters.q,
           source: filters.source,
           stock: filters.stock,
@@ -201,7 +205,7 @@ export function useDeals(filters: DealFilters) {
         }, signal);
         const deals = res.deals.filter((deal) => matchesScope(deal, filtersRef.current, bootCache));
         setDeals(deals);
-        setTotal(followUpTab ? deals.length : res.total);
+        setTotal(followUpTab || movedOffTab ? deals.length : res.total);
       } catch (e: any) {
         if (e?.name !== 'AbortError') setError(e.message);
       } finally {

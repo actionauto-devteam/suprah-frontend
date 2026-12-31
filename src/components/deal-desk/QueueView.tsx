@@ -40,6 +40,7 @@ import { configuredBotReviewerIds, countUnclaimedDeals, isUnclaimedDeal } from '
 import { deskOwnerShown } from '@/lib/deal-desk/deskOwner';
 import type { DealScope, DealSummary, DealStage, LikelyDuplicateGroup } from '@/lib/deal-desk/types';
 import { canMoveToFollowUp, followUpBackLabel, followUpReturnStage, isFollowUpStage } from '@/lib/deal-desk/followUp';
+import { movedOffReasonLabel } from '@/lib/deal-desk/fmMovedOff';
 
 type View = 'board' | 'list';
 
@@ -144,6 +145,7 @@ export function QueueView() {
         { value: 'needs_me', label: 'Needs me' },
         { value: 'open', label: 'All open' },
         { value: 'mine', label: 'My deals' },
+        ...(roles?.isFm ? [{ value: 'moved_off' as DealScope, label: 'Moved off me' }] : []),
         { value: 'drafts', label: 'Drafts' },
         { value: 'closed', label: 'Closed' },
         { value: 'follow_up', label: 'Follow Up' },
@@ -152,6 +154,7 @@ export function QueueView() {
       ]
     : [
         { value: 'mine', label: 'My deals' },
+        ...(roles?.isFm ? [{ value: 'moved_off' as DealScope, label: 'Moved off me' }] : []),
         { value: 'needs_me', label: 'Needs me' },
         { value: 'open', label: 'All open' },
         { value: 'drafts', label: 'Drafts' },
@@ -428,8 +431,8 @@ export function QueueView() {
               <div className={glass}>
                 <EmptyState
                   icon={<Inbox className="size-5" />}
-                  title={dcContracted ? 'No deals are contracted in DealersCloud' : unclaimed ? 'No unclaimed deals' : vehicleSold ? 'No deals need a vehicle reassigned' : needsDcResult ? 'No deals need a DealersCloud result' : dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : scope === 'follow_up' ? 'No Follow Up deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
-                  body={dcContracted ? 'This filter only lists open deals that DealersCloud already shows as Contracted or Funded. Update each deal in Suprah.' : unclaimed ? 'This filter lists deals past pickup that no desk owner or Finance Manager has claimed. Search still applies across every stage in this tab.' : vehicleSold ? 'This filter only lists deals whose stock sold on another deal or left inventory.' : needsDcResult ? 'This filter only lists deals the desk has predicted and the FM has not recorded yet.' : dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : scope === 'follow_up' ? 'Deals waiting on the customer sit here, apart from the deals being worked.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
+                  title={dcContracted ? 'No deals are contracted in DealersCloud' : unclaimed ? 'No unclaimed deals' : vehicleSold ? 'No deals need a vehicle reassigned' : needsDcResult ? 'No deals need a DealersCloud result' : dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : scope === 'moved_off' ? 'No deals moved off you' : scope === 'follow_up' ? 'No Follow Up deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
+                  body={dcContracted ? 'This filter only lists open deals that DealersCloud already shows as Contracted or Funded. Update each deal in Suprah.' : unclaimed ? 'This filter lists deals past pickup that no desk owner or Finance Manager has claimed. Search still applies across every stage in this tab.' : vehicleSold ? 'This filter only lists deals whose stock sold on another deal or left inventory.' : needsDcResult ? 'This filter only lists deals the desk has predicted and the FM has not recorded yet.' : dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : scope === 'moved_off' ? 'Deals that left you in the last 7 days show here, with who has them now and why.' : scope === 'follow_up' ? 'Deals waiting on the customer sit here, apart from the deals being worked.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
                   action={
                     dcContracted || unclaimed || vehicleSold || needsDcResult || dcRequested ? (
                       <Button variant="outline" onClick={() => { setDcContracted(false); setUnclaimed(false); setVehicleSold(false); setNeedsDcResult(false); setDcRequested(false); }}>Show all in this tab</Button>
@@ -443,6 +446,8 @@ export function QueueView() {
               </div>
             ) : scope === 'dead' ? (
               <DeadList deals={shownDeals} onRestored={() => reload()} />
+            ) : scope === 'moved_off' ? (
+              <MovedOffList deals={shownDeals} meId={boot?.actor.id} onTaken={() => reload()} />
             ) : scope === 'duplicates' ? (
               <DuplicatesAdmin deals={shownDeals} onChanged={() => reload()} />
             ) : scope === 'follow_up' ? (
@@ -1208,6 +1213,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               <CreditAppReceivedBadge deal={deal} />
               <DealWarningChips deal={deal} />
               <FmClockChip clock={deal.fmClock} />
+              <MovedOffChip moved={deal.fmClockMovedOff} />
               <DupStockBadge show={deal.hasDuplicateStock} />
               <VehicleSoldBadge deal={deal} />
               <DcContractedBadge deal={deal} />
@@ -1360,6 +1366,61 @@ function FollowUpQueueButton({ deal, onDone }: { deal: DealSummary; onDone?: () 
 }
 
 /* ───────────────────────── list ───────────────────────── */
+
+function MovedOffChip({ moved }: { moved?: DealSummary['fmClockMovedOff'] }) {
+  if (!moved) return null;
+  return (
+    <span className="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+      Moved to {moved.toFm?.name || 'another FM'}
+    </span>
+  );
+}
+
+function MovedOffList({ deals, meId, onTaken }: { deals: DealSummary[]; meId?: string; onTaken: () => void }) {
+  return (
+    <ul className="grid gap-2.5 lg:grid-cols-2">
+      {deals.map((d) => <MovedOffRow key={d.id} d={d} meId={meId} onTaken={onTaken} />)}
+    </ul>
+  );
+}
+
+function MovedOffRow({ d, meId, onTaken }: { d: DealSummary; meId?: string; onTaken: () => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const moved = d.fmClockMovedOff;
+  const takeBack = async () => {
+    if (!meId) return;
+    const holder = moved?.toFm?.name || 'the current Finance Manager';
+    if (!window.confirm(`Take deal #${d.dealNumber} back from ${holder}?`)) return;
+    setBusy(true);
+    try {
+      await dealDeskApi.assign(d.id, 'fm', meId);
+      toast({ title: `Deal #${d.dealNumber} is yours again`, tone: 'success' }, 3000);
+      onTaken();
+    } catch (e: any) {
+      toast({ title: 'Couldn’t take the deal back', body: e.message, tone: 'error' });
+      setBusy(false);
+    }
+  };
+  return (
+    <li className={cn(glass, 'flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between')}>
+      <Link href={`/crm/deal-desk/${d.id}`} className="min-w-0 hover:underline">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-xs text-muted-foreground">#{d.dealNumber}</span>
+          <StageBadge stage={d.stage} />
+          <MovedOffChip moved={moved} />
+        </div>
+        <div className="mt-1 truncate font-semibold">{d.customerName || 'Unnamed customer'}</div>
+        <div className="mt-1 text-xs text-muted-foreground">
+          {movedOffReasonLabel(moved?.reason)}
+          {moved?.at ? ` · ${new Date(moved.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}
+        </div>
+      </Link>
+      <Button size="sm" variant="outline" loading={busy} disabled={!meId} onClick={takeBack}>
+        Take back
+      </Button>
+    </li>
+  );
+}
 
 /** The Dead deals tab: why each one died, who called it, and a Restore button. */
 function DeadList({ deals, onRestored }: { deals: DealSummary[]; onRestored: () => void }) {
@@ -1584,6 +1645,7 @@ function ListRow({ d, sla, flashAt, onClaimed }: { d: DealSummary; sla?: Record<
           <CreditAppReceivedBadge deal={d} />
           <DealWarningChips deal={d} />
           <FmClockChip clock={d.fmClock} />
+          <MovedOffChip moved={d.fmClockMovedOff} />
           <DupStockBadge show={d.hasDuplicateStock} />
           <VehicleSoldBadge deal={d} />
           <DcContractedBadge deal={d} />
