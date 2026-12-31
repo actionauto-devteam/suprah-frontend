@@ -12,8 +12,8 @@ import { useAlert } from "@/components/AlertDialog"
 import { CrmSettingsNav } from "@/components/crm/settings/CrmSettingsNav"
 import { HubCard, HubState } from "@/components/crm/aiHub/ShadowStatusBadge"
 import { LocationEditorSheet, type LocationEditorTarget } from "@/components/crm/locations/LocationEditorSheet"
-import { locationErrorMessage, locationRequest, useCrmLocationSuggestions, useCrmLocations } from "@/hooks/useCrmLocations"
-import type { CrmLocation, CrmLocationSuggestion } from "@/lib/crmLocations"
+import { locationErrorMessage, locationRequest, useCrmLocationAssignmentCounts, useCrmLocationSuggestions, useCrmLocations } from "@/hooks/useCrmLocations"
+import { assignmentCountsCopy, locationAddressText, locationHasStoredAddress, type CrmLocation, type CrmLocationSuggestion } from "@/lib/crmLocations"
 
 interface CrmUserData {
   _id: string
@@ -130,13 +130,16 @@ function LocationsContent() {
   const everything = useCrmLocations(getCrmToken, "all", allowed)
   const suggestions = useCrmLocationSuggestions(getCrmToken, allowed)
   const canManage = Boolean(list.data?.canManage)
+  const assignmentCounts = useCrmLocationAssignmentCounts(getCrmToken, allowed && canManage)
   const allLocations = everything.data?.locations || []
   const activeLocations = allLocations.filter((location) => location.status === "active")
+  const countsCopy = assignmentCountsCopy(assignmentCounts.data)
 
   const refresh = () => {
     list.reload()
     everything.reload()
     suggestions.reload()
+    assignmentCounts.reload()
   }
 
   const toggleArchive = (location: CrmLocation) => {
@@ -230,6 +233,14 @@ function LocationsContent() {
                     )}
                   </div>
                   {!canManage && list.data && <p className="mb-3 text-[11px] text-muted-foreground">You can view locations. Only admins can change them.</p>}
+                  {canManage && countsCopy && (
+                    <p className="mb-3 rounded-lg border border-border/40 bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground" data-testid="location-assignment-counts">
+                      {countsCopy}
+                    </p>
+                  )}
+                  {canManage && assignmentCounts.error && (
+                    <p className="mb-3 text-[11px] text-muted-foreground">{assignmentCounts.error}</p>
+                  )}
                   <HubState
                     loading={list.loading}
                     error={list.error}
@@ -247,6 +258,16 @@ function LocationsContent() {
                               <span className="rounded-md border border-border/60 bg-muted/40 px-1.5 py-0.5 font-mono text-[10px]">{location.code}</span>
                               {location.status === "archived" && <Badge variant="outline" className="text-[10px]">Archived</Badge>}
                             </div>
+                            {locationAddressText(location) ? (
+                              <p className="mt-1 text-[11px] text-muted-foreground" data-testid="location-address">
+                                {locationAddressText(location)}
+                                {location.phone ? ` · ${location.phone}` : ""}
+                              </p>
+                            ) : (
+                              <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300" data-testid="location-address-missing">
+                                {locationHasStoredAddress(location) ? "Address incomplete" : "No street address yet"}
+                              </p>
+                            )}
                             {(location.stockPrefixes || []).length > 0 && (
                               <p className="mt-1 text-[11px] text-muted-foreground" data-testid="location-stock-prefixes">
                                 Stock numbers starting with <span className="font-mono font-semibold text-foreground">{(location.stockPrefixes || []).join(", ")}</span>

@@ -27,6 +27,7 @@ import { apiClient } from "@/lib/api-client"
 import { DEPARTMENTS } from "@/lib/departments"
 import { useCrmUser } from "@/hooks/useCrmUser"
 import { refreshAssistantSenders } from "@/hooks/useAssistantSenders"
+import { assignedLocationIdFrom, locationAddressText, type CrmLocation } from "@/lib/crmLocations"
 
 
 interface EditUserForm {
@@ -50,6 +51,7 @@ interface EditUserForm {
   otWarningExempt: boolean
   payrollAccess: boolean
   isAssistant: boolean
+  assignedLocationId: string
 }
 
 interface FormErrors {
@@ -85,8 +87,10 @@ interface EditUserModalProps {
     otWarningExempt?: boolean
     payrollAccess?: boolean
     isAssistant?: boolean
+    assignedLocationId?: string | null
   } | null
   onUpdated?: () => void
+  previewLocations?: CrmLocation[]
 }
 
 
@@ -106,13 +110,15 @@ function validate(form: EditUserForm): FormErrors {
 }
 
 
-export function EditUserModal({ open, onClose, token, user, onUpdated }: EditUserModalProps) {
+export function EditUserModal({ open, onClose, token, user, onUpdated, previewLocations }: EditUserModalProps) {
   const [submitting, setSubmitting] = React.useState(false)
   const { user: actor } = useCrmUser()
   const queryClient = useQueryClient()
   const isSelf = !!actor?.email && !!user?.email && actor.email.toLowerCase() === user.email.toLowerCase()
   const canGrantPayroll = !!actor?.payrollAccess && !isSelf
   const [errors, setErrors] = React.useState<FormErrors>({})
+  const [stores, setStores] = React.useState<CrmLocation[]>(previewLocations || [])
+  const [storesError, setStoresError] = React.useState<string | null>(null)
   const [form, setForm] = React.useState<EditUserForm>({
     fullName: "",
     email: "",
@@ -134,7 +140,37 @@ export function EditUserModal({ open, onClose, token, user, onUpdated }: EditUse
     otWarningExempt: false,
     payrollAccess: false,
     isAssistant: false,
+    assignedLocationId: "",
   })
+
+  React.useEffect(() => {
+    if (previewLocations) {
+      setStores(previewLocations)
+      setStoresError(null)
+      return
+    }
+    if (!open || !token) return
+    let cancelled = false
+    const load = async () => {
+      try {
+        const res = await apiClient.get("/api/crm/locations?status=active", { headers: { Authorization: `Bearer ${token}` } })
+        const data = res.data?.data || res.data
+        if (!cancelled) {
+          setStores(Array.isArray(data?.locations) ? data.locations : [])
+          setStoresError(null)
+        }
+      } catch {
+        if (!cancelled) {
+          setStores([])
+          setStoresError("Could not load stores.")
+        }
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [open, token, previewLocations])
 
   React.useEffect(() => {
     if (user) {
@@ -159,6 +195,7 @@ export function EditUserModal({ open, onClose, token, user, onUpdated }: EditUse
         otWarningExempt: !!user.otWarningExempt,
         payrollAccess: !!user.payrollAccess,
         isAssistant: !!user.isAssistant,
+        assignedLocationId: assignedLocationIdFrom(user.assignedLocationId) || "",
       })
       setErrors({})
     }
@@ -218,6 +255,15 @@ export function EditUserModal({ open, onClose, token, user, onUpdated }: EditUse
         },
         { headers: { Authorization: `Bearer ${token}` } }
       )
+
+      const previousStore = assignedLocationIdFrom(user.assignedLocationId) || ""
+      if (form.assignedLocationId !== previousStore) {
+        await apiClient.patch(
+          `/api/crm/users/${user._id}/assigned-location`,
+          { locationId: form.assignedLocationId || null },
+          { headers: { Authorization: `Bearer ${token}` } },
+        )
+      }
 
       toast.success("User updated successfully")
       if (form.isAssistant !== !!user.isAssistant) void refreshAssistantSenders(queryClient)
@@ -389,6 +435,33 @@ export function EditUserModal({ open, onClose, token, user, onUpdated }: EditUse
                 <p className="text-[11px] text-red-500">{errors.department}</p>
               )}
             </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs font-semibold text-muted-foreground/60 uppercase tracking-wider">
+              Assigned Store
+            </Label>
+            <p className="text-[11px] text-muted-foreground/60">Default store for this person&apos;s test drive agreements. They can still switch stores before sending.</p>
+            <Select
+              value={form.assignedLocationId || "unassigned"}
+              onValueChange={(value) => setForm((p) => ({ ...p, assignedLocationId: value === "unassigned" ? "" : value }))}
+            >
+              <SelectTrigger className="h-10 rounded-xl text-sm border-border/50 focus:ring-blue-500/30" data-testid="edit-user-assigned-store">
+                <SelectValue placeholder="Select a store" />
+              </SelectTrigger>
+              <SelectContent className="rounded-xl">
+                <SelectItem value="unassigned" className="rounded-lg text-sm">No assigned store</SelectItem>
+                {form.assignedLocationId && !stores.some((store) => store.id === form.assignedLocationId) && (
+                  <SelectItem value={form.assignedLocationId} className="rounded-lg text-sm">Current store</SelectItem>
+                )}
+                {stores.map((store) => (
+                  <SelectItem key={store.id} value={store.id} className="rounded-lg text-sm">
+                    {store.name}{locationAddressText(store) ? ` · ${locationAddressText(store)}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {storesError && <p className="text-[11px] text-red-500">{storesError}</p>}
           </div>
 
           <div className="flex items-center justify-between gap-3 rounded-xl border border-border/50 p-3">

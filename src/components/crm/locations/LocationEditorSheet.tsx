@@ -10,10 +10,17 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { locationErrorMessage, locationRequest, useCrmLocation } from "@/hooks/useCrmLocations"
 import {
   LOCATION_HISTORY_LABELS,
+  emptyLocationAddress,
+  locationAddressChanged,
+  locationAddressFrom,
+  locationAddressText,
   locationKeys,
   normalizeLocationKey,
   suggestLocationCode,
+  validateLocationAddress,
   type CrmLocation,
+  type CrmLocationAddress,
+  type CrmLocationHistoryEntry,
   type CrmLocationIssue,
 } from "@/lib/crmLocations"
 
@@ -31,23 +38,28 @@ function formatWhen(value?: string) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
 }
 
-export function LocationEditorSheet({ target, canManage, allLocations, getToken, onClose, onSaved }: {
+export function LocationEditorSheet({ target, canManage, allLocations, getToken, onClose, onSaved, previewDetail }: {
   target: LocationEditorTarget | null
   canManage: boolean
   allLocations: CrmLocation[]
   getToken: () => Promise<string | null>
   onClose: () => void
   onSaved: (location: CrmLocation) => void
+  previewDetail?: { location: CrmLocation; history: CrmLocationHistoryEntry[] } | null
 }) {
   const [name, setName] = React.useState("")
   const [code, setCode] = React.useState("")
   const [codeTouched, setCodeTouched] = React.useState(false)
   const [aliasesText, setAliasesText] = React.useState("")
   const [prefixText, setPrefixText] = React.useState("")
+  const [address, setAddress] = React.useState<CrmLocationAddress>(emptyLocationAddress())
   const [issues, setIssues] = React.useState<CrmLocationIssue[]>([])
   const [busy, setBusy] = React.useState(false)
   const existing = target && target.mode !== "create" ? target.location : null
-  const detail = useCrmLocation(getToken, existing ? existing.id : null)
+  const detail = useCrmLocation(getToken, previewDetail || !existing ? null : existing.id)
+  const history = previewDetail?.history || detail.data?.history || []
+  const historyLoading = previewDetail ? false : detail.loading
+  const historyError = previewDetail ? null : detail.error
   const readOnly = !canManage || target?.mode === "view" || existing?.status === "archived"
 
   React.useEffect(() => {
@@ -60,6 +72,7 @@ export function LocationEditorSheet({ target, canManage, allLocations, getToken,
       setCode(suggestLocationCode(prefillName))
       setAliasesText((target.prefill?.aliases || []).join("\n"))
       setPrefixText("")
+      setAddress(emptyLocationAddress())
     } else {
       setName(target.location.name)
       setCode(target.location.code)
@@ -69,6 +82,7 @@ export function LocationEditorSheet({ target, canManage, allLocations, getToken,
       }
       setAliasesText(aliases.join("\n"))
       setPrefixText((target.location.stockPrefixes || []).join(", "))
+      setAddress(locationAddressFrom(target.location))
     }
   }, [target])
 
@@ -93,19 +107,51 @@ export function LocationEditorSheet({ target, canManage, allLocations, getToken,
 
   const fieldIssues = (field: string) => issues.filter((issue) => issue.field === field || issue.field.startsWith(`${field}.`))
 
+  const setAddressField = (field: keyof CrmLocationAddress) => (event: React.ChangeEvent<HTMLInputElement>) => {
+    const value = field === "state" ? event.target.value.toUpperCase() : event.target.value
+    setAddress((current) => ({ ...current, [field]: value }))
+  }
+
   const save = async () => {
     if (!target || readOnly) return
+    const addressIssues = validateLocationAddress(address)
+    if (addressIssues.length) {
+      setIssues(addressIssues)
+      return
+    }
     setBusy(true)
     setIssues([])
     try {
-      const data = target.mode === "create"
-        ? await locationRequest<{ location: CrmLocation }>(getToken, "post", "/api/crm/locations", { location: { code, name, aliases, stockPrefixes } })
-        : await locationRequest<{ location: CrmLocation; changed: boolean }>(getToken, "patch", `/api/crm/locations/${existing?.id}`, {
+      const nextAddress = locationAddressFrom(address)
+      if (target.mode === "create") {
+        const data = await locationRequest<{ location: CrmLocation }>(getToken, "post", "/api/crm/locations", {
+          location: { code, name, aliases, stockPrefixes, ...nextAddress },
+        })
+        toast.success("Location added")
+        onSaved(data.location)
+        return
+      }
+      const identityChanged = name !== existing?.name
+        || aliases.join("\n") !== (existing?.aliases || []).join("\n")
+        || stockPrefixes.join(", ") !== (existing?.stockPrefixes || []).join(", ")
+      const addressChanged = locationAddressChanged(existing, nextAddress)
+      let saved = existing as CrmLocation
+      if (identityChanged || !addressChanged) {
+        const data = await locationRequest<{ location: CrmLocation; changed: boolean }>(getToken, "patch", `/api/crm/locations/${existing?.id}`, {
           location: { name, aliases, stockPrefixes },
           expectedRevision: existing?.revision,
         })
-      toast.success(target.mode === "create" ? "Location added" : "Location saved")
-      onSaved(data.location)
+        saved = data.location
+      }
+      if (addressChanged) {
+        const data = await locationRequest<{ address: CrmLocation & { revision: number }; changed: boolean }>(getToken, "patch", `/api/crm/locations/${existing?.id}/address`, {
+          expectedRevision: saved.revision,
+          address: nextAddress,
+        })
+        saved = { ...saved, ...data.address, revision: data.address.revision }
+      }
+      toast.success("Location saved")
+      onSaved(saved)
     } catch (err) {
       const serverIssues = (err as { response?: { data?: { errors?: CrmLocationIssue[] } } })?.response?.data?.errors
       if (Array.isArray(serverIssues)) setIssues(serverIssues)
@@ -116,7 +162,7 @@ export function LocationEditorSheet({ target, canManage, allLocations, getToken,
   }
 
   const title = target?.mode === "create" ? "New location" : readOnly ? "Location" : "Edit location"
-  const canSave = !readOnly && !busy && name.trim().length >= 2 && code.trim().length >= 2 && conflicts.length === 0
+  const canSave = !readOnly && !busy && name.trim().length >= 2 && code.trim().length >= 2 && conflicts.length === 0 && validateLocationAddress(address).length === 0
 
   return (
     <Sheet open={Boolean(target)} onOpenChange={(open) => !open && onClose()}>
@@ -196,6 +242,80 @@ export function LocationEditorSheet({ target, canManage, allLocations, getToken,
             {fieldIssues("stockPrefixes").map((issue, index) => <p key={index} className="text-[11px] text-red-600 dark:text-red-400">{issue.message}</p>)}
           </div>
 
+          <div className="space-y-3 rounded-lg border border-border/40 p-3">
+            <div>
+              <p className="text-xs font-semibold">Store address</p>
+              <p className="text-[11px] text-muted-foreground">Used on test drive agreements. Street and city count as a stored address. {readOnly ? "Only admins can change this." : "Leave blank if this store does not have an address yet."}</p>
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="location-street" className="text-xs font-semibold">Street address</label>
+              <Input
+                id="location-street"
+                value={address.streetAddress}
+                maxLength={120}
+                disabled={readOnly || busy}
+                onChange={setAddressField("streetAddress")}
+                placeholder="100 Example Blvd"
+              />
+              {fieldIssues("streetAddress").map((issue, index) => <p key={index} className="text-[11px] text-red-600 dark:text-red-400">{issue.message}</p>)}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label htmlFor="location-city" className="text-xs font-semibold">City</label>
+                <Input
+                  id="location-city"
+                  value={address.city}
+                  maxLength={60}
+                  disabled={readOnly || busy}
+                  onChange={setAddressField("city")}
+                  placeholder="Orem"
+                />
+                {fieldIssues("city").map((issue, index) => <p key={index} className="text-[11px] text-red-600 dark:text-red-400">{issue.message}</p>)}
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="location-state" className="text-xs font-semibold">State</label>
+                <Input
+                  id="location-state"
+                  value={address.state}
+                  maxLength={2}
+                  disabled={readOnly || busy}
+                  onChange={setAddressField("state")}
+                  placeholder="UT"
+                  className="font-mono uppercase"
+                />
+                {fieldIssues("state").map((issue, index) => <p key={index} className="text-[11px] text-red-600 dark:text-red-400">{issue.message}</p>)}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label htmlFor="location-zip" className="text-xs font-semibold">ZIP</label>
+                <Input
+                  id="location-zip"
+                  value={address.zip}
+                  maxLength={10}
+                  disabled={readOnly || busy}
+                  onChange={setAddressField("zip")}
+                  placeholder="84057"
+                  className="font-mono"
+                />
+                {fieldIssues("zip").map((issue, index) => <p key={index} className="text-[11px] text-red-600 dark:text-red-400">{issue.message}</p>)}
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="location-phone" className="text-xs font-semibold">Phone</label>
+                <Input
+                  id="location-phone"
+                  value={address.phone}
+                  maxLength={20}
+                  disabled={readOnly || busy}
+                  onChange={setAddressField("phone")}
+                  placeholder="8015550100"
+                />
+                {fieldIssues("phone").map((issue, index) => <p key={index} className="text-[11px] text-red-600 dark:text-red-400">{issue.message}</p>)}
+              </div>
+            </div>
+            {readOnly && !locationAddressText(address) && <p className="text-[11px] text-muted-foreground">No street address is stored for this location yet.</p>}
+          </div>
+
           {conflicts.length > 0 && (
             <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-[11px] text-amber-800 dark:text-amber-200">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -206,11 +326,11 @@ export function LocationEditorSheet({ target, canManage, allLocations, getToken,
           {existing && (
             <section aria-labelledby="location-history" className="space-y-2">
               <h3 id="location-history" className="text-xs font-bold">History</h3>
-              {detail.loading && <p className="text-[11px] text-muted-foreground">Loading…</p>}
-              {detail.error && <p role="alert" className="text-[11px] text-red-600 dark:text-red-400">{detail.error}</p>}
-              {detail.data && (
+              {historyLoading && <p className="text-[11px] text-muted-foreground">Loading…</p>}
+              {historyError && <p role="alert" className="text-[11px] text-red-600 dark:text-red-400">{historyError}</p>}
+              {(previewDetail || detail.data) && (
                 <ol className="space-y-1.5">
-                  {detail.data.history.map((entry) => (
+                  {history.map((entry) => (
                     <li key={entry.id} className="text-[11px] text-muted-foreground">
                       <span className="font-semibold text-foreground">Revision {entry.revision} · {LOCATION_HISTORY_LABELS[entry.action] || entry.action}</span>
                       {" · "}{entry.actorName || "Team member"}{" · "}{formatWhen(entry.createdAt)}
@@ -218,7 +338,8 @@ export function LocationEditorSheet({ target, canManage, allLocations, getToken,
                         <span className="block">
                           {entry.before.name !== entry.after.name ? `Name: ${entry.before.name} → ${entry.after.name}. ` : ""}
                           {entry.before.aliases.join(", ") !== entry.after.aliases.join(", ") ? `Other names: ${entry.after.aliases.join(", ") || "none"}. ` : ""}
-                          {(entry.before.stockPrefixes || []).join(", ") !== (entry.after.stockPrefixes || []).join(", ") ? `Stock number starts with: ${(entry.after.stockPrefixes || []).join(", ") || "none"}.` : ""}
+                          {(entry.before.stockPrefixes || []).join(", ") !== (entry.after.stockPrefixes || []).join(", ") ? `Stock number starts with: ${(entry.after.stockPrefixes || []).join(", ") || "none"}. ` : ""}
+                          {locationAddressChanged(entry.before, entry.after) ? `Address: ${locationAddressText(entry.after) || "none"}.` : ""}
                         </span>
                       )}
                     </li>
