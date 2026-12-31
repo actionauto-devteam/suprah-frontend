@@ -29,6 +29,24 @@ export interface DeadInfo {
   by: PersonRef | null;
 }
 
+export interface DuplicateInfo {
+  at: string;
+  reason?: string | null;
+  keepDealId?: string;
+  keepDealNumber: number;
+  fromStage: DealStage;
+  by: PersonRef | null;
+  mergedThread?: boolean;
+}
+
+export interface ClosedDuplicateNote {
+  dealId?: string;
+  dealNumber: number;
+  at: string;
+  by: PersonRef | null;
+  reason?: string | null;
+}
+
 export interface DealDeposit {
   amount?: number;
   method?: 'cash' | 'personal_check' | 'cashiers_check' | 'card' | 'ach' | 'other';
@@ -225,6 +243,10 @@ export interface DealSummary {
   closedAs?: DealClosedAs | null;
   /** Set while the deal is marked Dead (on the Dead deals tab). */
   dead?: DeadInfo | null;
+  /** Set while the deal is closed as a duplicate of another deal. */
+  duplicateOf?: DuplicateInfo | null;
+  /** On the kept deal: deals closed as its duplicates. */
+  closedDuplicates?: ClosedDuplicateNote[];
   stageEnteredAt: string;
   customerName: string;
   vehicleLabel: string;
@@ -739,6 +761,7 @@ export interface DealMessage {
   /** User ids @mentioned in `body`. The body itself still reads "@Name". */
   mentions?: string[];
   createdAt: string;
+  mergedFromDealNumber?: number | null;
 }
 
 export interface DealEvent {
@@ -797,6 +820,10 @@ export interface DealPermissions {
   markDead?: boolean;
   /** …and anyone can bring it back. */
   restoreDead?: boolean;
+  /** Admins and Finance Managers: close this deal as a duplicate of another. */
+  closeAsDuplicate?: boolean;
+  /** Admins and Finance Managers: reopen a deal closed as a duplicate. */
+  reopenDuplicate?: boolean;
 }
 
 export interface Roles {
@@ -1129,4 +1156,19 @@ export interface RateGuide {
   assumptions: string;
 }
 
-export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts' | 'dead' | 'follow_up';
+export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts' | 'dead' | 'follow_up' | 'duplicates';
+
+export interface LikelyDuplicateGroup {
+  matchOn: Array<'name' | 'phone' | 'email'>;
+  matchWhy: string[];
+  suggestedKeep: number;
+  suggestedKeepWhy: string;
+  deals: Array<{
+    dealNumber: number;
+    stage: string;
+    financeManager: string | null;
+    createdAt: string | null;
+    dcDealNumber: string | null;
+    customerName: string;
+  }>;
+}
