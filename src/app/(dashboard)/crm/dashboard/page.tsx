@@ -72,11 +72,6 @@ function ini(n: string) {
   return n.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
 }
 
-function withAvatarCacheBust(avatar?: string | null) {
-  if (!avatar) return undefined;
-  return `${avatar}${avatar.includes("?") ? "&" : "?"}v=${Date.now()}`;
-}
-
 type QuickActionAccent = "emerald" | "amber" | "violet";
 
 interface QuickActionItem {
@@ -307,7 +302,7 @@ export default function CrmDashboardPage() {
         const data = res.data?.data || res.data;
         const profile = profileRes?.data?.data || profileRes?.data;
         const profileAvatar = profile?.avatarUrl || profile?.avatar;
-        setUser({ ...data, avatar: withAvatarCacheBust(profileAvatar || data.avatarUrl || data.avatar) });
+        setUser({ ...data, avatar: profileAvatar || data.avatarUrl || data.avatar });
         setToken(t);
       } catch {
         localStorage.removeItem("crm_token");
@@ -363,7 +358,7 @@ export default function CrmDashboardPage() {
           }} />
         </div>
 
-        <main className="relative w-full max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-6 sm:space-y-7 flex-1 min-h-0 overflow-y-auto">
+        <main className="relative w-full max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-8 pb-[calc(var(--mobile-bottom-nav-offset,6.25rem)+2.75rem)] md:pb-8 space-y-6 sm:space-y-7 flex-1 min-h-0 overflow-y-auto">
 
           <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 transition-all duration-700 motion-reduce:transition-none",
             mounted ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0")}>

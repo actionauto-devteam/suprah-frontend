@@ -116,6 +116,51 @@ export function eligibilityStatus(match: unknown): 'eligible' | 'ineligible' | '
   return status === 'eligible' || status === 'ineligible' || status === 'unknown' ? status : null;
 }
 
+export type MembershipStatus = 'qualifies' | 'association' | 'unknown' | 'not_eligible';
+
+export interface MembershipView {
+  status: MembershipStatus;
+  path: string;
+  associationName?: string;
+  associationFee?: number;
+  viaCoBorrower?: boolean;
+  soft?: boolean;
+}
+
+export function membershipOf(match: unknown): MembershipView | null {
+  const row = asRecord(asRecord(match)?.membership);
+  if (!row) return null;
+  const status = row.status;
+  if (status !== 'qualifies' && status !== 'association' && status !== 'unknown' && status !== 'not_eligible') return null;
+  const path = typeof row.path === 'string' ? row.path.trim() : '';
+  return {
+    status,
+    path: status === 'unknown' ? 'Membership: confirm' : path,
+    associationName: typeof row.associationName === 'string' ? row.associationName : undefined,
+    associationFee: typeof row.associationFee === 'number' ? row.associationFee : undefined,
+    viaCoBorrower: row.viaCoBorrower === true,
+    soft: row.soft === true,
+  };
+}
+
+/** Path shown on the recommendation and the lender card. */
+export function membershipPathLabel(match: unknown): string {
+  const membership = membershipOf(match);
+  if (!membership) return '';
+  if (membership.status === 'unknown') return 'Membership: confirm';
+  if (membership.status === 'association') {
+    const fee = membership.associationFee === 0 ? 'free' : membership.associationFee != null ? `$${membership.associationFee}` : '';
+    return [membership.path || membership.associationName, fee && !String(membership.path || '').includes(fee) ? fee : ''].filter(Boolean).join(' · ');
+  }
+  return membership.path;
+}
+
+export function membershipUseAnyway(match: unknown): boolean {
+  const membership = membershipOf(match);
+  if (!membership?.soft || membership.status !== 'not_eligible') return false;
+  return eligibilityStatus(match) !== 'ineligible';
+}
+
 /** One short line under a ranked lender. Reasons come first, then info notes. */
 export function lenderReasonLine(match: unknown): string {
   const eligibility = asRecord(asRecord(match)?.eligibility);

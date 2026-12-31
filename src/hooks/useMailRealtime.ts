@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { io, Socket } from 'socket.io-client';
+import { resolveSocketBaseUrl } from '@/lib/socket-url';
 
 /**
  * useMailRealtime — subscribes to Suprah Mail push events on the main
@@ -44,7 +45,7 @@ export function useMailRealtime(
 
   React.useEffect(() => {
     if (!token) return;
-    const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+    const API_BASE = resolveSocketBaseUrl();
 
     const socket: Socket = io(API_BASE, {
       transports: ['websocket', 'polling'],

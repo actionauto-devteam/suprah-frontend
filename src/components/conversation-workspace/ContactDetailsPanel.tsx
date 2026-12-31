@@ -106,6 +106,7 @@ export interface ContactDetailsPanelProps {
   summaryInScroll?: boolean;
   overview?: React.ReactNode;
   quickActionColumns?: number;
+  afterQuickActions?: React.ReactNode;
   detailsTop?: React.ReactNode;
   quickActions?: WorkspaceQuickAction[];
   detailSections: WorkspaceDetailSection[];
@@ -138,6 +139,7 @@ export function ContactDetailsPanel({
   summaryInScroll = false,
   overview,
   quickActionColumns,
+  afterQuickActions,
   detailsTop,
   quickActions = [],
   detailSections,
@@ -376,6 +378,8 @@ export function ContactDetailsPanel({
           ))}
         </div>
       ) : null}
+
+      {afterQuickActions ? <div className="mt-3">{afterQuickActions}</div> : null}
 
       {status && statusOptions && onStatusChange ? (
         <div className="mt-3">
