@@ -46,7 +46,7 @@ function watchForAppUpdates() {
         settleTimer = window.setTimeout(() => {
             const waiting = registration?.waiting;
             if (!waiting || !navigator.serviceWorker.controller || applying) return;
-            if (!window.location.pathname.startsWith("/crm") || registration?.active !== navigator.serviceWorker.controller) return;
+            if (!window.location.pathname.startsWith("/crm") || window.location.pathname.startsWith("/crm/suprah-meet/room/") || registration?.active !== navigator.serviceWorker.controller) return;
             const allowed = autoUpdateAllowed({
                 standalone: true,
                 visible: document.visibilityState === "visible",

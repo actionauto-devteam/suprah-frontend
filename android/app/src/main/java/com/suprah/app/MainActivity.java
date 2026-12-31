@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(MeetCallAudioPlugin.class);
         super.onCreate(savedInstanceState);
         Window window = getWindow();
         window.setStatusBarColor(SUPRAH_DARK);
@@ -20,5 +21,15 @@ public class MainActivity extends BridgeActivity {
             .setAppearanceLightStatusBars(false);
         WindowCompat.getInsetsController(window, window.getDecorView())
             .setAppearanceLightNavigationBars(false);
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        // Capacitor pauses the WebView with the activity. A live meeting needs
+        // JavaScript timers and WebRTC to keep running in the background.
+        if (MeetCallForegroundService.isRunning() && getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().onResume();
+        }
     }
 }

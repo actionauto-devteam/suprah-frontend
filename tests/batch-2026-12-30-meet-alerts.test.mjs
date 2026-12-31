@@ -24,6 +24,7 @@ test('the open room page is read the way the room page reads its code', () => {
   assert.equal(meetRoomCodeOf('/crm/suprah-meet/room/meet-6161/'), 'MEET-6161');
   assert.equal(meetRoomCodeOf('/crm/suprah-meet/room/MEET%2D6161'), 'MEET-6161');
   assert.equal(meetRoomCodeOf('/CRM/SUPRAH-MEET/ROOM/meet-6161'), 'MEET-6161');
+  assert.equal(meetRoomCodeOf('/live-meet/MEET-6161'), 'MEET-6161');
   assert.equal(meetRoomCodeOf('/crm/suprah-meet/room/%E0%A4%A'), '%E0%A4%A', 'a malformed address keeps its raw code');
 });
 

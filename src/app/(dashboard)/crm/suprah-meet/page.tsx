@@ -25,6 +25,7 @@ import { useMeetSession } from "@/components/suprah-meet/MeetSessionProvider";
 import { extractMeetCode, formatMeetDateTime, isTodaysMeetSchedule, meetCalendarDay } from "@/lib/meet-schedule";
 import { forgetRecentMeet, readRecentMeet } from "@/lib/meet-recent";
 import { DealDeskRoomForm, type DealDeskRoomValues } from "@/components/suprah-meet/DealDeskRoomForm";
+import { finishReservedMeetRoomTab, openMeetRoom, reserveMeetRoomTab } from "@/lib/meet-open-room";
 
 interface MeetingRow {
   _id: string; code: string; title: string;
@@ -249,7 +250,7 @@ export default function SuprahMeetLobbyPage() {
     const code = extractMeetCode(joinCode);
     if (!code) { setError("Enter a valid meeting code or invite link (MEET-0000)."); joinInputRef.current?.focus(); return; }
     setError(null);
-    router.push(`/crm/suprah-meet/room/${encodeURIComponent(code)}`);
+    openMeetRoom(code, (href) => router.push(href));
   };
 
   const pasteMeetingCode = async () => {
@@ -402,7 +403,7 @@ export default function SuprahMeetLobbyPage() {
                 <p className="mt-1 truncate font-semibold">{resumableTitle}</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">{resumableCode}</p>
                 <Button className="mt-3 w-full bg-emerald-600 hover:bg-emerald-500"
-                  onClick={() => router.push(`/crm/suprah-meet/room/${resumableCode}`)}>
+                  onClick={() => openMeetRoom(resumableCode, (href) => router.push(href))}>
                   {activeCode ? "Return to meeting" : "Rejoin meeting"}
                 </Button>
               </div>
@@ -490,7 +491,7 @@ export default function SuprahMeetLobbyPage() {
                         <Share2 className="size-4" />
                       </button>
                       <Button size="sm" className="bg-emerald-600 hover:bg-emerald-500"
-                        onClick={() => router.push(`/crm/suprah-meet/room/${m.code}`)}>Join now</Button>
+                        onClick={() => openMeetRoom(m.code, (href) => router.push(href))}>Join now</Button>
                     </div>} />
                 ))}
               </Group>
@@ -501,7 +502,7 @@ export default function SuprahMeetLobbyPage() {
                 {openRooms.map((m) => (
                   <MeetingCard key={m._id} m={m}
                     sub={m.scheduledAt && new Date(m.scheduledAt).getTime() <= nowMs ? "room open - join when ready" : !m.timer?.hostPresent ? "host stepped away — waiting for their return" : m.startedAt ? "paused until another attendee is present" : "host is ready — waiting for another attendee"}
-                    action={<Button size="sm" onClick={() => router.push(`/crm/suprah-meet/room/${m.code}`)}>Join room</Button>} />
+                    action={<Button size="sm" onClick={() => openMeetRoom(m.code, (href) => router.push(href))}>Join room</Button>} />
                 ))}
               </Group>
             )}
@@ -546,7 +547,7 @@ export default function SuprahMeetLobbyPage() {
                         </>
                       )}
                       <Button size="sm" variant="outline"
-                        onClick={() => router.push(`/crm/suprah-meet/room/${m.code}`)}>{m.hostCrmUserId === selfId ? 'Start' : 'Join'}</Button>
+                        onClick={() => openMeetRoom(m.code, (href) => router.push(href))}>{m.hostCrmUserId === selfId ? 'Start' : 'Join'}</Button>
                     </div>
                   } />
               ))}
@@ -561,7 +562,7 @@ export default function SuprahMeetLobbyPage() {
               {later.length === 0 && <EmptyRow text="No future schedules." />}
               {later.map((m) => <EarlierMeetingRow key={m._id} m={m} selfId={selfId} canDelete={canDelete(m)}
                 expanded={false} onToggle={() => {}}
-                onOpen={() => router.push(`/crm/suprah-meet/room/${m.code}`)}
+                onOpen={() => openMeetRoom(m.code, (href) => router.push(href))}
                 onEdit={() => setEditTarget(m)} onDelete={() => setConfirmDelete(m)} />)}
             </div>}
 
@@ -605,7 +606,7 @@ export default function SuprahMeetLobbyPage() {
                     {missedVisible.map((m) => (
                       <EarlierMeetingRow key={`schedule-${m._id}`} m={m} selfId={selfId} canDelete={canDelete(m)}
                         expanded={expanded === m._id} onToggle={() => setExpanded(expanded === m._id ? null : m._id)}
-                        onOpen={() => router.push(`/crm/suprah-meet/room/${m.code}`)}
+                        onOpen={() => openMeetRoom(m.code, (href) => router.push(href))}
                         onEdit={() => { setHistoryOpen(false); setEditTarget(m); }}
                         onDelete={() => { setHistoryOpen(false); setConfirmDelete(m); }} />
                     ))}
@@ -648,7 +649,7 @@ export default function SuprahMeetLobbyPage() {
           initialType={showNew === "dealdesk" ? "dealdesk" : "public"}
           onClose={() => setShowNew(false)}
           onDealDeskCreated={(code) => router.push(`/crm/suprah-meet/deal-desk?created=${encodeURIComponent(code)}`)}
-          onCreated={(code) => router.push(`/crm/suprah-meet/room/${code}`)}
+          onCreated={() => { setShowNew(false); }}
           onScheduled={(created) => {
             ++loadVersion.current;
             const createdIds = new Set(created.map((meeting) => meeting._id));
@@ -1094,6 +1095,7 @@ function NewMeetingModal({ initialMode, initialType = "public", onClose, onCreat
     });
 
   const create = async () => {
+    const reserved = mode === "now" ? reserveMeetRoomTab() : null;
     setBusy(true); setError(null);
     try {
       const body: MeetingMutationPayload = {
@@ -1120,10 +1122,15 @@ function NewMeetingModal({ initialMode, initialType = "public", onClose, onCreat
       const res = await apiClient.post("/api/crm/meet/meetings", body);
       const data = res.data?.data;
       const code = data?.code;
-      if (mode === "now") { onCreated(code); return; }
+      if (mode === "now") {
+        finishReservedMeetRoomTab(reserved, code);
+        onCreated(code);
+        return;
+      }
       const rows: MeetingRow[] = Array.isArray(data?.meetings) ? data.meetings : data ? [data] : [];
       onScheduled(rows.filter((meeting) => meeting?._id && meeting.code));
     } catch (err: unknown) {
+      try { reserved?.close(); } catch { /* the blank tab can already be gone */ }
       setError(apiErrorMessage(err, "Could not create the meeting."));
       setBusy(false);
     }

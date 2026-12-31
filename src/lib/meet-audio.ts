@@ -64,6 +64,23 @@ type VoiceFocusTransformer = {
 };
 
 let transformerPromise: Promise<VoiceFocusTransformer | null> | null = null;
+const liveAudioContexts = new Set<AudioContext>();
+
+/** Resume every room AudioContext after the tab or app was backgrounded. */
+export function resumeMeetingAudioContexts(): void {
+  for (const ctx of liveAudioContexts) {
+    if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
+  }
+}
+
+function rememberAudioContext(ctx: AudioContext): AudioContext {
+  liveAudioContexts.add(ctx);
+  return ctx;
+}
+
+function forgetAudioContext(ctx: AudioContext): void {
+  liveAudioContexts.delete(ctx);
+}
 
 async function voiceFocusTransformer(): Promise<VoiceFocusTransformer | null> {
   if (!transformerPromise) {
@@ -108,7 +125,7 @@ function micConstraints(deviceId: string, policy: ClientAudioPolicy): MediaTrack
 function audioContext(): AudioContext | null {
   const Ctx = window.AudioContext
     || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  return Ctx ? new Ctx() : null;
+  return Ctx ? rememberAudioContext(new Ctx()) : null;
 }
 
 /** Build the microphone Chime should send. `stop` releases the Web Audio graph. */
@@ -184,11 +201,13 @@ async function levelVoiceFocus(
       stop: () => {
         stopLevel();
         captured.getTracks().forEach((track) => track.stop());
+        forgetAudioContext(ctx);
         void ctx.close().catch(() => undefined);
       },
     };
   } catch {
     stream?.getTracks().forEach((track) => track.stop());
+    forgetAudioContext(ctx);
     void ctx.close().catch(() => undefined);
     return null;
   }
@@ -207,10 +226,12 @@ async function compressStream(stream: MediaStream, policy: ClientAudioPolicy): P
       stream: dest.stream,
       stop: () => {
         stopLevel();
+        forgetAudioContext(ctx);
         void ctx.close().catch(() => undefined);
       },
     };
   } catch {
+    forgetAudioContext(ctx);
     void ctx.close().catch(() => undefined);
     return null;
   }

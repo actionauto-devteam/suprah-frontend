@@ -26,6 +26,9 @@ import {
   applySharedCaption, createSpeechCaptionController, parseCaptionSignal, speechRecognitionConstructor,
   updateCaptionLines, type CaptionBlocker, type CaptionLine, type CaptionStatus, type SpeechCaptionController,
 } from '@/lib/meet-captions';
+import {
+  recoverMeetingPlayback, restoreUnmutedLocalAudio, startMeetingBackgroundAudio, stopMeetingBackgroundAudio,
+} from "@/lib/meet-background-audio";
 
 export interface MeetParticipantInfo {
   crmUserId: string;               // "guest:<id>" for external guests
@@ -1086,15 +1089,43 @@ export function useSuprahMeet(options: { probeBackgrounds?: boolean } = {}) {
   }, []);
   // The OS releases the wake lock when the app backgrounds; re-acquire when
   // the user comes back so a long share doesn't die to the screen dimming.
+  // Backgrounding must never mute. Restore playback and an unmuted mic if the
+  // system paused them while the meeting is still joined.
   useEffect(() => {
-    const onVis = () => {
-      if (document.visibilityState === "visible" && wakeLockRef.current === null && sharingRef.current) {
-        void acquireWakeLock();
-      }
+    const recover = () => {
+      if (document.visibilityState !== "visible") return;
+      if (wakeLockRef.current === null && sharingRef.current) void acquireWakeLock();
+      if (phaseRef.current !== "in") return;
+      void recoverMeetingPlayback(audioElRef.current);
+      const audioVideo = av();
+      if (!audioVideo) return;
+      const restored = restoreUnmutedLocalAudio({
+        micOn: micOnRef.current,
+        isMuted: () => audioVideo.realtimeIsLocalAudioMuted(),
+        unmute: () => audioVideo.realtimeUnmuteLocalAudio(),
+      });
+      if (micOnRef.current && restored) setMicOn(true);
+      void refreshNames();
     };
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
-  }, [acquireWakeLock]);
+    document.addEventListener("visibilitychange", recover);
+    window.addEventListener("pageshow", recover);
+    window.addEventListener("focus", recover);
+    return () => {
+      document.removeEventListener("visibilitychange", recover);
+      window.removeEventListener("pageshow", recover);
+      window.removeEventListener("focus", recover);
+    };
+  }, [acquireWakeLock, refreshNames]);
+
+  useEffect(() => {
+    if (phase !== "in") return;
+    void startMeetingBackgroundAudio({ microphone: micOnRef.current });
+    return () => { void stopMeetingBackgroundAudio(); };
+  }, [phase]);
+  useEffect(() => {
+    if (phase !== "in") return;
+    void startMeetingBackgroundAudio({ microphone: micOn });
+  }, [phase, micOn]);
 
   const markShareStopped = useCallback(() => {
     sharingRef.current = false;

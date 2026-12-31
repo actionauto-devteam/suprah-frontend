@@ -7,6 +7,7 @@ import { meetSounds } from "@/lib/meet-sounds";
 import { useOptionalCrmNotificationContext } from "@/context/CrmNotificationContext";
 import { useMeetSession } from "@/components/suprah-meet/MeetSessionProvider";
 import { isMeetingHere, meetingsHere } from "@/lib/meet-alerts-here";
+import { openMeetRoom } from "@/lib/meet-open-room";
 
 interface AlertMeeting { _id: string; code: string; title: string; scheduledAt: string | null; }
 type AlertKind = "soon" | "live";
@@ -156,7 +157,7 @@ export function MeetAlerts() {
           <button
             type="button"
             className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500"
-            onClick={() => router.push(`/crm/suprah-meet/room/${current.code}`)}
+            onClick={() => openMeetRoom(current.code, (href) => router.push(href))}
           >
             {current.kind === "live" ? "Join now" : "Open"}
           </button>

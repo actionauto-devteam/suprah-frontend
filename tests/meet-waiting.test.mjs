@@ -55,12 +55,18 @@ function roomHarness(guest = false) {
   const require = (name) => {
     if (name === 'react') return react;
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
-    if (name === 'next/navigation') return { useParams: () => ({ code: 'MEET-1234' }), useRouter: () => ({ push() {} }) };
+    if (name === 'next/navigation') return { useParams: () => ({ code: 'MEET-1234' }), useRouter: () => ({ push() {} }), useSearchParams: () => ({ get: () => null }) };
     if (name === '@/lib/api-client') return { apiClient: api };
     if (name === '@/lib/utils') return { cn: () => '', resolveImageUrl: (s) => s };
     if (name === '@/lib/meet-layout') return { orderMeetPeople: () => [], pickMeetStage: () => ({ mode: 'grid' }), splitMeetPeople: () => ({}) };
     if (name === '@/hooks/useSuprahMeet') return { useSuprahMeet: () => ({ ...meet }), MEET_SCENES: [] };
     if (name.endsWith('/MeetSessionProvider')) return { useMeetSession: () => ctx };
+    if (name.endsWith('/useMeetingFullscreen')) return { useMeetingFullscreen: () => ({ active: false, toggle: async () => false }) };
+    if (name.endsWith('/MeetBackgroundHint')) return { MeetBackgroundHint: () => null };
+    if (name === '@/lib/meet-open-room') return { openMeetRoom() {}, shouldOpenMeetInStandaloneTab: () => false, standaloneMeetRoomHref: (code) => `/live-meet/${code}` };
+    if (name === '@/lib/meet-purpose') return { themeCss: () => '' };
+    if (name === '@/lib/deal-meeting') return { previewDealLink: async () => null, readDealPass: () => null };
+    if (name === '@/lib/meet-deal-desk') return { takeGuestHandoff: () => null };
     return symbols;
   };
   const setTimer = (fn, delay, repeat) => { const id = ++nextTimer; timers.set(id, { fn, delay, repeat }); return id; };
@@ -68,7 +74,7 @@ function roomHarness(guest = false) {
   const listeners = new Map();
   const events = { addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: (name) => listeners.delete(name) };
   const browserStorage = { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
-  const fakeWindow = { ...events, innerWidth: 390, setInterval: (fn, delay) => setTimer(fn, delay, true), clearInterval: clearTimer };
+  const fakeWindow = { ...events, innerWidth: 390, location: { search: '', assign() {}, replace() {} }, setInterval: (fn, delay) => setTimer(fn, delay, true), clearInterval: clearTimer };
   const module = { exports: {} };
   const component = guest ? 'SuprahMeetGuestRoom' : 'SuprahMeetRoom';
   new Function('require', 'module', 'exports', 'window', 'document', 'localStorage', 'sessionStorage',

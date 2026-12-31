@@ -2,6 +2,8 @@
 
 import React from 'react';
 import { JitsiMeeting } from '@jitsi/react-sdk';
+import { startMeetingBackgroundAudio, stopMeetingBackgroundAudio } from '@/lib/meet-background-audio';
+import { MeetBackgroundHint } from '@/components/suprah-meet/MeetBackgroundHint';
 
 interface JitsiMeetProps {
   roomName: string;
@@ -18,8 +20,11 @@ export function JitsiMeet({ roomName, displayName, email, avatarUrl, jwt, domain
   const resolvedDomain = domain || process.env.NEXT_PUBLIC_JITSI_DOMAIN || '8x8.vc';
   const hasJoined = React.useRef(false);
 
+  React.useEffect(() => () => { void stopMeetingBackgroundAudio(); }, []);
+
   return (
     <div className="fixed inset-0 z-50 bg-black">
+      <MeetBackgroundHint />
       <JitsiMeeting
         domain={resolvedDomain}
         roomName={roomName}
@@ -46,8 +51,14 @@ export function JitsiMeet({ roomName, displayName, email, avatarUrl, jwt, domain
             try { externalApi.executeCommand('avatarUrl', avatarUrl); } catch { }
           }
           externalApi.addEventListeners({
-            videoConferenceJoined: () => { hasJoined.current = true; },
-            videoConferenceLeft: () => { if (hasJoined.current) onClose(); },
+            videoConferenceJoined: () => {
+              hasJoined.current = true;
+              void startMeetingBackgroundAudio({ microphone: true });
+            },
+            videoConferenceLeft: () => {
+              void stopMeetingBackgroundAudio();
+              if (hasJoined.current) onClose();
+            },
           });
         }}
         onReadyToClose={onClose}

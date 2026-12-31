@@ -6,7 +6,7 @@
 
 /** The code of the Suprah Meet room page that is open, read the same way the room page reads it. */
 export function meetRoomCodeOf(pathname: string | null | undefined): string | null {
-  const match = /^\/crm\/suprah-meet\/room\/([^/?#]+)\/?$/i.exec(pathname ?? "");
+  const match = /^\/(?:crm\/suprah-meet\/room|live-meet)\/([^/?#]+)\/?$/i.exec(pathname ?? "");
   if (!match) return null;
   let code = match[1];
   try { code = decodeURIComponent(code); } catch { /* a malformed address keeps its raw code */ }

@@ -30,7 +30,9 @@ import { MeetLayoutSwitcher } from "@/components/suprah-meet/MeetLayoutSwitcher"
 import { MeetAudioMenu } from "@/components/suprah-meet/MeetAudioMenu";
 import { MeetDealBanner } from "@/components/suprah-meet/MeetDealBanner";
 import { useMeetingFullscreen } from "@/components/suprah-meet/useMeetingFullscreen";
+import { MeetBackgroundHint } from "@/components/suprah-meet/MeetBackgroundHint";
 import { themeCss } from "@/lib/meet-purpose";
+import { openMeetRoom, shouldOpenMeetInStandaloneTab, standaloneMeetRoomHref } from "@/lib/meet-open-room";
 
 const REACTION_EMOJIS = ["👍", "🎉", "❤️", "😂", "👏", "🤔"];
 
@@ -69,10 +71,25 @@ interface MeetDirectory { hostCrmUserId: string; people: MeetDirectoryPerson[]; 
 export default function SuprahMeetRoomPage() {
   const params = useParams<{ code: string }>();
   const code = decodeURIComponent(String(params.code || "")).toUpperCase();
+  const [stayInApp, setStayInApp] = React.useState(false);
+  React.useEffect(() => {
+    if (shouldOpenMeetInStandaloneTab()) {
+      window.location.replace(standaloneMeetRoomHref(code));
+      return;
+    }
+    setStayInApp(true);
+  }, [code]);
+  if (!stayInApp) {
+    return (
+      <div className="grid min-h-dvh place-items-center bg-[#0a1410] text-sm text-emerald-100">
+        Opening the meeting…
+      </div>
+    );
+  }
   return <SuprahMeetRoom key={code} code={code} />;
 }
 
-function SuprahMeetRoom({ code }: { code: string }) {
+export function SuprahMeetRoom({ code }: { code: string }) {
   const router = useRouter();
   // The meeting session lives in MeetSessionProvider (mounted in the CRM
   // layout), so navigating away minimizes the meeting instead of killing it.
@@ -379,7 +396,7 @@ function SuprahMeetRoom({ code }: { code: string }) {
           Return to it, or leave it to join {code} instead.
         </p>
         <div className="flex flex-wrap justify-center gap-2">
-          <Button onClick={() => router.push(`/crm/suprah-meet/room/${activeCode}`)}>Return to {activeCode}</Button>
+          <Button onClick={() => openMeetRoom(activeCode, (href) => router.push(href))}>Return to {activeCode}</Button>
           <Button variant="outline"
             onClick={() => { void (async () => { await meet.leave(); location.reload(); })(); }}>
             Leave it and join {code}
@@ -551,6 +568,7 @@ function SuprahMeetRoom({ code }: { code: string }) {
   // viewport width on phones.
   return (
     <div ref={setShellEl} data-meet-theme={meet.theme} style={{ background: themeCss(meet.theme) }} className="meet-room-shell relative flex h-full min-h-0 w-full max-w-full min-w-0 flex-col overflow-hidden text-emerald-50">
+      <MeetBackgroundHint />
       {/* Digital backdrop */}
       <div aria-hidden className="pointer-events-none absolute inset-0 opacity-50">
         <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(16,185,129,0.05)_1px,transparent_1px),linear-gradient(to_bottom,rgba(16,185,129,0.05)_1px,transparent_1px)] bg-[size:40px_40px]" />
