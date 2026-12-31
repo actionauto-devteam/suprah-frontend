@@ -25,7 +25,6 @@ import { StaffDeletionRequestsPanel } from "@/components/settings/StaffDeletionR
 import { ReportsFilesTab } from "@/components/settings/ReportsFilesTab";
 import { SystemSettingsTab } from "@/components/settings/SystemSettingsTab";
 import { AppSafetySettingsCard } from "@/components/app-safety/AppSafetySettingsCard";
-import Link from "next/link";
 
 function SettingsContent() {
   const searchParams = useSearchParams();
