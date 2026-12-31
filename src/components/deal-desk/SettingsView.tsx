@@ -56,6 +56,13 @@ export function SettingsView() {
         requireDocsToSubmit: s.requireDocsToSubmit,
         assignmentMode: s.assignmentMode || 'manual',
         showLiveEstimate: s.showLiveEstimate !== false,
+        showDeskOwner: s.showDeskOwner === true,
+        fmClockHours: {
+          timezone: s.fmClockHours?.timezone || 'America/Denver',
+          days: s.fmClockHours?.days || [1, 2, 3, 4, 5, 6],
+          start: s.fmClockHours?.start || '10:00',
+          end: s.fmClockHours?.end || '19:30',
+        },
         ...(settingsHasLenderRuleConfig(s)
           ? {
               ...(typeof s.lenderRuleStaleDays === 'number' ? { lenderRuleStaleDays: s.lenderRuleStaleDays } : {}),
@@ -124,6 +131,12 @@ export function SettingsView() {
             ))}
           </div>
           <div className="grid gap-4 p-4 sm:grid-cols-3 sm:p-5">
+            <Field label="FM clock opens" hint="Business hours, America/Denver by default">
+              <Input value={s.fmClockHours?.start || '10:00'} onChange={(e) => patch({ fmClockHours: { timezone: s.fmClockHours?.timezone || 'America/Denver', days: s.fmClockHours?.days || [1, 2, 3, 4, 5, 6], start: e.target.value, end: s.fmClockHours?.end || '19:30' } })} />
+            </Field>
+            <Field label="FM clock closes">
+              <Input value={s.fmClockHours?.end || '19:30'} onChange={(e) => patch({ fmClockHours: { timezone: s.fmClockHours?.timezone || 'America/Denver', days: s.fmClockHours?.days || [1, 2, 3, 4, 5, 6], start: s.fmClockHours?.start || '10:00', end: e.target.value } })} />
+            </Field>
             <Field label="Time to accept" hint={(s.assignmentMode || 'manual') === 'manual' ? 'Only used in automatic rotation' : 'Then the deal moves to the next FM'}>
               <Select value={s.acceptWindowSeconds} onChange={(e) => patch({ acceptWindowSeconds: Number(e.target.value) })}>
                 {[120, 180, 300, 420, 600, 900].map((v) => (
@@ -168,6 +181,7 @@ export function SettingsView() {
               <Switch checked={s.aiEnabled} onChange={(v) => patch({ aiEnabled: v })} label="AI document reading" description={boot?.capabilities.aiProvider === 'none' ? 'No AI provider key is configured on the server yet — the rules engine and template summary still work.' : `Provider: ${boot?.capabilities.aiProvider}. Reads Four Squares, credit apps and IDs to fill empty fields.`} />
               <Switch checked={s.requireDocsToSubmit} onChange={(v) => patch({ requireDocsToSubmit: v })} label="Require documents to submit" description="Finance deals need the credit application and driver’s license uploaded; cash deals need only the license. The Four Square is filled in on screen, so no upload is needed." />
               <Switch checked={s.showLiveEstimate !== false} onChange={(v) => patch({ showLiveEstimate: v })} label="Show live estimate while entering a deal" description="The payment and likely-lenders panel beside the deal form. Turn off if salespeople shouldn’t quote numbers before the desk structures the deal." />
+              <Switch checked={s.showDeskOwner === true} onChange={(v) => patch({ showDeskOwner: v })} label="Show desk owner" description="Off by default. When off, the queue and deal page show the Finance Manager in place of the desk owner, and filters and Needs me key off the Finance Manager. Turn on to show the desk owner again." />
             </div>
           </div>
         </Card>

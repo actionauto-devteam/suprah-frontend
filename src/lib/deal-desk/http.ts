@@ -4,6 +4,9 @@ import {
   recoverCrmToken,
   redirectToSignInIfNeeded,
 } from '@/lib/crm-token';
+import { isNativeApp } from '@/lib/native-app';
+import { isGatedAiRequestUrl, isAiConsentRequiredError } from '@/lib/app-safety';
+import { ensureMobileAiConsent, handleAiConsentRequired, mobileClientHeaders } from '@/lib/app-safety-runtime';
 
 /**
  * Deal Desk HTTP client.
@@ -68,6 +71,12 @@ export async function request<T>(
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (opts.body !== undefined && !opts.form) headers['Content-Type'] = 'application/json';
+  Object.assign(headers, mobileClientHeaders());
+  const fullPath = `${opts.prefix ?? DEAL_DESK_PREFIX}${path}`;
+  if (isNativeApp() && isGatedAiRequestUrl(fullPath) && !opts.retried) {
+    const allowed = await ensureMobileAiConsent();
+    if (!allowed) throw new DealDeskError('AI sharing was not allowed. Other deal tools stay available.', 403);
+  }
 
   let res: Response;
   try {
@@ -100,6 +109,10 @@ export async function request<T>(
     redirectToSignInIfNeeded();
   }
   if (!res.ok) {
+    if (isAiConsentRequiredError({ status: res.status, message: json?.message, errorType: json?.errorType, payload: json })) {
+      const allowed = await handleAiConsentRequired({ status: res.status, message: json?.message, errorType: json?.errorType || 'AI_CONSENT_REQUIRED' });
+      if (allowed) return request<T>(path, { ...opts, retried: true });
+    }
     const { message, details } = formatApiFailure(res.status, json);
     throw new DealDeskError(message, res.status, details, json);
   }

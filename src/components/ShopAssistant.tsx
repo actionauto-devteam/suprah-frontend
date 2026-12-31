@@ -16,6 +16,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { SupraLeoAvatar } from "@/components/supra-leo-ai/SupraLeoAvatar";
+import { MessageSafetyActions } from "@/components/app-safety/MessageSafetyActions";
 import {
   useShopAssistant,
   Recommendation,
@@ -226,6 +227,10 @@ function MessageBubble({
             className="rounded-2xl rounded-tl-sm border border-border/40 bg-muted px-3.5 py-2 text-sm leading-relaxed text-foreground [&_code]:rounded [&_code]:bg-background/60 [&_code]:px-1 [&_code]:text-[12px] [&_strong]:font-semibold [&_strong]:text-emerald-700 dark:[&_strong]:text-emerald-400"
             dangerouslySetInnerHTML={{ __html: renderInline(msg.content) }}
           />
+        )}
+
+        {!msg.pending && msg.content && (
+          <MessageSafetyActions surface="shop_assistant" messageId={msg.id} content={msg.content} isAi senderName="Shop assistant" canBlock={false} />
         )}
 
         {msg.recommendations && msg.recommendations.length > 0 && (

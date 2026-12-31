@@ -51,7 +51,6 @@ import {
 } from "@/utils/calendar.utils";
 import { useTeamMembers } from "@/hooks/useTeamPulse";
 // Native iOS app — quick-nav pills are filtered to the v1 feature scope.
-import { filterNavForNativeApp } from "@/lib/native-app";
 import { useIsNativeApp } from "@/components/mobile/useIsNativeApp";
 
 import { LogisticsMonitor } from "./components/LogisticsMonitor";
@@ -788,7 +787,7 @@ export default function Dashboard() {
   // Native iOS app: show only the v1 features in the quick-nav pill row.
   const isNativeApp = useIsNativeApp();
   const quickNav = React.useMemo(
-    () => (isNativeApp ? filterNavForNativeApp(QUICK_NAV) : QUICK_NAV),
+    () => (isNativeApp ? QUICK_NAV.filter((item) => item.href !== "/subscription") : QUICK_NAV),
     [isNativeApp],
   );
   const { user: rawUser } = useAuthActions();

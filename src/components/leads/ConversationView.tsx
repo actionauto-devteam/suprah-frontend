@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { MessageSafetyActions } from "@/components/app-safety/MessageSafetyActions";
 import {
   ArrowDown,
   ArrowLeft,
@@ -642,6 +643,403 @@ export function LeadInquiryDetails({
   );
 }
 
+function buildRenderItems(
+  groupedThreads: Array<{ message: any; index: number }>,
+  leadNotes: any[] | undefined,
+  combinedNotes: TimelineNote[] | undefined,
+  leadCreatedAt: unknown,
+) {
+  const messageItems = groupedThreads.map((group) => {
+    const stamp =
+      group.message?.createdAt ||
+      group.message?.date ||
+      group.message?.timestamp ||
+      leadCreatedAt;
+    return {
+      kind: "message" as const,
+      ...group,
+      stamp,
+      sortKey: new Date(stamp || 0).getTime(),
+    };
+  });
+  const ownNotes = Array.isArray(leadNotes) ? leadNotes : [];
+  const ownNoteIds = new Set(ownNotes.map((note) => String(note?._id || "")).filter(Boolean));
+  const otherLeadNotes = (combinedNotes || []).filter((note) => !ownNoteIds.has(String(note._id)));
+  const noteItems = [...ownNotes, ...otherLeadNotes].map((note: any, noteIndex: number) => ({
+    kind: "note" as const,
+    note,
+    noteIndex,
+    stamp: note?.createdAt,
+    sortKey: new Date(note?.createdAt || 0).getTime(),
+  }));
+  const merged = [...messageItems, ...noteItems].sort((a, b) => a.sortKey - b.sortKey);
+
+  return merged.map((entry, entryIndex) => {
+    const showDayChip =
+      entryIndex === 0 ||
+      dayKeyOf(entry.stamp) !== dayKeyOf(merged[entryIndex - 1].stamp);
+    return { ...entry, showDayChip };
+  });
+}
+
+interface ConversationItemsProps {
+  renderItems: ReturnType<typeof buildRenderItems>;
+  lead: any;
+  sourceEmail: string;
+  highlightNoteId: string | null;
+  organizationName?: string;
+  onRetryLoad: () => void;
+}
+
+const ConversationItems = React.memo(function ConversationItems({
+  renderItems,
+  lead,
+  sourceEmail,
+  highlightNoteId,
+  organizationName,
+  onRetryLoad,
+}: ConversationItemsProps) {
+  const isAssistantSender = useAssistantSenders();
+  const [expandedFailureKey, setExpandedFailureKey] = React.useState<string | null>(null);
+
+  return (
+    <>
+      {renderItems.map((item) => {
+        if (item.kind === "note") {
+          const { note, noteIndex, stamp, showDayChip } = item;
+          const noteKey = note?._id || `note-${noteIndex}`;
+          const highlighted = Boolean(highlightNoteId) && String(note?._id || "") === highlightNoteId;
+
+          return (
+            <React.Fragment key={noteKey}>
+              {showDayChip && <DayChip label={dayChipLabel(stamp)} />}
+              <div
+                data-note-id={note?._id ? String(note._id) : undefined}
+                data-highlighted={highlighted ? "true" : undefined}
+                className={cn(
+                  "mx-auto flex w-full max-w-2xl items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 lead-text-13 text-amber-900 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200",
+                  highlighted && "ring-2 ring-amber-500 ring-offset-2 ring-offset-(--bg-base)",
+                )}
+              >
+                <ClipboardList className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5 lead-text-11 font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-300">
+                    <span>{note?.noteKind === "appointment" ? "Appointment" : note?.milestone ? "Milestone" : "Internal note"}</span>
+                    {note?.authorType === "ai" && (
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold normal-case tracking-normal text-amber-700 dark:text-amber-200">
+                        <Bot className="h-2.5 w-2.5" />
+                        AI
+                      </span>
+                    )}
+                    <span className="font-normal normal-case text-amber-500 dark:text-amber-400">
+                      · {note?.authorName || "Team member"} · {formatTimestamp(stamp)}
+                    </span>
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] lead-text-13 leading-relaxed text-amber-900 dark:text-amber-100">
+                    {linkifyText(String(note?.text ?? ""), `${noteKey}-note`)}
+                  </p>
+                  <p className="mt-1 text-[10px] font-medium uppercase tracking-wide text-amber-500/80 dark:text-amber-400/70">
+                    Only visible to your team
+                  </p>
+                </div>
+              </div>
+            </React.Fragment>
+          );
+        }
+
+        const { message, index, stamp, showDayChip } = item;
+        const outbound = isOutboundMessage(message, sourceEmail);
+        const key =
+          message?.timelineId ||
+          message?._id ||
+          message?.id ||
+          message?.messageId ||
+          `${lead?._id}-${index}`;
+
+        if (message?.timelineKind === "call" && message?.call) {
+          return (
+            <React.Fragment key={key}>
+              {showDayChip && <DayChip label={dayChipLabel(stamp)} />}
+              <CallCard
+                call={message.call}
+                outbound={outbound}
+                customerName={getLeadName(lead)}
+                timeLabel={formatTimestamp(stamp)}
+                onChanged={onRetryLoad}
+              />
+            </React.Fragment>
+          );
+        }
+
+        if (message?.timelineKind === "inquiry" && !message?.isLeadFallback) {
+          const vehicle = [message?.inquiry?.vehicle?.year, message?.inquiry?.vehicle?.make, message?.inquiry?.vehicle?.model]
+            .filter(Boolean)
+            .join(" ");
+          const source = [message?.inquiry?.source, message?.inquiry?.sourceProvider].filter(Boolean).join(" · ");
+          return (
+            <React.Fragment key={key}>
+              {showDayChip && <DayChip label={dayChipLabel(stamp)} />}
+              <div className="mx-auto w-full max-w-2xl rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 lead-text-13 text-sky-900 dark:border-sky-400/20 dark:bg-sky-400/10 dark:text-sky-100">
+                <div className="flex flex-wrap items-center gap-1.5 lead-text-11 font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300">
+                  <ClipboardList className="h-3.5 w-3.5" />
+                  <span>New inquiry</span>
+                  <span className="font-normal normal-case text-sky-600/80 dark:text-sky-300/80">
+                    {[source, formatTimestamp(stamp)].filter(Boolean).join(" · ")}
+                  </span>
+                </div>
+                {vehicle && <p className="mt-1 lead-text-12 font-medium">Vehicle: {vehicle}</p>}
+                {getMessageText(message) && (
+                  <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">{linkifyText(String(getMessageText(message)), `${key}-inquiry`)}</p>
+                )}
+              </div>
+            </React.Fragment>
+          );
+        }
+
+        if (!outbound && isLeadInquiryMessage(message, index)) {
+          /*
+           * The thread shows ONLY conversation content. The customer's
+           * message renders as a normal inbound bubble; the field grid
+           * lives in the sticky LeadInquiryDetails strip above.
+           */
+          const inquiryText = extractCustomerComments(lead, message);
+          return (
+            <React.Fragment key={key}>
+              {showDayChip && <DayChip label={dayChipLabel(stamp)} />}
+              {inquiryText ? (
+                <div className="flex w-full items-end justify-start gap-2.5">
+                  <Avatar
+                    first={lead?.firstName}
+                    last={lead?.lastName}
+                    size="sm"
+                  />
+                  <div className="flex min-w-0 max-w-[78%] flex-col items-start sm:max-w-[62%]">
+                    <div className="min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-2.5 lead-text-14 leading-relaxed text-slate-800 shadow-[0_1px_2px_rgba(16,24,40,0.05)] dark:border-emerald-400/15 dark:bg-[#0f1f19] dark:text-slate-100">
+                      {linkifyText(inquiryText, `${key}-comments`)}
+                    </div>
+                    <span className="mt-1 lead-text-11 text-slate-400 dark:text-slate-500">
+                      {getLeadName(lead)} · {formatTimestamp(stamp)}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <p className="py-1 text-center text-xs text-slate-400 dark:text-slate-500">
+                  {getLeadName(lead)} submitted an inquiry — details pinned above
+                </p>
+              )}
+            </React.Fragment>
+          );
+        }
+
+        const text = cleanAggregatorText(getMessageText(message));
+        const channelLabel = CHANNEL_LABELS[channelOf(message, lead)] || "";
+        const deliveryLabel =
+          message?.statusLabel && (outbound || channelOf(message, lead) === "email") && message?.status !== "failed"
+            ? message.statusLabel
+            : "";
+        const attachments: string[] = Array.isArray(message?.attachments) ? message.attachments : [];
+        const textMedia: MessageMediaItem[] = Array.isArray(message?.media) ? message.media : [];
+        const gmailAttachmentId =
+          message?.channel === "email" && message?.fromTimeline && message?._id && !String(message._id).startsWith("email:")
+            ? String(message._id)
+            : "";
+        const isAiAgentMessage = message?.sentBy?.userId === "ai-agent";
+        const isAutomationMessage = outbound && message?.sentBy?.userId === "system" && String(message?.sentBy?.name || "").startsWith("Automation - ");
+        const assistantSent = outbound && !isAiAgentMessage && isAssistantSender(message?.sentBy);
+        const aiMessageChannel =
+          message?.channel === "webchat" ||
+          String(lead?.channel || "").toLowerCase() === "webchat"
+            ? "webchat"
+            : "sms";
+        const senderLabel = outbound
+          ? message?.sentBy?.name ||
+            message?.senderName ||
+            message?.sender ||
+            organizationName ||
+            "Your Dealership"
+          : getLeadName(lead);
+
+        return (
+          <React.Fragment key={key}>
+            {showDayChip && <DayChip label={dayChipLabel(stamp)} />}
+            <div
+              className={cn(
+                "flex w-full items-end gap-2.5",
+                outbound ? "justify-end" : "justify-start",
+              )}
+            >
+              {!outbound && (
+                <Avatar
+                  first={lead?.firstName}
+                  last={lead?.lastName}
+                  size="sm"
+                />
+              )}
+
+              <div
+                className={cn(
+                  "flex min-w-0 max-w-[78%] flex-col sm:max-w-[62%]",
+                  outbound ? "items-end" : "items-start",
+                )}
+              >
+                <div
+                  className={cn(
+                    "min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl px-3.5 py-2.5 lead-text-14 leading-relaxed shadow-[0_1px_2px_rgba(16,24,40,0.05)]",
+                    outbound
+                      ? "rounded-br-md bg-gradient-to-br from-emerald-600 to-emerald-500 text-white shadow-emerald-500/20 dark:from-emerald-500 dark:to-cyan-600"
+                      : "rounded-bl-md border border-slate-200 bg-white text-slate-800 dark:border-emerald-400/15 dark:bg-[#0f1f19] dark:text-slate-100",
+                  )}
+                >
+                  {message?.channel === "email" && message?.subject && (
+                    <span className={cn("mb-1 block lead-text-12 font-semibold", outbound ? "text-white/90" : "text-slate-600 dark:text-slate-300")}>
+                      {message.subject}
+                    </span>
+                  )}
+                  {text ? linkifyText(text, `${key}-text`) : (attachments.length || textMedia.length ? "" : "Message content unavailable")}
+                  {attachments.length > 0 && (
+                    <span className={cn("mt-1.5 flex flex-wrap gap-1.5", text ? "" : "mt-0")}>
+                      {attachments.map((name, attachmentIndex) => (
+                        gmailAttachmentId && lead?._id ? (
+                          <EmailAttachmentButton
+                            key={`${name}-${attachmentIndex}`}
+                            leadId={String(lead._id)}
+                            gmailId={gmailAttachmentId}
+                            index={attachmentIndex}
+                            name={name}
+                            outbound={outbound}
+                          />
+                        ) : (
+                          <span
+                            key={`${name}-${attachmentIndex}`}
+                            className={cn(
+                              "inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px]",
+                              outbound ? "bg-white/15 text-white" : "bg-slate-100 text-slate-600 dark:bg-emerald-400/10 dark:text-slate-300",
+                            )}
+                          >
+                            <Paperclip className="h-3 w-3 shrink-0" />
+                            <span className="truncate">{name}</span>
+                          </span>
+                        )
+                      ))}
+                    </span>
+                  )}
+                  {textMedia.length > 0 && (
+                    <TextMessageMedia messageId={String(message?._id || "")} media={textMedia} outbound={outbound} />
+                  )}
+                </div>
+                {(channelOf(message, lead) === "webchat") && (message?._id || message?.id) && (
+                  <MessageSafetyActions
+                    surface="webchat"
+                    conversationId={String(lead?._id || "")}
+                    messageId={String(message._id || message.id)}
+                    senderId={message?.sentBy?.userId && message.sentBy.userId !== "ai-agent" ? String(message.sentBy.userId) : null}
+                    senderName={senderLabel}
+                    isOwn={outbound && !isAiAgentMessage}
+                    isAi={isAiAgentMessage || assistantSent}
+                    canBlock={Boolean(message?.sentBy?.userId && message.sentBy.userId !== "ai-agent" && !outbound)}
+                  />
+                )}
+
+                <span className="mt-1 flex items-center gap-1 lead-text-11 text-slate-400 dark:text-slate-500">
+                  {isAiAgentMessage && lead?._id && (message?._id || message?.id) && (
+                    <>
+                      <CoachAiPopover
+                        leadId={String(message?.sourceLeadId || lead._id)}
+                        messageId={String(message._id || message.id)}
+                        channel={aiMessageChannel}
+                      />
+                      <span>·</span>
+                    </>
+                  )}
+                  <span>
+                    {senderLabel}
+                    {assistantSent && <AssistantSenderTag className="mx-1 align-middle" />}
+                    {assistantSent ? "· " : " · "}
+                    {formatTimestamp(stamp)}
+                  </span>
+                  {channelLabel && (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      {channelLabel === "Email" ? <Mail className="h-2.5 w-2.5" /> : channelLabel === "Web Chat" ? <MessageCircle className="h-2.5 w-2.5" /> : <MessageSquare className="h-2.5 w-2.5" />}
+                      {channelLabel}
+                    </span>
+                  )}
+                  {deliveryLabel && (
+                    <span
+                      className={cn(
+                        "lead-text-10 font-medium",
+                        message?.status === "unconfirmed" ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-slate-500",
+                      )}
+                    >
+                      · {deliveryLabel}
+                    </span>
+                  )}
+                  {isAiAgentMessage && (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-fuchsia-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-fuchsia-600 dark:text-fuchsia-300">
+                      <Bot className="h-2.5 w-2.5" />
+                      AI
+                    </span>
+                  )}
+                </span>
+
+                {message?.inquiryScope === "shared" && (
+                  <span
+                    className="mt-1 inline-flex max-w-full items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300"
+                    title="This message is from the customer's shared text thread and relates to a different vehicle inquiry."
+                  >
+                    <Link2 className="h-2.5 w-2.5 shrink-0" />
+                    <span className="truncate">
+                      {message?.relatedVehicleLabel
+                        ? `Other inquiry: ${message.relatedVehicleLabel}`
+                        : "Shared thread"}
+                    </span>
+                  </span>
+                )}
+
+                {message?.status === "failed" && (
+                  <div className="mt-1 max-w-full">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedFailureKey((current) => (current === key ? null : key))
+                      }
+                      className="flex items-center gap-1 lead-text-11 font-medium text-red-500 hover:text-red-600 dark:text-red-400"
+                    >
+                      <AlertTriangle className="h-3 w-3 shrink-0" />
+                      {message?.smsFailureMessage || "This message could not be delivered"}
+                    </button>
+                    {expandedFailureKey === key && message?.errorDetail && (
+                      <p className="mt-0.5 max-w-full break-words text-[10px] text-slate-400 dark:text-slate-500">
+                        {String(message.errorDetail).slice(0, 300)}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {outbound && (
+                <div className="flex h-7 w-7 shrink-0 select-none items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-cyan-500 text-[10px] font-bold text-white shadow-sm">
+                  {isAutomationMessage ? (
+                    <Zap className="h-3.5 w-3.5" aria-label="Automation" />
+                  ) : (
+                    (message?.sentBy?.name ||
+                      message?.senderName ||
+                      "AA")
+                      .split(" ")
+                      .map((part: string) => part[0])
+                      .join("")
+                      .slice(0, 2)
+                      .toUpperCase()
+                  )}
+                </div>
+              )}
+            </div>
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+});
+
 export function ConversationView({
   lead,
   threads = [],
@@ -667,7 +1065,6 @@ export function ConversationView({
   onHighlightShown,
 }: ConversationViewProps) {
   const { organization } = useOrg();
-  const isAssistantSender = useAssistantSenders();
   const messageAreaRef = React.useRef<HTMLDivElement | null>(null);
   const messageContentRef = React.useRef<HTMLDivElement | null>(null);
   const pinnedRef = React.useRef(true);
@@ -678,11 +1075,16 @@ export function ConversationView({
   const highlightShownAtRef = React.useRef(0);
   const highlightWaitingRef = React.useRef(false);
   const onHighlightShownRef = React.useRef(onHighlightShown);
-  const [expandedFailureKey, setExpandedFailureKey] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     onHighlightShownRef.current = onHighlightShown;
   }, [onHighlightShown]);
+
+  const onRetryLoadRef = React.useRef(onRetryLoad);
+  React.useEffect(() => {
+    onRetryLoadRef.current = onRetryLoad;
+  }, [onRetryLoad]);
+  const retryLoad = React.useCallback(() => onRetryLoadRef.current?.(), []);
 
   const findHighlightedNote = React.useCallback(() => {
     if (!highlightNoteId || !/^[a-f0-9]{24}$/i.test(highlightNoteId)) return null;
@@ -781,39 +1183,7 @@ export function ConversationView({
   const leadNotes = lead?.notes;
   const leadCreatedAt = lead?.createdAt;
 
-  const renderItems = React.useMemo(() => {
-    const messageItems = groupedThreads.map((group) => {
-      const stamp =
-        group.message?.createdAt ||
-        group.message?.date ||
-        group.message?.timestamp ||
-        leadCreatedAt;
-      return {
-        kind: "message" as const,
-        ...group,
-        stamp,
-        sortKey: new Date(stamp || 0).getTime(),
-      };
-    });
-    const ownNotes = Array.isArray(leadNotes) ? leadNotes : [];
-    const ownNoteIds = new Set(ownNotes.map((note) => String(note?._id || "")).filter(Boolean));
-    const otherLeadNotes = (combinedNotes || []).filter((note) => !ownNoteIds.has(String(note._id)));
-    const noteItems = [...ownNotes, ...otherLeadNotes].map((note: any, noteIndex: number) => ({
-      kind: "note" as const,
-      note,
-      noteIndex,
-      stamp: note?.createdAt,
-      sortKey: new Date(note?.createdAt || 0).getTime(),
-    }));
-    const merged = [...messageItems, ...noteItems].sort((a, b) => a.sortKey - b.sortKey);
-
-    return merged.map((entry, entryIndex) => {
-      const showDayChip =
-        entryIndex === 0 ||
-        dayKeyOf(entry.stamp) !== dayKeyOf(merged[entryIndex - 1].stamp);
-      return { ...entry, showDayChip };
-    });
-  }, [groupedThreads, leadNotes, combinedNotes, leadCreatedAt]);
+  const renderItems = React.useMemo(() => buildRenderItems(groupedThreads, leadNotes, combinedNotes, leadCreatedAt), [groupedThreads, leadNotes, combinedNotes, leadCreatedAt]);
 
   const currentLeadId = lead?._id ? String(lead._id) : null;
   const newestAt = renderItems.length ? renderItems[renderItems.length - 1].sortKey : 0;
@@ -1157,326 +1527,14 @@ export function ConversationView({
               </div>
             ) : (
               <div className="w-full space-y-4">
-                {renderItems.map((item) => {
-                  if (item.kind === "note") {
-                    const { note, noteIndex, stamp, showDayChip } = item;
-                    const noteKey = note?._id || `note-${noteIndex}`;
-                    const highlighted = Boolean(highlightNoteId) && String(note?._id || "") === highlightNoteId;
-
-                    return (
-                      <React.Fragment key={noteKey}>
-                        {showDayChip && <DayChip label={dayChipLabel(stamp)} />}
-                        <div
-                          data-note-id={note?._id ? String(note._id) : undefined}
-                          data-highlighted={highlighted ? "true" : undefined}
-                          className={cn(
-                            "mx-auto flex w-full max-w-2xl items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 lead-text-13 text-amber-900 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200",
-                            highlighted && "ring-2 ring-amber-500 ring-offset-2 ring-offset-(--bg-base)",
-                          )}
-                        >
-                          <ClipboardList className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5 lead-text-11 font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-300">
-                              <span>{note?.noteKind === "appointment" ? "Appointment" : note?.milestone ? "Milestone" : "Internal note"}</span>
-                              {note?.authorType === "ai" && (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold normal-case tracking-normal text-amber-700 dark:text-amber-200">
-                                  <Bot className="h-2.5 w-2.5" />
-                                  AI
-                                </span>
-                              )}
-                              <span className="font-normal normal-case text-amber-500 dark:text-amber-400">
-                                · {note?.authorName || "Team member"} · {formatTimestamp(stamp)}
-                              </span>
-                            </div>
-                            <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] lead-text-13 leading-relaxed text-amber-900 dark:text-amber-100">
-                              {linkifyText(String(note?.text ?? ""), `${noteKey}-note`)}
-                            </p>
-                            <p className="mt-1 text-[10px] font-medium uppercase tracking-wide text-amber-500/80 dark:text-amber-400/70">
-                              Only visible to your team
-                            </p>
-                          </div>
-                        </div>
-                      </React.Fragment>
-                    );
-                  }
-
-                  const { message, index, stamp, showDayChip } = item;
-                  const outbound = isOutboundMessage(message, sourceEmail);
-                  const key =
-                    message?.timelineId ||
-                    message?._id ||
-                    message?.id ||
-                    message?.messageId ||
-                    `${lead?._id}-${index}`;
-
-                  if (message?.timelineKind === "call" && message?.call) {
-                    return (
-                      <React.Fragment key={key}>
-                        {showDayChip && <DayChip label={dayChipLabel(stamp)} />}
-                        <CallCard
-                          call={message.call}
-                          outbound={outbound}
-                          customerName={getLeadName(lead)}
-                          timeLabel={formatTimestamp(stamp)}
-                          onChanged={onRetryLoad}
-                        />
-                      </React.Fragment>
-                    );
-                  }
-
-                  if (message?.timelineKind === "inquiry" && !message?.isLeadFallback) {
-                    const vehicle = [message?.inquiry?.vehicle?.year, message?.inquiry?.vehicle?.make, message?.inquiry?.vehicle?.model]
-                      .filter(Boolean)
-                      .join(" ");
-                    const source = [message?.inquiry?.source, message?.inquiry?.sourceProvider].filter(Boolean).join(" · ");
-                    return (
-                      <React.Fragment key={key}>
-                        {showDayChip && <DayChip label={dayChipLabel(stamp)} />}
-                        <div className="mx-auto w-full max-w-2xl rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 lead-text-13 text-sky-900 dark:border-sky-400/20 dark:bg-sky-400/10 dark:text-sky-100">
-                          <div className="flex flex-wrap items-center gap-1.5 lead-text-11 font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300">
-                            <ClipboardList className="h-3.5 w-3.5" />
-                            <span>New inquiry</span>
-                            <span className="font-normal normal-case text-sky-600/80 dark:text-sky-300/80">
-                              {[source, formatTimestamp(stamp)].filter(Boolean).join(" · ")}
-                            </span>
-                          </div>
-                          {vehicle && <p className="mt-1 lead-text-12 font-medium">Vehicle: {vehicle}</p>}
-                          {getMessageText(message) && (
-                            <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">{linkifyText(String(getMessageText(message)), `${key}-inquiry`)}</p>
-                          )}
-                        </div>
-                      </React.Fragment>
-                    );
-                  }
-
-                  if (!outbound && isLeadInquiryMessage(message, index)) {
-                    /*
-                     * The thread shows ONLY conversation content. The customer's
-                     * message renders as a normal inbound bubble; the field grid
-                     * lives in the sticky LeadInquiryDetails strip above.
-                     */
-                    const inquiryText = extractCustomerComments(lead, message);
-                    return (
-                      <React.Fragment key={key}>
-                        {showDayChip && <DayChip label={dayChipLabel(stamp)} />}
-                        {inquiryText ? (
-                          <div className="flex w-full items-end justify-start gap-2.5">
-                            <Avatar
-                              first={lead?.firstName}
-                              last={lead?.lastName}
-                              size="sm"
-                            />
-                            <div className="flex min-w-0 max-w-[78%] flex-col items-start sm:max-w-[62%]">
-                              <div className="min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-2.5 lead-text-14 leading-relaxed text-slate-800 shadow-[0_1px_2px_rgba(16,24,40,0.05)] dark:border-emerald-400/15 dark:bg-[#0f1f19] dark:text-slate-100">
-                                {linkifyText(inquiryText, `${key}-comments`)}
-                              </div>
-                              <span className="mt-1 lead-text-11 text-slate-400 dark:text-slate-500">
-                                {getLeadName(lead)} · {formatTimestamp(stamp)}
-                              </span>
-                            </div>
-                          </div>
-                        ) : (
-                          <p className="py-1 text-center text-xs text-slate-400 dark:text-slate-500">
-                            {getLeadName(lead)} submitted an inquiry — details pinned above
-                          </p>
-                        )}
-                      </React.Fragment>
-                    );
-                  }
-
-                  const text = cleanAggregatorText(getMessageText(message));
-                  const channelLabel = CHANNEL_LABELS[channelOf(message, lead)] || "";
-                  const deliveryLabel =
-                    message?.statusLabel && (outbound || channelOf(message, lead) === "email") && message?.status !== "failed"
-                      ? message.statusLabel
-                      : "";
-                  const attachments: string[] = Array.isArray(message?.attachments) ? message.attachments : [];
-                  const textMedia: MessageMediaItem[] = Array.isArray(message?.media) ? message.media : [];
-                  const gmailAttachmentId =
-                    message?.channel === "email" && message?.fromTimeline && message?._id && !String(message._id).startsWith("email:")
-                      ? String(message._id)
-                      : "";
-                  const isAiAgentMessage = message?.sentBy?.userId === "ai-agent";
-                  const isAutomationMessage = outbound && message?.sentBy?.userId === "system" && String(message?.sentBy?.name || "").startsWith("Automation - ");
-                  const assistantSent = outbound && !isAiAgentMessage && isAssistantSender(message?.sentBy);
-                  const aiMessageChannel =
-                    message?.channel === "webchat" ||
-                    String(lead?.channel || "").toLowerCase() === "webchat"
-                      ? "webchat"
-                      : "sms";
-                  const senderLabel = outbound
-                    ? message?.sentBy?.name ||
-                      message?.senderName ||
-                      message?.sender ||
-                      organization?.name ||
-                      "Your Dealership"
-                    : getLeadName(lead);
-
-                  return (
-                    <React.Fragment key={key}>
-                      {showDayChip && <DayChip label={dayChipLabel(stamp)} />}
-                      <div
-                        className={cn(
-                          "flex w-full items-end gap-2.5",
-                          outbound ? "justify-end" : "justify-start",
-                        )}
-                      >
-                        {!outbound && (
-                          <Avatar
-                            first={lead?.firstName}
-                            last={lead?.lastName}
-                            size="sm"
-                          />
-                        )}
-
-                        <div
-                          className={cn(
-                            "flex min-w-0 max-w-[78%] flex-col sm:max-w-[62%]",
-                            outbound ? "items-end" : "items-start",
-                          )}
-                        >
-                          <div
-                            className={cn(
-                              "min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl px-3.5 py-2.5 lead-text-14 leading-relaxed shadow-[0_1px_2px_rgba(16,24,40,0.05)]",
-                              outbound
-                                ? "rounded-br-md bg-gradient-to-br from-emerald-600 to-emerald-500 text-white shadow-emerald-500/20 dark:from-emerald-500 dark:to-cyan-600"
-                                : "rounded-bl-md border border-slate-200 bg-white text-slate-800 dark:border-emerald-400/15 dark:bg-[#0f1f19] dark:text-slate-100",
-                            )}
-                          >
-                            {message?.channel === "email" && message?.subject && (
-                              <span className={cn("mb-1 block lead-text-12 font-semibold", outbound ? "text-white/90" : "text-slate-600 dark:text-slate-300")}>
-                                {message.subject}
-                              </span>
-                            )}
-                            {text ? linkifyText(text, `${key}-text`) : (attachments.length || textMedia.length ? "" : "Message content unavailable")}
-                            {attachments.length > 0 && (
-                              <span className={cn("mt-1.5 flex flex-wrap gap-1.5", text ? "" : "mt-0")}>
-                                {attachments.map((name, attachmentIndex) => (
-                                  gmailAttachmentId && lead?._id ? (
-                                    <EmailAttachmentButton
-                                      key={`${name}-${attachmentIndex}`}
-                                      leadId={String(lead._id)}
-                                      gmailId={gmailAttachmentId}
-                                      index={attachmentIndex}
-                                      name={name}
-                                      outbound={outbound}
-                                    />
-                                  ) : (
-                                    <span
-                                      key={`${name}-${attachmentIndex}`}
-                                      className={cn(
-                                        "inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px]",
-                                        outbound ? "bg-white/15 text-white" : "bg-slate-100 text-slate-600 dark:bg-emerald-400/10 dark:text-slate-300",
-                                      )}
-                                    >
-                                      <Paperclip className="h-3 w-3 shrink-0" />
-                                      <span className="truncate">{name}</span>
-                                    </span>
-                                  )
-                                ))}
-                              </span>
-                            )}
-                            {textMedia.length > 0 && (
-                              <TextMessageMedia messageId={String(message?._id || "")} media={textMedia} outbound={outbound} />
-                            )}
-                          </div>
-
-                          <span className="mt-1 flex items-center gap-1 lead-text-11 text-slate-400 dark:text-slate-500">
-                            {isAiAgentMessage && lead?._id && (message?._id || message?.id) && (
-                              <>
-                                <CoachAiPopover
-                                  leadId={String(message?.sourceLeadId || lead._id)}
-                                  messageId={String(message._id || message.id)}
-                                  channel={aiMessageChannel}
-                                />
-                                <span>·</span>
-                              </>
-                            )}
-                            <span>
-                              {senderLabel}
-                              {assistantSent && <AssistantSenderTag className="mx-1 align-middle" />}
-                              {assistantSent ? "· " : " · "}
-                              {formatTimestamp(stamp)}
-                            </span>
-                            {channelLabel && (
-                              <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                                {channelLabel === "Email" ? <Mail className="h-2.5 w-2.5" /> : channelLabel === "Web Chat" ? <MessageCircle className="h-2.5 w-2.5" /> : <MessageSquare className="h-2.5 w-2.5" />}
-                                {channelLabel}
-                              </span>
-                            )}
-                            {deliveryLabel && (
-                              <span
-                                className={cn(
-                                  "lead-text-10 font-medium",
-                                  message?.status === "unconfirmed" ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-slate-500",
-                                )}
-                              >
-                                · {deliveryLabel}
-                              </span>
-                            )}
-                            {isAiAgentMessage && (
-                              <span className="inline-flex items-center gap-0.5 rounded-full bg-fuchsia-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-fuchsia-600 dark:text-fuchsia-300">
-                                <Bot className="h-2.5 w-2.5" />
-                                AI
-                              </span>
-                            )}
-                          </span>
-
-                          {message?.inquiryScope === "shared" && (
-                            <span
-                              className="mt-1 inline-flex max-w-full items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300"
-                              title="This message is from the customer's shared text thread and relates to a different vehicle inquiry."
-                            >
-                              <Link2 className="h-2.5 w-2.5 shrink-0" />
-                              <span className="truncate">
-                                {message?.relatedVehicleLabel
-                                  ? `Other inquiry: ${message.relatedVehicleLabel}`
-                                  : "Shared thread"}
-                              </span>
-                            </span>
-                          )}
-
-                          {message?.status === "failed" && (
-                            <div className="mt-1 max-w-full">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setExpandedFailureKey((current) => (current === key ? null : key))
-                                }
-                                className="flex items-center gap-1 lead-text-11 font-medium text-red-500 hover:text-red-600 dark:text-red-400"
-                              >
-                                <AlertTriangle className="h-3 w-3 shrink-0" />
-                                {message?.smsFailureMessage || "This message could not be delivered"}
-                              </button>
-                              {expandedFailureKey === key && message?.errorDetail && (
-                                <p className="mt-0.5 max-w-full break-words text-[10px] text-slate-400 dark:text-slate-500">
-                                  {String(message.errorDetail).slice(0, 300)}
-                                </p>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        {outbound && (
-                          <div className="flex h-7 w-7 shrink-0 select-none items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-cyan-500 text-[10px] font-bold text-white shadow-sm">
-                            {isAutomationMessage ? (
-                              <Zap className="h-3.5 w-3.5" aria-label="Automation" />
-                            ) : (
-                              (message?.sentBy?.name ||
-                                message?.senderName ||
-                                "AA")
-                                .split(" ")
-                                .map((part: string) => part[0])
-                                .join("")
-                                .slice(0, 2)
-                                .toUpperCase()
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </React.Fragment>
-                  );
-                })}
+                <ConversationItems
+                  renderItems={renderItems}
+                  lead={lead}
+                  sourceEmail={sourceEmail}
+                  highlightNoteId={highlightNoteId}
+                  organizationName={organization?.name}
+                  onRetryLoad={retryLoad}
+                />
               </div>
             )}
           </div>

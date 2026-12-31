@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import { resolveSocketBaseUrl, SOCKET_CLIENT_TRANSPORTS } from '@/lib/socket-url';
 
 let socket: Socket | null = null;
 let currentToken: string | null = null;
@@ -61,7 +62,7 @@ const attachRecoveryListeners = () => {
 };
 
 const resolveSocketUrl = (): string => {
-  const configuredUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+  const configuredUrl = resolveSocketBaseUrl();
   if (typeof window === 'undefined') return configuredUrl;
 
   const host = window.location.hostname;
@@ -107,7 +108,7 @@ export const initializeSocket = (token: string): Socket => {
     reconnectionDelayMax: 30000,
     // Keep retrying (with backoff) instead of giving up after ~25 seconds.
     reconnectionAttempts: Infinity,
-    transports: ['websocket', 'polling'],
+    transports: SOCKET_CLIENT_TRANSPORTS,
   });
   attachRecoveryListeners();
 

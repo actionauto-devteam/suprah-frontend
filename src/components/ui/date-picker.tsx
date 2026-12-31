@@ -41,8 +41,11 @@ export function DatePicker({
     return (d: Date) => matchers.some((fn) => fn(d));
   }, [disablePastDates, disabledDates]);
 
+  // Closes once a date is picked, and opens on the picked date's month (2026-12-22).
+  const [open, setOpen] = React.useState(false);
+
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           variant="outline"
@@ -61,7 +64,12 @@ export function DatePicker({
         <Calendar
           mode="single"
           selected={value}
-          onSelect={onChange}
+          defaultMonth={value}
+          onSelect={(date) => {
+            setOpen(false);
+            // Picking the same date again keeps it.
+            if (date) onChange(date);
+          }}
           disabled={disabledMatcher}
           initialFocus
         />

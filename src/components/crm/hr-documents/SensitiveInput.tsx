@@ -27,7 +27,8 @@ export function SensitiveInput({
         placeholder={placeholder}
         autoComplete="off"
         onChange={(event) => onChange(event.target.value)}
-        className={`pr-9 ${className || ""}`}
+        inputMode="numeric"
+        className={`pr-9 text-base ${className || ""}`}
       />
       <button
         type="button"

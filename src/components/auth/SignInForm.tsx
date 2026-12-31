@@ -29,6 +29,8 @@ import {
   passkeysAvailable,
 } from "@/lib/passkey";
 import { persistRefreshToken } from "@/lib/auth-session";
+import { useIsNativeApp } from "@/components/mobile/useIsNativeApp";
+import { NATIVE_GOOGLE_SIGN_IN_HELP } from "@/lib/native-external-flow";
 
 type SignInResult = {
   status: string;
@@ -53,6 +55,7 @@ export function SignInForm({ onToggleMode }: { onToggleMode?: () => void }) {
   const auth = React.useContext(AuthContext);
   const router = useRouter();
   const searchParams = useSearchParams();
+  const nativeApp = useIsNativeApp();
 
   // Invitation and invite-link pages pass the email to fill in (2026-11-11).
   const [email, setEmail] = useState(() => searchParams.get("email")?.trim() ?? "");
@@ -275,6 +278,15 @@ export function SignInForm({ onToggleMode }: { onToggleMode?: () => void }) {
         </Button>
       </form>
 
+      {nativeApp ? (
+        <p className="text-center text-xs leading-relaxed text-muted-foreground">
+          {NATIVE_GOOGLE_SIGN_IN_HELP}{" "}
+          <Link href="/forgot-password" className={AUTH_LINK_CLASS}>
+            Forgot Password
+          </Link>
+        </p>
+      ) : (
+      <>
       <div className="relative py-2">
         <div className="absolute inset-0 flex items-center">
           <span className="w-full border-t border-border" />
@@ -312,6 +324,8 @@ export function SignInForm({ onToggleMode }: { onToggleMode?: () => void }) {
         </svg>
         Sign in with Google
       </Button>
+      </>
+      )}
 
       <div className="text-center pt-2">
         <p className="text-zinc-500 text-sm font-light">

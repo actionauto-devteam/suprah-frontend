@@ -529,3 +529,31 @@ export function remainingMissing(
     return true;
   });
 }
+
+/**
+ * Submit-gate items the chosen deal type does not need.
+ *
+ * The server's `missing` list describes the deal as it was last saved. When the
+ * form switches the deal type to Cash or Purchase contract before saving, the
+ * finance-only items (credit application, credit score or tier) no longer
+ * block submit. A cash deal also does not need a down payment once a sale
+ * price or vehicle price is entered (the server's "Cash amount" rule).
+ * Purchase contracts keep the down payment requirement.
+ */
+export function missingForDealType(
+  items: MissingItem[] | null | undefined,
+  dealType: { purchaseType?: string | null; hasPrice?: boolean | null } | null | undefined,
+): MissingItem[] {
+  if (!items?.length) return [];
+  const type = canon(text(dealType?.purchaseType));
+  if (type !== 'cash' && type !== 'purchasecontract') return [...items];
+  return items.filter((item) => {
+    const id = canon(text(item.key) || text(item.code));
+    const label = canon(text(item.label));
+    const credit = /^(creditapp|creditapplication|creditscore|credittier|score|tier)$/.test(id)
+      || /^(creditapplication|creditapp|creditscoreortier)$/.test(label);
+    if (credit) return false;
+    if (type === 'cash' && dealType?.hasPrice === true && (id === 'downpayment' || label === 'downpayment')) return false;
+    return true;
+  });
+}

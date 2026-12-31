@@ -1,3 +1,4 @@
+import type { SignedConfirmation } from './signedConfirm';
 export type DealStage =
   | 'draft'
   | 'submitted'
@@ -26,6 +27,24 @@ export interface DeadInfo {
   /** The stage it goes back to when restored. */
   fromStage: DealStage;
   by: PersonRef | null;
+}
+
+export interface DuplicateInfo {
+  at: string;
+  reason?: string | null;
+  keepDealId?: string;
+  keepDealNumber: number;
+  fromStage: DealStage;
+  by: PersonRef | null;
+  mergedThread?: boolean;
+}
+
+export interface ClosedDuplicateNote {
+  dealId?: string;
+  dealNumber: number;
+  at: string;
+  by: PersonRef | null;
+  reason?: string | null;
 }
 
 export interface DealDeposit {
@@ -208,6 +227,7 @@ export interface DealAlternatives {
   options?: AlternativeOption[];
 }
 
+
 export interface DealSummary {
   id: string;
   dealNumber: number;
@@ -219,9 +239,14 @@ export interface DealSummary {
   leadSource?: string | null;
   stage: DealStage;
   stageLabel: string;
+  fmClock?: { remainingMinutes?: number; tone?: 'green' | 'yellow' | 'red'; paused?: boolean; overdue?: boolean; jasonFlag?: boolean; label?: string } | null;
   closedAs?: DealClosedAs | null;
   /** Set while the deal is marked Dead (on the Dead deals tab). */
   dead?: DeadInfo | null;
+  /** Set while the deal is closed as a duplicate of another deal. */
+  duplicateOf?: DuplicateInfo | null;
+  /** On the kept deal: deals closed as its duplicates. */
+  closedDuplicates?: ClosedDuplicateNote[];
   stageEnteredAt: string;
   customerName: string;
   vehicleLabel: string;
@@ -299,6 +324,19 @@ export interface DealSummary {
   autoAdvanceHold?: AutoAdvanceHold | null;
   /** Numeric DealersCloud deal number, once one has been recorded. */
   dcDealNumber?: number | null;
+  /** FM confirmation recorded when the deal was marked Signed. Absent on older payloads. */
+  signedConfirmation?: SignedConfirmation | null;
+  /**
+   * Set when the read-only DealersCloud closed-deals sync shows this open deal's
+   * DC deal #, VIN or stock number as Contracted or Funded. Amber alert only.
+   * Null when nothing matches; missing when the alert flag is off.
+   */
+  dcContractedAlert?: import('./dcContractedAlert').DcContractedAlert | null;
+  /**
+   * Set when DealersCloud disagrees with the desk on stock, cash vs finance,
+   * or lender. Amber warning. Null when they agree; missing when the flag is off.
+   */
+  dcMismatchWarning?: import('./dcMismatchWarning').DcMismatchWarning | null;
   /**
    * The desk predicted a DealersCloud result and nobody has recorded it yet.
    * Missing or false hides the queue badge.
@@ -456,6 +494,14 @@ export interface LenderMatch {
    * then stays the rate-sheet list it already was.
    */
   eligibility?: LenderEligibility;
+  membership?: {
+    status?: 'qualifies' | 'association' | 'unknown' | 'not_eligible' | string;
+    path?: string;
+    associationName?: string;
+    associationFee?: number;
+    viaCoBorrower?: boolean;
+    soft?: boolean;
+  };
   appliedRules?: AppliedLenderRule[];
   fmNotes?: FmNote[];
 }
@@ -635,6 +681,22 @@ export interface DealDetail extends DealSummary {
     hasFullSsn?: boolean;
     consent?: { granted: boolean; at?: string };
   };
+  membership?: {
+    borrower?: {
+      workCounty?: string;
+      unionOrSchool?: string;
+      currentCreditUnions?: string[];
+      familyCreditUnions?: string[];
+      willingToJoinAssociation?: boolean;
+    };
+    coBorrower?: {
+      workCounty?: string;
+      unionOrSchool?: string;
+      currentCreditUnions?: string[];
+      familyCreditUnions?: string[];
+      willingToJoinAssociation?: boolean;
+    };
+  };
   documents: DealDocument[];
   analysis: null | {
     computedAt: string;
@@ -723,6 +785,7 @@ export interface DealMessage {
   /** User ids @mentioned in `body`. The body itself still reads "@Name". */
   mentions?: string[];
   createdAt: string;
+  mergedFromDealNumber?: number | null;
 }
 
 export interface DealEvent {
@@ -750,6 +813,8 @@ export interface DealPermissions {
   declineOffer: boolean;
   release: boolean;
   markSigned: boolean;
+  /** Signed or funded deal whose DealersCloud car differs, and the hold is still in place. */
+  releaseHeldCar?: boolean;
   /** Reviewer, manager, or admin, and the deal has an earlier stage. */
   moveBack?: boolean;
   markFunded: boolean;
@@ -779,6 +844,10 @@ export interface DealPermissions {
   markDead?: boolean;
   /** …and anyone can bring it back. */
   restoreDead?: boolean;
+  /** Admins and Finance Managers: close this deal as a duplicate of another. */
+  closeAsDuplicate?: boolean;
+  /** Admins and Finance Managers: reopen a deal closed as a duplicate. */
+  reopenDuplicate?: boolean;
 }
 
 export interface Roles {
@@ -801,6 +870,8 @@ export interface Bootstrap {
     aiEnabled: boolean;
     assignmentMode?: 'manual' | 'auto';
     showLiveEstimate?: boolean;
+    /** Desk owner setting. Off or absent (default): show the Finance Manager in place of the desk owner. */
+    showDeskOwner?: boolean;
   };
   capabilities: { aiProvider: 'anthropic' | 'openai' | 'none'; piiEncryption: boolean };
   myPresence: { available: boolean; activeDealCount: number } | null;
@@ -813,6 +884,7 @@ export interface Bootstrap {
     purchaseContract?: true;
     purchaseTypes?: Array<'cash' | 'finance' | 'purchase_contract'>;
     purchaseContractDocuments?: string[];
+    cuMembership?: true;
   };
   consentText: string;
   smsConsentText?: string;
@@ -880,6 +952,10 @@ export interface DealDeskSettings {
   requireDocsToSubmit: boolean;
   assignmentMode: 'manual' | 'auto';
   showLiveEstimate: boolean;
+  /** Show the separate desk owner. Off by default. */
+  showDeskOwner?: boolean;
+  fmClockHours?: { timezone: string; days: number[]; start: string; end: string };
+  fmClockExistingGraceMinutes?: number;
   /** Present once the server stores lender-rule governance. Absent on an older settings payload. */
   lenderRuleApproverRoles?: Array<'employee' | 'manager' | 'admin'>;
   lenderRuleApproverIds?: string[];
@@ -1105,4 +1181,19 @@ export interface RateGuide {
   assumptions: string;
 }
 
-export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts' | 'dead' | 'follow_up';
+export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts' | 'dead' | 'follow_up' | 'duplicates';
+
+export interface LikelyDuplicateGroup {
+  matchOn: Array<'name' | 'phone' | 'email'>;
+  matchWhy: string[];
+  suggestedKeep: number;
+  suggestedKeepWhy: string;
+  deals: Array<{
+    dealNumber: number;
+    stage: string;
+    financeManager: string | null;
+    createdAt: string | null;
+    dcDealNumber: string | null;
+    customerName: string;
+  }>;
+}

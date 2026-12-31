@@ -25,6 +25,8 @@ import { JitsiMeet } from "@/components/communications/JitsiMeet";
 import { initializeSocket } from "@/lib/socket.client";
 import type { Socket } from "socket.io-client";
 import { userErrorMessage } from "@/lib/user-error";
+import { MessageSafetyActions } from "@/components/app-safety/MessageSafetyActions";
+import { isSenderCurrentlyBlocked } from "@/lib/app-safety-runtime";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -560,6 +562,7 @@ export default function CustomerCallCenterPage() {
       }
       const { message } = payload;
       if (message) {
+        if (isSenderCurrentlyBlocked((message as { sender?: { _id?: string } }).sender?._id)) return;
         setTimeline((p) => (p.find((m) => m._id === message._id) ? p : [...p, message]));
       }
     };
@@ -792,6 +795,14 @@ export default function CustomerCallCenterPage() {
                             : ""}
                           {fmtTime(m.createdAt)}
                         </p>
+                        {fromStaff && (
+                          <MessageSafetyActions
+                            surface="support_chat"
+                            messageId={m._id}
+                            senderName={m.metadata?.crmUserName}
+                            canBlock={false}
+                          />
+                        )}
                       </div>
                     </div>
                   );

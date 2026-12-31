@@ -18,6 +18,10 @@ import {
   type WebChatConfig,
   type WebChatVisitorMessage,
 } from "@/lib/api/webchat"
+import { MessageSafetyActions } from "@/components/app-safety/MessageSafetyActions"
+import { isNativeApp } from "@/lib/native-app"
+import { fetchWebchatAiConsent } from "@/lib/api/app-safety"
+import { getAppSafetyAvailability, requestAiConsentPrompt, setCachedConsent } from "@/lib/app-safety-runtime"
 
 const STORAGE_PREFIX = "suprah-webchat:"
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -457,6 +461,18 @@ export function WebChatWidget({ vehicleId, orgKey, contextLabel, embedMode, pref
       writeSession(storageKey, stored)
       setMessages(result.messages)
       setSession(stored)
+      if (isNativeApp()) {
+        try {
+          const consent = await fetchWebchatAiConsent(stored.sessionId, stored.token)
+          setCachedConsent(consent)
+          if (!consent.granted) {
+            const allowed = await requestAiConsentPrompt({ kind: "webchat", sessionId: stored.sessionId, token: stored.token })
+            if (allowed) setCachedConsent({ ...consent, granted: true, status: "granted" })
+          }
+        } catch {
+          // Consent routes may not be deployed yet; human chat still works.
+        }
+      }
       setDraft("")
       setNotice(result.textNotice || "")
     } catch (err) {
@@ -481,6 +497,17 @@ export function WebChatWidget({ vehicleId, orgKey, contextLabel, embedMode, pref
     setError("")
 
     try {
+      if (isNativeApp() && getAppSafetyAvailability() !== "unavailable") {
+        try {
+          const consent = await fetchWebchatAiConsent(session.sessionId, session.token)
+          setCachedConsent(consent)
+          if (!consent.granted) {
+            await requestAiConsentPrompt({ kind: "webchat", sessionId: session.sessionId, token: session.token })
+          }
+        } catch {
+          // Keep human chat available if consent routes are missing.
+        }
+      }
       const sent = await sendWebChatMessage(session.sessionId, session.token, text)
       if (sent.session?.sessionId && sent.session?.token) {
         const next: StoredSession = {
@@ -675,6 +702,17 @@ export function WebChatWidget({ vehicleId, orgKey, contextLabel, embedMode, pref
                   )}
                   {message.body}
                 </div>
+                {!message.fromVisitor && session && (
+                  <MessageSafetyActions
+                    surface="webchat"
+                    conversationId={session.sessionId}
+                    messageId={message._id}
+                    senderName={message.agentName}
+                    isAi={!message.agentName || /ai|assistant|alex/i.test(message.agentName)}
+                    canBlock={false}
+                    webchatSession={{ sessionId: session.sessionId, token: session.token }}
+                  />
+                )}
               </div>
             ))}
 

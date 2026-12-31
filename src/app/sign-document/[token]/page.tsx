@@ -8,6 +8,7 @@ import { Progress } from "@/components/ui/progress";
 import { FillSignWizard } from "@/components/crm/hr-documents/FillSignWizard";
 import {
   fetchPublicDocumentPdf,
+  fetchPublicTemplatePdf,
   getPublicEmployeeDocument,
   PublicDocumentError,
   savePublicDocumentDraft,
@@ -35,7 +36,7 @@ function errorCopy(code: PublicDocumentErrorCode): { title: string; body: string
   if (code === "EXPIRED") {
     return {
       title: "This signing link has expired",
-      body: "Ask your manager or HR to text you a fresh onboarding link.",
+      body: "Ask your manager or HR to send you a fresh onboarding link.",
     };
   }
   if (code === "VOIDED") {
@@ -46,7 +47,7 @@ function errorCopy(code: PublicDocumentErrorCode): { title: string; body: string
   }
   return {
     title: "This signing link is invalid",
-    body: "Contact your manager or HR for a new text with a working onboarding link.",
+    body: "Contact your manager or HR for a new email or text with a working onboarding link.",
   };
 }
 
@@ -90,6 +91,7 @@ export default function PublicSignDocumentPage() {
     load();
   }, [load]);
 
+  const previewPdf = React.useRef<Promise<Blob> | null>(null);
   const runtime = React.useMemo(
     () => ({
       saveDraft: (values: Record<string, string>, canonicalValues: Record<string, string>, extras?: Record<string, unknown>) =>
@@ -103,6 +105,10 @@ export default function PublicSignDocumentPage() {
         policiesAcknowledged?: boolean;
       }) => submitPublicDocument(token, input),
       downloadSignedPdf: () => fetchPublicDocumentPdf(token),
+      loadPreviewPdf: () => {
+        if (!previewPdf.current) previewPdf.current = fetchPublicTemplatePdf(token);
+        return previewPdf.current;
+      },
     }),
     [token],
   );
@@ -220,7 +226,6 @@ export default function PublicSignDocumentPage() {
             runtime={runtime}
             touchFriendly
             saveSignatureToProfile={false}
-            hidePdfPreview
             downloadLabel="Download My Signed Copy"
             completionTitle={
               nextSibling
