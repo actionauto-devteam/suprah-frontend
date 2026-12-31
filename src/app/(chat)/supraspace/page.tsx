@@ -10738,13 +10738,12 @@ export default function SupraSpacePage() {
     if (conversationId === activeIdRef.current && message.attachments?.length) {
       setSsAttachmentsRevision(revision => revision + 1);
     }
-    const alreadyLoaded = conversationId in msgsRef.current;
-    if (alreadyLoaded) {
-      setMsgs(p => {
-        const ex = p[conversationId] || [];
-        const next = reconcileMessage(ex, message);
-        return next === ex ? p : { ...p, [conversationId]: next };
-      });
+    setMsgs(p => {
+      const ex = p[conversationId] || [];
+      const next = reconcileMessage(ex, message);
+      return next === ex ? p : { ...p, [conversationId]: next };
+    });
+    if (conversationId in msgsRef.current) {
       setMsgFetchState(p => ({ ...p, [conversationId]: 'loaded' }));
     }
     setConvos(p => sortSupraSpaceConversations(p.map(c => {
@@ -10770,9 +10769,11 @@ export default function SupraSpacePage() {
     setMsgs(p => {
       const ex = p[conversationId] || [];
       if (tempId === message._id) {
+        if (!ex.some(item => item._id === tempId)) return { ...p, [conversationId]: reconcileMessage(ex, message) };
         return { ...p, [conversationId]: ex.map(item => item._id === tempId ? message : item) };
       }
       if (ex.find(m => m._id === message._id)) return { ...p, [conversationId]: ex.filter(m => m._id !== tempId) };
+      if (!ex.some(m => m._id === tempId)) return { ...p, [conversationId]: reconcileMessage(ex, message) };
       return { ...p, [conversationId]: ex.map(m => m._id === tempId ? message : m) };
     });
     setConvos(p => sortSupraSpaceConversations(p.map(c => c._id === conversationId && c.lastMessage?._id === tempId
@@ -10820,7 +10821,7 @@ export default function SupraSpacePage() {
     const t = tokenRef.current;
     if (!conversationId || !t) return false;
 
-    if (!options.force && !options.revalidate && conversationId in msgsRef.current) return true;
+    if (!options.force && !options.revalidate && msgFetchStateRef.current[conversationId] === 'loaded') return true;
 
     const prevStatus = msgFetchStateRef.current[conversationId];
     if (prevStatus === 'loading' && options.silent) return false;
@@ -11857,6 +11858,7 @@ export default function SupraSpacePage() {
     const status = msgFetchStateRef.current[activeId] || 'idle';
     const shouldFetch =
       !(activeId in msgsRef.current) ||
+      status === 'idle' ||
       status === 'error' ||
       status === 'stale' ||
       forceScrollToBottomRef.current === activeId;
@@ -11966,7 +11968,19 @@ export default function SupraSpacePage() {
 
 
   const handleSend = async (scheduledAt?: string, retry?: FailedSend) => {
-    if (!activeId || sending) return;
+    if (!activeId) return;
+    if (!token) {
+      showUploadNotice('error', 'Sign in again to send this message.');
+      return;
+    }
+    if (hasLeftChannel) {
+      showUploadNotice('error', 'You left this channel, so messages can’t be sent.');
+      return;
+    }
+    if (sending || sendInFlightRef.current) {
+      showUploadNotice('info', 'Still sending the last message. Try again in a moment.');
+      return;
+    }
     if (isArchivedActiveConv) {
       showUploadNotice('info', 'This conversation is archived. Unarchive it to send messages.');
       return;
@@ -11979,7 +11993,10 @@ export default function SupraSpacePage() {
     const hasPendingFiles = draftFiles.length > 0;
     const hasPendingGif = !!draftGif;
     if (!hasText && !hasPendingFiles && !hasPendingGif) return;
-    if (sendInFlightRef.current) return;
+    if (sendInFlightRef.current) {
+      showUploadNotice('info', 'Still sending the last message. Try again in a moment.');
+      return;
+    }
     const conversationId = activeId;
     const visibleComposerText = retry?.content ?? stripCopiedTextArtifacts(textareaRef.current?.innerText || inputTextRef.current || input);
     const serializedComposerText = retry?.content ?? stripCopiedTextArtifacts(textareaRef.current ? htmlToMarkdown(textareaRef.current) : (inputTextRef.current || input).trim());
@@ -12213,9 +12230,7 @@ export default function SupraSpacePage() {
       }
       else if (hasPendingGif && isScheduledSend) showUploadNotice('error', failureMessage);
       else {
-        // Keep the optimistic text in the timeline. Its red Retry control is
-        // easier to recognize than a separate technical error panel, and the
-        // same clientMessageId makes a retry idempotent.
+        showUploadNotice('error', failureMessage);
       }
     } finally { setSending(false); setUploading(false); sendInFlightRef.current = false; }
   };
@@ -15803,7 +15818,7 @@ export default function SupraSpacePage() {
                       ? { paddingBottom: 'calc(var(--ss4-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.25rem)' }
                       : undefined}
                   >
-                    {failedSends.filter(item => item.conversationId === activeId && !item.optimisticMessageId).map(item => (
+                    {failedSends.filter(item => item.conversationId === activeId && (!item.optimisticMessageId || !(msgs[activeId] || []).some(message => message._id === item.optimisticMessageId))).map(item => (
                       <div key={item.id} role="status" className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-2)', background: 'var(--bg-hover)', color: 'var(--text-primary)' }}>
                         <div className="flex min-w-0 items-center gap-2">
                           <AlertCircle className="h-4 w-4 shrink-0" style={{ color: item.deliveryStatus === 'failed' ? 'var(--danger)' : 'var(--text-secondary)' }} />
