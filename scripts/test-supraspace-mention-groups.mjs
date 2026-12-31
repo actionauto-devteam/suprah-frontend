@@ -13,7 +13,10 @@ const finance = { _id: 'g1', name: 'Lehi FMs', handle: 'lehi-fms', memberIds: ['
 assert.equal(groups.mentionGroupSearchScore(finance, 'lehi fm'), 1);
 assert.equal(groups.mentionGroupSearchScore(finance, "lehi fm's"), 0);
 assert.equal(groups.mentionGroupSearchScore(finance, 'provo'), null);
-assert.equal(groups.formatSupraSpaceGroupMention(finance), 'Lehi FMs');
+assert.equal(groups.formatSupraSpaceGroupMention(finance), '@[Lehi FMs](group:g1)');
+assert.equal(groups.formatSupraSpaceGroupMentionLabel(finance), 'Lehi FMs');
+assert.equal(groups.serializeSupraSpaceGroupMentions('Please review @Lehi FMs today', [finance]), 'Please review @[Lehi FMs](group:g1) today');
+assert.equal(groups.unwrapSupraSpaceMentionTokens('Please review @[Lehi FMs](group:g1) today'), 'Please review @Lehi FMs today');
 assert.equal(groups.contentMentionsGroup('Please review @lehi-fms today', finance), true);
 assert.equal(groups.contentMentionsGroup('Please review @Lehi FMs today', finance), true);
 assert.equal(groups.userBelongsToMentionedGroup('Need eyes @lehi-fms', 'u2', [finance]), true);

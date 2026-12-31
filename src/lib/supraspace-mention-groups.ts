@@ -23,16 +23,35 @@ export type MentionGroupSuggestion = {
   memberNames: string[];
 };
 
-/**
- * Insert format used until the backend contract on
- * `feature/space-mention-groups` is published. Space already stores mentions as
- * `@Name` / `@all`, and the API unwraps `@[Name](id)` tokens to `@Name`.
- * Update this helper if the contract requires a different token.
- */
-export function formatSupraSpaceGroupMention(group: Pick<SupraSpaceMentionGroup, 'name' | 'handle'>): string {
+export function formatSupraSpaceGroupMention(group: Pick<SupraSpaceMentionGroup, '_id' | 'name' | 'handle'>): string {
+  const name = (group.name || '').trim() || (group.handle || '').trim().replace(/^@/, '');
+  if (group._id && name) return `@[${name}](group:${group._id})`;
+  return name;
+}
+
+export function formatSupraSpaceGroupMentionLabel(group: Pick<SupraSpaceMentionGroup, 'name' | 'handle'>): string {
   const name = (group.name || '').trim();
   if (name) return name;
   return (group.handle || '').trim().replace(/^@/, '');
+}
+
+export function unwrapSupraSpaceMentionTokens(content: string | null | undefined): string {
+  return (content || '').replace(/@\[([^\]]+)\]\((?:group:)?[^)]+\)/g, '@$1');
+}
+
+export function serializeSupraSpaceGroupMentions(content: string, groups: SupraSpaceMentionGroup[]): string {
+  if (!content || !groups.length) return content;
+  if (/@\[[^\]]+\]\(group:[^)]+\)/.test(content)) return content;
+  let next = content;
+  const ranked = [...groups].sort((a, b) => formatSupraSpaceGroupMentionLabel(b).length - formatSupraSpaceGroupMentionLabel(a).length);
+  ranked.forEach(group => {
+    const token = formatSupraSpaceGroupMention(group);
+    mentionGroupAliases(group).forEach(alias => {
+      const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+      next = next.replace(new RegExp(`(^|[^\\w@])@\\s*${escaped}(?=$|[^\\w])`, 'gi'), `$1${token}`);
+    });
+  });
+  return next;
 }
 
 export function normalizeMentionGroupText(value: string | null | undefined): string {
@@ -117,7 +136,7 @@ export function toMentionGroupSuggestion(
   return {
     id: `group:${group._id}`,
     kind: 'group',
-    name: insertName,
+    name: formatSupraSpaceGroupMentionLabel(group),
     fullName: group.name,
     handle: (group.handle || mentionGroupHandleFromName(group.name)).replace(/^@/, ''),
     memberNames,
@@ -150,7 +169,7 @@ export function userBelongsToMentionedGroup(
 
 export function canManageSupraSpaceMentionGroups(role?: string | null): boolean {
   const normalized = (role || '').trim().toLowerCase();
-  return normalized === 'admin' || normalized === 'manager' || normalized === 'owner';
+  return normalized === 'admin' || normalized === 'manager';
 }
 
 export function unwrapMentionGroupsPayload(payload: unknown): SupraSpaceMentionGroup[] {
@@ -174,7 +193,7 @@ export function normalizeMentionGroup(raw: unknown): SupraSpaceMentionGroup | nu
   const memberIds = Array.isArray(value.memberIds)
     ? value.memberIds.map(item => String(item)).filter(Boolean)
     : Array.isArray(value.members)
-      ? value.members.map(item => String((item as { _id?: string })?._id || item)).filter(Boolean)
+      ? value.members.map(item => String((item as { _id?: string; id?: string })?._id || (item as { id?: string })?.id || item)).filter(Boolean)
       : [];
   const members = Array.isArray(value.members)
     ? value.members

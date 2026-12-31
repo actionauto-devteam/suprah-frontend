@@ -47,7 +47,7 @@ import { GrokChannelBadge } from '@/components/supraspace/GrokChannelBadge';
 import { BotAuthorTag } from '@/components/supraspace/BotAuthorTag';
 import { GrokChannelControl } from '@/components/supraspace/GrokChannelControl';
 import { grokReadOnlyNotice, grokToggleErrorMessage, isBotMessageAuthor, isGrokEnabled, shouldShowGrokToggle } from '@/lib/supraspace-grok';
-import { filterMentionGroups, mentionGroupAliases, mentionGroupMemberNames, toMentionGroupSuggestion } from '@/lib/supraspace-mention-groups';
+import { filterMentionGroups, mentionGroupAliases, mentionGroupMemberNames, serializeSupraSpaceGroupMentions, toMentionGroupSuggestion, unwrapSupraSpaceMentionTokens } from '@/lib/supraspace-mention-groups';
 import { useSupraSpaceMentionGroups } from '@/hooks/useSupraSpaceMentionGroups';
 import type { SupraSpaceGroupMentionRender } from './SupraSpaceRichTextInline';
 
@@ -1178,7 +1178,7 @@ function renderContent(msg: Pick<SSMessage, 'content' | 'type'>, isOwn: boolean,
   // Keep Mini Space on the same recovery and block-layout path as the full
   // timeline. Image attachment type is presentation, not an instruction to
   // expose the stored Markdown caption as literal text.
-  const text = normalizeMessageMarkdownForDisplay(normalizeFinalMessageMarkup(localizeSupraSpaceMultilineBold(msg.content ?? '')));
+  const text = normalizeMessageMarkdownForDisplay(normalizeFinalMessageMarkup(localizeSupraSpaceMultilineBold(unwrapSupraSpaceMentionTokens(msg.content ?? ''))));
   const lines = text.split('\n');
   const bulletRe = POPUP_SOURCE_BULLET_RE;
   const numberedRe = /^(\s*)(\d+)\.\s+(.+)$/;
@@ -5022,7 +5022,7 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
       createdAt: new Date().toISOString(),
     }]);
     try {
-      const body: { content: string; gif: SSGif; replyTo?: string; clientMessageId: string } = { content: caption.trim(), gif, clientMessageId };
+      const body: { content: string; gif: SSGif; replyTo?: string; clientMessageId: string } = { content: serializeSupraSpaceGroupMentions(caption.trim(), mentionGroups), gif, clientMessageId };
       if (replyTo?._id) body.replyTo = replyTo._id;
       const r = await apiClient.post(`/api/supraspace/conversations/${conv._id}/messages`, body,
         {
@@ -5936,7 +5936,7 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
     if (mentionQuery === null) return [];
     const q = normalizeMentionSearchText(mentionQuery).trim().toLowerCase();
     const allOpt = conv.type === 'group' ? [{ id: 'all', name: 'all', fullName: 'Notify all members', kind: 'all' as const }] : [];
-    const groupOpts = (conv.type === 'group' ? filterMentionGroups(mentionGroups, mentionQuery) : []).map(group => {
+    const groupOpts = filterMentionGroups(mentionGroups, mentionQuery).map(group => {
       const suggestion = toMentionGroupSuggestion(group, conv.members);
       return { id: suggestion.id, name: suggestion.name, fullName: suggestion.memberNames.join(', ') || 'Mention group', kind: 'group' as const };
     });
@@ -6287,7 +6287,7 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
     const visibleComposerText = retry?.content ?? inputRef.current?.innerText ?? inputTextRef.current ?? input;
     const serializedComposerText = retry?.content ?? (inputRef.current ? htmlToMarkdown(inputRef.current) : (inputTextRef.current || input).trim());
     const serializedText = normalizeMessageMarkdownText(canonicalizeColorMarkup(serializedComposerText));
-    const text = serializedText || normalizeMessageMarkdownText(visibleComposerText);
+    const text = serializeSupraSpaceGroupMentions(serializedText || normalizeMessageMarkdownText(visibleComposerText), mentionGroups);
     if (pendingAttachments.length > 0) {
       await sendPendingAttachments(text);
       return;

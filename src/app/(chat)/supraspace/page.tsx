@@ -100,7 +100,7 @@ import { SeenBySummary } from '@/components/supraspace/SeenBySummary';
 import { getSupraSpaceMessageTextSizeOptions, getSupraSpaceMessageTextStyle, type SupraSpaceMessageTextSize } from '@/lib/supraspace-message-text-size';
 import { runSupraSpaceBulkOperation } from '@/lib/supraspace-bulk-operations';
 import { filterSupraSpaceConversations, peopleWithoutDirectChat, recentSupraSpaceConversations, supraSpaceDirectChatSearchRank } from '@/lib/supraspace-conversation-search';
-import { filterMentionGroups, mentionGroupAliases, mentionGroupMemberNames, toMentionGroupSuggestion, userBelongsToMentionedGroup, type SupraSpaceMentionGroup } from '@/lib/supraspace-mention-groups';
+import { filterMentionGroups, mentionGroupAliases, mentionGroupMemberNames, serializeSupraSpaceGroupMentions, toMentionGroupSuggestion, unwrapSupraSpaceMentionTokens, userBelongsToMentionedGroup, type SupraSpaceMentionGroup } from '@/lib/supraspace-mention-groups';
 import { useSupraSpaceMentionGroups } from '@/hooks/useSupraSpaceMentionGroups';
 import { MentionGroupsSettings } from '@/components/supraspace/MentionGroupsSettings';
 import type { SupraSpaceGroupMentionRender } from '@/components/supraspace/SupraSpaceRichTextInline';
@@ -3759,7 +3759,7 @@ function renderMessageContent(content: string, isOwn: boolean, mentionAliases: r
   const result: React.ReactNode[] = [];
   const renderInline = (text: string, keyPrefix: string, insideLink: boolean = false) => renderSupraSpaceRichTextInline(text, isOwn, keyPrefix, insideLink, mentionAliases, groupMentions);
 
-  const normalized = normalizeMessageMarkdownForDisplay(content);
+  const normalized = normalizeMessageMarkdownForDisplay(unwrapSupraSpaceMentionTokens(content));
   const rawLines = normalized.split('\n');
 
   const BULLET_RE = /^([ \t]*)([\-*+•·‣⁃◦▪▫●○■□◆◇–—✓✔☑→➤»›]{1,4})\s+(.+)$/u;
@@ -11994,9 +11994,9 @@ export default function SupraSpacePage() {
     const visibleComposerText = retry?.content ?? stripCopiedTextArtifacts(textareaRef.current?.innerText || inputTextRef.current || input);
     const serializedComposerText = retry?.content ?? stripCopiedTextArtifacts(textareaRef.current ? htmlToMarkdown(textareaRef.current) : (inputTextRef.current || input).trim());
     const serializedContent = normalizeMessageMarkdownText(canonicalizeColorMarkup(serializedComposerText));
-    const content = serializedContent || (hasText
+    const content = serializeSupraSpaceGroupMentions(serializedContent || (hasText
       ? normalizeMessageMarkdownText(visibleComposerText)
-      : '');
+      : ''), mentionGroups);
     const pastedMediaReference = getSS4PastedMediaReference(content, '');
     if (hasText && !hasPendingFiles && !hasPendingGif && isOnlySS4PastedMediaReference(content, pastedMediaReference)) {
       if (pastedMediaReference?.local) {
@@ -14454,7 +14454,7 @@ export default function SupraSpacePage() {
     const allOpt = activeConv.type === 'group'
       ? [{ id: 'all', name: 'all', fullName: 'Notify all members', avatar: undefined as string | undefined, kind: 'all' as const, memberNames: [] as string[] }]
       : [];
-    const groupOpts = (activeConv.type === 'group' ? filterMentionGroups(mentionGroups, mentionQuery) : []).map(group => {
+    const groupOpts = filterMentionGroups(mentionGroups, mentionQuery).map(group => {
       const suggestion = toMentionGroupSuggestion(group, allUsers);
       return {
         id: suggestion.id,
