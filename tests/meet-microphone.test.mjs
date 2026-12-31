@@ -90,7 +90,7 @@ function createMeeting() {
     if (name === '@/lib/meet-sounds') return { meetSounds: new Proxy({}, { get: () => () => {} }) };
     if (name === '@/lib/meet-captions') return captionsModule.exports;
     if (name === '@/lib/meet-recent') return { rememberRecentMeet: () => {}, forgetRecentMeet: () => {} };
-    if (name === '@/lib/meet-audio') return { DEFAULT_ROOM_AUDIO: { clientAudio: {} }, openRoomMicrophone: async () => ({ device: 'mic', path: 'browser', stop() {} }), parseRoomAudio: () => null };
+    if (name === '@/lib/meet-audio') return { DEFAULT_ROOM_AUDIO: { clientAudio: {} }, meetingAudioGraphNeedsRebuild: () => false, openRoomMicrophone: async () => ({ device: 'mic', path: 'browser', stop() {} }), parseRoomAudio: () => null };
     if (name === '@/lib/deal-meeting-context') return { parseDealContext: () => null };
     if (name === '@/lib/meet-purpose') return { changeStamp: () => 0, isMeetLayout: () => true, isMeetTheme: () => true, readUpdatedBy: () => null, roomChangeNotice: () => null, shouldApplyRoomRevision: () => false };
     if (name === '@/lib/meet-sync') return { postMeetAudio: async () => {}, postMeetHand: async () => {}, postMeetLayout: async () => {}, postMeetReaction: async () => {}, watchMeeting: async () => () => {} };

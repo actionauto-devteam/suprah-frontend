@@ -73,6 +73,14 @@ export function resumeMeetingAudioContexts(): void {
   }
 }
 
+/** True when a Voice Focus or compressor graph was closed while the page was away. */
+export function meetingAudioGraphNeedsRebuild(): boolean {
+  for (const ctx of liveAudioContexts) {
+    if (ctx.state === "closed") return true;
+  }
+  return false;
+}
+
 function rememberAudioContext(ctx: AudioContext): AudioContext {
   liveAudioContexts.add(ctx);
   return ctx;

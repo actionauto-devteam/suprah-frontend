@@ -17,11 +17,18 @@ public class MeetCallAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.async {
             do {
                 let session = AVAudioSession.sharedInstance()
-                try session.setCategory(
-                    .playAndRecord,
-                    mode: .voiceChat,
-                    options: [.allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker]
-                )
+                // voiceChat is the call session. Reapplying the same category
+                // while Voice Focus is running can interrupt the WebView mic,
+                // so only change it when the meeting session is not already set.
+                let alreadyConfigured =
+                    session.category == .playAndRecord && session.mode == .voiceChat
+                if !alreadyConfigured {
+                    try session.setCategory(
+                        .playAndRecord,
+                        mode: .voiceChat,
+                        options: [.allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker]
+                    )
+                }
                 try session.setActive(true, options: [])
                 call.resolve()
             } catch {

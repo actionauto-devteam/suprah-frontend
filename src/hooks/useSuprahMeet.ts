@@ -11,7 +11,7 @@ import {
 } from "amazon-chime-sdk-js";
 import { apiClient } from "@/lib/api-client";
 import {
-  DEFAULT_ROOM_AUDIO, openRoomMicrophone, parseRoomAudio,
+  DEFAULT_ROOM_AUDIO, meetingAudioGraphNeedsRebuild, openRoomMicrophone, parseRoomAudio,
   type ClientAudioPolicy, type MicPath, type RoomAudioFlags,
 } from "@/lib/meet-audio";
 import { parseDealContext, type PublicDealContext, type TeamDealContext } from "@/lib/deal-meeting-context";
@@ -377,11 +377,12 @@ export function useSuprahMeet(options: { probeBackgrounds?: boolean } = {}) {
   }, [phase, refreshNames]);
 
   /** Apply the room's clientAudio policy to the open microphone. Does not rejoin. */
-  const upgradeMicrophone = useCallback(async (deviceId?: string) => {
+  const upgradeMicrophone = useCallback(async (deviceId?: string, options?: { allowRawFallback?: boolean }) => {
     const audioVideo = av();
     const id = deviceId || micDeviceRef.current;
     if (!audioVideo || !id || !micStartedRef.current) return;
     micDeviceRef.current = id;
+    const allowRawFallback = options?.allowRawFallback !== false;
     try {
       const prepared = await openRoomMicrophone(id, audioPolicyRef.current);
       if (av() !== audioVideo || !micStartedRef.current) {
@@ -395,6 +396,10 @@ export function useSuprahMeet(options: { probeBackgrounds?: boolean } = {}) {
       } catch {
         prepared.stop();
         micStopRef.current = null;
+        if (!allowRawFallback) {
+          setNotice("Noise cancellation could not restart. Unmute again to retry.");
+          return;
+        }
         await audioVideo.startAudioInput(id);
         if (av() !== audioVideo) return;
         setNoisePath("off");
@@ -403,13 +408,16 @@ export function useSuprahMeet(options: { probeBackgrounds?: boolean } = {}) {
       if (av() !== audioVideo) return;
       setNoisePath(prepared.path);
     } catch {
-      if (av() === audioVideo) {
-        try {
-          await audioVideo.startAudioInput(id);
-          setNoisePath("off");
-        } catch {
-          setNoisePath(audioPolicyRef.current.noiseSuppression ? "browser" : "off");
-        }
+      if (av() !== audioVideo) return;
+      if (!allowRawFallback) {
+        setNotice("Noise cancellation could not restart. Unmute again to retry.");
+        return;
+      }
+      try {
+        await audioVideo.startAudioInput(id);
+        setNoisePath("off");
+      } catch {
+        setNoisePath(audioPolicyRef.current.noiseSuppression ? "browser" : "off");
       }
     }
   }, []);
@@ -821,6 +829,11 @@ export function useSuprahMeet(options: { probeBackgrounds?: boolean } = {}) {
       if (!isCurrent() || sessionRef.current !== session) return;
 
       audioVideo.start();
+      // Configure the native call session before the microphone opens, so
+      // Voice Focus is built on the meeting audio session instead of being
+      // interrupted by a later category change.
+      await startMeetingBackgroundAudio({ microphone: Boolean(options?.startMic) });
+      if (!isCurrent() || sessionRef.current !== session) return;
       // The preview stream has already been released by the pre-join screen.
       // Start only the devices the person explicitly chose there; a failed
       // device must never block a listen-only meeting join.
@@ -1096,16 +1109,26 @@ export function useSuprahMeet(options: { probeBackgrounds?: boolean } = {}) {
       if (document.visibilityState !== "visible") return;
       if (wakeLockRef.current === null && sharingRef.current) void acquireWakeLock();
       if (phaseRef.current !== "in") return;
-      void recoverMeetingPlayback(audioElRef.current);
-      const audioVideo = av();
-      if (!audioVideo) return;
-      const restored = restoreUnmutedLocalAudio({
-        micOn: micOnRef.current,
-        isMuted: () => audioVideo.realtimeIsLocalAudioMuted(),
-        unmute: () => audioVideo.realtimeUnmuteLocalAudio(),
-      });
-      if (micOnRef.current && restored) setMicOn(true);
-      void refreshNames();
+      void (async () => {
+        await recoverMeetingPlayback(audioElRef.current);
+        // Resume alone can leave a dead Voice Focus graph attached. Rebuild
+        // the processed microphone so the room hears noise cancellation, not
+        // the raw device, after the tab or app comes back.
+        if (micStartedRef.current) {
+          await upgradeMicrophone(undefined, { allowRawFallback: false });
+        } else if (meetingAudioGraphNeedsRebuild() && micDeviceRef.current) {
+          await upgradeMicrophone(micDeviceRef.current, { allowRawFallback: false });
+        }
+        const audioVideo = av();
+        if (!audioVideo) return;
+        const restored = restoreUnmutedLocalAudio({
+          micOn: micOnRef.current,
+          isMuted: () => audioVideo.realtimeIsLocalAudioMuted(),
+          unmute: () => audioVideo.realtimeUnmuteLocalAudio(),
+        });
+        if (micOnRef.current && restored) setMicOn(true);
+        void refreshNames();
+      })();
     };
     document.addEventListener("visibilitychange", recover);
     window.addEventListener("pageshow", recover);
@@ -1115,7 +1138,7 @@ export function useSuprahMeet(options: { probeBackgrounds?: boolean } = {}) {
       window.removeEventListener("pageshow", recover);
       window.removeEventListener("focus", recover);
     };
-  }, [acquireWakeLock, refreshNames]);
+  }, [acquireWakeLock, refreshNames, upgradeMicrophone]);
 
   useEffect(() => {
     if (phase !== "in") return;

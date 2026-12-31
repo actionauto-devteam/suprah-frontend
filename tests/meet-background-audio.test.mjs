@@ -56,6 +56,22 @@ test('the meeting hook never mutes just because the page was hidden', () => {
   assert.match(source, /restoreUnmutedLocalAudio/);
 });
 
+test('returning to the meeting rebuilds Voice Focus instead of sending the raw mic', () => {
+  const hook = fs.readFileSync(new URL('../src/hooks/useSuprahMeet.ts', import.meta.url), 'utf8');
+  const audioLib = fs.readFileSync(new URL('../src/lib/meet-audio.ts', import.meta.url), 'utf8');
+  const liveMeet = fs.readFileSync(new URL('../src/app/live-meet/layout.tsx', import.meta.url), 'utf8');
+  const staffRoom = fs.readFileSync(new URL('../src/components/suprah-meet/SuprahMeetStaffRoom.tsx', import.meta.url), 'utf8');
+  const ios = fs.readFileSync(new URL('../ios/App/App/MeetCallAudioPlugin.swift', import.meta.url), 'utf8');
+  assert.match(audioLib, /VoiceFocusDeviceTransformer/);
+  assert.match(audioLib, /createTransformDevice/);
+  assert.match(hook, /await upgradeMicrophone\(undefined, \{ allowRawFallback: false \}\)/);
+  assert.match(hook, /await startMeetingBackgroundAudio\(\{ microphone: Boolean\(options\?\.startMic\) \}\)/);
+  assert.match(liveMeet, /MeetSessionProvider/);
+  assert.match(staffRoom, /useMeetSession/);
+  assert.match(ios, /alreadyConfigured/);
+  assert.match(ios, /mode: \.voiceChat/);
+});
+
 test('iOS and Android declare the background audio support a meeting needs', () => {
   const plist = fs.readFileSync(new URL('../ios/App/App/Info.plist', import.meta.url), 'utf8');
   const manifest = fs.readFileSync(new URL('../android/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8');
