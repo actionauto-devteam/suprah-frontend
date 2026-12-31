@@ -1,15 +1,37 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import Module from 'node:module';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { matchesAgingBucket } from '../src/lib/inventory-workbench.ts';
-import {
+
+function loadTs(specifier, parent = import.meta.url) {
+  const parentUrl = parent.startsWith('file:') ? parent : new URL(`file://${parent}`).href;
+  const filename = specifier.startsWith('/')
+    ? specifier
+    : fileURLToPath(new URL(specifier, parentUrl));
+  const loaded = new Module(filename);
+  loaded.require = (name) => {
+    if (name.startsWith('./') || name.startsWith('../')) {
+      const next = name.endsWith('.ts') ? name : `${name}.ts`;
+      return loadTs(next, filename);
+    }
+    throw new Error(`Unexpected import ${name} from ${filename}`);
+  };
+  loaded._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, filename);
+  return loaded.exports;
+}
+
+const {
   countedValues,
   driveFacetKey,
   displayFacetLabel,
   facetKey,
   matchesInventorySheetFilters,
-} from '../src/lib/inventory-filters.ts';
+} = loadTs('../src/lib/inventory-filters.ts');
 
 const read = (rel) => fs.readFileSync(fileURLToPath(new URL('../src/' + rel, import.meta.url)), 'utf8');
 

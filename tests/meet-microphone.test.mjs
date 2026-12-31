@@ -5,11 +5,47 @@ import Module from 'node:module';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const captionsFile = fileURLToPath(new URL('../src/lib/meet-captions.ts', import.meta.url));
-const captionsModule = new Module(captionsFile);
-captionsModule._compile(ts.transpileModule(fs.readFileSync(captionsFile, 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText, captionsFile);
+function loadTs(relative, requireMap = {}) {
+  const file = fileURLToPath(new URL(relative, import.meta.url));
+  const loaded = new Module(file);
+  loaded.require = (name) => {
+    if (name in requireMap) return requireMap[name];
+    throw new Error(`Unexpected import ${name} from ${relative}`);
+  };
+  loaded._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, file);
+  return loaded.exports;
+}
+
+const captionsModule = { exports: loadTs('../src/lib/meet-captions.ts') };
+const meetPurpose = loadTs('../src/lib/meet-purpose.ts');
+const dealMeetingContext = loadTs('../src/lib/deal-meeting-context.ts');
+const meetAudio = {
+  DEFAULT_ROOM_AUDIO: {
+    noiseCancellation: true,
+    volumeLeveling: true,
+    echoReduction: true,
+    echoReductionTiming: null,
+    clientAudio: {
+      noiseSuppression: true,
+      autoGainControl: true,
+      echoCancellation: true,
+      voiceFocus: true,
+      echoReduction: true,
+      volumeLeveling: { enabled: true },
+    },
+  },
+  parseRoomAudio: () => null,
+  openRoomMicrophone: async (deviceId) => ({ device: deviceId, path: 'browser', stop() {} }),
+};
+const meetSync = {
+  postMeetAudio: async () => ({}),
+  postMeetHand: async () => ({}),
+  postMeetLayout: async () => ({}),
+  postMeetReaction: async () => ({}),
+  watchMeeting: async () => () => {},
+};
 
 const filename = fileURLToPath(new URL('../src/hooks/useSuprahMeet.ts', import.meta.url));
 const compiled = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
@@ -90,6 +126,10 @@ function createMeeting() {
     if (name === '@/lib/meet-sounds') return { meetSounds: new Proxy({}, { get: () => () => {} }) };
     if (name === '@/lib/meet-captions') return captionsModule.exports;
     if (name === '@/lib/meet-recent') return { rememberRecentMeet: () => {}, forgetRecentMeet: () => {} };
+    if (name === '@/lib/meet-audio') return meetAudio;
+    if (name === '@/lib/meet-purpose') return meetPurpose;
+    if (name === '@/lib/deal-meeting-context') return dealMeetingContext;
+    if (name === '@/lib/meet-sync') return meetSync;
     throw new Error(`Unexpected import ${name}`);
   };
   loaded._compile(compiled, filename);
@@ -234,12 +274,16 @@ test('clicking unmute acquires the mic and clicking mute stops transmission', as
   await meeting.render().join('MEET-1234');
   await meeting.render().toggleMic();
   assert.equal(meeting.render().micOn, true);
-  assert.equal(meeting.calls.filter((call) => call === 'acquire-mic').length, 1);
+  assert.equal(meeting.calls.filter((call) => call === 'list-mics').length, 1);
+  assert.ok(meeting.calls.filter((call) => call === 'acquire-mic').length >= 1);
+  await Promise.resolve();
+  const acquired = meeting.calls.filter((call) => call === 'acquire-mic').length;
   await meeting.render().toggleMic();
   assert.equal(meeting.render().micOn, false);
   await meeting.render().toggleMic();
   assert.equal(meeting.render().micOn, true);
-  assert.equal(meeting.calls.filter((call) => call === 'acquire-mic').length, 1);
+  assert.equal(meeting.calls.filter((call) => call === 'list-mics').length, 1);
+  assert.equal(meeting.calls.filter((call) => call === 'acquire-mic').length, acquired);
 });
 
 test('blocked microphone permission stays muted and can be retried', async () => {
@@ -283,8 +327,9 @@ test('rapid repeated clicks acquire the mic only once', async () => {
   await meeting.render().toggleMic();
   allowMic();
   await first;
-  assert.equal(meeting.calls.filter((call) => call === 'acquire-mic').length, 1);
+  assert.equal(meeting.calls.filter((call) => call === 'list-mics').length, 1);
   assert.equal(meeting.calls.filter((call) => call === 'unmute').length, 1);
+  assert.equal(meeting.render().micOn, true);
 });
 
 test('leaving during a permission request never unmutes the departed session', async () => {

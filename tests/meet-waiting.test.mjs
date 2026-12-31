@@ -61,6 +61,12 @@ function roomHarness(guest = false) {
     if (name === '@/lib/meet-layout') return { orderMeetPeople: () => [], pickMeetStage: () => ({ mode: 'grid' }), splitMeetPeople: () => ({}) };
     if (name === '@/hooks/useSuprahMeet') return { useSuprahMeet: () => ({ ...meet }), MEET_SCENES: [] };
     if (name.endsWith('/MeetSessionProvider')) return { useMeetSession: () => ctx };
+    if (name === '@/components/suprah-meet/useMeetingFullscreen') {
+      return { useMeetingFullscreen: () => ({ active: false, supported: false, toggle: async () => false }) };
+    }
+    if (name === '@/lib/meet-purpose') return { themeCss: () => '' };
+    if (name === '@/lib/meet-deal-desk') return { takeGuestHandoff: () => null };
+    if (name === '@/lib/deal-meeting') return { previewDealLink: async () => null, readDealPass: () => null };
     return symbols;
   };
   const setTimer = (fn, delay, repeat) => { const id = ++nextTimer; timers.set(id, { fn, delay, repeat }); return id; };
@@ -68,7 +74,7 @@ function roomHarness(guest = false) {
   const listeners = new Map();
   const events = { addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: (name) => listeners.delete(name) };
   const browserStorage = { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
-  const fakeWindow = { ...events, innerWidth: 390, setInterval: (fn, delay) => setTimer(fn, delay, true), clearInterval: clearTimer };
+  const fakeWindow = { ...events, innerWidth: 390, location: { search: '', assign() {} }, setInterval: (fn, delay) => setTimer(fn, delay, true), clearInterval: clearTimer };
   const module = { exports: {} };
   const component = guest ? 'SuprahMeetGuestRoom' : 'SuprahMeetRoom';
   new Function('require', 'module', 'exports', 'window', 'document', 'localStorage', 'sessionStorage',

@@ -130,7 +130,8 @@ test('Link Wise shows a message instead of opening a Wise error page', () => {
   assert.match(api, /Promise<\{ authUrl: string \| null; message\?: string \}>/);
   const linked = read('components/billing/LinkedAccountIntegration.tsx');
   assert.match(linked, /connect: \(p: LinkedProvider\) => Promise<string \| null>/);
-  assert.match(linked, /if \(authUrl\) \{\n\s+window\.location\.href = authUrl;/);
+  assert.match(linked, /if \(authUrl\) \{[\s\S]*?if \(shouldBlockNativeExternalFlow\(\)\) \{[\s\S]*?window\.location\.href = authUrl;/);
+  assert.match(linked, /problem = message \|\| "This account can't be linked right now\. Please try again later\.";/);
   assert.match(linked, /<p role="alert"/);
   // Since 2026-11-21 (decision A1) the wallet no longer offers Link Wise at all.
   assert.doesNotMatch(read('app/(dashboard)/billing/page.tsx'), /linked\.connect\("wise"\)/);
