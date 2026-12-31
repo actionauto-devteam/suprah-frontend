@@ -236,6 +236,7 @@ export async function countersignDocumentAssignment(
     department?: string;
     startDate?: string;
     approvedDaysOff?: string;
+    workLocationId?: string;
   },
 ): Promise<DocumentAssignment | null> {
   try {

@@ -10,6 +10,7 @@ export type DocumentAssignmentStatus =
   | "assigned"
   | "in_progress"
   | "submitted"
+  | "awaiting_i9"
   | "completed"
   | "voided";
 
@@ -189,6 +190,10 @@ export interface DocumentAssignment {
   } | null;
   approvalLabel?: string;
   onboardingChecklistId?: string;
+  workLocationId?: string;
+  workLocationName?: string;
+  i9Section2DueDate?: string;
+  managerStartDate?: string;
 }
 
 export interface RemainingEmployerField {
@@ -201,6 +206,7 @@ export interface DocumentStats {
   total: number;
   inProgress: number;
   awaitingCountersign: number;
+  awaitingI9Section2: number;
   completed: number;
   overdue: number;
 }
@@ -301,6 +307,7 @@ export const ADMIN_STATUS_FILTERS = [
   { id: "assigned", label: "Assigned" },
   { id: "in_progress", label: "In Progress" },
   { id: "submitted", label: "Awaiting Manager Approval" },
+  { id: "awaiting_i9", label: "Awaiting I-9 Section 2" },
   { id: "completed", label: "Completed" },
   { id: "voided", label: "Voided" },
 ] as const;
@@ -398,6 +405,15 @@ export function normalizeStatus(raw: unknown): DocumentAssignmentStatus {
   ) {
     return "submitted";
   }
+  if (
+    value === "awaiting_i9" ||
+    value === "awaiting_i9_section_2" ||
+    value === "awaiting_i9_section2" ||
+    value === "i9_section_2" ||
+    value === "pending_i9"
+  ) {
+    return "awaiting_i9";
+  }
   if (value === "completed" || value === "complete" || value === "signed") return "completed";
   if (value === "voided" || value === "void" || value === "cancelled" || value === "canceled") return "voided";
   return "assigned";
@@ -407,6 +423,7 @@ export function employeeStatusLabel(status: DocumentAssignmentStatus): string {
   if (status === "assigned") return "Needs Signature";
   if (status === "in_progress") return "In Progress";
   if (status === "submitted") return "Submitted — Awaiting Manager Approval";
+  if (status === "awaiting_i9") return "Awaiting I-9 Section 2";
   if (status === "completed") return "Completed";
   return "Voided";
 }
@@ -415,6 +432,7 @@ export function adminStatusLabel(status: DocumentAssignmentStatus): string {
   if (status === "assigned") return "Assigned";
   if (status === "in_progress") return "In Progress";
   if (status === "submitted") return "Awaiting Manager Approval";
+  if (status === "awaiting_i9") return "Awaiting I-9 Section 2";
   if (status === "completed") return "Completed";
   return "Voided";
 }
@@ -693,6 +711,10 @@ export function normalizeAssignment(raw: unknown): DocumentAssignment {
     license: normalizeLicenseSummary(item.license),
     approvalLabel: asString(item.approvalLabel) || undefined,
     onboardingChecklistId: asString(item.onboardingChecklistId) || undefined,
+    workLocationId: asString(item.workLocationId) || undefined,
+    workLocationName: asString(item.workLocationName || item.workLocation) || undefined,
+    i9Section2DueDate: asString(item.i9Section2DueDate || item.i9DueDate) || undefined,
+    managerStartDate: asString(item.managerStartDate || item.startDate) || undefined,
   };
 }
 
@@ -970,6 +992,7 @@ export function unwrapStats(payload: unknown, assignments: DocumentAssignment[] 
       total: asNumber(stats.total ?? stats.totalAssigned, assignments.length),
       inProgress: asNumber(stats.inProgress ?? stats.in_progress, 0),
       awaitingCountersign: asNumber(stats.awaitingCountersign ?? stats.awaiting_countersign ?? stats.submitted, 0),
+      awaitingI9Section2: asNumber(stats.awaitingI9Section2 ?? stats.awaiting_i9_section_2 ?? stats.awaitingI9, 0),
       completed: asNumber(stats.completed, 0),
       overdue: asNumber(stats.overdue, 0),
     };
@@ -978,6 +1001,7 @@ export function unwrapStats(payload: unknown, assignments: DocumentAssignment[] 
     total: assignments.length,
     inProgress: assignments.filter((item) => item.status === "in_progress").length,
     awaitingCountersign: assignments.filter((item) => item.status === "submitted").length,
+    awaitingI9Section2: assignments.filter((item) => item.status === "awaiting_i9").length,
     completed: assignments.filter((item) => item.status === "completed").length,
     overdue: assignments.filter((item) => item.overdue).length,
   };
@@ -1415,6 +1439,25 @@ export function buildSubmitPayload(input: {
 
 export function todayIsoDate(now = new Date()): string {
   return now.toISOString().slice(0, 10);
+}
+
+export function addBusinessDays(start: Date, days: number): Date {
+  const next = new Date(start.getTime());
+  let added = 0;
+  while (added < days) {
+    next.setDate(next.getDate() + 1);
+    const weekday = next.getDay();
+    if (weekday !== 0 && weekday !== 6) added += 1;
+  }
+  return next;
+}
+
+export function i9Section2DueDate(firstDayOfEmployment: string): string {
+  const iso = toIsoDateInput(firstDayOfEmployment);
+  if (!iso) return "";
+  const start = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(start.getTime())) return "";
+  return addBusinessDays(start, 3).toISOString().slice(0, 10);
 }
 
 export function todayUsDate(now = new Date()): string {

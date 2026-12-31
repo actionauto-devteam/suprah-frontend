@@ -438,6 +438,7 @@ export async function submitPublicManagerApproval(
     department?: string;
     startDate?: string;
     approvedDaysOff?: string;
+    workLocationId?: string;
   },
 ): Promise<DocumentAssignment | null> {
   const payload = await readPublicJson(managerApprovalPublicPath(token, "/approve"), {
@@ -451,4 +452,158 @@ export async function submitPublicManagerApproval(
 export async function fetchPublicManagerApprovalPdf(token: string, page?: number): Promise<Blob> {
   const suffix = page ? `/pdf?page=${page}` : "/pdf";
   return readPdfBlob(managerApprovalPublicPath(token, suffix));
+}
+
+export type WorkLocation = {
+  id: string;
+  name: string;
+  street: string;
+  city: string;
+  state: string;
+  zip: string;
+};
+
+export type EmployerSettings = {
+  ein: string;
+  employerName: string;
+  locations: WorkLocation[];
+};
+
+export type I9DocumentFields = {
+  title: string;
+  issuingAuthority: string;
+  number: string;
+  expiration: string;
+};
+
+export type I9Section2Record = {
+  assignmentId: string;
+  employeeName?: string;
+  dueDate?: string;
+  firstDayOfEmployment?: string;
+  workLocationId?: string;
+  documentPath?: "list_a" | "list_b_c" | "";
+  listA?: I9DocumentFields;
+  listB?: I9DocumentFields;
+  listC?: I9DocumentFields;
+  examinerName?: string;
+  examinerTitle?: string;
+  businessName?: string;
+  businessAddress?: string;
+  licensePrefill?: {
+    title?: string;
+    issuingAuthority?: string;
+    number?: string;
+    expiration?: string;
+  } | null;
+};
+
+const EMPTY_LOCATION = (id: string, name: string): WorkLocation => ({
+  id,
+  name,
+  street: "",
+  city: "",
+  state: "",
+  zip: "",
+});
+
+export const DEFAULT_WORK_LOCATIONS: WorkLocation[] = [
+  EMPTY_LOCATION("orem", "Orem"),
+  EMPTY_LOCATION("lehi", "Lehi"),
+];
+
+function readLocation(raw: unknown, fallback: WorkLocation): WorkLocation {
+  const row = asRecord(raw);
+  return {
+    id: asString(row.id) || fallback.id,
+    name: asString(row.name) || fallback.name,
+    street: asString(row.street || row.address),
+    city: asString(row.city),
+    state: asString(row.state),
+    zip: asString(row.zip || row.postalCode),
+  };
+}
+
+export async function getEmployerSettings(token: string): Promise<EmployerSettings> {
+  try {
+    const res = await apiClient.get("/api/crm/hr/documents/employer-settings", documentsAuthConfig(token));
+    const data = asRecord(unwrapApiData(res.data));
+    const rawLocations = Array.isArray(data.locations) ? data.locations : [];
+    const locations = DEFAULT_WORK_LOCATIONS.map((fallback) => {
+      const match = rawLocations.find((item) => {
+        const row = asRecord(item);
+        return asString(row.id) === fallback.id || asString(row.name).toLowerCase() === fallback.name.toLowerCase();
+      });
+      return match ? readLocation(match, fallback) : fallback;
+    });
+    return {
+      ein: asString(data.ein),
+      employerName: asString(data.employerName || data.businessName),
+      locations,
+    };
+  } catch {
+    return { ein: "", employerName: "", locations: DEFAULT_WORK_LOCATIONS.map((item) => ({ ...item })) };
+  }
+}
+
+export async function saveEmployerSettings(token: string, settings: EmployerSettings): Promise<EmployerSettings> {
+  const res = await apiClient.put("/api/crm/hr/documents/employer-settings", settings, documentsAuthConfig(token));
+  const data = asRecord(unwrapApiData(res.data));
+  return {
+    ein: asString(data.ein) || settings.ein,
+    employerName: asString(data.employerName) || settings.employerName,
+    locations: settings.locations,
+  };
+}
+
+function readI9Document(raw: unknown): I9DocumentFields {
+  const row = asRecord(raw);
+  return {
+    title: asString(row.title),
+    issuingAuthority: asString(row.issuingAuthority),
+    number: asString(row.number),
+    expiration: asString(row.expiration),
+  };
+}
+
+export async function getI9Section2(token: string, assignmentId: string): Promise<I9Section2Record | null> {
+  try {
+    const res = await apiClient.get(
+      `/api/crm/hr/documents/assignments/${encodeURIComponent(assignmentId)}/i9-section2`,
+      documentsAuthConfig(token),
+    );
+    const data = asRecord(unwrapApiData(res.data));
+    const path = asString(data.documentPath);
+    return {
+      assignmentId,
+      employeeName: asString(data.employeeName) || undefined,
+      dueDate: asString(data.dueDate) || undefined,
+      firstDayOfEmployment: asString(data.firstDayOfEmployment || data.startDate) || undefined,
+      workLocationId: asString(data.workLocationId) || undefined,
+      documentPath: path === "list_a" || path === "list_b_c" ? path : "",
+      listA: readI9Document(data.listA),
+      listB: readI9Document(data.listB),
+      listC: readI9Document(data.listC),
+      examinerName: asString(data.examinerName) || undefined,
+      examinerTitle: asString(data.examinerTitle) || undefined,
+      businessName: asString(data.businessName) || undefined,
+      businessAddress: asString(data.businessAddress) || undefined,
+      licensePrefill: data.licensePrefill ? readI9Document(data.licensePrefill) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function submitI9Section2(
+  token: string,
+  assignmentId: string,
+  body: Record<string, unknown>,
+): Promise<DocumentAssignment | null> {
+  const res = await apiClient.post(
+    `/api/crm/hr/documents/assignments/${encodeURIComponent(assignmentId)}/i9-section2`,
+    body,
+    documentsAuthConfig(token),
+  );
+  return unwrapAssignment(res.data);
 }

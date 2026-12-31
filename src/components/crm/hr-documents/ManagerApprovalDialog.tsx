@@ -28,6 +28,7 @@ import {
   type RemainingEmployerField,
 } from "@/lib/employee-documents";
 import { countersignDocumentAssignment, getDocumentAssignment } from "@/lib/api/employee-documents";
+import { getEmployerSettings, type WorkLocation } from "@/lib/api/onboarding-packet-v2";
 import { PdfFrame } from "./PdfFrame";
 
 function jobValue(fields: DocumentField[], values: Record<string, string>, pattern: RegExp): string {
@@ -53,6 +54,8 @@ export function ManagerApprovalDialog({
   const [managerFields, setManagerFields] = React.useState<DocumentField[]>([]);
   const [managerValues, setManagerValues] = React.useState<Record<string, string>>({});
   const [remainingEmployerFields, setRemainingEmployerFields] = React.useState<RemainingEmployerField[]>([]);
+  const [locations, setLocations] = React.useState<WorkLocation[]>([]);
+  const [workLocationId, setWorkLocationId] = React.useState("");
 
   React.useEffect(() => {
     if (!assignment) {
@@ -62,9 +65,14 @@ export function ManagerApprovalDialog({
       setManagerFields([]);
       setManagerValues({});
       setRemainingEmployerFields([]);
+      setLocations([]);
+      setWorkLocationId("");
       return;
     }
     let cancelled = false;
+    getEmployerSettings(token).then((settings) => {
+      if (!cancelled) setLocations(settings.locations);
+    });
     getDocumentAssignment(token, assignment._id)
       .then((detail) => {
         if (cancelled || !detail) return;
@@ -116,6 +124,22 @@ export function ManagerApprovalDialog({
               <PdfFrame token={token} assignmentId={assignment._id} kind="signed" title="Signed packet" forceCanvas fitPage />
             </div>
             <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
+              <div className="space-y-1.5">
+                <Label htmlFor="manager-work-location">Work location</Label>
+                <select
+                  id="manager-work-location"
+                  value={workLocationId}
+                  onChange={(event) => setWorkLocationId(event.target.value)}
+                  className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  <option value="">Choose Orem or Lehi</option>
+                  {locations.map((location) => (
+                    <option key={location.id} value={location.id}>
+                      {location.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="space-y-1.5">
                 <Label htmlFor="manager-approval-name">Your name</Label>
                 <Input id="manager-approval-name" value={signerName} onChange={(event) => setSignerName(event.target.value)} />
@@ -189,9 +213,9 @@ export function ManagerApprovalDialog({
             Cancel
           </Button>
           <Button
-            disabled={!assignment || !signature || saving}
+            disabled={!assignment || !signature || !workLocationId || saving}
             onClick={async () => {
-              if (!assignment || !signature) return;
+              if (!assignment || !signature || !workLocationId) return;
               setSaving(true);
               try {
                 await countersignDocumentAssignment(token, assignment._id, {
@@ -202,6 +226,7 @@ export function ManagerApprovalDialog({
                   department: jobValue(managerFields, managerValues, /department|role/i) || undefined,
                   startDate: jobValue(managerFields, managerValues, /start date|first day of employment/i) || undefined,
                   approvedDaysOff: jobValue(managerFields, managerValues, /approved days? off/i) || undefined,
+                  workLocationId,
                 });
                 toast.success("Packet approved");
                 onDone();
