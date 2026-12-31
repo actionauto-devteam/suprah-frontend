@@ -48,7 +48,7 @@ import { dealDeskApi } from '@/lib/deal-desk/api';
 import { STEPPER, STAGE_META, money, duration, shortTime, cn } from '@/lib/deal-desk/format';
 import { stageGateFailure } from '@/lib/deal-desk/missing';
 import { canMoveToFollowUp, followUpBackLabel, followUpInMoreMenu, followUpPickerStages, followUpReturnStage, isFollowUpStage } from '@/lib/deal-desk/followUp';
-import { doesntQualifyList, eligibilityStatus, lenderReasonLine } from '@/lib/deal-desk/lenderRules';
+import { doesntQualifyList, eligibilityStatus, lenderReasonLine, membershipPathLabel, membershipUseAnyway } from '@/lib/deal-desk/lenderRules';
 import { LenderEligibilityBlock, UnknownChip } from './LenderEligibility';
 import { readFeatures, summaryTradeLines, type TradeLine, type TradeTotals } from '@/lib/deal-desk/trades';
 import { participantPeople } from '@/lib/deal-desk/mentions';
@@ -1381,7 +1381,7 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
       ) : fits.length ? (
         <div className="flex items-center gap-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 px-4 py-3 text-sm">
           <Star className="size-4 shrink-0 text-primary" />
-          <span>No lender chosen yet. The best match is <b>{fits[0].name}</b> at <b>{fits[0].rate}%</b> — pick one below with <b>Use this lender</b>.</span>
+          <span>No lender chosen yet. The best match is <b>{fits[0].name}</b> at <b>{fits[0].rate}%</b>{membershipPathLabel(fits[0]) ? <> · {membershipPathLabel(fits[0])}</> : null} — pick one below with <b>Use this lender</b>.</span>
         </div>
       ) : null}
 
@@ -1490,7 +1490,21 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
               <Card className="mt-2 divide-y divide-border/60">
                 {blocked.map((m) => (
                   <div key={m.lenderId || m.name} className="px-4 py-3">
-                    <div className="text-sm font-medium">{m.name}</div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-sm font-medium">{m.name}</div>
+                      {membershipUseAnyway(m) && perms.selectLender && (
+                        <Button size="sm" variant="ghost" onClick={async () => {
+                          try {
+                            const r = await dealDeskApi.selectLender(deal.id, { lenderId: m.lenderId, name: m.name, useAnyway: true });
+                            onDeal(r.deal);
+                            toast({ title: `${m.name} selected`, body: 'Used anyway — membership is still unconfirmed with the lender.', tone: 'success' }, 3000);
+                          } catch (e: any) {
+                            toast({ title: 'Couldn’t choose that lender', body: e.message, tone: 'error' });
+                          }
+                        }}>Use anyway</Button>
+                      )}
+                    </div>
+                    {membershipPathLabel(m) && <p className="text-xs text-muted-foreground">{m.membership?.soft ? 'Soft miss · ' : ''}{membershipPathLabel(m)}</p>}
                     {!lenderReasonLine(m) && <p className="text-xs text-muted-foreground">{(m.reasons || []).filter(Boolean).join(' · ') || 'Doesn’t meet this lender’s program rules'}</p>}
                     <LenderEligibilityBlock match={m} />
                   </div>
@@ -1588,12 +1602,14 @@ function LenderCard({ m, deal, perms, onDeal, best, chosen, isSelected }: { m: L
               {!chosen && isSelected && <Pill className="border-primary/30 bg-primary/10 text-primary">Selected</Pill>}
               <FitPill fit={m.fit} />
               {eligibilityStatus(m) === 'unknown' && <UnknownChip />}
+              {membershipPathLabel(m) === 'Membership: confirm' && <Pill className="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200">Membership: confirm</Pill>}
               {m.estimateOnly && <Pill className="border-border text-muted-foreground">“As low as”</Pill>}
               {ratesUnverifiedVisible(m) && <Pill className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">{RATES_UNVERIFIED_LABEL}</Pill>}
               {cyprusFallbackVisible(m) && <Pill className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">AFCU DTI fallback</Pill>}
             </div>
             <div className="mt-1.5 truncate text-base font-semibold">{m.name}</div>
             <div className="truncate text-xs text-muted-foreground">{m.tierLabel || (m.type || '').replace('_', ' ')}</div>
+            {membershipPathLabel(m) && membershipPathLabel(m) !== 'Membership: confirm' && <div className="mt-0.5 text-xs text-muted-foreground">{membershipPathLabel(m)}</div>}
           </div>
           <div className="text-right">
             <div className="text-2xl font-bold tabular-nums">{m.rate != null ? `${m.rate}%` : '—'}</div>

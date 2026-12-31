@@ -472,6 +472,14 @@ export interface LenderMatch {
    * then stays the rate-sheet list it already was.
    */
   eligibility?: LenderEligibility;
+  membership?: {
+    status?: 'qualifies' | 'association' | 'unknown' | 'not_eligible' | string;
+    path?: string;
+    associationName?: string;
+    associationFee?: number;
+    viaCoBorrower?: boolean;
+    soft?: boolean;
+  };
   appliedRules?: AppliedLenderRule[];
   fmNotes?: FmNote[];
 }
@@ -650,6 +658,22 @@ export interface DealDetail extends DealSummary {
     ssnMasked?: string;
     hasFullSsn?: boolean;
     consent?: { granted: boolean; at?: string };
+  };
+  membership?: {
+    borrower?: {
+      workCounty?: string;
+      unionOrSchool?: string;
+      currentCreditUnions?: string[];
+      familyCreditUnions?: string[];
+      willingToJoinAssociation?: boolean;
+    };
+    coBorrower?: {
+      workCounty?: string;
+      unionOrSchool?: string;
+      currentCreditUnions?: string[];
+      familyCreditUnions?: string[];
+      willingToJoinAssociation?: boolean;
+    };
   };
   documents: DealDocument[];
   analysis: null | {
@@ -833,6 +857,7 @@ export interface Bootstrap {
     purchaseContract?: true;
     purchaseTypes?: Array<'cash' | 'finance' | 'purchase_contract'>;
     purchaseContractDocuments?: string[];
+    cuMembership?: true;
   };
   consentText: string;
   smsConsentText?: string;
