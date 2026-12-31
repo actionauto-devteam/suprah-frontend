@@ -425,6 +425,7 @@ test('leaderboard UI copy names Deals & PVR ranking, clickable data notes, and v
   assert.match(boardUi, /aria-label="Data notes"/);
   assert.match(boardUi, /leaderboardDataNotes\(board, lane\)/);
   assert.match(boardUi, /financeContractedCaption/);
+  assert.match(boardUi, /missingBackendCount != null \|\| board\.totals\.contractedDeals != null/);
   assert.match(boardUi, /LANE_PILLS/);
   assert.match(boardUi, /scopeBoardToLane/);
   assert.doesNotMatch(boardUi, /Sales & Online/);

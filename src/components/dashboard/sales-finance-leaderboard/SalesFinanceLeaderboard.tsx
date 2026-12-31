@@ -313,7 +313,7 @@ export function SalesFinanceLeaderboard({
               </div>
               <DataNotesButton notes={leaderboardDataNotes(board, lane)} />
             </div>
-            {lane === "finance" ? (
+            {lane === "finance" && (board.totals.missingBackendCount != null || board.totals.contractedDeals != null) ? (
               <p className="text-[11px] font-semibold text-muted-foreground">
                 {financeContractedCaption(board.totals.missingBackendCount, board.totals.contractedDeals ?? board.totals.units)}
               </p>

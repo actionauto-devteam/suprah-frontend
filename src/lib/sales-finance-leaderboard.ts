@@ -148,8 +148,8 @@ export type PerformanceLeaderboard = {
     revenue: number | null
     backendTotal: number | null
     avgBackendPerDeal: number | null
-    missingBackendCount?: number
-    contractedDeals?: number
+    missingBackendCount?: number | null
+    contractedDeals?: number | null
     activeRepCount: number
     dealDeskLinkedCount: number
     dataNotes: string[]
@@ -1266,8 +1266,8 @@ export function normalizePerformanceBoard(input: unknown): PerformanceLeaderboar
       revenue: asNullableNumber(totals.revenue),
       backendTotal: asNullableNumber(totals.backendTotal),
       avgBackendPerDeal: asNullableNumber(totals.avgBackendPerDeal),
-      missingBackendCount: asNumber(totals.missingBackendCount),
-      contractedDeals: asNumber(totals.contractedDeals, asNumber(totals.units)),
+      missingBackendCount: asNullableNumber(totals.missingBackendCount),
+      contractedDeals: asNullableNumber(totals.contractedDeals),
       activeRepCount: asNumber(totals.activeRepCount, rows.length),
       dealDeskLinkedCount: asNumber(totals.dealDeskLinkedCount),
       dataNotes: Array.isArray(totals.dataNotes)
