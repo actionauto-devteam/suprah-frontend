@@ -505,16 +505,24 @@ export function LeadDetailsPanel({
         </>
       }
       quickActionColumns={actions.length}
+      afterQuickActions={
+        lead?._id ? (
+          <TestDriveAgreementCard
+            key={`test-drive-agreement-${lead._id}`}
+            leadId={String(lead._id)}
+            autoOpenSend={autoOpenTestDriveAgreement}
+            onAutoOpenHandled={onAutoOpenTestDriveAgreement}
+            refreshKey={timelineItems
+              .filter((item) => /test drive agreement/i.test(`${item.title} ${item.body || ""}`))
+              .map((item) => item.id)
+              .join("|")}
+          />
+        ) : null
+      }
       detailsTop={
         lead?._id ? (
           <div className="space-y-2">
             <CustomerRecordLink lead={lead} />
-            <TestDriveAgreementCard
-              key={`test-drive-agreement-${lead._id}`}
-              leadId={String(lead._id)}
-              autoOpenSend={autoOpenTestDriveAgreement}
-              onAutoOpenHandled={onAutoOpenTestDriveAgreement}
-            />
             <LeadHandlersCard
               key={`handlers-${lead._id}`}
               leadId={String(lead._id)}

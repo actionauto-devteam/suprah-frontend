@@ -349,27 +349,88 @@ function ageOn(dob: Date, now: Date): number {
   return age;
 }
 
-export function validateCustomerForm(form: CustomerAgreementForm, now = new Date()): string | null {
-  if (!form.firstName.trim()) return "Enter your first name.";
-  if (!form.lastName.trim()) return "Enter your last name.";
-  if (!form.street.trim()) return "Enter your street address.";
-  if (!form.city.trim()) return "Enter your city.";
-  if (!STATE.test(form.state.trim().toUpperCase())) return "Enter a two-letter state.";
-  if (!POSTAL.test(form.postalCode.trim().replace(/\s+/g, ""))) return "Enter a valid ZIP code.";
+export type CustomerDetailField =
+  | "firstName"
+  | "lastName"
+  | "street"
+  | "city"
+  | "state"
+  | "postalCode"
+  | "dateOfBirth"
+  | "licenseNumber"
+  | "licenseState"
+  | "licenseExpiration"
+  | "insuranceCarrier";
+
+export function customerDetailErrors(form: CustomerAgreementForm, now = new Date()): Partial<Record<CustomerDetailField, string>> {
+  const errors: Partial<Record<CustomerDetailField, string>> = {};
+  if (!form.firstName.trim()) errors.firstName = "Enter your first name.";
+  if (!form.lastName.trim()) errors.lastName = "Enter your last name.";
+  if (!form.street.trim()) errors.street = "Enter your street address.";
+  if (!form.city.trim()) errors.city = "Enter your city.";
+  if (!STATE.test(form.state.trim().toUpperCase())) errors.state = "Enter a two-letter state, such as UT.";
+  if (!POSTAL.test(form.postalCode.trim().replace(/\s+/g, ""))) errors.postalCode = "Enter a valid ZIP code.";
   const dob = parseDateOnly(form.dateOfBirth.trim());
-  if (!dob) return "Enter your date of birth.";
-  const age = ageOn(dob, now);
-  if (age < 18 || age > 100) return "The driver must be at least 18 years old.";
-  if (!LICENSE.test(form.licenseNumber.trim())) return "Enter a valid license number.";
-  if (!STATE.test(form.licenseState.trim().toUpperCase())) return "Enter the two-letter issuing state.";
+  if (!dob) errors.dateOfBirth = "Enter your date of birth.";
+  else {
+    const age = ageOn(dob, now);
+    if (age < 18) errors.dateOfBirth = "The driver must be at least 18 years old.";
+    else if (age > 100) errors.dateOfBirth = "Check the date of birth. The driver must be 18 or older.";
+  }
+  if (!LICENSE.test(form.licenseNumber.trim())) errors.licenseNumber = "Enter a valid license number.";
+  if (!STATE.test(form.licenseState.trim().toUpperCase())) errors.licenseState = "Enter the two-letter issuing state.";
   const expires = parseDateOnly(form.licenseExpiration.trim());
-  if (!expires) return "Enter the license expiration date.";
-  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  if (expires.getTime() < today.getTime()) return "This license is expired.";
-  if (form.insuranceCarrier.trim().length < 2) return "Enter your insurance carrier.";
+  if (!expires) errors.licenseExpiration = "Enter the license expiration date.";
+  else {
+    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    if (expires.getTime() < today.getTime()) errors.licenseExpiration = "This license is expired. A current license is required for the test drive.";
+  }
+  if (form.insuranceCarrier.trim().length < 2) errors.insuranceCarrier = "Enter your insurance carrier.";
+  return errors;
+}
+
+export function validateCustomerDetails(form: CustomerAgreementForm, now = new Date()): string | null {
+  const errors = customerDetailErrors(form, now);
+  return Object.values(errors)[0] || null;
+}
+
+export function validateCustomerForm(form: CustomerAgreementForm, now = new Date()): string | null {
+  const details = validateCustomerDetails(form, now);
+  if (details) return details;
   if (!form.disclosureAcknowledged) return "Read the agreement and check the box before signing.";
   if (!form.signatureDataUrl.startsWith("data:image/png;base64,")) return "Sign with your finger in the box.";
   return null;
+}
+
+export function formatUsDate(value: string | null | undefined): string {
+  const raw = String(value || "").trim();
+  const dateOnly = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (dateOnly) return `${dateOnly[2]}/${dateOnly[3]}/${dateOnly[1]}`;
+  const parsed = raw ? new Date(raw) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) return raw;
+  const month = String(parsed.getMonth() + 1).padStart(2, "0");
+  const day = String(parsed.getDate()).padStart(2, "0");
+  return `${month}/${day}/${parsed.getFullYear()}`;
+}
+
+export function formatUsDateTime(value: string | null | undefined): string {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return formatUsDate(raw);
+  const localDate = `${String(parsed.getMonth() + 1).padStart(2, "0")}/${String(parsed.getDate()).padStart(2, "0")}/${parsed.getFullYear()}`;
+  let hours = parsed.getHours();
+  const minutes = String(parsed.getMinutes()).padStart(2, "0");
+  const suffix = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12 || 12;
+  return `${localDate} ${hours}:${minutes} ${suffix}`;
+}
+
+export function formatSignerAddress(signer: Pick<TestDriveSigner, "street" | "city" | "state" | "postalCode"> | null | undefined): string {
+  if (!signer) return "";
+  const city = signer.city.trim();
+  const region = [signer.state.trim().toUpperCase(), signer.postalCode.trim()].filter(Boolean).join(" ");
+  return [signer.street.trim(), city, region].filter(Boolean).join(", ");
 }
 
 export function buildSubmitPayload(form: CustomerAgreementForm, disclosureVersion: string) {

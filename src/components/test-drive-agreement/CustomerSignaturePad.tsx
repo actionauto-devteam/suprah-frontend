@@ -123,7 +123,7 @@ export function CustomerSignaturePad({
       </div>
       <canvas
         ref={canvasRef}
-        className="h-40 w-full touch-none rounded-xl border border-slate-300 bg-white"
+        className="h-40 w-full touch-none rounded-xl border-2 border-slate-500 bg-white"
         aria-label="Signature pad"
         data-testid="tda-signature-pad"
         onPointerDown={(event) => {

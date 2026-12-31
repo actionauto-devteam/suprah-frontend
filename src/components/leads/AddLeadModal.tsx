@@ -20,6 +20,7 @@ import { isAxiosError } from "axios"
 import { DriverLicenseScanDialog, type LicenseAppliedValues } from "@/components/leads/DriverLicenseScanDialog"
 import { formatSmsRecipient, type ComposerChannel } from "@/lib/api/leadComposer"
 import { last10 } from "@/lib/phoneDialing"
+import { probeTestDriveAgreementAvailable } from "@/lib/api/testDriveAgreement"
 
 interface AddLeadModalProps {
   isOpen: boolean
@@ -81,6 +82,7 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
   const [duplicateResult, setDuplicateResult] = React.useState<{ key: string; matches: DuplicateMatch[] } | null>(null)
   const duplicateBoxRef = React.useRef<HTMLDivElement>(null)
   const messaging = mode === "message"
+  const [agreementAvailable, setAgreementAvailable] = React.useState(false)
 
   const matchFirst = firstName.trim()
   const matchLast = lastName.trim()
@@ -128,6 +130,24 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
       cancelled = true
     }
   }, [getToken])
+
+  React.useEffect(() => {
+    if (!isOpen || messaging || !onCreatedForAgreement) {
+      setAgreementAvailable(false)
+      return
+    }
+    let cancelled = false
+    probeTestDriveAgreementAvailable()
+      .then((available) => {
+        if (!cancelled) setAgreementAvailable(available)
+      })
+      .catch(() => {
+        if (!cancelled) setAgreementAvailable(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isOpen, messaging, onCreatedForAgreement])
 
   React.useEffect(() => {
     if (!isOpen) {
@@ -572,7 +592,7 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
         <Button onClick={() => void handleSubmit()} disabled={!isValid || isSubmitting || contactSearching} className="w-full" data-testid="add-lead-submit">
           {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : messaging ? "Add lead and open conversation" : "Add Lead"}
         </Button>
-        {!messaging && onCreatedForAgreement ? (
+        {!messaging && onCreatedForAgreement && agreementAvailable ? (
           <Button
             type="button"
             variant="outline"

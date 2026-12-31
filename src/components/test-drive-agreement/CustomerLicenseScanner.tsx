@@ -1,12 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { Camera, CameraOff, ImageUp, Loader2, PencilLine, RotateCcw, ScanBarcode, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Camera, CameraOff, ImageUp, Loader2, PencilLine, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
-  emptyLicenseIdentityFields,
   parseAamvaLicense,
   type LicenseIdentityField,
   type LicenseIdentityFields,
@@ -18,21 +15,7 @@ import {
   preloadLicenseDecoder,
 } from "@/lib/driverLicense/decodeLicenseBarcode";
 
-type Phase = "intro" | "starting" | "denied" | "unavailable" | "scanning" | "processing" | "no-barcode" | "unsupported" | "error" | "review";
-
-const FIELD_LABELS: Record<LicenseIdentityField, string> = {
-  firstName: "First name",
-  middleName: "Middle name",
-  lastName: "Last name",
-  street: "Street address",
-  city: "City",
-  state: "State",
-  postalCode: "ZIP code",
-  dateOfBirth: "Date of birth",
-  licenseNumber: "License number",
-  licenseState: "Issuing state",
-  licenseExpiration: "License expiration",
-};
+type Phase = "intro" | "starting" | "denied" | "unavailable" | "scanning" | "processing" | "no-barcode" | "unsupported" | "error";
 
 const cameraErrorPhase = (error: unknown): Phase => {
   const name = (error as { name?: string } | null)?.name || "";
@@ -44,14 +27,10 @@ export function CustomerLicenseScanner({
   onApply,
   onManual,
 }: {
-  onApply: (fields: LicenseIdentityFields) => void;
+  onApply: (fields: LicenseIdentityFields, missing: LicenseIdentityField[]) => void;
   onManual: () => void;
 }) {
-  const ids = React.useId();
   const [phase, setPhase] = React.useState<Phase>("intro");
-  const [fields, setFields] = React.useState<LicenseIdentityFields>(emptyLicenseIdentityFields);
-  const [missing, setMissing] = React.useState<LicenseIdentityField[]>([]);
-  const [fromScan, setFromScan] = React.useState(false);
   const [slowHint, setSlowHint] = React.useState(false);
   const [cameraBusy, setCameraBusy] = React.useState(false);
   const [errorText, setErrorText] = React.useState("");
@@ -84,13 +63,6 @@ export function CustomerLicenseScanner({
     preloadLicenseDecoder().catch(() => undefined);
   }, []);
 
-  const openReview = React.useCallback((next: LicenseIdentityFields, nextMissing: LicenseIdentityField[], scanned: boolean) => {
-    setFields(next);
-    setMissing(nextMissing);
-    setFromScan(scanned);
-    setPhase("review");
-  }, []);
-
   const handlePayload = React.useCallback(
     (payload: string) => {
       const parsed = parseAamvaLicense(payload);
@@ -98,9 +70,9 @@ export function CustomerLicenseScanner({
         setPhase("unsupported");
         return;
       }
-      openReview(parsed.fields, parsed.missing, true);
+      onApply(parsed.fields, parsed.missing);
     },
-    [openReview],
+    [onApply],
   );
 
   const failDecoder = React.useCallback(() => {
@@ -208,10 +180,8 @@ export function CustomerLicenseScanner({
     onManual();
   };
 
-  const updateField = (field: LicenseIdentityField, value: string) => setFields((previous) => ({ ...previous, [field]: value }));
   const scanning = phase === "starting" || phase === "scanning";
   const actionClass = "h-12 w-full text-base";
-  const inputClass = "h-12 text-base";
 
   return (
     <div className="space-y-4" data-testid="tda-license-scanner">
@@ -332,74 +302,6 @@ export function CustomerLicenseScanner({
           </Button>
           <Button type="button" variant="ghost" className="h-12 w-full text-base" onClick={enterManually}>
             Type my information instead
-          </Button>
-        </div>
-      )}
-
-      {phase === "review" && (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 text-sm font-medium text-slate-800">
-            <ScanBarcode className="h-5 w-5 text-emerald-700" />
-            {fromScan ? "Check the details from your license" : "Enter your details"}
-          </div>
-          {fromScan && missing.length > 0 && (
-            <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-snug">
-              Some details weren't on the barcode: {missing.map((field) => FIELD_LABELS[field]).join(", ")}. Fill them in before continuing.
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            {(["firstName", "lastName"] as LicenseIdentityField[]).map((field) => (
-              <div key={field} className="min-w-0 space-y-1">
-                <Label htmlFor={`${ids}-${field}`}>{FIELD_LABELS[field]}</Label>
-                <Input id={`${ids}-${field}`} value={fields[field]} onChange={(event) => updateField(field, event.target.value)} className={inputClass} autoComplete="off" />
-              </div>
-            ))}
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor={`${ids}-middleName`}>Middle name</Label>
-            <Input id={`${ids}-middleName`} value={fields.middleName} onChange={(event) => updateField("middleName", event.target.value)} className={inputClass} autoComplete="off" />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor={`${ids}-street`}>Street address</Label>
-            <Input id={`${ids}-street`} value={fields.street} onChange={(event) => updateField("street", event.target.value)} className={inputClass} autoComplete="off" />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="col-span-2 space-y-1">
-              <Label htmlFor={`${ids}-city`}>City</Label>
-              <Input id={`${ids}-city`} value={fields.city} onChange={(event) => updateField("city", event.target.value)} className={inputClass} autoComplete="off" />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={`${ids}-state`}>State</Label>
-              <Input id={`${ids}-state`} value={fields.state} maxLength={2} onChange={(event) => updateField("state", event.target.value.toUpperCase())} className={`${inputClass} uppercase`} autoComplete="off" />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={`${ids}-postalCode`}>ZIP code</Label>
-              <Input id={`${ids}-postalCode`} value={fields.postalCode} maxLength={10} inputMode="numeric" onChange={(event) => updateField("postalCode", event.target.value)} className={inputClass} autoComplete="off" />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor={`${ids}-dateOfBirth`}>Date of birth</Label>
-            <Input id={`${ids}-dateOfBirth`} type="date" value={fields.dateOfBirth} onChange={(event) => updateField("dateOfBirth", event.target.value)} className={inputClass} />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor={`${ids}-licenseNumber`}>License number</Label>
-            <Input id={`${ids}-licenseNumber`} value={fields.licenseNumber} onChange={(event) => updateField("licenseNumber", event.target.value.toUpperCase())} className={`${inputClass} uppercase`} autoComplete="off" autoCapitalize="characters" />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
-              <Label htmlFor={`${ids}-licenseState`}>Issuing state</Label>
-              <Input id={`${ids}-licenseState`} value={fields.licenseState} maxLength={2} onChange={(event) => updateField("licenseState", event.target.value.toUpperCase())} className={`${inputClass} uppercase`} autoComplete="off" />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={`${ids}-licenseExpiration`}>Expiration</Label>
-              <Input id={`${ids}-licenseExpiration`} type="date" value={fields.licenseExpiration} onChange={(event) => updateField("licenseExpiration", event.target.value)} className={inputClass} />
-            </div>
-          </div>
-          <Button type="button" className={actionClass} onClick={() => onApply(fields)} data-testid="tda-apply-scan">
-            Use these details
-          </Button>
-          <Button type="button" variant="ghost" className="h-12 w-full" onClick={() => setPhase("intro")}>
-            Scan again
           </Button>
         </div>
       )}

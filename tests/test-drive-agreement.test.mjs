@@ -87,6 +87,21 @@ test("customer form requires insurance, acknowledgment, and a signature", () => 
   assert.match(tda.validateCustomerForm({ ...validForm, signatureDataUrl: "" }), /Sign/i);
 });
 
+test("details step catches age and expiration before signing", () => {
+  const now = new Date("2026-12-30T00:00:00.000Z");
+  assert.equal(tda.validateCustomerDetails(validForm, now), null);
+  assert.match(tda.validateCustomerDetails({ ...validForm, dateOfBirth: "2012-04-12" }, now), /18/);
+  assert.match(tda.validateCustomerDetails({ ...validForm, licenseExpiration: "2026-12-01" }, now), /expired/i);
+  assert.equal(tda.customerDetailErrors({ ...validForm, insuranceCarrier: "" }, now).insuranceCarrier.includes("insurance"), true);
+});
+
+test("staff signed view formats dates, address, and signed time", () => {
+  assert.equal(tda.formatUsDate("1990-04-12"), "04/12/1990");
+  assert.equal(tda.formatUsDate("2029-04-12"), "04/12/2029");
+  assert.equal(tda.formatSignerAddress({ street: "100 Main St", city: "Lehi", state: "UT", postalCode: "84043" }), "100 Main St, Lehi, UT 84043");
+  assert.match(tda.formatUsDateTime("2026-12-30T18:05:00.000Z"), /^\d{2}\/\d{2}\/\d{4} \d{1,2}:\d{2} (AM|PM)$/);
+});
+
 test("submit payload sends disclosure version and acknowledgment", () => {
   const payload = tda.buildSubmitPayload(validForm, "2026.12.1");
   assert.equal(payload.disclosureAcknowledged, true);
@@ -107,6 +122,15 @@ test("public page and staff card stay isolated from lead lists and localStorage"
   assert.doesNotMatch(scanner, /localStorage/);
   assert.doesNotMatch(form, /localStorage/);
   assert.match(card, /Text Test Drive Agreement/);
+  assert.match(card, /test-drive-agreement-refresh/);
+  assert.match(card, /formatUsDateTime/);
+  assert.doesNotMatch(form, /tda-step-start/);
+  assert.doesNotMatch(form, /max-h-\[50vh\]/);
+  assert.match(form, /tda-sign-vehicle/);
+  assert.match(form, /border-2 border-slate-500/);
+  assert.doesNotMatch(scanner, /tda-apply-scan/);
+  assert.match(read("src/components/leads/LeadDetailsPanel.tsx"), /afterQuickActions/);
+  assert.match(read("src/components/leads/AddLeadModal.tsx"), /probeTestDriveAgreementAvailable/);
   assert.doesNotMatch(leads, /test-drive-agreement/);
   assert.match(read("src/lib/driverLicense/decodeLicenseBarcode.ts"), /\/vendor\/zxing-wasm-3.1.5\/zxing_reader.wasm/);
 });

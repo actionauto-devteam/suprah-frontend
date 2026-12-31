@@ -16,11 +16,17 @@ import {
   TestDriveAgreementUnavailableError,
 } from "@/lib/api/testDriveAgreement";
 import { newClientRequestId } from "@/lib/api/leadComposer";
+import { downloadBlob, openBlobInNewTab } from "@/lib/api/employee-documents";
+import { isNativeApp } from "@/lib/native-app";
 import {
   blockerCopy,
+  formatSignerAddress,
+  formatUsDate,
+  formatUsDateTime,
   staffErrorMessage,
   statusLabel,
   vehicleLabel,
+  type TestDriveAgreementSummary,
   type TestDriveLeadState,
   type TestDriveSignedDetail,
   type TestDriveVehicle,
@@ -31,14 +37,30 @@ function vehicleName(vehicle: InventoryVehicleSummary): string {
   return [vehicle.year, vehicle.make, vehicle.model, vehicle.trim].filter(Boolean).join(" ") || "Vehicle";
 }
 
+async function saveAgreementPdf(blob: Blob, filename: string) {
+  const file = new File([blob], filename, { type: blob.type || "application/pdf" });
+  if (isNativeApp() && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: filename });
+      return;
+    } catch (error) {
+      if ((error as { name?: string } | null)?.name === "AbortError") return;
+    }
+  }
+  downloadBlob(blob, filename);
+  if (isNativeApp()) openBlobInNewTab(blob);
+}
+
 export function TestDriveAgreementCard({
   leadId,
   autoOpenSend = false,
   onAutoOpenHandled,
+  refreshKey = "",
 }: {
   leadId: string;
   autoOpenSend?: boolean;
   onAutoOpenHandled?: () => void;
+  refreshKey?: string;
 }) {
   const [available, setAvailable] = React.useState<"unknown" | "yes" | "no">("unknown");
   const [state, setState] = React.useState<TestDriveLeadState | null>(null);
@@ -47,6 +69,7 @@ export function TestDriveAgreementCard({
   const [viewOpen, setViewOpen] = React.useState(false);
   const [signed, setSigned] = React.useState<TestDriveSignedDetail | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [refreshing, setRefreshing] = React.useState(false);
 
   const load = React.useCallback(async () => {
     if (!leadId) return;
@@ -73,6 +96,11 @@ export function TestDriveAgreementCard({
   }, [load]);
 
   React.useEffect(() => {
+    if (!refreshKey || available !== "yes") return;
+    void load();
+  }, [refreshKey, available, load]);
+
+  React.useEffect(() => {
     if (!autoOpenSend || available !== "yes") return;
     setSendOpen(true);
     onAutoOpenHandled?.();
@@ -82,12 +110,22 @@ export function TestDriveAgreementCard({
 
   const latest = state?.latest || null;
   const unsigned = latest && latest.status !== "signed";
+  const signedAgreements = (state?.agreements || []).filter((agreement) => agreement.status === "signed");
 
-  const openSigned = async () => {
-    if (!latest) return;
+  const refreshStatus = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await load();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const openSigned = async (agreementId: string) => {
     setBusy(true);
     try {
-      const detail = await fetchSignedTestDriveAgreement(leadId, latest.id);
+      const detail = await fetchSignedTestDriveAgreement(leadId, agreementId);
       setSigned(detail);
       setViewOpen(true);
     } catch (error) {
@@ -97,19 +135,13 @@ export function TestDriveAgreementCard({
     }
   };
 
-  const downloadPdf = async () => {
-    if (!latest) return;
+  const downloadPdf = async (agreement?: TestDriveAgreementSummary | TestDriveSignedDetail | null) => {
+    const target = agreement || signed || latest;
+    if (!target) return;
     setBusy(true);
     try {
-      const blob = await downloadTestDriveAgreementPdf(leadId, latest.id);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `test-drive-agreement-${vehicleLabel(latest.vehicle).replace(/[^\w]+/g, "-") || "vehicle"}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const blob = await downloadTestDriveAgreementPdf(leadId, target.id);
+      await saveAgreementPdf(blob, `test-drive-agreement-${vehicleLabel(target.vehicle).replace(/[^\w]+/g, "-") || "vehicle"}.pdf`);
     } catch (error) {
       toast.error(staffErrorMessage(error, "Couldn't download the PDF."));
     } finally {
@@ -145,7 +177,20 @@ export function TestDriveAgreementCard({
             {latest?.vehicle ? ` · ${vehicleLabel(latest.vehicle)}` : state?.suggestedVehicle ? ` · ${vehicleLabel(state.suggestedVehicle)}` : ""}
           </p>
         </div>
-        <FileText className="h-4 w-4 shrink-0 text-emerald-600" />
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => void refreshStatus()}
+            disabled={refreshing}
+            className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[11px] font-semibold max-lg:h-10"
+            style={{ borderColor: "var(--border-1)" }}
+            data-testid="test-drive-agreement-refresh"
+          >
+            {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            Refresh
+          </button>
+          <FileText className="h-4 w-4 shrink-0 text-emerald-600" />
+        </div>
       </div>
       {state?.blockers?.length ? (
         <p role="status" className="text-[11px] leading-snug text-amber-700 dark:text-amber-300">
@@ -158,22 +203,27 @@ export function TestDriveAgreementCard({
         </p>
       ) : null}
       <div className="grid gap-1.5">
-        {latest?.status === "signed" ? (
+        {latest?.status === "signed" || signedAgreements.length > 0 ? (
           <>
+            {(signedAgreements.length > 0 ? signedAgreements : latest ? [latest] : []).map((agreement, index) => (
+              <button
+                key={agreement.id}
+                type="button"
+                onClick={() => void openSigned(agreement.id)}
+                disabled={busy}
+                className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md border text-xs font-semibold max-lg:h-11"
+                style={{ borderColor: "var(--border-1)" }}
+                data-testid={index === 0 ? "test-drive-agreement-view" : `test-drive-agreement-view-${agreement.id}`}
+              >
+                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+                {signedAgreements.length > 1
+                  ? `View signed · ${vehicleLabel(agreement.vehicle) || "agreement"}${agreement.signedAt ? ` · ${formatUsDateTime(agreement.signedAt)}` : ""}`
+                  : "View signed agreement"}
+              </button>
+            ))}
             <button
               type="button"
-              onClick={() => void openSigned()}
-              disabled={busy}
-              className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md border text-xs font-semibold max-lg:h-11"
-              style={{ borderColor: "var(--border-1)" }}
-              data-testid="test-drive-agreement-view"
-            >
-              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-              View signed agreement
-            </button>
-            <button
-              type="button"
-              onClick={() => void downloadPdf()}
+              onClick={() => void downloadPdf(signedAgreements[0] || latest)}
               disabled={busy}
               className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md border text-xs font-semibold max-lg:h-11"
               style={{ borderColor: "var(--border-1)" }}
@@ -238,21 +288,27 @@ export function TestDriveAgreementCard({
           </DialogHeader>
           {signed?.signer ? (
             <div className="space-y-2 text-sm">
+              {signed.signedAt ? (
+                <p data-testid="test-drive-agreement-signed-at">
+                  <span className="font-medium">Signed: </span>
+                  {formatUsDateTime(signed.signedAt)}
+                </p>
+              ) : null}
               <p>
                 <span className="font-medium">Driver: </span>
                 {[signed.signer.firstName, signed.signer.middleName, signed.signer.lastName].filter(Boolean).join(" ")}
               </p>
               <p>
                 <span className="font-medium">Address: </span>
-                {[signed.signer.street, signed.signer.city, signed.signer.state, signed.signer.postalCode].filter(Boolean).join(", ")}
+                {formatSignerAddress(signed.signer)}
               </p>
               <p>
                 <span className="font-medium">Date of birth: </span>
-                {signed.signer.dateOfBirth}
+                {formatUsDate(signed.signer.dateOfBirth)}
               </p>
               <p>
                 <span className="font-medium">License: </span>
-                {signed.signer.licenseNumber} · {signed.signer.licenseState} · expires {signed.signer.licenseExpiration}
+                {signed.signer.licenseNumber} · {signed.signer.licenseState} · expires {formatUsDate(signed.signer.licenseExpiration)}
               </p>
               <p>
                 <span className="font-medium">Insurance: </span>
@@ -262,7 +318,7 @@ export function TestDriveAgreementCard({
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={signed.signatureDataUrl} alt="Customer signature" className="h-24 w-full rounded-md border bg-white object-contain" />
               ) : null}
-              <Button type="button" className="w-full" onClick={() => void downloadPdf()}>
+              <Button type="button" className="w-full" onClick={() => void downloadPdf(signed)}>
                 <Download className="h-4 w-4" />
                 Download PDF
               </Button>

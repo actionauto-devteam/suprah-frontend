@@ -37,6 +37,37 @@ function isMissingEndpoint(error: unknown): boolean {
   return status === 404 || status === 501 || status === 405;
 }
 
+let availabilityProbe: Promise<boolean> | null = null;
+
+function endpointLooksMissing(error: unknown): boolean {
+  const status = (error as { response?: { status?: number; data?: unknown } } | null)?.response?.status;
+  const data = (error as { response?: { data?: unknown } } | null)?.response?.data;
+  if (status === 501 || status === 405) return true;
+  if (status !== 404) return false;
+  if (typeof data === "string" && /cannot get/i.test(data)) return true;
+  if (data && typeof data === "object") {
+    const message = String((data as { message?: unknown }).message || "");
+    if (/lead not found|agreement not found|signed agreement not found/i.test(message)) return false;
+    if (/cannot get/i.test(message)) return true;
+  }
+  return true;
+}
+
+export async function probeTestDriveAgreementAvailable(): Promise<boolean> {
+  if (!availabilityProbe) {
+    availabilityProbe = apiClient
+      .get(staffAgreementPath("000000000000000000000000"))
+      .then(() => true)
+      .catch((error) => {
+        const status = (error as { response?: { status?: number } } | null)?.response?.status;
+        if (status === 401 || status === 403) return true;
+        if (endpointLooksMissing(error)) return false;
+        return Boolean(status);
+      });
+  }
+  return availabilityProbe;
+}
+
 export async function fetchLeadTestDriveAgreement(leadId: string): Promise<TestDriveLeadState> {
   try {
     const res = await apiClient.get(staffAgreementPath(leadId));
@@ -44,7 +75,7 @@ export async function fetchLeadTestDriveAgreement(leadId: string): Promise<TestD
     if (!state) throw new Error("The agreement status could not be read.");
     return state;
   } catch (error) {
-    if (isMissingEndpoint(error)) throw new TestDriveAgreementUnavailableError();
+    if (isMissingEndpoint(error) && endpointLooksMissing(error)) throw new TestDriveAgreementUnavailableError();
     throw error;
   }
 }
