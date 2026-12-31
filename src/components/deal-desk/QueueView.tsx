@@ -286,7 +286,7 @@ export function QueueView() {
                   value={source}
                   onChange={(e) => setSource(e.target.value)}
                   aria-label="Source"
-                  className="h-9 min-w-0 flex-1 rounded-xl border border-black/[0.07] bg-background/50 px-2.5 text-sm outline-none sm:flex-none lg:hidden dark:border-white/[0.08]"
+                  className="h-9 w-full min-w-[10.5rem] basis-full rounded-xl border border-black/[0.07] bg-background/50 px-2.5 text-sm outline-none sm:w-auto sm:min-w-[10.5rem] sm:basis-auto sm:flex-none lg:hidden dark:border-white/[0.08]"
                 >
                   <option value="">All sources</option>
                   <option value="supra">Supra</option>
@@ -299,7 +299,7 @@ export function QueueView() {
                   onChange={(e) => setMember(e.target.value)}
                   aria-label="Team member"
                   title="Show the deals one team member is on"
-                  className={cn('h-9 min-w-0 max-w-[12rem] flex-1 rounded-xl border bg-background/50 px-2.5 text-sm outline-none sm:flex-none', member ? 'border-primary/50 text-foreground ring-2 ring-primary/15' : 'border-black/[0.07] dark:border-white/[0.08]')}
+                  className={cn('h-9 w-full min-w-[10.5rem] basis-full rounded-xl border bg-background/50 px-2.5 text-sm outline-none sm:w-auto sm:max-w-[12rem] sm:basis-auto sm:flex-none', member ? 'border-primary/50 text-foreground ring-2 ring-primary/15' : 'border-black/[0.07] dark:border-white/[0.08]')}
                 >
                   <option value="">All members</option>
                   {boot?.actor && <option value={boot.actor.id}>Me ({boot.actor.name})</option>}

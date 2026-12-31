@@ -42,12 +42,22 @@ export function setSoundEnabled(val: boolean): void {
 
 let _ctx: AudioContext | null = null;
 let _notifBuf: AudioBuffer | null = null;
+let _audioUnlocked = false;
+
+function audioContextCtor(): (typeof AudioContext) | null {
+  if (typeof window === 'undefined') return null;
+  return window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext || null;
+}
 
 function getCtx(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
+  // Creating or resuming AudioContext before a user gesture triggers
+  // "The AudioContext was not allowed to start" on mobile browsers.
+  if (!_audioUnlocked) return null;
   if (!_ctx) {
+    const Ctor = audioContextCtor();
+    if (!Ctor) return null;
     try {
-      _ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      _ctx = new Ctor();
     } catch { return null; }
   }
   return _ctx;
@@ -68,11 +78,16 @@ async function ensureNotifBuf(): Promise<void> {
 // playMessageSound() works even in socket event handlers (no gesture needed).
 export function unlockAudio(): void {
   if (typeof window === 'undefined') return;
+  _audioUnlocked = true;
   const ctx = getCtx();
   if (!ctx) return;
   ctx.resume()
     .then(() => ensureNotifBuf())
     .catch(() => {});
+}
+
+export function getNotificationAudioContext(): AudioContext | null {
+  return getCtx();
 }
 
 // A burst of many messages/alerts landing within the same tick (e.g. several
@@ -91,6 +106,9 @@ export function playMessageSound(): void {
   _lastMessageSoundAt = now;
 
   const ctx = getCtx();
+  if (ctx && ctx.state !== 'running') {
+    ctx.resume().catch(() => {});
+  }
   if (ctx && _notifBuf && ctx.state === 'running') {
     try {
       const src = ctx.createBufferSource();
@@ -137,12 +155,13 @@ function _ring(ctx: AudioContext, at: number): void {
 export function playCallSound(): void {
   if (!isSoundEnabled() || typeof window === 'undefined') return;
   stopCallSound();
-  // Prefer the shared context (already unlocked) for call sounds too
-  const shared = getCtx();
-  const ctx = shared && shared.state === 'running' ? shared : (() => {
-    try { return new (window.AudioContext || (window as any).webkitAudioContext)(); } catch { return null; }
-  })();
+  // Prefer the shared context (already unlocked) for call sounds too.
+  // Do not construct a new AudioContext here — that fails the mobile gesture check.
+  const ctx = getCtx();
   if (!ctx) return;
+  if (ctx.state !== 'running') {
+    ctx.resume().catch(() => {});
+  }
   _callCtx = ctx;
 
   const cycle = () => {
