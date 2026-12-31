@@ -61,6 +61,7 @@ export function followUpPickerStages(): { stage: DealStage; label: string }[] {
 export function dealFitsQueueScope(stage: unknown, scope: DealScope | string): boolean {
   const followUp = isFollowUpStage(stage);
   if (scope === 'follow_up') return followUp;
+  if (scope === 'moved_off') return true;
   if (followUp) return false;
   return true;
 }

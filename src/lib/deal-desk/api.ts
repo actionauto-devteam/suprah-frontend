@@ -60,7 +60,7 @@ const qs = (o: Record<string, unknown>) => {
 export const dealDeskApi = {
   bootstrap: () => request<Bootstrap>('/me'),
 
-  listDeals: (params: { scope?: DealScope; stage?: string; source?: string; stock?: string; member?: string; q?: string; limit?: number; page?: number; vehicleSold?: boolean | string }, signal?: AbortSignal) =>
+  listDeals: (params: { scope?: DealScope; stage?: string; source?: string; stock?: string; member?: string; q?: string; limit?: number; page?: number; vehicleSold?: boolean | string; movedOffMe?: boolean | string }, signal?: AbortSignal) =>
     request<{ deals: DealSummary[]; total: number; page: number; limit: number }>(`/deals${qs(params)}`, { signal }),
   /** Other deals on this stock number. `excludeDealId` while editing so a deal doesn't match itself. */
   stockCheck: (params: { stockNumber: string; excludeDealId?: string }, signal?: AbortSignal) =>

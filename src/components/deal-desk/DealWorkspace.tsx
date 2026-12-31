@@ -68,6 +68,7 @@ import {
   stageDisplayLabel,
 } from '@/lib/deal-desk/advanceHolds';
 import type { DealDetail, DealEvent, DealPermissions, DealStage, LenderMatch, Person } from '@/lib/deal-desk/types';
+import { restoreThreadLine, withRestoreThreadMessages } from '@/lib/deal-desk/fmMovedOff';
 
 type Tab = 'overview' | 'numbers' | 'turn-cars' | 'documents' | 'timeline' | 'log' | 'thread';
 type ModalKind = null | 'info' | 'cancel' | 'delete' | 'undoFunded' | 'dead' | 'deposit' | 'release' | 'approve' | 'ssn' | 'assign' | 'back' | 'moveBack' | 'signed';
@@ -135,6 +136,8 @@ export function DealWorkspace({ id }: { id: string }) {
     );
 
   const { deal, permissions, messages, events } = bundle;
+  const threadMessages = withRestoreThreadMessages(messages, events, deal.id);
+  const restoreNotice = events.map(restoreThreadLine).find(Boolean) || null;
   const threadPeople = participantPeople(deal);
   const sla = boot?.settings.sla;
   const openAssign = (role: AssignRole) => {
@@ -157,6 +160,11 @@ export function DealWorkspace({ id }: { id: string }) {
     <div data-deal-workspace="" className="mx-auto w-full max-w-[1500px] px-3 pb-24 sm:px-6">
       <Header deal={deal} sla={sla} perms={permissions} onDeal={refresh} leadId={leadId} onOpenCrmChat={openCrmChat} />
       <UnassignedSalespersonBanner deal={deal} onClaimed={refresh} onConflict={() => reload()} />
+      {restoreNotice && (
+        <div className="mt-3 rounded-xl border border-border bg-muted/40 px-4 py-2 text-xs text-muted-foreground" data-testid="fm-restore-line">
+          {restoreNotice}
+        </div>
+      )}
       <NextStep
         deal={deal}
         perms={permissions}
@@ -205,12 +213,12 @@ export function DealWorkspace({ id }: { id: string }) {
           {tab === 'log' && <ChangeLog events={events} />}
           {tab === 'thread' && (
             <Card className="flex h-[70dvh] flex-col overflow-hidden lg:hidden">
-              <DealConversationPanel dealId={deal.id} leadId={leadId} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="h-full" onExpandCrm={openCrmChat} />
+              <DealConversationPanel dealId={deal.id} leadId={leadId} messages={threadMessages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="h-full" onExpandCrm={openCrmChat} />
             </Card>
           )}
         </div>
         <Card className="hidden h-[calc(100dvh-8rem)] min-h-[520px] flex-col overflow-hidden lg:sticky lg:top-4 lg:flex">
-          <DealConversationPanel dealId={deal.id} leadId={leadId} messages={messages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="min-h-0 flex-1" onExpandCrm={openCrmChat} />
+          <DealConversationPanel dealId={deal.id} leadId={leadId} messages={threadMessages} meId={boot?.actor.id} onSent={addMessage} typing={typing} participants={threadPeople} className="min-h-0 flex-1" onExpandCrm={openCrmChat} />
         </Card>
       </div>
 
@@ -1817,6 +1825,11 @@ const EVENT_LABEL: Record<string, string> = {
   assigned_fm: 'Assigned to Finance Manager',
   assigned_reviewer: 'Assigned desk owner',
   reassigned_fm: 'Finance Manager changed',
+  fm_clock_reassigned: 'FM clock moved the deal',
+  fm_clock_restored: 'Finance Manager restored',
+  fm_clock_retake: 'Finance Manager took the deal back',
+  fm_signed_override: 'Signing FM updated',
+  finance_manager_auto_assigned: 'Finance Manager auto-assigned',
   reassigned_reviewer: 'Desk owner changed',
   reassigned_salesperson: 'Salesperson changed',
   lender_selected: 'Lender chosen',
@@ -1871,6 +1884,7 @@ function Timeline({ deal, events, sla }: { deal: DealDetail; events: { id: strin
                 {e.action === 'offer_accepted' && e.meta?.acceptSeconds != null ? <span className="text-muted-foreground"> in {duration(Number(e.meta.acceptSeconds) * 1000)}</span> : null}
                 {e.action === 'assigned_fm' && e.meta?.fmName ? <span className="text-muted-foreground"> → {String(e.meta.fmName)}</span> : null}
                 {(e.action.startsWith('reassigned') && e.meta?.toName) ? <span className="text-muted-foreground"> → {String(e.meta.toName)}</span> : null}
+                {e.action === 'fm_clock_restored' && restoreThreadLine(e) ? <span className="text-muted-foreground"> · {restoreThreadLine(e)}</span> : null}
                 {e.action === 'lender_selected' && e.meta?.lender ? <span className="text-muted-foreground"> · {String(e.meta.lender)} {String(e.meta.rate ?? '')}%</span> : null}
                 {e.action === 'stepped_back' && e.meta?.reason ? <span className="text-muted-foreground"> · {String(e.meta.reason)}</span> : null}
                 {(e.action === 'signed' || e.action === 'follow_up_returned') && signedEventConfirmationText(e.meta) ? <span className="text-muted-foreground"> · {signedEventConfirmationText(e.meta)}</span> : null}

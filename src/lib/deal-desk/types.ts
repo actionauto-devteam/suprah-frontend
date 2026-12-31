@@ -222,6 +222,12 @@ export interface DealSummary {
   stage: DealStage;
   stageLabel: string;
   fmClock?: { remainingMinutes?: number; tone?: 'green' | 'yellow' | 'red'; paused?: boolean; overdue?: boolean; jasonFlag?: boolean; label?: string } | null;
+  /** Present when this deal left the signed-in FM in the last 7 days. */
+  fmClockMovedOff?: {
+    at: string;
+    toFm: { id: string | null; name: string | null };
+    reason?: string;
+  } | null;
   closedAs?: DealClosedAs | null;
   /** Set while the deal is marked Dead (on the Dead deals tab). */
   dead?: DeadInfo | null;
@@ -1129,4 +1135,4 @@ export interface RateGuide {
   assumptions: string;
 }
 
-export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts' | 'dead' | 'follow_up';
+export type DealScope = 'needs_me' | 'open' | 'mine' | 'moved_off' | 'closed' | 'drafts' | 'dead' | 'follow_up';
