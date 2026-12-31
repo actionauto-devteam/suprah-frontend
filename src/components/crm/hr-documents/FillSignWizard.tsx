@@ -13,22 +13,34 @@ import { Textarea } from "@/components/ui/textarea";
 import { SignaturePad } from "@/components/create-load/SignaturePad";
 import { userErrorMessage } from "@/lib/user-error";
 import {
+  AUTOSAVE_DEBOUNCE_MS,
+  PERSONAL_INFO_FIELDS,
   WIZARD_STEPS,
+  applyExclusiveChoice,
   applyPrefill,
-  canonicalFieldsForTemplate,
+  autocompleteForCanonical,
+  composeDerivedCanonicalValues,
   derivePolicySections,
   employeeStatusLabel,
+  exclusiveChoiceGroup,
   groupFieldsByPage,
   groupFieldsBySection,
+  i9ConditionalFieldVisible,
+  inputModeForCanonical,
   isSensitiveField,
   mergeCanonicalIntoValues,
+  signerFormFields,
+  toIsoDateInput,
+  fieldValue,
   uniqueFormFields,
   validateCanonicalStep,
-  validatePoliciesStep,
+  validatePacketReviewStep,
+  validateCustomPacketChoices,
   validateRequiredFields,
   validateSignStep,
   wizardProgressPercent,
   type AssignmentDetail,
+  type CanonicalFieldDef,
   type DocumentField,
   type SiblingAssignment,
 } from "@/lib/employee-documents";
@@ -92,11 +104,11 @@ export function FillSignWizard({
     assignment.status === "completed" || assignment.status === "submitted",
   );
   const policySections = React.useMemo(() => derivePolicySections(template), [template]);
-  const canonicalDefs = React.useMemo(() => canonicalFieldsForTemplate(template.fields), [template.fields]);
   const uniqueFields = React.useMemo(
     () => uniqueFormFields(template.fields, policySections),
     [template.fields, policySections],
   );
+  const signerFields = React.useMemo(() => signerFormFields(template.fields), [template.fields]);
 
   const [step, setStep] = React.useState(1);
   const [showPdf, setShowPdf] = React.useState(false);
@@ -108,26 +120,41 @@ export function FillSignWizard({
   const [policiesAcknowledged, setPoliciesAcknowledged] = React.useState(
     assignment.values?.policiesAcknowledged === "true",
   );
+  const [viewedPages, setViewedPages] = React.useState<number[]>([]);
+  const [reviewPage, setReviewPage] = React.useState(1);
+  const [pdfPageCount, setPdfPageCount] = React.useState(template.pageCount || 0);
+  const [pdfAvailable, setPdfAvailable] = React.useState(false);
+  const [pdfUnavailableReason, setPdfUnavailableReason] = React.useState("");
   const [signature, setSignature] = React.useState<string | null>(null);
-  const [signerName, setSignerName] = React.useState(canonicalValues.fullName || prefill.fullName || "");
+  const [signerName, setSignerName] = React.useState(
+    composeDerivedCanonicalValues(canonicalValues).fullName || prefill.fullName || "",
+  );
   const [consentAccepted, setConsentAccepted] = React.useState(false);
   const [saveState, setSaveState] = React.useState<SaveState>("idle");
   const [submitting, setSubmitting] = React.useState(false);
   const skipAutosave = React.useRef(true);
+  const lastSaved = React.useRef("");
 
   const persist = React.useCallback(
     async (nextValues = values, nextCanonical = canonicalValues, acknowledged = policiesAcknowledged) => {
       if (readOnly) return;
+      const composed = composeDerivedCanonicalValues(nextCanonical);
+      const merged = mergeCanonicalIntoValues(template.fields, nextValues, composed);
+      const snapshot = JSON.stringify({ merged, composed, acknowledged, step });
+      if (snapshot === lastSaved.current) {
+        setSaveState("saved");
+        return;
+      }
       setSaveState("saving");
       try {
-        const merged = mergeCanonicalIntoValues(template.fields, nextValues, nextCanonical);
         if (runtime) {
-          await runtime.saveDraft(merged, nextCanonical, { policiesAcknowledged: acknowledged, step });
+          await runtime.saveDraft(merged, composed, { policiesAcknowledged: acknowledged, step });
         } else {
-          await saveDocumentDraft(token, assignment._id, merged, nextCanonical, {
+          await saveDocumentDraft(token, assignment._id, merged, composed, {
             policiesAcknowledged: acknowledged,
           });
         }
+        lastSaved.current = snapshot;
         setSaveState("saved");
       } catch (error) {
         setSaveState("error");
@@ -145,28 +172,71 @@ export function FillSignWizard({
     }
     const timer = window.setTimeout(() => {
       persist();
-    }, 900);
+    }, AUTOSAVE_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [values, canonicalValues, policiesAcknowledged, persist, readOnly]);
 
+  const loadPreviewPdf = React.useCallback(async () => {
+    if (runtime?.loadPreviewPdf) return runtime.loadPreviewPdf();
+    if (token) return fetchAssignmentPdf(token, assignment._id, "template");
+    throw new Error("Missing PDF loader");
+  }, [assignment._id, runtime, token]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    loadPreviewPdf()
+      .then(() => {
+        if (!cancelled) {
+          setPdfAvailable(true);
+          setPdfUnavailableReason("");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPdfAvailable(false);
+          setPdfUnavailableReason(
+            "The full packet PDF cannot be opened from this signing link until a preview download is enabled. Read each section listed below, then acknowledge the packet.",
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadPreviewPdf]);
+
+  React.useEffect(() => {
+    if (step !== 3) return;
+    setViewedPages((current) => (current.includes(reviewPage) ? current : [...current, reviewPage]));
+  }, [reviewPage, step]);
+
   const goNext = async () => {
     if (step === 1) {
-      const check = validateCanonicalStep(canonicalValues, canonicalDefs);
+      const check = validateCanonicalStep(canonicalValues, PERSONAL_INFO_FIELDS);
       if (!check.ok) {
         toast.error(`Please complete: ${check.missing.join(", ")}`);
         return;
       }
     }
     if (step === 2) {
-      const fields = showAllFields ? template.fields.filter((field) => field.type !== "signature") : uniqueFields;
-      const check = validateRequiredFields(fields, values, canonicalValues);
+      const fields = showAllFields ? signerFields : uniqueFields;
+      const check = validateRequiredFields(fields, values, composeDerivedCanonicalValues(canonicalValues));
       if (!check.ok) {
         toast.error(`Please complete: ${check.missing.map((field) => field.label).join(", ")}`);
         return;
       }
+      const choices = validateCustomPacketChoices(template, values, composeDerivedCanonicalValues(canonicalValues));
+      if (!choices.ok) {
+        toast.error(`Please complete: ${choices.missing.join(", ")}`);
+        return;
+      }
     }
     if (step === 3) {
-      const check = validatePoliciesStep(policiesAcknowledged, policySections);
+      const check = validatePacketReviewStep(
+        policiesAcknowledged,
+        viewedPages,
+        pdfAvailable ? pdfPageCount || template.pageCount : 0,
+        pdfAvailable,
+      );
       if (!check.ok) {
         toast.error(check.missing[0]);
         return;
@@ -177,17 +247,24 @@ export function FillSignWizard({
   };
 
   const submit = async () => {
+    const composed = composeDerivedCanonicalValues(canonicalValues);
     const signCheck = validateSignStep({ signerName, signatureDataUrl: signature, consentAccepted });
     if (!signCheck.ok) {
       toast.error(signCheck.missing.join(". "));
       return;
     }
+    const choices = validateCustomPacketChoices(template, values, composed);
+    if (!choices.ok) {
+      toast.error(`Please complete: ${choices.missing.join(", ")}`);
+      setStep(2);
+      return;
+    }
     setSubmitting(true);
     try {
-      const merged = mergeCanonicalIntoValues(template.fields, values, canonicalValues);
+      const merged = mergeCanonicalIntoValues(template.fields, values, composed);
       const payload = {
         values: merged,
-        canonicalValues,
+        canonicalValues: composed,
         signatureDataUrl: signature!,
         signerName: signerName.trim(),
         consentAccepted,
@@ -250,8 +327,9 @@ export function FillSignWizard({
     );
   }
 
-  const inputClass = touchFriendly ? "h-12 text-base" : undefined;
-  const canPreviewPdf = !hidePdfPreview && Boolean(runtime?.loadPreviewPdf || token);
+  const inputClass = touchFriendly ? "h-12 text-base" : "text-base";
+  const canPreviewPdf = !hidePdfPreview && pdfAvailable;
+  const composed = composeDerivedCanonicalValues(canonicalValues);
 
   return (
     <div className="space-y-4">
@@ -270,13 +348,13 @@ export function FillSignWizard({
             <span className="text-[11px] font-semibold text-muted-foreground">
               {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : saveState === "error" ? "Save failed" : ""}
             </span>
-            <Button type="button" variant="outline" size="sm" className="h-8 gap-1 text-[11px]" onClick={() => persist()}>
+            <Button type="button" variant="outline" size="sm" className="h-10 gap-1 text-[12px]" onClick={() => persist()}>
               Save draft
             </Button>
             {canPreviewPdf && (
-              <Button type="button" variant="outline" size="sm" className="h-8 gap-1 text-[11px]" onClick={() => setShowPdf((value) => !value)}>
+              <Button type="button" variant="outline" size="sm" className="h-10 gap-1 text-[12px]" onClick={() => setShowPdf((value) => !value)}>
                 <Eye className="h-3 w-3" />
-                {showPdf ? "Hide PDF" : "Preview Full PDF"}
+                {showPdf ? "Hide PDF" : "Preview packet"}
               </Button>
             )}
           </div>
@@ -288,7 +366,7 @@ export function FillSignWizard({
               key={item.id}
               type="button"
               onClick={() => setStep(item.id)}
-              className={`rounded-lg px-2 py-1.5 text-[10px] font-bold uppercase tracking-wide ${
+              className={`rounded-lg px-2 py-2 text-[10px] font-bold uppercase tracking-wide ${
                 step === item.id ? "bg-emerald-500/10 text-emerald-600" : "text-muted-foreground hover:bg-muted/40"
               }`}
             >
@@ -299,49 +377,36 @@ export function FillSignWizard({
       </div>
 
       <div className={`grid gap-4 ${showPdf ? "lg:grid-cols-2" : ""}`}>
-        {showPdf && (
+        {showPdf && canPreviewPdf && (
           <div className="h-[70vh]">
             <PdfFrame
               token={token}
               assignmentId={assignment._id}
               kind="template"
               title="Full packet PDF"
-              loadBlob={runtime?.loadPreviewPdf}
+              loadBlob={loadPreviewPdf}
+              mobilePager
             />
           </div>
         )}
-        <div className="rounded-2xl border border-border/40 bg-card p-4 sm:p-5">
+        <div className="min-w-0 rounded-2xl border border-border/40 bg-card p-4 sm:p-5">
           {step === 1 && (
             <section className="space-y-4">
               <div>
                 <h2 className="text-base font-bold">Your Info</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Entered once — automatically fills across every page of your packet.
+                  Enter each detail once. Your name, address, and other personal information fill every matching box in the packet.
                 </p>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                {canonicalDefs.map((field) => (
-                  <div key={field.key} className={field.key === "address" ? "sm:col-span-2 space-y-1.5" : "space-y-1.5"}>
-                    <Label htmlFor={`canonical-${field.key}`}>{field.label}</Label>
-                    {field.sensitive ? (
-                      <SensitiveInput
-                        id={`canonical-${field.key}`}
-                        value={canonicalValues[field.key] || ""}
-                        onChange={(value) => setCanonicalValues((current) => ({ ...current, [field.key]: value }))}
-                        className={inputClass}
-                      />
-                    ) : (
-                      <Input
-                        id={`canonical-${field.key}`}
-                        type={field.type === "date" ? "date" : field.type === "email" ? "email" : field.type === "phone" ? "tel" : "text"}
-                        value={canonicalValues[field.key] || ""}
-                        className={inputClass}
-                        onChange={(event) =>
-                          setCanonicalValues((current) => ({ ...current, [field.key]: event.target.value }))
-                        }
-                      />
-                    )}
-                  </div>
+                {PERSONAL_INFO_FIELDS.map((field) => (
+                  <CanonicalInput
+                    key={field.key}
+                    field={field}
+                    value={canonicalValues[field.key] || (field.key === "streetAddress" ? canonicalValues.address || "" : "")}
+                    inputClass={inputClass}
+                    onChange={(value) => setCanonicalValues((current) => ({ ...current, [field.key]: value }))}
+                  />
                 ))}
               </div>
             </section>
@@ -351,38 +416,37 @@ export function FillSignWizard({
             <section className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold">Pay, Tax & Form-Specific Details</h2>
+                  <h2 className="text-base font-bold">Pay, Tax & Form Details</h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Only the unique questions for this packet. Repeated name and address boxes stay filled from step 1.
+                    Answer the remaining questions for this packet. Employer and HR boxes are completed later by a manager.
                   </p>
                 </div>
-                <Button type="button" variant="outline" size="sm" className="h-8 text-[11px]" onClick={() => setShowAllFields((value) => !value)}>
+                <Button type="button" variant="outline" size="sm" className="h-10 text-[12px]" onClick={() => setShowAllFields((value) => !value)}>
                   {showAllFields ? "Show unique fields" : "Show all fields by page"}
                 </Button>
               </div>
               {showAllFields ? (
                 <PageFields
-                  fields={template.fields.filter((field) => field.type !== "signature")}
+                  fields={signerFields.filter((field) => i9ConditionalFieldVisible(field, template.fields, values))}
                   values={values}
-                  canonicalValues={canonicalValues}
+                  canonicalValues={composed}
+                  inputClass={inputClass}
                   onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
+                  onToggle={(field, checked) => setValues((current) => applyExclusiveChoice(template.fields, current, field, checked))}
                 />
               ) : uniqueFields.length === 0 ? (
-                <p className="text-sm text-muted-foreground">This packet has no extra questions beyond your info, policies, and signature.</p>
+                <p className="text-sm text-muted-foreground">This packet has no extra questions beyond your info, packet review, and signature.</p>
               ) : (
-                groupFieldsBySection(uniqueFields).map((group) => (
+                groupFieldsBySection(uniqueFields.filter((field) => i9ConditionalFieldVisible(field, template.fields, values))).map((group) => (
                   <div key={group.section} className="space-y-3">
                     <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{group.section}</p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {group.fields.map((field) => (
-                        <FieldControl
-                          key={field.id}
-                          field={field}
-                          value={values[field.name] || ""}
-                          onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
-                        />
-                      ))}
-                    </div>
+                    <ChoiceAwareFields
+                      fields={group.fields}
+                      values={values}
+                      inputClass={inputClass}
+                      onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
+                      onToggle={(field, checked) => setValues((current) => applyExclusiveChoice(template.fields, current, field, checked))}
+                    />
                   </div>
                 ))
               )}
@@ -392,43 +456,43 @@ export function FillSignWizard({
           {step === 3 && (
             <section className="space-y-4">
               <div>
-                <h2 className="text-base font-bold">Policies & Acknowledgments</h2>
+                <h2 className="text-base font-bold">Read & Acknowledge Packet</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Read each policy, then acknowledge the whole packet once.
+                  Read every page, including consents, policies, payroll forms, I-9, and W-4, then acknowledge the packet.
                 </p>
               </div>
-              {policySections.length === 0 ? (
-                <p className="text-sm text-muted-foreground">This packet has no separate policy pages.</p>
-              ) : (
-                <div className="space-y-2">
-                  {policySections.map((section) => (
-                    <div key={section.id} className="rounded-xl border border-border/40 px-3 py-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-semibold">{section.title}</p>
-                          {section.summary && <p className="mt-1 text-xs text-muted-foreground">{section.summary}</p>}
-                          {section.body && <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{section.body}</p>}
-                        </div>
-                        {section.page && canPreviewPdf && (
-                          <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 text-[11px]" onClick={() => setShowPdf(true)}>
-                            Jump to PDF
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {policySections.length > 0 && (
-                <label className="flex items-start gap-2 rounded-xl border border-border/40 px-3 py-3 text-sm">
-                  <Checkbox
-                    checked={policiesAcknowledged}
-                    onCheckedChange={(value) => setPoliciesAcknowledged(Boolean(value))}
-                    className="mt-0.5"
+              {pdfAvailable ? (
+                <div className="h-[72vh]">
+                  <PdfFrame
+                    token={token}
+                    assignmentId={assignment._id}
+                    kind="template"
+                    title="Read the packet"
+                    loadBlob={loadPreviewPdf}
+                    page={reviewPage}
+                    mobilePager
+                    onPageCount={(count) => {
+                      setPdfPageCount(count);
+                    }}
+                    onPageChange={setReviewPage}
                   />
-                  I have read and acknowledge all policies in this packet
-                </label>
+                </div>
+              ) : (
+                <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-3 text-sm text-amber-800">
+                  {pdfUnavailableReason}
+                </p>
               )}
+              <p className="text-sm text-muted-foreground">
+                Reviewed {viewedPages.length} of {pdfPageCount || template.pageCount || 1} pages. Use Next until you reach the last page.
+              </p>
+              <label className="flex items-start gap-3 rounded-xl border border-border/40 px-3 py-3 text-sm">
+                <Checkbox
+                  checked={policiesAcknowledged}
+                  onCheckedChange={(value) => setPoliciesAcknowledged(Boolean(value))}
+                  className="mt-0.5"
+                />
+                I have read every page of this packet and acknowledge the policies, consents, and forms in it.
+              </label>
             </section>
           )}
 
@@ -437,16 +501,21 @@ export function FillSignWizard({
               <div>
                 <h2 className="text-base font-bold">Review & Sign Once</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Your signature and today&apos;s date will automatically be applied to all signature lines in the official PDF.
+                  One adopted signature is applied to every employee signature line
+                  {template.fields.some((field) => /w-4 employee signature/i.test(`${field.name} ${field.label}`)) ? ", including the W-4" : ""}.
+                  Today&apos;s date is filled as MM/DD/YYYY.
                 </p>
               </div>
               <div className="rounded-xl border border-border/40 bg-muted/20 px-3 py-3 text-sm">
-                <p className="font-semibold">{canonicalValues.fullName || "Your name"}</p>
-                <p className="text-xs text-muted-foreground">{canonicalValues.email}</p>
+                <p className="font-semibold">{composed.fullName || "Your name"}</p>
+                <p className="text-xs text-muted-foreground">{composed.email}</p>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  {canonicalDefs.filter((field) => canonicalValues[field.key]).length} personal details saved ·{" "}
-                  {uniqueFields.filter((field) => values[field.name]).length} form answers ·{" "}
-                  {policySections.length > 0 ? (policiesAcknowledged ? "Policies acknowledged" : "Policies still need acknowledgment") : "No extra policies"}
+                  {PERSONAL_INFO_FIELDS.filter((field) => composed[field.key]).length} personal details saved ·{" "}
+                  {uniqueFields.filter((field) => values[field.name]).length === 1
+                    ? "1 form answer"
+                    : `${uniqueFields.filter((field) => values[field.name]).length} form answers`}{" "}
+                  ·{" "}
+                  {policiesAcknowledged ? "Packet acknowledged" : "Packet still needs acknowledgment"}
                 </p>
               </div>
               <div className="space-y-1.5">
@@ -454,20 +523,22 @@ export function FillSignWizard({
                 <Input
                   id="signer-name"
                   value={signerName}
+                  autoComplete="name"
                   className={inputClass}
                   onChange={(event) => setSignerName(event.target.value)}
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5 [&_.flex.items-center.gap-2]:flex-wrap">
                 <Label>Adopt & apply signature</Label>
                 <SignaturePad
                   value={signature}
                   onChange={setSignature}
                   saveToProfile={saveSignatureToProfile}
                   heightClassName={touchFriendly ? "h-48" : "h-40"}
+                  trimMargins
                 />
               </div>
-              <label className="flex items-start gap-2 rounded-xl border border-border/40 px-3 py-3 text-sm">
+              <label className="flex items-start gap-3 rounded-xl border border-border/40 px-3 py-3 text-sm">
                 <Checkbox checked={consentAccepted} onCheckedChange={(value) => setConsentAccepted(Boolean(value))} className="mt-0.5" />
                 I agree that my electronic signature is legally binding and has the same effect as a handwritten signature.
               </label>
@@ -501,63 +572,201 @@ export function FillSignWizard({
   );
 }
 
+function CanonicalInput({
+  field,
+  value,
+  inputClass,
+  onChange,
+}: {
+  field: CanonicalFieldDef;
+  value: string;
+  inputClass?: string;
+  onChange: (value: string) => void;
+}) {
+  const wide = field.key === "streetAddress" || field.key === "email";
+  return (
+    <div className={wide ? "sm:col-span-2 space-y-1.5" : "space-y-1.5"}>
+      <Label htmlFor={`canonical-${field.key}`}>{field.label}</Label>
+      {field.sensitive ? (
+        <SensitiveInput
+          id={`canonical-${field.key}`}
+          value={value}
+          onChange={onChange}
+          className={inputClass}
+        />
+      ) : (
+        <Input
+          id={`canonical-${field.key}`}
+          type={field.type === "date" ? "date" : field.type === "email" ? "email" : field.type === "phone" ? "tel" : "text"}
+          inputMode={inputModeForCanonical(field)}
+          autoComplete={autocompleteForCanonical(field.key)}
+          value={field.type === "date" ? toIsoDateInput(value) : value}
+          className={inputClass}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+    </div>
+  );
+}
+
+function docsFieldDisplay(
+  field: DocumentField,
+  values: Record<string, string>,
+  canonicalValues: Record<string, string>,
+) {
+  return fieldValue(field, values, canonicalValues);
+}
+
 function PageFields({
   fields,
   values,
   canonicalValues,
+  inputClass,
   onChange,
+  onToggle,
 }: {
   fields: DocumentField[];
   values: Record<string, string>;
   canonicalValues: Record<string, string>;
+  inputClass?: string;
   onChange: (name: string, value: string) => void;
+  onToggle: (field: DocumentField, checked: boolean) => void;
 }) {
   return (
     <div className="space-y-4">
       {groupFieldsByPage(fields).map((group) => (
         <div key={group.page} className="space-y-3">
           <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Page {group.page}</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {group.fields.map((field) => (
-              <FieldControl
-                key={field.id}
-                field={field}
-                value={field.canonicalKey ? canonicalValues[field.canonicalKey] || values[field.name] || "" : values[field.name] || ""}
-                onChange={(value) => onChange(field.name, value)}
-              />
-            ))}
-          </div>
+          <ChoiceAwareFields
+            fields={group.fields}
+            values={values}
+            canonicalValues={canonicalValues}
+            inputClass={inputClass}
+            onChange={onChange}
+            onToggle={onToggle}
+          />
         </div>
       ))}
     </div>
   );
 }
 
+function ChoiceAwareFields({
+  fields,
+  values,
+  canonicalValues,
+  inputClass,
+  onChange,
+  onToggle,
+}: {
+  fields: DocumentField[];
+  values: Record<string, string>;
+  canonicalValues?: Record<string, string>;
+  inputClass?: string;
+  onChange: (name: string, value: string) => void;
+  onToggle: (field: DocumentField, checked: boolean) => void;
+}) {
+  const rendered = new Set<string>();
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {fields.map((field) => {
+        const group = exclusiveChoiceGroup(field);
+        if (group) {
+          if (rendered.has(group)) return null;
+          rendered.add(group);
+          const options = fields.filter((item) => exclusiveChoiceGroup(item) === group);
+          return (
+            <fieldset key={group} className="sm:col-span-2 space-y-2 rounded-xl border border-border/40 px-3 py-3">
+              <legend className="px-1 text-sm font-semibold">
+                {group === "i9-citizenship"
+                  ? "Citizenship or immigration status"
+                  : group === "w4-filing-status"
+                    ? "Filing status"
+                    : "Pay method"}
+              </legend>
+              {options.map((option) => {
+                const selected = values[option.name] === "true";
+                return (
+                  <label
+                    key={option.id}
+                    className={`flex min-h-12 items-center gap-3 rounded-xl border px-3 text-base ${
+                      selected ? "border-emerald-400 bg-emerald-500/15 font-semibold text-foreground" : "border-border/50"
+                    }`}
+                  >
+                    <span
+                      aria-hidden
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
+                        selected ? "border-emerald-400 bg-emerald-500" : "border-muted-foreground bg-background"
+                      }`}
+                    >
+                      {selected && <span className="h-2 w-2 rounded-full bg-white" />}
+                    </span>
+                    <input
+                      type="radio"
+                      name={group}
+                      className="sr-only"
+                      checked={selected}
+                      onChange={() => onToggle(option, true)}
+                    />
+                    {option.label}
+                  </label>
+                );
+              })}
+            </fieldset>
+          );
+        }
+        return (
+          <FieldControl
+            key={field.id}
+            field={field}
+            value={
+              values[field.name] ||
+              (canonicalValues ? docsFieldDisplay(field, values, canonicalValues) : "")
+            }
+            inputClass={inputClass}
+            onChange={(value) => onChange(field.name, value)}
+            onToggle={(checked) => onToggle(field, checked)}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+function isDateLikeField(field: DocumentField): boolean {
+  if (field.type === "date") return true;
+  return /\b(date|dob|mmddyyyy|mm\/dd)\b/i.test(`${field.name} ${field.label}`);
+}
+
 function FieldControl({
   field,
   value,
+  inputClass,
   onChange,
+  onToggle,
 }: {
   field: DocumentField;
   value: string;
+  inputClass?: string;
   onChange: (value: string) => void;
+  onToggle: (checked: boolean) => void;
 }) {
   return (
     <div className={field.type === "textarea" || field.type === "checkbox" ? "sm:col-span-2 space-y-1.5" : "space-y-1.5"}>
       {field.type !== "checkbox" && <Label htmlFor={`field-${field.id}`}>{field.label}</Label>}
       {field.type === "checkbox" ? (
-        <label className="flex items-start gap-2 text-sm">
-          <Checkbox checked={value === "true"} onCheckedChange={(checked) => onChange(checked ? "true" : "")} className="mt-0.5" />
+        <label className="flex items-start gap-3 text-sm">
+          <Checkbox checked={value === "true"} onCheckedChange={(checked) => onToggle(Boolean(checked))} className="mt-0.5" />
           {field.label}
         </label>
       ) : field.type === "textarea" ? (
-        <Textarea id={`field-${field.id}`} value={value} onChange={(event) => onChange(event.target.value)} />
+        <Textarea id={`field-${field.id}`} value={value} className="text-base" onChange={(event) => onChange(event.target.value)} />
       ) : field.type === "select" && field.options?.length ? (
         <select
           id={`field-${field.id}`}
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+          className="h-12 w-full rounded-md border border-input bg-background px-2 text-base"
         >
           <option value="">Select…</option>
           {field.options.map((option) => (
@@ -567,12 +776,14 @@ function FieldControl({
           ))}
         </select>
       ) : isSensitiveField(field) ? (
-        <SensitiveInput id={`field-${field.id}`} value={value} onChange={onChange} />
+        <SensitiveInput id={`field-${field.id}`} value={value} onChange={onChange} className={inputClass} />
       ) : (
         <Input
           id={`field-${field.id}`}
-          type={field.type === "date" ? "date" : field.type === "email" ? "email" : field.type === "phone" ? "tel" : field.type === "number" ? "number" : "text"}
-          value={value}
+          type={isDateLikeField(field) ? "date" : field.type === "email" ? "email" : field.type === "phone" ? "tel" : field.type === "number" ? "number" : "text"}
+          inputMode={field.type === "phone" || field.sensitive ? "numeric" : field.type === "email" ? "email" : "text"}
+          value={isDateLikeField(field) ? toIsoDateInput(value) : value}
+          className={inputClass}
           onChange={(event) => onChange(event.target.value)}
         />
       )}
