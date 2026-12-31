@@ -28,6 +28,7 @@ import {
   fieldTarget,
   filledKeys,
   missingFromError,
+  missingForDealType,
   missingLine,
   overrideReasonReady,
   readMissingItems,
@@ -39,7 +40,7 @@ import {
 import { DealDeskError } from '@/lib/deal-desk/http';
 import { useBootstrap, toast } from '@/lib/deal-desk/hooks';
 import { estimate, money, toNum, cn } from '@/lib/deal-desk/format';
-import { doesntQualifyList, eligibilityWrite, lenderReasonLine } from '@/lib/deal-desk/lenderRules';
+import { doesntQualifyList, eligibilityWrite, lenderReasonLine, membershipPathLabel } from '@/lib/deal-desk/lenderRules';
 import { afcuDtiFallbackNotice, cyprusFallbackVisible, ratesUnverifiedVisible, RATES_UNVERIFIED_LABEL } from '@/lib/deal-desk/cashWarnings';
 import { LenderEligibilityBlock } from './LenderEligibility';
 import {
@@ -72,6 +73,10 @@ type FormState = {
     preApproval: { has?: boolean; where: string; amount: string; rate: string; term: string; ltv: string };
   };
   creditApp: { employer: string; jobTitle: string; employmentMonths: string; grossMonthlyIncome: string; otherMonthlyIncome: string; housingStatus: string; housingPayment: string; residenceMonths: string; monthlyDebt: string; creditScore: string; creditScoreSource: string; ssn: string; consentGranted: boolean; creditHistoryMonths: string; creditUnionMember?: boolean };
+  membership: {
+    borrower: { workCounty: string; unionOrSchool: string; currentCreditUnions: string; familyCreditUnions: string; willingToJoinAssociation?: boolean };
+    coBorrower: { workCounty: string; unionOrSchool: string; currentCreditUnions: string; familyCreditUnions: string; willingToJoinAssociation?: boolean };
+  };
 };
 type Section = keyof FormState;
 
@@ -135,8 +140,26 @@ function fromDeal(d?: DealDetail | null, defaults?: { taxRate?: number; docFee?:
       creditUnionMember: d?.creditApp?.creditUnionMember === true ? true : d?.creditApp?.creditUnionMember === false ? false : undefined,
       ssn: '', consentGranted: !!d?.creditApp.consent?.granted,
     },
+    membership: {
+      borrower: {
+        workCounty: s(d?.membership?.borrower?.workCounty),
+        unionOrSchool: s(d?.membership?.borrower?.unionOrSchool),
+        currentCreditUnions: (d?.membership?.borrower?.currentCreditUnions || []).join(', '),
+        familyCreditUnions: (d?.membership?.borrower?.familyCreditUnions || []).join(', '),
+        willingToJoinAssociation: d?.membership?.borrower?.willingToJoinAssociation === true ? true : d?.membership?.borrower?.willingToJoinAssociation === false ? false : undefined,
+      },
+      coBorrower: {
+        workCounty: s(d?.membership?.coBorrower?.workCounty),
+        unionOrSchool: s(d?.membership?.coBorrower?.unionOrSchool),
+        currentCreditUnions: (d?.membership?.coBorrower?.currentCreditUnions || []).join(', '),
+        familyCreditUnions: (d?.membership?.coBorrower?.familyCreditUnions || []).join(', '),
+        willingToJoinAssociation: d?.membership?.coBorrower?.willingToJoinAssociation === true ? true : d?.membership?.coBorrower?.willingToJoinAssociation === false ? false : undefined,
+      },
+    },
   };
 }
+
+const splitNames = (value: string) => value.split(',').map((item) => item.trim()).filter(Boolean);
 
 const addr = (a: Addr) => ({ street: a.street, city: a.city, state: a.state, zip: a.zip });
 
@@ -163,6 +186,22 @@ function toPayload(f: FormState, original: DealDetail | null | undefined, featur
       purchaseType: f.fourSquare.purchaseType || undefined,
       downPaymentMethod: f.fourSquare.downPaymentMethod || undefined,
       preApproval: f.fourSquare.preApproval,
+    },
+    membership: {
+      borrower: {
+        workCounty: f.membership.borrower.workCounty || undefined,
+        unionOrSchool: f.membership.borrower.unionOrSchool || undefined,
+        currentCreditUnions: splitNames(f.membership.borrower.currentCreditUnions),
+        familyCreditUnions: splitNames(f.membership.borrower.familyCreditUnions),
+        ...(f.membership.borrower.willingToJoinAssociation === true || f.membership.borrower.willingToJoinAssociation === false ? { willingToJoinAssociation: f.membership.borrower.willingToJoinAssociation } : {}),
+      },
+      coBorrower: {
+        workCounty: f.membership.coBorrower.workCounty || undefined,
+        unionOrSchool: f.membership.coBorrower.unionOrSchool || undefined,
+        currentCreditUnions: splitNames(f.membership.coBorrower.currentCreditUnions),
+        familyCreditUnions: splitNames(f.membership.coBorrower.familyCreditUnions),
+        ...(f.membership.coBorrower.willingToJoinAssociation === true || f.membership.coBorrower.willingToJoinAssociation === false ? { willingToJoinAssociation: f.membership.coBorrower.willingToJoinAssociation } : {}),
+      },
     },
     creditApp: {
       ...f.creditApp,
@@ -211,7 +250,7 @@ function submitRequirements(f: FormState, salespersonName?: string | null) {
 
 /* ───────────────────────── live lender quote ───────────────────────── */
 
-function useQuote(input: Record<string, number | string | boolean | undefined> | null) {
+function useQuote(input: Record<string, unknown> | null) {
   const [quote, setQuote] = React.useState<QuoteResult | null>(null);
   const [loading, setLoading] = React.useState(false);
   const key = input ? JSON.stringify(input) : '';
@@ -488,7 +527,14 @@ export function DealForm({ dealId }: { dealId?: string }) {
   const liveMissing = (f: FormState, source?: MissingItem[] | null) => {
     const list = source ?? blockedMissing ?? readMissingItems(deal);
     if (!list) return [];
-    return remainingMissing(list, filledKeys(formSnapshot(f)));
+    // Judge the saved list against the deal type selected on the form now,
+    // so switching to Cash or Purchase contract clears finance-only items
+    // before the next save.
+    const forType = missingForDealType(list, {
+      purchaseType: f.fourSquare.purchaseType,
+      hasPrice: !!((toNum(f.fourSquare.salePrice) ?? 0) > 0 || (toNum(f.vehicle.price) ?? 0) > 0),
+    });
+    return remainingMissing(forType, filledKeys(formSnapshot(f)));
   };
 
   const jumpToMissing = (key: string) => {
@@ -589,7 +635,18 @@ export function DealForm({ dealId }: { dealId?: string }) {
           ...(f.fourSquare.isIndirect === true || f.fourSquare.isIndirect === false ? { isIndirect: f.fourSquare.isIndirect } : {}),
           ...(f.fourSquare.signingInPerson === true || f.fourSquare.signingInPerson === false ? { signingInPerson: f.fourSquare.signingInPerson } : {}),
           ...(f.customer.state ? { state: f.customer.state } : {}),
+          ...(f.customer.city ? { city: f.customer.city } : {}),
+          ...(f.customer.zip ? { zip: f.customer.zip } : {}),
           ...(f.creditApp.employer ? { employer: f.creditApp.employer } : {}),
+          ...(f.membership.borrower.workCounty ? { workCounty: f.membership.borrower.workCounty } : {}),
+          ...(f.membership.borrower.unionOrSchool ? { unionOrSchool: f.membership.borrower.unionOrSchool } : {}),
+          ...(splitNames(f.membership.borrower.currentCreditUnions).length ? { currentCreditUnions: splitNames(f.membership.borrower.currentCreditUnions) } : {}),
+          ...(splitNames(f.membership.borrower.familyCreditUnions).length ? { familyCreditUnions: splitNames(f.membership.borrower.familyCreditUnions) } : {}),
+          ...(f.membership.borrower.willingToJoinAssociation === true || f.membership.borrower.willingToJoinAssociation === false ? { willingToJoinAssociation: f.membership.borrower.willingToJoinAssociation } : {}),
+          ...(f.coBuyer.present && f.coBuyer.city ? { coCity: f.coBuyer.city } : {}),
+          ...(f.coBuyer.present && f.coBuyer.zip ? { coZip: f.coBuyer.zip } : {}),
+          ...(f.coBuyer.present && f.coBuyer.state ? { coState: f.coBuyer.state } : {}),
+          ...(f.coBuyer.present && f.coBuyer.employer ? { coEmployer: f.coBuyer.employer } : {}),
           ...(toNum(f.creditApp.employmentMonths) != null ? { employmentMonths: toNum(f.creditApp.employmentMonths) } : {}),
           ...(toNum(f.creditApp.residenceMonths) != null ? { residenceMonths: toNum(f.creditApp.residenceMonths) } : {}),
           ...(toNum(f.creditApp.creditHistoryMonths) != null ? { creditHistoryMonths: toNum(f.creditApp.creditHistoryMonths) } : {}),
@@ -1261,9 +1318,31 @@ export function DealForm({ dealId }: { dealId?: string }) {
                   <div data-deal-field="credit_score" className="grid gap-4 sm:grid-cols-2">
                     <L label="Credit score" hint="Prices every lender instantly"><Input inputMode="numeric" value={form.creditApp.creditScore} onChange={(e) => set('creditApp', 'creditScore', e.target.value.replace(/\D/g, '').slice(0, 3))} /></L>
                     <L label="Credit history" hint="Months on the credit file"><Input inputMode="numeric" value={form.creditApp.creditHistoryMonths ?? ''} onChange={(e) => set('creditApp', 'creditHistoryMonths', e.target.value.replace(/\D/g, '').slice(0, 4))} suffix="mo" /></L>
-                    <G label="Credit union member?" className="sm:col-span-2">
-                      <YesNo value={form.creditApp.creditUnionMember} onChange={(v) => set('creditApp', 'creditUnionMember', v)} />
-                    </G>
+                    <details className="sm:col-span-2 rounded-xl border border-border p-3">
+                      <summary className="cursor-pointer text-sm font-medium">Membership</summary>
+                      <p className="mt-1 text-xs text-muted-foreground">Optional. Leave a field blank if you do not know — blank is not a no.</p>
+                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                        <L label="Work county"><Input value={form.membership.borrower.workCounty} onChange={(e) => set('membership', 'borrower', { ...form.membership.borrower, workCounty: e.target.value })} /></L>
+                        <L label="Union or school"><Input value={form.membership.borrower.unionOrSchool} onChange={(e) => set('membership', 'borrower', { ...form.membership.borrower, unionOrSchool: e.target.value })} /></L>
+                        <L label="Current credit unions" hint="Comma-separated names"><Input value={form.membership.borrower.currentCreditUnions} onChange={(e) => set('membership', 'borrower', { ...form.membership.borrower, currentCreditUnions: e.target.value })} /></L>
+                        <L label="Family members’ credit unions" hint="Comma-separated names"><Input value={form.membership.borrower.familyCreditUnions} onChange={(e) => set('membership', 'borrower', { ...form.membership.borrower, familyCreditUnions: e.target.value })} /></L>
+                        <G label="Willing to join an association?" className="sm:col-span-2">
+                          <YesNo value={form.membership.borrower.willingToJoinAssociation} onChange={(v) => set('membership', 'borrower', { ...form.membership.borrower, willingToJoinAssociation: v })} />
+                        </G>
+                      </div>
+                      {form.coBuyer.present && (
+                        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                          <div className="sm:col-span-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Co-borrower</div>
+                          <L label="Work county"><Input value={form.membership.coBorrower.workCounty} onChange={(e) => set('membership', 'coBorrower', { ...form.membership.coBorrower, workCounty: e.target.value })} /></L>
+                          <L label="Union or school"><Input value={form.membership.coBorrower.unionOrSchool} onChange={(e) => set('membership', 'coBorrower', { ...form.membership.coBorrower, unionOrSchool: e.target.value })} /></L>
+                          <L label="Current credit unions"><Input value={form.membership.coBorrower.currentCreditUnions} onChange={(e) => set('membership', 'coBorrower', { ...form.membership.coBorrower, currentCreditUnions: e.target.value })} /></L>
+                          <L label="Family members’ credit unions"><Input value={form.membership.coBorrower.familyCreditUnions} onChange={(e) => set('membership', 'coBorrower', { ...form.membership.coBorrower, familyCreditUnions: e.target.value })} /></L>
+                          <G label="Willing to join an association?" className="sm:col-span-2">
+                            <YesNo value={form.membership.coBorrower.willingToJoinAssociation} onChange={(v) => set('membership', 'coBorrower', { ...form.membership.coBorrower, willingToJoinAssociation: v })} />
+                          </G>
+                        </div>
+                      )}
+                    </details>
                     <G label="Where it came from">
                       <Chips value={form.creditApp.creditScoreSource as 'bureau'} onChange={(v) => set('creditApp', 'creditScoreSource', v)} options={[{ value: 'self_reported', label: 'Customer said' }, { value: 'bureau', label: 'Bureau pull' }, { value: 'lender', label: 'Lender' }]} />
                     </G>
@@ -1731,6 +1810,7 @@ function LenderPreview({ quote, loading, hasScore, hasPrice, onAddScore }: { quo
                 <span className="truncate">{m.tierLabel}{m.estimateOnly ? ' · as low as' : ''}{ratesUnverifiedVisible(m) ? ` · ${RATES_UNVERIFIED_LABEL}` : ''}{cyprusFallbackVisible(m) ? ' · AFCU DTI fallback' : ''}</span>
                 <span className="shrink-0 tabular-nums">{money(m.payment)}/mo · {m.term} mo</span>
               </div>
+              {membershipPathLabel(m) && <div className="mt-1 text-[11px] text-muted-foreground">{membershipPathLabel(m)}</div>}
               <LenderEligibilityBlock match={m} notesLimit={1} />
               <TrackRecordNote record={m.trackRecord} />
             </li>

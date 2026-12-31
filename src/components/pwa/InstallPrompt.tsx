@@ -40,6 +40,7 @@ export const InstallPrompt = () => {
         pathname?.startsWith("/crm/conversations") ||
         pathname?.startsWith("/book/") ||
         pathname?.startsWith("/sign-document/") ||
+        pathname?.startsWith("/test-drive-agreement/") ||
         // A customer paying an invoice from a link, often with no account.
         pathname?.startsWith("/pay/") ||
         pathname === "/status" ||

@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Expand, MessageCircle, MessagesSquare } from 'lucide-react';
+import { Expand, ExternalLink, MessageCircle, MessagesSquare } from 'lucide-react';
 import { LeadQuickViewPanel, LeadQuickViewSheet } from '@/components/leads/LeadQuickView';
 import { ThreadPanel } from './ThreadPanel';
 import { Button, LiveDot } from './ui';
@@ -16,6 +16,29 @@ import type { DealMessage } from '@/lib/deal-desk/types';
 import type { MentionPerson } from '@/lib/deal-desk/mentions';
 
 type ConversationPane = 'thread' | 'crm';
+
+/**
+ * Link from the deal's conversation panel to the customer's full CRM conversation
+ * (the Lead Inbox deep link, opened in a new tab so the deal stays open).
+ * Hidden when the deal has no linked CRM lead.
+ */
+export function CustomerConversationLink({ leadId }: { leadId: string | null }) {
+  if (!leadId) return null;
+  return (
+    <a
+      href={dealCrmLeadHref(leadId)}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-testid="deal-customer-conversation"
+      title="Open the CRM conversation with this customer"
+      className="inline-flex min-w-0 max-w-[9.75rem] items-center gap-1 text-xs font-medium text-emerald-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:max-w-[11.5rem] dark:text-emerald-400"
+    >
+      <span className="truncate">Customer conversation</span>
+      <ExternalLink className="size-3 shrink-0" aria-hidden />
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
 
 export function DealCrmChatButton({
   leadId,
@@ -90,7 +113,7 @@ export function DealConversationPanel({
 
   return (
     <div className={cn('flex min-h-0 flex-col', className)} data-testid="deal-conversation-panel">
-      <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3 py-2 sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border/70 px-3 py-2 sm:px-4">
         <div className="flex min-w-0 items-center gap-1" role="tablist" aria-label="Deal conversations">
           <PaneTab
             selected={pane === 'thread'}
@@ -111,7 +134,8 @@ export function DealConversationPanel({
             CRM Conversation
           </PaneTab>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex min-w-0 shrink items-center justify-end gap-1.5">
+          <CustomerConversationLink leadId={leadId} />
           {pane === 'thread' ? <LiveDot className="text-emerald-500" /> : null}
           {pane === 'crm' && crmReady ? (
             <button

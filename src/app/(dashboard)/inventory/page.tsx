@@ -55,6 +55,18 @@ const VehicleDetailsModal = React.lazy(() => import("@/components/vehicle-detail
 const VehicleInquiryModal = React.lazy(() => import("@/components/vehicle-inquiry-modal").then((m) => ({ default: m.VehicleInquiryModal })));
 const FinanceApplicationModal = React.lazy(() => import("@/components/finance-application-modal").then((m) => ({ default: m.FinanceApplicationModal })));
 
+function vehiclesFromInventoryResponse(payload: unknown): Vehicle[] {
+  const responseData = (payload as { data?: unknown } | null)?.data ?? payload;
+  if (Array.isArray(responseData)) return responseData as Vehicle[];
+  if (Array.isArray((responseData as { vehicles?: unknown })?.vehicles)) {
+    return (responseData as { vehicles: Vehicle[] }).vehicles;
+  }
+  if (Array.isArray((responseData as { data?: { vehicles?: unknown } })?.data?.vehicles)) {
+    return (responseData as { data: { vehicles: Vehicle[] } }).data.vehicles;
+  }
+  return [];
+}
+
 function filterInventoryVehicles(allVehicles: Vehicle[], filters: any, debouncedSearch: string, metricsReady: boolean) {
     return allVehicles.filter((vehicle) => {
       if (!matchesInventorySearch(vehicle, debouncedSearch)) return false;
@@ -581,17 +593,35 @@ function InventoryContent() {
         timeout: 15000,
       });
 
+      const vehicles = vehiclesFromInventoryResponse(response.data);
       const responseData = response.data?.data ?? response.data;
-      const vehicles: Vehicle[] = Array.isArray(responseData)
-        ? responseData
-        : Array.isArray(responseData?.vehicles)
-          ? responseData.vehicles
-          : Array.isArray(responseData?.data?.vehicles)
-            ? responseData.data.vehicles
-            : [];
       const version = inventoryVersionOf(responseData);
       if (version) downloadedVersionsRef.current.set(vehicles, version);
       return vehicles;
+    },
+    [getToken],
+  );
+
+  // First paint: one page of cards, without waiting for the full `all=true`
+  // download. The complete dataset still loads next so local filter/sort stay
+  // correct.
+  const fetchVehiclePreview = React.useCallback(
+    async (view: InventoryView, pageSize: number, signal?: AbortSignal): Promise<Vehicle[]> => {
+      const token = await getToken();
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      const response = await apiClient.get("/api/vehicles", {
+        headers: { Authorization: `Bearer ${token}` },
+        params: {
+          page: "1",
+          limit: String(Math.max(1, pageSize)),
+          sortBy: "make",
+          sortOrder: "asc",
+          ...(view === "archived" ? { archived: "true" } : {}),
+        },
+        signal,
+        timeout: 15000,
+      });
+      return vehiclesFromInventoryResponse(response.data);
     },
     [getToken],
   );
@@ -653,6 +683,19 @@ function InventoryContent() {
       setError(null);
 
       try {
+        if (showInitialLoader && !hasLoadedOnceRef.current) {
+          try {
+            const preview = await fetchVehiclePreview(inventoryView, limit, controller.signal);
+            if (requestSequence === requestSequenceRef.current && preview.length > 0) {
+              setAllVehicles(preview);
+              setIsInitialLoading(false);
+            }
+          } catch (previewError) {
+            const axiosPreview = previewError as AxiosError;
+            if (axiosPreview.code === "ERR_CANCELED" || controller.signal.aborted) return;
+          }
+        }
+
         const vehiclesFromResponse = await fetchVehicleDataset(
           inventoryView,
           controller.signal,
@@ -694,7 +737,7 @@ function InventoryContent() {
         }
       }
     },
-    [fetchVehicleDataset, inventoryView, isStaff],
+    [fetchVehicleDataset, fetchVehiclePreview, inventoryView, isStaff, limit],
   );
 
   // Demand metrics are the only expensive part of the backend inventory query.

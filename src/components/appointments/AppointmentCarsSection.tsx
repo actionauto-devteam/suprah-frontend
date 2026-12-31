@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RemoveVehicleDialog, type RemovedVehicle, type VehicleRemoval } from "@/components/appointments/RemoveVehicleDialog"
 import { VehiclePickerModal } from "@/components/VehiclePickerModal"
+import { usePrepareVehiclePicker } from "@/hooks/useVehiclePickerCars"
 import { pickedCars, type AppointmentCarDetail } from "@/lib/appointment-cars"
 import { resolveImageUrl } from "@/lib/utils"
 import type { Vehicle } from "@/types/inventory"
@@ -56,6 +57,7 @@ export function AppointmentCarsSection({
   const id = React.useId()
   const [pickerOpen, setPickerOpen] = React.useState(false)
   const [removal, setRemoval] = React.useState<VehicleRemoval | null>(null)
+  usePrepareVehiclePicker(editing)
   // Kept the same while the picker is open, so its choices don't start over.
   const chosen = React.useMemo(() => cars.filter((car) => car.vehicleId).map(toPicked), [cars])
   const hasOwnCar = cars.some((car) => car.source === "appointment")

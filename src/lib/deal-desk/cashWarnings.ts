@@ -12,7 +12,7 @@ export const DC_NEGATIVE_EQUITY_CODE = 'dc_negative_equity';
 export const AFCU_DTI_FALLBACK_CODE = 'afcu_dti_cyprus_fallback';
 export const AFCU_DTI_FALLBACK_MESSAGE =
   'America First cut this deal back for DTI. Try Cyprus Credit Union as the fallback.';
-export const RATES_UNVERIFIED_LABEL = 'Rates unverified';
+export const RATES_UNVERIFIED_LABEL = "Unverified: hasn't matched recent funded deals";
 export const CYPRUS_FALLBACK_FOR = 'america-first-cu';
 
 const WARNING_LABELS: Record<string, string> = {
@@ -125,8 +125,42 @@ export function signedResponseWarnings(payload: unknown): string[] {
   return out;
 }
 
-export function ratesUnverifiedVisible(match: { ratesUnverified?: boolean | null } | null | undefined): boolean {
-  return match?.ratesUnverified === true;
+export function ratesUnverifiedVisible(match: { ratesUnverified?: boolean | null; name?: string | null; partnerKey?: string | null } | null | undefined): boolean {
+  if (match?.ratesUnverified === true) return true;
+  const name = text(match?.name).toLowerCase();
+  const key = text(match?.partnerKey).toLowerCase();
+  return key === 'ridgeline-fcu' || key === 'alpine-fcu' || key === 'oe-fcu' || name.includes('ridgeline') || name.includes('alpine') || name.includes('oe federal') || name.includes('operating engineers');
+}
+
+function isCoreUtahCuName(match: { name?: string | null; partnerKey?: string | null }): boolean {
+  const key = text(match.partnerKey).toLowerCase();
+  const name = text(match.name).toLowerCase();
+  return ['uccu', 'mountain-america-cu', 'america-first-cu', 'cyprus-cu'].includes(key)
+    || name === 'uccu'
+    || name.includes('utah community')
+    || name.includes('mountain america')
+    || name === 'macu'
+    || name.includes('america first')
+    || name === 'afcu'
+    || name.includes('cyprus');
+}
+
+/** Keep the backend order, then move unverified lenders behind the last core Utah credit union. */
+export function rankUnverifiedLendersForDisplay<T extends { fit?: string; name?: string | null; partnerKey?: string | null; ratesUnverified?: boolean | null }>(matches: T[]): T[] {
+  if (!matches.some((match) => match.fit !== 'fail' && isCoreUtahCuName(match))) return matches;
+  const held: T[] = [];
+  const deferred: T[] = [];
+  for (const match of matches) {
+    if (match.fit !== 'fail' && ratesUnverifiedVisible(match)) deferred.push(match);
+    else held.push(match);
+  }
+  if (!deferred.length) return matches;
+  let lastCore = -1;
+  held.forEach((match, index) => {
+    if (match.fit !== 'fail' && isCoreUtahCuName(match)) lastCore = index;
+  });
+  if (lastCore < 0) return matches;
+  return [...held.slice(0, lastCore + 1), ...deferred, ...held.slice(lastCore + 1)];
 }
 
 export function cyprusFallbackVisible(match: { fallbackFor?: string | null } | null | undefined): boolean {

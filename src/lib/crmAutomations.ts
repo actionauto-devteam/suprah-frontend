@@ -48,6 +48,7 @@ export interface AutomationTrigger {
   cancelFirstOnReply: boolean
   aiContinuesOnReply: boolean
   stopOnFailure: boolean
+  includeStaffAdded?: boolean
 }
 
 export interface AutomationStep {

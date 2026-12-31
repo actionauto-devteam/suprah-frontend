@@ -40,8 +40,16 @@
       cust: { firstName: '', lastName: '', email: '', phone: '', street: '', city: '', state: '', zip: '' },
       credit: { employer: '', jobTitle: '', employmentYears: '', grossMonthlyIncome: '', housingStatus: 'rent', housingPayment: '', residenceYears: '', dob: '', ssn: '' },
       consent: false, smsConsent: false, wantsDeposit: false, website: '',
-      estimate: null, busy: false, error: '', result: null,
+      estimate: null, estimateFailed: false, busy: false, error: '', result: null,
     };
+  }
+
+  var OFFLINE_MSG = 'We couldn\u2019t load this right now. Please try again in a moment, or call us and we\u2019ll help.';
+  function friendly(err) {
+    var m = err && err.message ? String(err.message) : '';
+    // fetch() rejects with a browser message such as "Failed to fetch" when the request is blocked or offline.
+    if (!m || /failed to fetch|networkerror|load failed|network request failed/i.test(m) || (err && err.name === 'TypeError')) return OFFLINE_MSG;
+    return m;
   }
 
   function api(path, body) {
@@ -66,7 +74,7 @@
   function css() {
     return '' +
       ':host{all:initial}*{box-sizing:border-box;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}' +
-      '.fab{position:fixed;right:20px;bottom:20px;z-index:2147483000;display:flex;align-items:center;gap:10px;border:0;border-radius:999px;padding:14px 20px;background:var(--a);color:#fff;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 10px 30px -8px var(--a),0 4px 12px rgba(0,0,0,.18);transition:transform .15s}' +
+      '.fab{position:fixed;right:20px;bottom:calc(20px + var(--dd-lift,0px));z-index:2147483000;display:flex;align-items:center;gap:10px;border:0;border-radius:999px;padding:14px 20px;background:var(--a);color:#fff;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 10px 30px -8px var(--a),0 4px 12px rgba(0,0,0,.18);transition:transform .15s}' +
       '.fab:hover{transform:translateY(-2px)}.fab svg{width:18px;height:18px}' +
       '.ov{position:fixed;inset:0;z-index:2147483001;background:rgba(10,15,13,.55);backdrop-filter:blur(3px);display:flex;align-items:flex-end;justify-content:center;animation:f .2s}' +
       '@media(min-width:640px){.ov{align-items:center;padding:24px}}' +
@@ -149,7 +157,7 @@
         (s.fin.trade ? '<div class="g2">' + field('Year', 'fin.tradeYear', s.fin.tradeYear, { mode: 'numeric' }) + field('Make', 'fin.tradeMake', s.fin.tradeMake) + field('Model', 'fin.tradeModel', s.fin.tradeModel) + field('Mileage', 'fin.tradeMileage', s.fin.tradeMileage, { mode: 'numeric' }) + field('Estimated value', 'fin.tradeValue', s.fin.tradeValue, { mode: 'decimal', ph: '$' }) + field('Loan payoff', 'fin.tradePayoff', s.fin.tradePayoff, { mode: 'decimal', ph: '$0' }) + '</div>' : '') +
         '<div><div style="font-size:12px;font-weight:600;color:#334155">Estimated monthly payment</div><div class="pays">' +
         (e ? e.options.filter(function (o) { return o.term >= 48; }).map(function (o) { return '<div class="pay' + (Number(s.fin.desiredTerm) === o.term ? ' on' : '') + '" data-a="term" data-term="' + o.term + '"><b>' + money(o.payment) + '</b><span>' + o.term + ' mo</span></div>'; }).join('') : '<div class="note">Enter the details above to see payments.</div>') +
-        '</div>' + (e ? '<div class="note">' + money(e.amountFinanced) + ' financed at an estimated ' + e.apr + '% APR, incl. tax and fees. ' + esc(e.disclaimer) + '</div>' : '') + '</div></div>';
+        '</div>' + (e ? '<div class="note">' + money(e.amountFinanced) + ' financed at an estimated ' + e.apr + '% APR, incl. tax and fees. ' + esc(e.disclaimer) + '</div>' : (s.estimateFailed && !state.error ? '<div class="note">Payment estimates aren\u2019t available right now. You can still continue.</div>' : '')) + '</div></div>';
       foot = '<button class="btn pri" data-a="next"' + (v.price ? '' : ' disabled') + '>Start my purchase</button>';
     } else if (s.step === 1) {
       body = '<div class="g"><div class="g2">' + field('First name', 'cust.firstName', s.cust.firstName, { ac: 'given-name' }) + field('Last name', 'cust.lastName', s.cust.lastName, { ac: 'family-name' }) + '</div>' +
@@ -190,7 +198,8 @@
         price: state.vehicle.price, downPayment: num(state.fin.downPayment) || 0,
         tradeValue: state.fin.trade ? num(state.fin.tradeValue) : 0, tradePayoff: state.fin.trade ? num(state.fin.tradePayoff) : 0,
         creditBand: state.fin.creditBand,
-      }).then(function (e) { state.estimate = e; if (state.open && state.step === 0) render(); }).catch(function () {});
+      }).then(function (e) { state.estimate = e; state.estimateFailed = false; if (state.open && state.step === 0) render(); })
+        .catch(function () { state.estimate = null; state.estimateFailed = true; if (state.open && state.step === 0) render(); });
     }, 300);
   }
 
@@ -228,7 +237,7 @@
       consent: true, smsConsent: !!s.smsConsent, consentTextVersion: smsConsentVersion(), wantsDeposit: !!s.wantsDeposit, website: s.website || undefined,
     }).then(function (res) {
       s.busy = false; s.result = res; s.credit.ssn = ''; render();
-    }).catch(function (err) { s.busy = false; s.error = err.message; render(); });
+    }).catch(function (err) { s.busy = false; s.error = friendly(err); render(); });
   }
 
   function setPath(path, value) {
@@ -272,7 +281,7 @@
     document.documentElement.style.overflow = 'hidden';
     var go = function () { render(); refreshEstimate(); };
     if (!config) {
-      api('/config').then(function (c) { config = c; accent = c.accentColor || accent; go(); }).catch(function (err) { state.error = err.message; go(); });
+      api('/config').then(function (c) { config = c; accent = c.accentColor || accent; state.error = ''; go(); }).catch(function (err) { state.error = friendly(err); go(); });
     } else go();
     document.addEventListener('keydown', onKey);
   }
@@ -285,8 +294,53 @@
     render();
   }
 
+  /* Keep the launcher clear of the Suprah webchat ("Text Us") launcher when both sit on the page. */
+  var LIFT_GAP = 12;
+  function webchatLauncher() {
+    var nodes = document.querySelectorAll('[data-suprah-webchat]');
+    for (var i = 0; i < nodes.length; i++) { if (nodes[i].tagName !== 'IFRAME') return nodes[i]; }
+    return null;
+  }
+  function placeLauncher() {
+    var lift = 0;
+    var chat = webchatLauncher();
+    if (chat && chat.getClientRects().length) {
+      var r = chat.getBoundingClientRect();
+      if (r.height > 0 && r.width > 0) {
+        // Only stack when the chat launcher is in the same bottom-right corner.
+        var inCorner = r.right > window.innerWidth / 2 && r.bottom > window.innerHeight / 2;
+        if (inCorner) lift = Math.max(0, Math.round(window.innerHeight - r.top + LIFT_GAP - 20));
+      }
+    }
+    host.style.setProperty('--dd-lift', lift + 'px');
+  }
+  var placeQueued = false;
+  function queuePlace() {
+    if (placeQueued) return;
+    placeQueued = true;
+    (window.requestAnimationFrame || setTimeout)(function () { placeQueued = false; placeLauncher(); });
+  }
+  function watchLaunchers() {
+    placeLauncher();
+    window.addEventListener('resize', queuePlace);
+    if (window.MutationObserver && document.body) {
+      new MutationObserver(queuePlace).observe(document.body, { childList: true, subtree: false, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+      var chat = webchatLauncher();
+      if (chat) new MutationObserver(queuePlace).observe(chat, { attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+    }
+    // The chat embed may load after this script; re-check for a short while.
+    var tries = 0;
+    var t = setInterval(function () {
+      tries++;
+      var chat = webchatLauncher();
+      if (chat && window.MutationObserver) { new MutationObserver(queuePlace).observe(chat, { attributes: true, attributeFilter: ['style', 'class', 'hidden'] }); }
+      placeLauncher();
+      if (chat || tries > 40) clearInterval(t);
+    }, 250);
+  }
+
   reset();
-  function mount() { document.body.appendChild(host); render(); }
+  function mount() { document.body.appendChild(host); render(); watchLaunchers(); }
   if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
 
   window.SuprahDealDesk = { open: open, close: close, version: '1.0.0' };

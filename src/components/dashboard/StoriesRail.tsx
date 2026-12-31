@@ -22,6 +22,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { apiClient } from "@/lib/api-client";
 import { io, type Socket } from "socket.io-client";
+import { resolveSocketBaseUrl } from "@/lib/socket-url";
 import type { OnlineStatus } from "@/hooks/useTeamPulse";
 import { S } from "@/app/(dashboard)/team-pulse/_components/team-pulse-constants";
 import { StatusDot } from "@/app/(dashboard)/team-pulse/_components/StatusDot";
@@ -994,8 +995,7 @@ export function StoriesRail({ me }: { me?: { fullName?: string; avatar?: string 
   React.useEffect(() => {
     let socket: Socket | undefined;
     try {
-      const rawBase = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/api\/?$/, "");
-      const base = rawBase || (typeof window !== "undefined" ? window.location.origin : "");
+      const base = resolveSocketBaseUrl();
       const token =
         (typeof window !== "undefined" &&
           (localStorage.getItem("crm_token") || (window as any).__AUTH_TOKEN__)) ||
@@ -1003,7 +1003,7 @@ export function StoriesRail({ me }: { me?: { fullName?: string; avatar?: string 
       socket = io(base, {
         auth: token ? { token } : undefined,
         withCredentials: true,
-        transports: ["websocket"],
+        transports: ["websocket", "polling"],
         reconnectionAttempts: 5,
       });
       const reload = () => load();
