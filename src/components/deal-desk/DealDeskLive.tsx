@@ -3,7 +3,7 @@
 /**
  * Mount ONCE in the CRM layout. Keeps the Deal Desk live everywhere in the
  * app (not just on Deal Desk pages):
- *   - the 5-minute Finance Manager offer pops up on whatever page the FM is on
+ *   - an in-flight Finance Manager offer still pops up until the backend stops creating offers
  *   - toasts for needs-info, mentions, new website deals, SLA breaches
  */
 import * as React from 'react';
@@ -88,7 +88,7 @@ export function DealDeskLive() {
         chime();
         if (typeof document !== 'undefined' && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
           try {
-            new Notification(`New deal #${p.deal.dealNumber} — 5 minutes to accept`, { body: `${p.deal.customerName} · ${p.deal.vehicleLabel}`, tag: `offer-${p.deal.id}` });
+            new Notification(`New deal #${p.deal.dealNumber} is waiting for you`, { body: `${p.deal.customerName} · ${p.deal.vehicleLabel}`, tag: `offer-${p.deal.id}` });
           } catch {
             /* ignore */
           }
@@ -96,7 +96,7 @@ export function DealDeskLive() {
       },
       'offer:cleared': (p: { dealId: string; reason: string }) => {
         setOffer((o) => (o && o.deal.id === p.dealId ? null : o));
-        if (p.reason === 'expired') toast({ title: 'Offer expired', body: 'The deal moved to the next Finance Manager.', tone: 'warn' });
+        if (p.reason === 'expired') toast({ title: 'Offer expired', body: 'The deal is back in Ready for F&I.', tone: 'warn' });
       },
       'deal:needs_info': (p: { deal: DealSummary; note: string }) => toast({ title: `Deal #${p.deal.dealNumber} needs info`, body: p.note, tone: 'warn', href: `/crm/deal-desk/${p.deal.id}` }, 10000),
       'deal:mention': (p: { dealId: string; dealNumber: number; from: string; preview: string }) => {
@@ -105,7 +105,7 @@ export function DealDeskLive() {
       },
       'deal:web': (d: DealSummary) => toast({ title: 'New online purchase', body: `${d.customerName} · ${d.vehicleLabel}`, tone: 'success', href: `/crm/deal-desk/${d.id}` }, 9000),
       'deal:sla': (p: { deal: DealSummary; minutes: number }) => toast({ title: `Deal #${p.deal.dealNumber} is over target`, body: `${p.minutes} min in “${p.deal.stageLabel}” · ${p.deal.customerName}`, tone: 'error', href: `/crm/deal-desk/${p.deal.id}` }, 9000),
-      'deal:escalated': (d: DealSummary) => toast({ title: `Deal #${d.dealNumber} escalated`, body: 'No Finance Manager accepted after a full rotation.', tone: 'error', href: `/crm/deal-desk/${d.id}` }, 12000),
+      'deal:escalated': (d: DealSummary) => toast({ title: `Deal #${d.dealNumber} escalated`, body: 'No Finance Manager has claimed this deal yet.', tone: 'error', href: `/crm/deal-desk/${d.id}` }, 12000),
       // ── vehicle transfers: the rep hears when a lot tech takes / delivers their car ──
       'transfer:started': (p: { transfer: { number: number; vehicleRef: string }; message: string }) => {
         toast({ title: `Lot tech on it · #${p.transfer.number}`, body: p.message, tone: 'success', href: '/crm/transfers' }, 9000);

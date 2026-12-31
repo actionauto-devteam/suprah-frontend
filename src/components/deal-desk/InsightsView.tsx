@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Clock, Gauge, RotateCw, Users, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Clock, Gauge, Users, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { Card, CardHeader, Segmented, StatTile, Skeleton, ErrorBanner, Avatar, Pill } from './ui';
 import { useMetrics } from '@/lib/deal-desk/hooks';
 import { duration, cn, STAGE_META } from '@/lib/deal-desk/format';
@@ -42,7 +42,7 @@ export function InsightsView() {
           <div className="-mx-3 flex gap-3 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0 xl:grid-cols-5">
             <StatTile label="First pickup" value={duration(data.timings.firstPickup.avgMs)} sub={`median ${duration(data.timings.firstPickup.medianMs)} · ${data.timings.firstPickup.count} deals`} icon={<Clock className="size-3.5" />} />
             <StatTile label="Submit → F&I" value={duration(data.timings.submitToFi.avgMs)} sub={`p90 ${duration(data.timings.submitToFi.p90Ms)}`} icon={<Gauge className="size-3.5" />} />
-            <StatTile label="FM accept" value={duration(data.timings.fmAccept.avgMs)} sub={`${data.rotation.expired} expired · ${data.rotation.declined} passed`} icon={<RotateCw className="size-3.5" />} />
+            <StatTile label="FM pickup" value={duration(data.timings.fmAccept.avgMs)} sub={`${data.timings.fmAccept.count} claimed`} icon={<Users className="size-3.5" />} />
             <StatTile label="Time in F&I" value={duration(data.timings.timeInFi.avgMs)} sub={`${data.timings.timeInFi.count} finished`} icon={<Users className="size-3.5" />} />
             <StatTile label="Submit → signed" value={duration(data.timings.submitToSigned.avgMs)} sub={`${data.timings.submitToSigned.count} signed`} icon={<CheckCircle2 className="size-3.5" />} tone="good" />
           </div>
@@ -67,11 +67,11 @@ export function InsightsView() {
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
-              <CardHeader kicker="F&I rotation" title="Finance Managers" actions={<span className="text-xs text-muted-foreground">avg {data.rotation.avgRotationsPerDeal} passes per deal · {data.rotation.escalated} escalated</span>} />
+              <CardHeader kicker="F&I" title="Finance Managers" />
               <PeopleTable
-                rows={data.byFm.map((r) => ({ id: r.id, name: r.name, cells: [r.offers, `${r.acceptRate}%`, duration(r.avgAcceptMs), r.expired, r.signed] }))}
-                headers={['Offers', 'Accept rate', 'Avg accept', 'Expired', 'Signed']}
-                empty="No offers in this period"
+                rows={data.byFm.map((r) => ({ id: r.id, name: r.name, cells: [r.signed, duration(r.avgAcceptMs)] }))}
+                headers={['Signed', 'Avg pickup']}
+                empty="No Finance Manager activity in this period"
               />
             </Card>
             <Card>
