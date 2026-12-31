@@ -38,7 +38,7 @@ import {
 } from "@/lib/finance-handoff";
 
 type Step = "loading" | "invalid" | "form" | "submitting";
-type InvalidReason = "not_found" | "used" | "expired";
+type InvalidReason = "not_found" | "used" | "expired" | "unavailable";
 
 interface OrgInfo {
   orgName: string;
@@ -52,6 +52,7 @@ const REASON_MSG: Record<InvalidReason, string> = {
   not_found: "This invite link doesn't exist.",
   used: "This invite link has already been used.",
   expired: "This invite link has expired.",
+  unavailable: "We couldn't check this invite link. Check your internet connection and try again.",
 };
 
 export default function JoinPage() {
@@ -109,7 +110,7 @@ export default function JoinPage() {
       })
       .catch(() => {
         if (cancel) return;
-        setInvalidReason("not_found");
+        setInvalidReason("unavailable");
         setStep("invalid");
       });
     return () => {
@@ -179,8 +180,19 @@ export default function JoinPage() {
                 </p>
               </div>
               <p className="text-xs text-white/30">
-                Please contact the dealership for a new invite link.
+                {invalidReason === "unavailable"
+                  ? "If this keeps happening, ask the dealership for a new invite link."
+                  : "Please contact the dealership for a new invite link."}
               </p>
+              {invalidReason === "unavailable" && (
+                <Button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="w-full h-11 bg-emerald-600 hover:bg-emerald-500 text-white"
+                >
+                  Try again
+                </Button>
+              )}
             </div>
           )}
 
