@@ -11,6 +11,7 @@ import type { LicenseIdentityField, LicenseIdentityFields } from "@/lib/driverLi
 import {
   PublicTestDriveAgreementError,
   submitPublicTestDriveAgreement,
+  uploadPublicLicensePhotos,
 } from "@/lib/api/testDriveAgreement";
 import {
   buildSubmitPayload,
@@ -84,7 +85,7 @@ export function PublicAgreementForm({
     });
   };
 
-  const applyScan = (fields: LicenseIdentityFields, missing: LicenseIdentityField[]) => {
+  const applyScan = (fields: LicenseIdentityFields, missing: LicenseIdentityField[], aamvaText = "") => {
     setForm((current) => ({
       ...current,
       firstName: fields.firstName || current.firstName,
@@ -99,6 +100,7 @@ export function PublicAgreementForm({
       licenseState: fields.licenseState || fields.state,
       licenseExpiration: fields.licenseExpiration,
       entryMethod: "scan",
+      aamvaText,
     }));
     setScanMissing(missing);
     setFieldErrors({});
@@ -141,6 +143,13 @@ export function PublicAgreementForm({
     setSubmitting(true);
     setError("");
     try {
+      if (token !== "preview") {
+        await uploadPublicLicensePhotos(token, {
+          frontDataUrl: form.licenseFrontDataUrl,
+          backDataUrl: form.licenseBackDataUrl,
+          aamvaText: form.aamvaText,
+        });
+      }
       const result = await submitPublicTestDriveAgreement(token, buildSubmitPayload(form, agreement.disclosure.version));
       onSigned(result.status === "signed" ? result.signedAt : null);
       setStep("done");
@@ -148,7 +157,7 @@ export function PublicAgreementForm({
       if (err instanceof PublicTestDriveAgreementError) {
         setError(err.message);
       } else {
-        setError("The agreement couldn't be sent. Check your connection and try again. Your answers are still here.");
+        setError("The license photos or agreement couldn't be sent. Check your connection and try again. Your answers are still here.");
       }
     } finally {
       setSubmitting(false);
@@ -182,7 +191,7 @@ export function PublicAgreementForm({
             frontDataUrl={form.licenseFrontDataUrl}
             backDataUrl={form.licenseBackDataUrl}
             onFront={(licenseFrontDataUrl) => update({ licenseFrontDataUrl })}
-            onBack={(licenseBackDataUrl) => update({ licenseBackDataUrl })}
+            onBack={(licenseBackDataUrl) => update({ licenseBackDataUrl, aamvaText: "" })}
             onDecoded={applyScan}
             onManual={goDetailsManual}
             onContinue={() => setStep("details")}
@@ -322,7 +331,7 @@ export function PublicAgreementForm({
           <CustomerSignaturePad value={form.signatureDataUrl} onChange={(signatureDataUrl) => update({ signatureDataUrl })} />
           {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
           <Button type="button" className="h-12 w-full text-base" disabled={submitting} onClick={() => void submit()} data-testid="tda-submit">
-            {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : "Sign and submit"}
+            {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : error ? "Retry upload and submit" : "Sign and submit"}
           </Button>
           <Button type="button" variant="ghost" className="h-12 w-full" disabled={submitting} onClick={() => setStep("details")}>
             Back

@@ -21,7 +21,7 @@ export function CustomerLicensePhotos({
   backDataUrl: string;
   onFront: (dataUrl: string) => void;
   onBack: (dataUrl: string) => void;
-  onDecoded: (fields: LicenseIdentityFields, missing: LicenseIdentityField[]) => void;
+  onDecoded: (fields: LicenseIdentityFields, missing: LicenseIdentityField[], aamvaText: string) => void;
   onManual: () => void;
   onContinue: () => void;
 }) {
@@ -55,7 +55,7 @@ export function CustomerLicensePhotos({
           setDecodeError("That barcode is not a driver's license. Retake the back photo, or type your details.");
           return;
         }
-        onDecoded(parsed.fields, parsed.missing);
+        onDecoded(parsed.fields, parsed.missing, text);
       }
     } catch {
       setDecodeError("That photo could not be read. Try again, or choose a photo from your library.");

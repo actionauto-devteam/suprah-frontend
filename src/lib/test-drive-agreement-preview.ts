@@ -137,6 +137,7 @@ export const PREVIEW_PUBLIC_AGREEMENT: PublicAgreementUnsigned = {
   store: PREVIEW_STORES[0],
   disclosure: { version: "2026.12.1", text: "1. Driver Qualifications.\n\nThe driver must be 18 or older and hold a current license." },
   expiresAt: "2027-01-02T16:00:00.000Z",
+  licensePhotosUploaded: false,
 };
 
 export const PREVIEW_ADDENDUM: PublicAddendumUnsigned = {

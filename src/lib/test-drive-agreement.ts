@@ -118,7 +118,7 @@ export interface TestDriveSignedDetail extends TestDriveAgreementSummary {
   dealershipName: string;
   disclosureText: string;
   disclosureAcknowledged: boolean;
-  entryMethod: "scan" | "manual" | null;
+  entryMethod: "scan" | "manual" | "photo" | null;
   signer: TestDriveSigner | null;
   signatureDataUrl: string | null;
   signatureSha256: string | null;
@@ -135,6 +135,7 @@ export interface PublicAgreementUnsigned {
   store: TestDriveStore | null;
   disclosure: { version: string; text: string };
   expiresAt: string | null;
+  licensePhotosUploaded: boolean;
 }
 
 export interface PublicAgreementSigned {
@@ -215,6 +216,7 @@ export interface CustomerAgreementForm {
   entryMethod: "scan" | "manual";
   licenseFrontDataUrl: string;
   licenseBackDataUrl: string;
+  aamvaText: string;
 }
 
 export const emptyCustomerForm = (firstName = ""): CustomerAgreementForm => ({
@@ -235,6 +237,7 @@ export const emptyCustomerForm = (firstName = ""): CustomerAgreementForm => ({
   entryMethod: "manual",
   licenseFrontDataUrl: "",
   licenseBackDataUrl: "",
+  aamvaText: "",
 });
 
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -503,7 +506,7 @@ export function unwrapSignedDetail(payload: unknown): TestDriveSignedDetail | nu
     dealershipName: asString(data.dealershipName),
     disclosureText: asString(data.disclosureText),
     disclosureAcknowledged: Boolean(data.disclosureAcknowledged),
-    entryMethod: data.entryMethod === "scan" || data.entryMethod === "manual" ? data.entryMethod : null,
+    entryMethod: data.entryMethod === "scan" || data.entryMethod === "manual" || data.entryMethod === "photo" ? data.entryMethod : null,
     signer,
     signatureDataUrl: asString(data.signatureDataUrl) || null,
     signatureSha256: asString(data.signatureSha256) || null,
@@ -534,6 +537,7 @@ export function unwrapPublicAgreement(payload: unknown): PublicAgreement | null 
       store,
       disclosure: { version: asString(disclosure.version), text: asString(disclosure.text) },
       expiresAt: asString(data.expiresAt) || null,
+      licensePhotosUploaded: Boolean(data.licensePhotosUploaded),
     };
   }
   return null;
@@ -794,9 +798,17 @@ export function buildSubmitPayload(form: CustomerAgreementForm, disclosureVersio
     disclosureVersion,
     signatureDataUrl: form.signatureDataUrl,
     entryMethod: form.entryMethod,
-    licenseFrontDataUrl: form.licenseFrontDataUrl,
-    licenseBackDataUrl: form.licenseBackDataUrl,
+    ...(form.aamvaText.trim() ? { aamvaText: form.aamvaText, barcodeText: form.aamvaText } : {}),
   };
+}
+
+export function unwrapLicenseImages(payload: unknown): { licenseFrontUrl: string | null; licenseBackUrl: string | null } | null {
+  const root = asRecord(payload);
+  const data = asRecord(root.data && typeof root.data === "object" ? root.data : payload);
+  const licenseFrontUrl = licensePhotoFrom(data, "front");
+  const licenseBackUrl = licensePhotoFrom(data, "back");
+  if (!licenseFrontUrl && !licenseBackUrl) return null;
+  return { licenseFrontUrl, licenseBackUrl };
 }
 
 export function licensePhotoFrom(raw: unknown, side: "front" | "back"): string | null {

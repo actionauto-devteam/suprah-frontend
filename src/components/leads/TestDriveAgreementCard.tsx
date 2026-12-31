@@ -494,7 +494,16 @@ export function TestDriveAgreementCard({
               <div>
                 <p className="font-medium">License photos</p>
                 <div className="mt-2">
-                  <LicensePhotoPair frontUrl={signed.licenseFrontUrl} backUrl={signed.licenseBackUrl} />
+                  <LicensePhotoPair
+                    frontUrl={signed.licenseFrontUrl}
+                    backUrl={signed.licenseBackUrl}
+                    onExpired={() => {
+                      if (preview || !signed.id) return;
+                      void fetchSignedTestDriveAgreement(leadId, signed.id)
+                        .then(setSigned)
+                        .catch(() => undefined);
+                    }}
+                  />
                 </div>
               </div>
               <p>

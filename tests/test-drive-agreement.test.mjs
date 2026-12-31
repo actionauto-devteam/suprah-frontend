@@ -38,6 +38,7 @@ const validForm = {
   entryMethod: "scan",
   licenseFrontDataUrl: "data:image/jpeg;base64,FRONT",
   licenseBackDataUrl: "data:image/jpeg;base64,BACK",
+  aamvaText: "@\nANSI 636026080102DL00410288ZA03290015DLDAQD1234567",
 };
 
 test("staff GET unwraps suggested vehicle and blockers", () => {
@@ -110,8 +111,10 @@ test("submit payload sends disclosure version and acknowledgment", () => {
   assert.equal(payload.disclosureVersion, "2026.12.1");
   assert.equal(payload.entryMethod, "scan");
   assert.equal(payload.insuranceCarrier, "Example Mutual");
-  assert.equal(payload.licenseFrontDataUrl, "data:image/jpeg;base64,FRONT");
-  assert.equal(payload.licenseBackDataUrl, "data:image/jpeg;base64,BACK");
+  assert.equal(payload.licenseFrontDataUrl, undefined);
+  assert.equal(payload.licenseBackDataUrl, undefined);
+  assert.equal(payload.aamvaText, validForm.aamvaText);
+  assert.equal(payload.barcodeText, validForm.aamvaText);
 });
 
 test("submit requires front and back license photos", () => {
@@ -240,6 +243,11 @@ test("public page and staff card stay isolated from lead lists and localStorage"
   assert.match(read("src/lib/api/testDriveAgreement.ts"), /\/addendums\//);
   assert.match(read("src/lib/api/testDriveAgreement.ts"), /locationId/);
   assert.match(read("src/lib/api/testDriveAgreement.ts"), /\/addendum/);
+  assert.match(read("src/lib/api/testDriveAgreement.ts"), /\/license-photos/);
+  assert.match(read("src/lib/api/testDriveAgreement.ts"), /license-images\/deal/);
+  assert.match(read("src/components/test-drive-agreement/PublicAgreementForm.tsx"), /uploadPublicLicensePhotos/);
+  assert.match(read("src/components/deal-desk/DealDeskLicenseViewer.tsx"), /fetchDealLicenseImages/);
+  assert.match(read("src/components/test-drive-agreement/LicensePhotoPair.tsx"), /onExpired/);
   assert.match(read("src/app/test-drive-agreement/[token]/page.tsx"), /vehicles/);
   assert.doesNotMatch(read("src/components/test-drive-agreement/PublicAddendumForm.tsx"), /localStorage/);
   assert.doesNotMatch(leads, /test-drive-agreement/);

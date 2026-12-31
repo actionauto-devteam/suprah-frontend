@@ -9,6 +9,7 @@ import {
   staffAgreementPath,
   unwrapLeadLocations,
   unwrapLeadState,
+  unwrapLicenseImages,
   unwrapPublicAddendum,
   unwrapPublicAgreement,
   unwrapSendResult,
@@ -193,6 +194,51 @@ export async function getPublicTestDriveAgreement(token: string): Promise<Public
   const detail = unwrapPublicAgreement(payload);
   if (!detail) throw new PublicTestDriveAgreementError("INVALID", "This signing link is invalid.", response.status);
   return detail;
+}
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) throw new PublicTestDriveAgreementError("UNAVAILABLE", "Take the license photos again.", 400);
+  const bytes = Uint8Array.from(atob(match[2]), (char) => char.charCodeAt(0));
+  return new Blob([bytes], { type: match[1] });
+}
+
+export async function uploadPublicLicensePhotos(
+  token: string,
+  photos: { frontDataUrl: string; backDataUrl: string; aamvaText?: string },
+): Promise<{ stored: boolean; extracted: Record<string, string> | null; extractionSource: string }> {
+  const body = new FormData();
+  body.append("front", dataUrlToBlob(photos.frontDataUrl), "front.jpg");
+  body.append("back", dataUrlToBlob(photos.backDataUrl), "back.jpg");
+  const barcode = String(photos.aamvaText || "").trim();
+  if (barcode) {
+    body.append("aamvaText", barcode);
+    body.append("barcodeText", barcode);
+  }
+  const response = await fetch(publicAgreementPath(token, "/license-photos"), {
+    method: "POST",
+    body,
+    cache: "no-store",
+  });
+  if (!response.ok) throw await readPublicError(response);
+  const payload = await response.json().catch(() => null);
+  const data = payload && typeof payload === "object" ? ((payload as { data?: Record<string, unknown> }).data || payload) as Record<string, unknown> : {};
+  if (!data.stored) throw new PublicTestDriveAgreementError("UNAVAILABLE", "The license photos could not be saved. Try again.", response.status);
+  return {
+    stored: true,
+    extracted: data.extracted && typeof data.extracted === "object" ? data.extracted as Record<string, string> : null,
+    extractionSource: typeof data.extractionSource === "string" ? data.extractionSource : "none",
+  };
+}
+
+export async function fetchDealLicenseImages(dealId: string): Promise<{ licenseFrontUrl: string | null; licenseBackUrl: string | null }> {
+  const res = await apiClient.get(`/api/leads/license-images/deal/${encodeURIComponent(dealId)}`);
+  return unwrapLicenseImages(res.data) || { licenseFrontUrl: null, licenseBackUrl: null };
+}
+
+export async function fetchLeadLicenseImageBlob(path: string): Promise<Blob> {
+  const res = await apiClient.get(path, { responseType: "blob" });
+  return res.data as Blob;
 }
 
 export async function submitPublicTestDriveAgreement(token: string, body: Record<string, unknown>): Promise<PublicAgreement> {
