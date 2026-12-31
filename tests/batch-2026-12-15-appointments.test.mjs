@@ -477,15 +477,15 @@ test('a past visit is saved with how it went, and only a finished one goes quiet
   assert.deepEqual([isVisitOver(coming, 'completed'), isVisitOver(earlierToday, ''), isVisitOver(earlierToday, 'no-show'), isVisitOver(lastWeek, '')], [false, false, true, true]);
 
   const fields = (time, over = {}) => bookingFields({ time, result: '', notes: '', messagesOn: true, textBooked: true, ...over });
-  assert.deepEqual(fields(coming), { textCustomer: true });
-  assert.deepEqual(fields(coming, { textBooked: false }), { textCustomer: false });
-  assert.deepEqual(fields(coming, { messagesOn: false }), { textCustomer: false, customerMessagesOff: true });
+  assert.deepEqual(fields(coming), { textCustomer: true, notifyCustomer: true });
+  assert.deepEqual(fields(coming, { textBooked: false }), { textCustomer: false, notifyCustomer: true });
+  assert.deepEqual(fields(coming, { messagesOn: false }), { textCustomer: false, notifyCustomer: false, customerMessagesOff: true });
   // A result picked before the time was moved forward isn't sent.
-  assert.deepEqual(fields(coming, { result: 'completed', notes: 'x' }), { textCustomer: true });
-  assert.deepEqual(fields(earlierToday), { textCustomer: false });
-  assert.deepEqual(fields(earlierToday, { messagesOn: false }), { textCustomer: false, customerMessagesOff: true });
-  assert.deepEqual(fields(lastWeek), { textCustomer: false });
-  assert.deepEqual(fields(lastWeek, { result: 'no-show', notes: ' Never came ' }), { textCustomer: false, visitResult: 'no-show', outcomeNotes: 'Never came' });
+  assert.deepEqual(fields(coming, { result: 'completed', notes: 'x' }), { textCustomer: true, notifyCustomer: true });
+  assert.deepEqual(fields(earlierToday), { textCustomer: false, notifyCustomer: true });
+  assert.deepEqual(fields(earlierToday, { messagesOn: false }), { textCustomer: false, notifyCustomer: false, customerMessagesOff: true });
+  assert.deepEqual(fields(lastWeek), { textCustomer: false, notifyCustomer: true });
+  assert.deepEqual(fields(lastWeek, { result: 'no-show', notes: ' Never came ' }), { textCustomer: false, notifyCustomer: true, visitResult: 'no-show', outcomeNotes: 'Never came' });
 
   const create = read('components/CreateAppointmentModal.tsx');
   const details = read('components/AppointmentDetailsModal.tsx');

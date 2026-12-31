@@ -16,6 +16,7 @@ interface AppointmentDialogProps {
     title: string;
     type: string;
     duration: string;
+    notifyCustomer?: boolean;
   }
   setApptForm: (form: any) => void
   onSave: () => void
@@ -82,8 +83,10 @@ export const AppointmentDialog = React.memo(({
                 onChange={e => setApptForm({ ...apptForm, type: e.target.value })}
                 className="w-full h-9 px-3 rounded-lg bg-background border border-border/40 text-sm text-foreground outline-none focus:border-emerald-700/60 transition-colors appearance-none"
               >
-                <option value="in-person">In-Person</option>
+                <option value="test-drive">Test Drive</option>
                 <option value="phone">Phone Call</option>
+                <option value="video-walkaround">Video Walkaround</option>
+                <option value="in-person">In-Person</option>
                 <option value="video">Video Meet</option>
               </select>
             </div>
@@ -101,6 +104,16 @@ export const AppointmentDialog = React.memo(({
               </select>
             </div>
           </div>
+
+          <label className="flex items-start gap-2 text-xs text-foreground">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={apptForm.notifyCustomer !== false}
+              onChange={e => setApptForm({ ...apptForm, notifyCustomer: e.target.checked })}
+            />
+            <span>Notify customer. Turn this off for an internal reminder, including a walkaround the customer should not be texted about.</span>
+          </label>
 
           <div>
             <label className="text-[9px] font-bold uppercase tracking-[0.18em] text-muted-foreground block mb-1.5">Location / Vehicle</label>

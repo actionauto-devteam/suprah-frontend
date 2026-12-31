@@ -381,6 +381,7 @@ export function AppointmentDetailsModal({
   const getTypeIcon = (type: string) => {
     switch (type) {
       case "video":     return <Video className="size-4" />
+      case "video-walkaround": return <Video className="size-4" />
       case "phone":     return <Phone className="size-4" />
       case "in-person": return <MapPin className="size-4" />
       default:          return <Calendar className="size-4" />
@@ -445,7 +446,7 @@ export function AppointmentDetailsModal({
   const reopening = isEditing && appointment.status === "cancelled" && ["scheduled", "confirmed"].includes(editData.status)
   const reopenNote = reopening && mayBeTold && tellCustomer ? backOnNote(appointment.customerBooking) : null
   const customerNote = !reopening && mayBeTold && tellCustomer && hasNewAddress
-    && !["video", "phone"].includes(editData.type)
+    && !["video", "phone", "video-walkaround"].includes(editData.type)
     && ["scheduled", "confirmed"].includes(editData.status)
     ? newAddressNote(appointment.customerBooking)
     : null
@@ -866,15 +867,11 @@ export function AppointmentDetailsModal({
           </Section>
 
           {/* ── Messages to the customer (2026-12-19) ── */}
-          {isCustomerAppointment && (
+          {isCustomerAppointment && !isEditing && (
             <Section title="Messages" icon={<MessageSquare className="size-3.5" />}>
-              {isEditing ? (
-                <CustomerMessagesField on={messagesOn} onChange={setMessagesOn} />
-              ) : (
-                <p className="rounded-lg border bg-muted/30 px-3 py-2.5 text-sm" data-testid="appointment-messages-state">
-                  Automatic messages to the customer: <span className="font-semibold">{messagesOff ? "Off" : "On"}</span>
-                </p>
-              )}
+              <p className="rounded-lg border bg-muted/30 px-3 py-2.5 text-sm" data-testid="appointment-messages-state">
+                Notify customer: <span className="font-semibold">{messagesOff ? "Off" : "On"}</span>
+              </p>
             </Section>
           )}
 
@@ -890,10 +887,11 @@ export function AppointmentDetailsModal({
                       {(appointment as any).customerBooking ? (
                         <>
                           <SelectItem value="test-drive">Test Drive</SelectItem>
+                          <SelectItem value="phone">Phone Call</SelectItem>
+                          <SelectItem value="video-walkaround">Video Walkaround</SelectItem>
                           <SelectItem value="meeting">Meeting</SelectItem>
                           <SelectItem value="in-person">In Person</SelectItem>
                           <SelectItem value="video">Video Call</SelectItem>
-                          <SelectItem value="phone">Phone Call</SelectItem>
                           <SelectItem value="other">Others</SelectItem>
                         </>
                       ) : (
@@ -909,7 +907,12 @@ export function AppointmentDetailsModal({
                 ) : (
                   <div className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2.5">
                     <span className="text-muted-foreground">{getTypeIcon(appointment.type)}</span>
-                    <span className="text-sm capitalize">{resolvedDisplayType.replace("-", " ")}</span>
+                    <span className="text-sm capitalize">{appointment.type === "video-walkaround" ? "Video Walkaround" : resolvedDisplayType.replace("-", " ")}</span>
+                  </div>
+                )}
+                {isCustomerAppointment && isEditing && !["completed", "no-show", "cancelled"].includes(editData.status) && (
+                  <div className="pt-2">
+                    <CustomerMessagesField on={messagesOn} onChange={setMessagesOn} />
                   </div>
                 )}
               </div>

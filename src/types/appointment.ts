@@ -1,6 +1,6 @@
 import type { AppointmentCar } from '@/lib/appointment-cars';
 
-export type AppointmentType = 'in-person' | 'phone' | 'video' | 'other';
+export type AppointmentType = 'in-person' | 'phone' | 'video' | 'video-walkaround' | 'test-drive' | 'meeting' | 'other';
 export type AppointmentStatus = 'scheduled' | 'confirmed' | 'cancelled' | 'completed' | 'no-show';
 export type EntryType = 'event' | 'task' | 'reminder' | 'appointment';
 export type AppointmentSmsNoticeStatus = 'not_sent' | 'sending' | 'accepted' | 'delivered' | 'failed' | 'unknown';
