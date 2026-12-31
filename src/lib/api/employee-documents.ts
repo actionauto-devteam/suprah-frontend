@@ -101,9 +101,9 @@ export type CreateEmployeeAssignmentsBody = {
   customSmsMessage?: string;
   customEmailMessage?: string;
   requireCountersign?: boolean;
-  requireManagerApproval?: boolean;
   requiresCountersign?: boolean;
   approvingManagerId?: string;
+  approvingManagerPhone?: string;
   authorizedReviewerIds?: string[];
 };
 
@@ -115,9 +115,9 @@ export type CreateNewHireAssignmentsBody = {
   templateIds: string[];
   dueDate?: string;
   requireCountersign?: boolean;
-  requireManagerApproval?: boolean;
   requiresCountersign?: boolean;
   approvingManagerId?: string;
+  approvingManagerPhone?: string;
   authorizedReviewerIds?: string[];
   sendSms: boolean;
   sendEmail?: boolean;
@@ -228,10 +228,27 @@ export async function getAssignmentSigningLink(
 export async function countersignDocumentAssignment(
   token: string,
   id: string,
-  body: { signatureDataUrl: string; signerName?: string; note?: string; values?: Record<string, string> },
+  body: {
+    signatureDataUrl: string;
+    signerName?: string;
+    note?: string;
+    values?: Record<string, string>;
+    department?: string;
+    startDate?: string;
+    approvedDaysOff?: string;
+  },
 ): Promise<DocumentAssignment | null> {
-  const res = await apiClient.post(`${DOCUMENTS_API_BASE}/assignments/${id}/countersign`, body, auth(token));
-  return unwrapAssignment(res.data);
+  try {
+    const res = await apiClient.post(`${DOCUMENTS_API_BASE}/assignments/${id}/approve`, body, auth(token));
+    return unwrapAssignment(res.data);
+  } catch (error) {
+    const status = typeof error === "object" && error && "response" in error
+      ? Number((error as { response?: { status?: number } }).response?.status)
+      : 0;
+    if (status !== 404) throw error;
+    const res = await apiClient.post(`${DOCUMENTS_API_BASE}/assignments/${id}/countersign`, body, auth(token));
+    return unwrapAssignment(res.data);
+  }
 }
 
 export async function voidDocumentAssignment(token: string, id: string, reason?: string): Promise<DocumentAssignment | null> {
@@ -278,6 +295,7 @@ export async function submitDocumentAssignment(
     signerName: string;
     consentAccepted: boolean;
     policiesAcknowledged?: boolean;
+    taxAnswers?: Record<string, unknown>;
   },
 ): Promise<DocumentAssignment | null> {
   const res = await apiClient.post(
@@ -365,6 +383,7 @@ export async function submitPublicDocument(
     signerName: string;
     consentAccepted: boolean;
     policiesAcknowledged?: boolean;
+    taxAnswers?: Record<string, unknown>;
   },
 ): Promise<{ assignment: DocumentAssignment | null; completed: boolean; siblingAssignments: SiblingAssignment[] }> {
   const response = await fetch(publicEmployeeDocumentPath(token, "/submit"), {

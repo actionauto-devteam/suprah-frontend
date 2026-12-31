@@ -466,13 +466,13 @@ test("recon packet v2 hides employee job fields, computes W-4 credits, and keeps
   const unique = docs.uniqueFormFields([tshirt, department, start, daysOff, children, policyAck], []);
   assert.equal(unique.some((field) => field.name === "emp_tshirt"), false);
   assert.equal(unique.some((field) => field.name === "emp_department"), false);
-  assert.equal(docs.computeW4Credits(2, 1).childrenAmount, "4000");
+  assert.equal(docs.computeW4Credits(2, 1).childrenAmount, "4400");
   assert.equal(docs.computeW4Credits(2, 1).otherAmount, "500");
-  assert.equal(docs.computeW4Credits(2, 1).totalCredits, "4500");
+  assert.equal(docs.computeW4Credits(2, 1).totalCredits, "4900");
   const computed = docs.applyW4ComputedValues([children, others, total], {}, 2, 1);
-  assert.equal(computed[children.name], "4000");
+  assert.equal(computed[children.name], "4400");
   assert.equal(computed[others.name], "500");
-  assert.equal(computed[total.name], "4500");
+  assert.equal(computed[total.name], "4900");
   assert.equal(docs.filingStatusShowsDependents([married], { [married.name]: "true" }), true);
   const template = docs.normalizeTemplate({
     _id: "recon",
@@ -488,8 +488,26 @@ test("recon packet v2 hides employee job fields, computes W-4 credits, and keeps
   assert.deepEqual(docs.packetPolicyPages(template), [3]);
   assert.equal(docs.validatePacketReviewStep(true, [3], 4, true, [3]).ok, true);
   assert.equal(docs.canAssignApprovingManager("manager"), false);
+  assert.equal(docs.canAssignApprovingManager("manager", "HR"), true);
   assert.equal(docs.canAssignApprovingManager("admin"), true);
-  assert.equal(docs.canViewEmployeeFile("hr"), true);
+  assert.equal(docs.canViewEmployeeFile("hr"), false);
+  assert.equal(docs.canViewEmployeeFile("manager", "Human Resources"), true);
+  const fromContract = docs.normalizeTemplate({
+    _id: "recon",
+    title: "Recon Onboarding Packet",
+    pageCount: 10,
+    fields: [],
+    readAndAcknowledge: { policiesOnly: true, pages: [4, 5, 6] },
+  });
+  assert.deepEqual(docs.packetPolicyPages(fromContract), [4, 5, 6]);
+  const taxAnswers = docs.buildTaxAnswers(
+    [married, children, others, total],
+    docs.applyW4ComputedValues([children, others, total], { [married.name]: "true" }, 2, 1),
+  );
+  assert.equal(taxAnswers.filingStatus, "married");
+  assert.equal(taxAnswers.qualifyingChildrenCount, 2);
+  assert.equal(taxAnswers.otherDependentsCount, 1);
+  assert.equal(taxAnswers.claimDependents, true);
   const scanned = docs.applyLicenseScanToPacket({}, {}, [
     docs.normalizeField({ name: "emp_dl_number", label: "Driver's license number", page: 1 }),
     docs.normalizeField({ name: "emp_dl_state", label: "Driver's License State", page: 1 }),

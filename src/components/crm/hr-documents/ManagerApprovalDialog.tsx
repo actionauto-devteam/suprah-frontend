@@ -25,9 +25,15 @@ import {
   todayUsDate,
   type DocumentAssignment,
   type DocumentField,
+  type RemainingEmployerField,
 } from "@/lib/employee-documents";
 import { countersignDocumentAssignment, getDocumentAssignment } from "@/lib/api/employee-documents";
 import { PdfFrame } from "./PdfFrame";
+
+function jobValue(fields: DocumentField[], values: Record<string, string>, pattern: RegExp): string {
+  const field = fields.find((item) => pattern.test(`${item.name} ${item.label}`));
+  return field ? values[field.name] || "" : "";
+}
 
 export function ManagerApprovalDialog({
   token,
@@ -46,6 +52,7 @@ export function ManagerApprovalDialog({
   const [saving, setSaving] = React.useState(false);
   const [managerFields, setManagerFields] = React.useState<DocumentField[]>([]);
   const [managerValues, setManagerValues] = React.useState<Record<string, string>>({});
+  const [remainingEmployerFields, setRemainingEmployerFields] = React.useState<RemainingEmployerField[]>([]);
 
   React.useEffect(() => {
     if (!assignment) {
@@ -54,19 +61,22 @@ export function ManagerApprovalDialog({
       setNote("");
       setManagerFields([]);
       setManagerValues({});
+      setRemainingEmployerFields([]);
       return;
     }
     let cancelled = false;
     getDocumentAssignment(token, assignment._id)
       .then((detail) => {
         if (cancelled || !detail) return;
-        const jobFields = managerJobDetailFields(detail.template.fields);
-        const fields = [
-          ...jobFields,
-          ...managerApprovalFormFields(detail.template.fields).filter(
-            (field) => !jobFields.some((job) => job.name === field.name),
-          ),
-        ];
+        const sourceFields = detail.managerFields?.length ? detail.managerFields : detail.template.fields;
+        const jobFields = managerJobDetailFields(sourceFields);
+        const remainingNames = new Set((detail.remainingEmployerFields || []).map((field) => field.name));
+        const employerFields = managerApprovalFormFields(sourceFields).filter((field) => {
+          if (jobFields.some((job) => job.name === field.name)) return false;
+          if (remainingNames.size === 0) return true;
+          return remainingNames.has(field.name);
+        });
+        const fields = [...jobFields, ...employerFields];
         const today = todayUsDate();
         const next: Record<string, string> = { ...(detail.assignment.values || {}) };
         for (const field of fields) {
@@ -75,9 +85,13 @@ export function ManagerApprovalDialog({
         }
         setManagerFields(fields);
         setManagerValues(next);
+        setRemainingEmployerFields(detail.remainingEmployerFields || []);
       })
       .catch(() => {
-        if (!cancelled) setManagerFields([]);
+        if (!cancelled) {
+          setManagerFields([]);
+          setRemainingEmployerFields([]);
+        }
       });
     return () => {
       cancelled = true;
@@ -87,7 +101,7 @@ export function ManagerApprovalDialog({
   return (
     <Dialog open={Boolean(assignment)} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex h-[96dvh] w-[calc(100%-0.75rem)] max-w-[min(98vw,1440px)] flex-col overflow-hidden p-4 sm:p-6"
+        className="flex h-[96dvh] max-h-[96dvh] w-[min(98vw,1440px)] max-w-[min(98vw,1440px)] flex-col overflow-hidden p-4 sm:max-w-[min(98vw,1440px)] sm:p-6"
         data-testid="manager-approval-modal"
       >
         <DialogHeader>
@@ -97,8 +111,8 @@ export function ManagerApprovalDialog({
           </DialogDescription>
         </DialogHeader>
         {assignment && (
-          <div className="grid min-h-0 flex-1 gap-4 overflow-hidden lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.8fr)]">
-            <div className="min-h-[50vh] min-w-0 overflow-hidden lg:min-h-0">
+          <div className="grid min-h-0 flex-1 gap-4 overflow-hidden lg:grid-cols-[minmax(0,1.6fr)_minmax(320px,0.8fr)]">
+            <div className="min-h-[58vh] min-w-0 overflow-hidden lg:min-h-0">
               <PdfFrame token={token} assignmentId={assignment._id} kind="signed" title="Signed packet" forceCanvas fitPage />
             </div>
             <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
@@ -156,6 +170,11 @@ export function ManagerApprovalDialog({
                               onChange={(event) => setManagerValues((current) => ({ ...current, [field.name]: event.target.value }))}
                             />
                           )}
+                          {remainingEmployerFields.find((item) => item.name === field.name)?.reason && (
+                            <p className="text-[11px] text-muted-foreground">
+                              {remainingEmployerFields.find((item) => item.name === field.name)?.reason}
+                            </p>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -180,6 +199,9 @@ export function ManagerApprovalDialog({
                   signerName: signerName || undefined,
                   note: note || undefined,
                   values: Object.keys(managerValues).length ? managerValues : undefined,
+                  department: jobValue(managerFields, managerValues, /department|role/i) || undefined,
+                  startDate: jobValue(managerFields, managerValues, /start date|first day of employment/i) || undefined,
+                  approvedDaysOff: jobValue(managerFields, managerValues, /approved days? off/i) || undefined,
                 });
                 toast.success("Packet approved");
                 onDone();

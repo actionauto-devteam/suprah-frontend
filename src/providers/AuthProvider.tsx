@@ -103,6 +103,9 @@ const PUBLIC_ROUTES = [
   // New-hire onboarding links (/sign-document/<token>) are opened from a text
   // and must work with no account and no sign-in redirect.
   "/sign-document/",
+  // Manager approval links (/manager-approval/<token>) are opened from a text
+  // and must work with no account and no sign-in redirect.
+  "/manager-approval/",
   // Customer test-drive agreement links (/test-drive-agreement/<token>) are
   // opened from a text and must work with no account and no sign-in redirect.
   "/test-drive-agreement/",
@@ -133,6 +136,7 @@ const isPublicRoute = (path: string) => {
   if (path === "/cars" || path.startsWith("/cars/")) return true;
   // New-hire onboarding links (/sign-document/<token>) are opened from a text.
   if (path === "/sign-document" || path.startsWith("/sign-document/")) return true;
+  if (path === "/manager-approval" || path.startsWith("/manager-approval/")) return true;
   // Customer test-drive agreement links (/test-drive-agreement/<token>) are opened from a text.
   if (path === "/test-drive-agreement" || path.startsWith("/test-drive-agreement/")) return true;
   if (path.startsWith("/test-drive-agreement-copy/")) return true;

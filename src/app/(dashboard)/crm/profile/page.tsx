@@ -70,6 +70,7 @@ interface CrmUser {
   createdAt: string;
   hireDate?: string;
   department?: string;
+  payrollAccess?: boolean;
   personalInfo?: {
     department?: string;
     jobTitle?: string;
@@ -796,6 +797,7 @@ export default function CrmProfilePage() {
                     employeeId={viewedUser._id}
                     viewerRole={currentUser?.role}
                     viewerDepartment={currentUser?.department}
+                    viewerPayrollAccess={currentUser?.payrollAccess}
                   />
                 )}
 

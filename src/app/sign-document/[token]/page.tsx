@@ -102,6 +102,7 @@ export default function PublicSignDocumentPage() {
         signerName: string;
         consentAccepted: boolean;
         policiesAcknowledged?: boolean;
+        taxAnswers?: Record<string, unknown>;
       }) => submitPublicDocument(token, input),
       downloadSignedPdf: () => fetchPublicDocumentPdf(token),
       loadPreviewPdf: () => {
@@ -206,6 +207,7 @@ export default function PublicSignDocumentPage() {
         ) : (
           <FillSignWizard
             token=""
+            publicToken={token}
             detail={detail}
             runtime={runtime}
             touchFriendly

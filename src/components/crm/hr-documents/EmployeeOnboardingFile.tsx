@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { canViewEmployeeFile, formatDocDate } from "@/lib/employee-documents";
 import { downloadBlob, fetchAssignmentPdf, listDocumentAssignments } from "@/lib/api/employee-documents";
 import {
-  getEmployeeFile,
-  type EmployeeFileRecord,
+  fetchAssignmentLicenseImage,
+  getAssignmentLicense,
+  type DriverLicenseRecord,
 } from "@/lib/api/onboarding-packet-v2";
 import { PdfFrame } from "./PdfFrame";
 
@@ -16,69 +17,63 @@ export function EmployeeOnboardingFile({
   employeeId,
   viewerRole,
   viewerDepartment,
+  viewerPayrollAccess,
 }: {
   token: string;
   employeeId: string;
   viewerRole?: string;
   viewerDepartment?: string;
+  viewerPayrollAccess?: boolean;
 }) {
-  const allowed = canViewEmployeeFile(viewerRole, viewerDepartment);
-  const [file, setFile] = React.useState<EmployeeFileRecord | null>(null);
+  const allowed = canViewEmployeeFile(viewerRole, viewerDepartment, viewerPayrollAccess);
+  const [license, setLicense] = React.useState<DriverLicenseRecord | null>(null);
+  const [licenseImageUrl, setLicenseImageUrl] = React.useState<string | null>(null);
+  const [packets, setPackets] = React.useState<Array<{ assignmentId: string; title: string; completedAt?: string }>>([]);
   const [loading, setLoading] = React.useState(false);
   const [previewId, setPreviewId] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!allowed || !token || !employeeId) return;
+    let cancelled = false;
+    let objectUrl: string | null = null;
     setLoading(true);
-    getEmployeeFile(token, employeeId)
-      .then(async (record) => {
-        if (record && (record.driverLicense || record.completedPackets.length > 0)) {
-          setFile(record);
-          return;
+    listDocumentAssignments(token, { employeeId })
+      .then(async (listed) => {
+        if (cancelled) return;
+        const completed = listed.assignments.filter(
+          (assignment) => assignment.status === "completed" || assignment.status === "submitted",
+        );
+        setPackets(
+          completed.map((assignment) => ({
+            assignmentId: assignment._id,
+            title: assignment.templateTitle,
+            completedAt: assignment.completedAt || assignment.submittedAt,
+          })),
+        );
+        for (const assignment of completed) {
+          const record = await getAssignmentLicense(token, assignment._id);
+          if (cancelled || !record) continue;
+          setLicense(record.license);
+          if (record.hasImage) {
+            const blob = await fetchAssignmentLicenseImage(token, assignment._id);
+            if (!cancelled && blob) {
+              objectUrl = URL.createObjectURL(blob);
+              setLicenseImageUrl(objectUrl);
+            }
+          }
+          break;
         }
-        const listed = await listDocumentAssignments(token, { employeeId }).catch(() => ({ assignments: [], stats: null }));
-        const completed = listed.assignments.filter((assignment) => assignment.status === "completed" || assignment.status === "submitted");
-        const licenseFromPacket = completed
-          .map((assignment) => {
-            const values = assignment.values || {};
-            const numberKey = Object.keys(values).find((key) => /dl.?number|license number/i.test(key));
-            const stateKey = Object.keys(values).find((key) => /dl.?state|license state/i.test(key));
-            if (!numberKey && !assignment.canonicalValues?.dob) return null;
-            return {
-              firstName: assignment.canonicalValues?.firstName,
-              lastName: assignment.canonicalValues?.lastName,
-              dateOfBirth: assignment.canonicalValues?.dob,
-              street: assignment.canonicalValues?.streetAddress || assignment.canonicalValues?.address,
-              city: assignment.canonicalValues?.city,
-              state: assignment.canonicalValues?.state,
-              postalCode: assignment.canonicalValues?.zip,
-              licenseNumber: numberKey ? values[numberKey] : undefined,
-              licenseState: stateKey ? values[stateKey] : undefined,
-              source: "packet",
-            };
-          })
-          .find(Boolean);
-        setFile({
-          employeeId,
-          driverLicense: record?.driverLicense || licenseFromPacket || null,
-          completedPackets:
-            record?.completedPackets?.length
-              ? record.completedPackets
-              : completed.map((assignment) => ({
-                  assignmentId: assignment._id,
-                  title: assignment.templateTitle,
-                  completedAt: assignment.completedAt || assignment.submittedAt,
-                  signedPdfAvailable: assignment.signedPdfAvailable,
-                })),
-        });
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
   }, [allowed, employeeId, token]);
 
   if (!allowed) return null;
-
-  const license = file?.driverLicense;
-  const packets = file?.completedPackets || [];
 
   return (
     <div className="space-y-4" data-testid="employee-onboarding-file">
@@ -92,21 +87,26 @@ export function EmployeeOnboardingFile({
           {loading ? (
             <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
           ) : license ? (
-            <dl className="grid gap-2 sm:grid-cols-2">
-              <LicenseRow label="Name" value={[license.firstName, license.middleName, license.lastName].filter(Boolean).join(" ")} />
-              <LicenseRow label="License number" value={license.licenseNumber} />
-              <LicenseRow label="Issuing state" value={license.licenseState || license.state} />
-              <LicenseRow label="Expiration" value={license.licenseExpiration} />
-              <LicenseRow label="Date of birth" value={license.dateOfBirth} />
-              <LicenseRow
-                label="Address"
-                value={[license.street, license.city, license.state, license.postalCode].filter(Boolean).join(", ")}
-              />
-            </dl>
+            <div className="space-y-3">
+              <dl className="grid gap-2 sm:grid-cols-2">
+                <LicenseRow label="Name" value={[license.firstName, license.middleName, license.lastName].filter(Boolean).join(" ")} />
+                <LicenseRow label="License number" value={license.licenseNumber} />
+                <LicenseRow label="Issuing state" value={license.licenseState || license.state} />
+                <LicenseRow label="Expiration" value={license.licenseExpiration} />
+                <LicenseRow label="Date of birth" value={license.dateOfBirth} />
+                <LicenseRow
+                  label="Address"
+                  value={[license.street, license.city, license.state, license.postalCode].filter(Boolean).join(", ")}
+                />
+              </dl>
+              {licenseImageUrl && (
+                // License images stay on this authenticated employee-file view.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={licenseImageUrl} alt="Stored driver's license" className="max-h-56 rounded-lg border border-border/40" />
+              )}
+            </div>
           ) : (
-            <p className="text-muted-foreground">
-              No stored driver&apos;s license is available yet. After the backend employee-file API is live, the scanned license will appear here for admin and HR manager review.
-            </p>
+            <p className="text-muted-foreground">No stored driver&apos;s license is on file for this employee yet.</p>
           )}
         </div>
       </div>

@@ -47,10 +47,16 @@ export default function ManagerApprovalPage() {
     getPublicManagerApproval(token)
       .then((next) => {
         setDetail(next);
-        const jobFields = managerJobDetailFields(next.template.fields);
+        const sourceFields = next.managerFields?.length ? next.managerFields : next.template.fields;
+        const jobFields = managerJobDetailFields(sourceFields);
+        const remainingNames = new Set((next.remainingEmployerFields || []).map((field) => field.name));
         const fields = [
           ...jobFields,
-          ...managerApprovalFormFields(next.template.fields).filter((field) => !jobFields.some((job) => job.name === field.name)),
+          ...managerApprovalFormFields(sourceFields).filter((field) => {
+            if (jobFields.some((job) => job.name === field.name)) return false;
+            if (remainingNames.size === 0) return true;
+            return remainingNames.has(field.name);
+          }),
         ];
         const today = todayUsDate();
         const values: Record<string, string> = { ...(next.assignment.values || {}) };
@@ -145,11 +151,18 @@ export default function ManagerApprovalPage() {
                 if (!signature) return;
                 setSaving(true);
                 try {
+                  const job = (pattern: RegExp) => {
+                    const field = managerFields.find((item) => pattern.test(`${item.name} ${item.label}`));
+                    return field ? managerValues[field.name] || undefined : undefined;
+                  };
                   await submitPublicManagerApproval(token, {
                     signatureDataUrl: signature,
                     signerName: signerName || undefined,
                     note: note || undefined,
                     values: managerValues,
+                    department: job(/department|role/i),
+                    startDate: job(/start date|first day of employment/i),
+                    approvedDaysOff: job(/approved days? off/i),
                   });
                   setDone(true);
                 } catch (err) {

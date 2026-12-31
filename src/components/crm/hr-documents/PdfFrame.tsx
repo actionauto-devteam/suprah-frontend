@@ -27,6 +27,8 @@ export function PdfFrame({
   forceCanvas = false,
   fitPage = false,
   allowedPages,
+  loadPageBlob,
+  pageCountHint,
 }: {
   token?: string;
   assignmentId?: string;
@@ -41,6 +43,8 @@ export function PdfFrame({
   forceCanvas?: boolean;
   fitPage?: boolean;
   allowedPages?: number[];
+  loadPageBlob?: (page: number) => Promise<Blob>;
+  pageCountHint?: number;
 }) {
   const [url, setUrl] = React.useState<string | null>(null);
   const [blob, setBlob] = React.useState<Blob | null>(null);
@@ -54,6 +58,10 @@ export function PdfFrame({
   const dragRef = React.useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const [useCanvas, setUseCanvas] = React.useState(false);
   const pdfDocRef = React.useRef<{ numPages: number; getPage: (n: number) => Promise<any> } | null>(null);
+  const onPageCountRef = React.useRef(onPageCount);
+  const onPageChangeRef = React.useRef(onPageChange);
+  onPageCountRef.current = onPageCount;
+  onPageChangeRef.current = onPageChange;
   const allowedPagesKey = allowedPages && allowedPages.length > 0 ? allowedPages.join(",") : "";
   const pageList = React.useMemo(
     () => (allowedPagesKey ? allowedPagesKey.split(",").map((value) => Number(value)).filter((value) => value >= 1) : null),
@@ -69,13 +77,15 @@ export function PdfFrame({
     let cancelled = false;
     setLoading(true);
     setError("");
-    const load = loadBlob
-      ? loadBlob()
-      : assignmentId && token
-        ? fetchAssignmentPdf(token, assignmentId, kind)
-        : templateId && token
-          ? fetchTemplatePdf(token, templateId)
-          : Promise.reject(new Error("Missing PDF id"));
+    const load = loadPageBlob
+      ? loadPageBlob(currentPage)
+      : loadBlob
+        ? loadBlob()
+        : assignmentId && token
+          ? fetchAssignmentPdf(token, assignmentId, kind)
+          : templateId && token
+            ? fetchTemplatePdf(token, templateId)
+            : Promise.reject(new Error("Missing PDF id"));
     load
       .then((nextBlob) => {
         if (cancelled) return;
@@ -93,7 +103,7 @@ export function PdfFrame({
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [token, assignmentId, templateId, kind, loadBlob]);
+  }, [token, assignmentId, templateId, kind, loadBlob, loadPageBlob, currentPage]);
 
   React.useEffect(() => {
     const coarse = typeof window !== "undefined" && window.matchMedia("(max-width: 900px), (pointer: coarse)").matches;
@@ -101,24 +111,25 @@ export function PdfFrame({
   }, [mobilePager, forceCanvas, fitPage]);
 
   React.useEffect(() => {
-    if (!blob || !useCanvas) return;
+    if (!blob || !useCanvas || loading) return;
     let cancelled = false;
     (async () => {
       try {
         const pdfjs = await loadPdfJs();
-        if (!pdfDocRef.current) {
+        if (!pdfDocRef.current || loadPageBlob) {
           const data = new Uint8Array(await blob.arrayBuffer());
           pdfDocRef.current = await pdfjs.getDocument({ data }).promise;
         }
         const doc = pdfDocRef.current;
         if (!doc || cancelled) return;
-        setPageCount(doc.numPages);
-        onPageCount?.(doc.numPages);
+        const nextCount = pageCountHint || (pageList ? Math.max(...pageList, doc.numPages) : doc.numPages);
+        setPageCount(nextCount);
+        onPageCountRef.current?.(nextCount);
         const requested = pageList?.includes(currentPage) ? currentPage : pageList?.[0] || currentPage;
-        const pageNumber = Math.min(Math.max(requested, 1), doc.numPages);
-        if (pageNumber !== currentPage) {
+        const pageNumber = loadPageBlob ? 1 : Math.min(Math.max(requested, 1), doc.numPages);
+        if (!loadPageBlob && pageNumber !== currentPage) {
           setCurrentPage(pageNumber);
-          onPageChange?.(pageNumber);
+          onPageChangeRef.current?.(pageNumber);
         }
         const pdfPage = await doc.getPage(pageNumber);
         const canvas = canvasRef.current;
@@ -140,14 +151,15 @@ export function PdfFrame({
         canvas.style.height = `${Math.floor(scaled.height)}px`;
         context.setTransform(dpr, 0, 0, dpr, 0, 0);
         await pdfPage.render({ canvasContext: context, viewport: scaled }).promise;
-      } catch {
+      } catch (error) {
+        console.error("PDF page render failed", error);
         if (!cancelled) setUseCanvas(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [blob, currentPage, onPageCount, onPageChange, pageList, useCanvas, zoom, fitPage]);
+  }, [blob, currentPage, loadPageBlob, loading, pageCountHint, pageList, useCanvas, zoom, fitPage]);
 
   const openTab = async () => {
     try {
@@ -175,7 +187,7 @@ export function PdfFrame({
       else target = pageList.includes(next) ? next : pageList[0];
     }
     setCurrentPage(target);
-    onPageChange?.(target);
+    onPageChangeRef.current?.(target);
     scrollerRef.current?.scrollTo({ top: 0, left: 0 });
   };
 

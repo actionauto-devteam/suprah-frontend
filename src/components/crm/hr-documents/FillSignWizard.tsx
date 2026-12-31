@@ -24,6 +24,7 @@ import {
   applyPrefill,
   applyW4ComputedValues,
   autocompleteForCanonical,
+  buildTaxAnswers,
   composeDerivedCanonicalValues,
   derivePolicySections,
   employeePacketFieldsForStep2,
@@ -59,6 +60,7 @@ import {
   saveDocumentDraft,
   submitDocumentAssignment,
 } from "@/lib/api/employee-documents";
+import { fetchPublicTemplatePage, fetchStaffTemplatePage, savePublicLicense } from "@/lib/api/onboarding-packet-v2";
 import { PdfFrame } from "./PdfFrame";
 import { SensitiveInput } from "./SensitiveInput";
 import { TaxWithholdingFields } from "./TaxWithholdingFields";
@@ -88,13 +90,17 @@ export type FillSignRuntime = {
     signerName: string;
     consentAccepted: boolean;
     policiesAcknowledged?: boolean;
+    taxAnswers?: Record<string, unknown>;
   }) => Promise<{ siblingAssignments?: SiblingAssignment[] } | void>;
   downloadSignedPdf: () => Promise<Blob>;
   loadPreviewPdf?: () => Promise<Blob>;
+  loadPolicyPage?: (page: number) => Promise<Blob>;
+  saveLicense?: (license: LicenseIdentityFields, entryMethod: "scan" | "manual") => Promise<void>;
 };
 
 export function FillSignWizard({
   token,
+  publicToken,
   detail,
   onSubmitted,
   runtime,
@@ -107,6 +113,7 @@ export function FillSignWizard({
   nextAction,
 }: {
   token: string;
+  publicToken?: string;
   detail: AssignmentDetail;
   onSubmitted: (result?: { siblingAssignments?: SiblingAssignment[] }) => void;
   runtime?: FillSignRuntime;
@@ -185,22 +192,7 @@ export function FillSignWizard({
         const extras = {
           policiesAcknowledged: acknowledged,
           step,
-          driverLicense: licenseScan
-            ? {
-                firstName: licenseScan.firstName,
-                middleName: licenseScan.middleName,
-                lastName: licenseScan.lastName,
-                street: licenseScan.street,
-                city: licenseScan.city,
-                state: licenseScan.state,
-                postalCode: licenseScan.postalCode,
-                dateOfBirth: licenseScan.dateOfBirth,
-                licenseNumber: licenseScan.licenseNumber,
-                licenseState: licenseScan.licenseState,
-                licenseExpiration: licenseScan.licenseExpiration,
-                source: "aamva-scan",
-              }
-            : undefined,
+          taxAnswers: buildTaxAnswers(template.fields, withTax),
         };
         if (runtime) {
           await runtime.saveDraft(merged, composed, extras);
@@ -234,6 +226,16 @@ export function FillSignWizard({
     if (token) return fetchAssignmentPdf(token, assignment._id, "template");
     throw new Error("Missing PDF loader");
   }, [assignment._id, runtime, token]);
+
+  const loadPolicyPage = React.useCallback(
+    async (page: number) => {
+      if (runtime?.loadPolicyPage) return runtime.loadPolicyPage(page);
+      if (publicToken) return fetchPublicTemplatePage(publicToken, page);
+      if (template._id && token) return fetchStaffTemplatePage(token, template._id, page);
+      return loadPreviewPdf();
+    },
+    [loadPreviewPdf, publicToken, runtime, template._id, token],
+  );
 
   React.useEffect(() => {
     let cancelled = false;
@@ -325,6 +327,7 @@ export function FillSignWizard({
         signerName: signerName.trim(),
         consentAccepted,
         policiesAcknowledged,
+        taxAnswers: buildTaxAnswers(template.fields, withTax),
       };
       const result = runtime
         ? await runtime.submit(payload)
@@ -387,10 +390,10 @@ export function FillSignWizard({
           Scan the barcode on the back of your license to fill in your name, address, and date of birth. You can also type everything yourself.
         </p>
         {licenseMode === "choose" ? (
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+          <div className="mt-4 flex flex-row gap-2">
             <Button
               type="button"
-              className={`gap-1.5 ${touchFriendly ? "h-12 px-5 text-base" : ""}`}
+              className={`min-w-0 flex-1 gap-1.5 ${touchFriendly ? "h-12 px-3 text-sm sm:px-5 sm:text-base" : ""}`}
               onClick={() => setLicenseMode("scan")}
               data-testid="scan-license-button"
             >
@@ -400,7 +403,7 @@ export function FillSignWizard({
             <Button
               type="button"
               variant="outline"
-              className={`gap-1.5 ${touchFriendly ? "h-12 px-5 text-base" : ""}`}
+              className={`min-w-0 flex-1 gap-1.5 ${touchFriendly ? "h-12 px-3 text-sm sm:px-5 sm:text-base" : ""}`}
               onClick={() => setLicenseMode("done")}
               data-testid="manual-entry-button"
             >
@@ -433,8 +436,52 @@ export function FillSignWizard({
                 setLicenseScan(fields);
                 setSignerName(next.canonicalValues.fullName || signerName);
                 setLicenseMode("done");
+                const save = runtime?.saveLicense
+                  ? runtime.saveLicense(fields, "scan")
+                  : publicToken
+                    ? savePublicLicense(publicToken, {
+                        entryMethod: "scan",
+                        license: {
+                          firstName: fields.firstName,
+                          middleName: fields.middleName,
+                          lastName: fields.lastName,
+                          street: fields.street,
+                          city: fields.city,
+                          state: fields.state,
+                          postalCode: fields.postalCode,
+                          dateOfBirth: fields.dateOfBirth,
+                          licenseNumber: fields.licenseNumber,
+                          licenseState: fields.licenseState,
+                          licenseExpiration: fields.licenseExpiration,
+                        },
+                      }).then(() => undefined)
+                    : Promise.resolve();
+                save.catch((error) => toast.error(userErrorMessage(error, "save the license scan")));
               }}
-              onManual={() => setLicenseMode("done")}
+              onManual={() => {
+                setLicenseMode("done");
+                const save = runtime?.saveLicense
+                  ? runtime.saveLicense(
+                      {
+                        firstName: "",
+                        middleName: "",
+                        lastName: "",
+                        street: "",
+                        city: "",
+                        state: "",
+                        postalCode: "",
+                        dateOfBirth: "",
+                        licenseNumber: "",
+                        licenseState: "",
+                        licenseExpiration: "",
+                      },
+                      "manual",
+                    )
+                  : publicToken
+                    ? savePublicLicense(publicToken, { entryMethod: "manual", license: {} }).then(() => undefined)
+                    : Promise.resolve();
+                save.catch(() => undefined);
+              }}
             />
           </div>
         )}
@@ -592,8 +639,9 @@ export function FillSignWizard({
                     assignmentId={assignment._id}
                     kind="template"
                     title="Read the policies"
-                    loadBlob={loadPreviewPdf}
+                    loadPageBlob={loadPolicyPage}
                     page={reviewPage}
+                    pageCountHint={template.pageCount || pdfPageCount}
                     mobilePager
                     forceCanvas
                     fitPage

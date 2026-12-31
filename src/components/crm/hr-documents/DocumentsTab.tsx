@@ -47,6 +47,7 @@ import {
   formatDocDate,
   formatPhoneDisplay,
   isExternalNewHire,
+  canAssignApprovingManager,
   mailtoSigningLink,
   type DocumentAssignment,
   type DocumentStats,
@@ -68,6 +69,7 @@ import {
 } from "@/lib/api/employee-documents";
 import { AssignDocumentDialog } from "./AssignDocumentDialog";
 import { ManagerApprovalDialog } from "./ManagerApprovalDialog";
+import { resendManagerApprovalSms } from "@/lib/api/onboarding-packet-v2";
 import { PdfFrame } from "./PdfFrame";
 import { statusBadgeClass } from "./status";
 
@@ -83,10 +85,12 @@ export function DocumentsTab({
   token,
   viewerRole,
   viewerDepartment,
+  viewerPayrollAccess,
 }: {
   token: string;
   viewerRole?: string;
   viewerDepartment?: string;
+  viewerPayrollAccess?: boolean;
 }) {
   const [templates, setTemplates] = React.useState<DocumentTemplate[]>([]);
   const [assignments, setAssignments] = React.useState<DocumentAssignment[]>([]);
@@ -359,6 +363,7 @@ export function DocumentsTab({
                     Due {formatDocDate(assignment.dueDate)}
                     {assignment.overdue ? " · Overdue" : ""}
                     {assignment.openedAt ? ` · Opened ${formatDocDate(assignment.openedAt)}` : ""}
+                    {assignment.approvingManagerName ? ` · Approver ${assignment.approvingManagerName}` : ""}
                   </p>
                 </div>
                 <Badge variant="outline" className={`h-6 w-fit rounded-full px-2 text-[10px] font-bold ${statusBadgeClass(assignment.status, assignment.overdue)}`}>
@@ -370,6 +375,24 @@ export function DocumentsTab({
                   {assignment.status === "submitted" && (
                     <Button size="sm" className="h-7 text-[11px]" onClick={() => setCountersignTarget(assignment)}>
                       Manager Approval
+                    </Button>
+                  )}
+                  {assignment.status === "submitted" && canAssignApprovingManager(viewerRole, viewerDepartment, viewerPayrollAccess) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px]"
+                      onClick={async () => {
+                        try {
+                          await resendManagerApprovalSms(token, assignment._id);
+                          toast.success("Manager Approval text sent");
+                          load();
+                        } catch (error) {
+                          toast.error(userErrorMessage(error, "resend the Manager Approval text"));
+                        }
+                      }}
+                    >
+                      Resend Approval Text
                     </Button>
                   )}
                   {canShareLink && assignment.status !== "completed" && (
@@ -554,6 +577,7 @@ export function DocumentsTab({
         initialTab={assignTab}
         viewerRole={viewerRole}
         viewerDepartment={viewerDepartment}
+        viewerPayrollAccess={viewerPayrollAccess}
         onTemplateIdChange={setAssignTemplateId}
         onOpenChange={setAssignOpen}
         onAssigned={() => {

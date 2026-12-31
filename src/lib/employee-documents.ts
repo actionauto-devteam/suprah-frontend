@@ -69,6 +69,10 @@ export interface DocumentField {
   policyId?: string;
   role?: DocumentFieldRole;
   pdfName?: string;
+  hidden?: boolean;
+  derived?: boolean;
+  helpText?: string;
+  questionnaireKey?: string;
 }
 
 export interface PolicySection {
@@ -77,6 +81,22 @@ export interface PolicySection {
   summary?: string;
   body?: string;
   page?: number;
+}
+
+export interface PacketPageLayout {
+  page: number;
+  width?: number;
+  height?: number;
+  kind?: "form" | "policy" | "signature" | string;
+  title?: string;
+}
+
+export interface PacketLayout {
+  pageCount: number;
+  pages: PacketPageLayout[];
+  policyPages: number[];
+  formPages: number[];
+  acknowledgePages: number[];
 }
 
 export interface DocumentTemplate {
@@ -93,6 +113,10 @@ export interface DocumentTemplate {
   archived?: boolean;
   builtIn?: boolean;
   createdAt?: string;
+  packetLayout?: PacketLayout;
+  readAndAcknowledge?: { policiesOnly: boolean; pages: number[] };
+  taxQuestionnaire?: unknown;
+  i9Questionnaire?: unknown;
 }
 
 export type DocumentRecipientType = "employee" | "external_new_hire";
@@ -152,6 +176,25 @@ export interface DocumentAssignment {
   smsDelivery?: SmsDelivery;
   hasPublicLink?: boolean;
   publicTokenExpiresAt?: string;
+  requiresManagerApproval?: boolean;
+  approvingManagerId?: string;
+  approvingManagerName?: string;
+  managerApprovalSms?: SmsDelivery;
+  license?: {
+    entryMethod?: string;
+    hasLicenseNumber?: boolean;
+    licenseNumberLast4?: string;
+    licenseState?: string;
+    licenseExpiration?: string;
+  } | null;
+  approvalLabel?: string;
+  onboardingChecklistId?: string;
+}
+
+export interface RemainingEmployerField {
+  name: string;
+  label: string;
+  reason?: string;
 }
 
 export interface DocumentStats {
@@ -184,6 +227,9 @@ export interface AssignmentDetail {
   assignment: DocumentAssignment;
   template: DocumentTemplate;
   prefill: DocumentPrefill;
+  remainingEmployerFields?: RemainingEmployerField[];
+  canViewLicense?: boolean;
+  managerFields?: DocumentField[];
 }
 
 export interface PublicAssignmentDetail extends AssignmentDetail {
@@ -498,6 +544,10 @@ export function normalizeField(raw: unknown, index = 0): DocumentField {
     policyId: asString(item.policyId) || undefined,
     role,
     pdfName,
+    hidden: asBool(item.hidden, false) || undefined,
+    derived: asBool(item.derived, false) || undefined,
+    helpText: asString(item.helpText) || undefined,
+    questionnaireKey: asString(item.questionnaireKey) || undefined,
   };
   field.sensitive = isSensitiveField({ ...field, sensitive: asBool(item.sensitive, false) });
   return field;
@@ -535,6 +585,48 @@ export function normalizeTemplate(raw: unknown): DocumentTemplate {
     archived: asBool(item.archived, false),
     builtIn: asBool(item.builtIn || item.seeded, false),
     createdAt: asString(item.createdAt) || undefined,
+    packetLayout: normalizePacketLayout(item.packetLayout),
+    readAndAcknowledge: normalizeReadAndAcknowledge(item.readAndAcknowledge),
+    taxQuestionnaire: item.taxQuestionnaire,
+    i9Questionnaire: item.i9Questionnaire,
+  };
+}
+
+function pageNumbers(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.map((page) => Math.max(1, asNumber(page, 0))).filter((page) => page >= 1))].sort((a, b) => a - b);
+}
+
+function normalizePacketLayout(raw: unknown): PacketLayout | undefined {
+  const item = asRecord(raw);
+  if (Object.keys(item).length === 0) return undefined;
+  const pages = Array.isArray(item.pages)
+    ? item.pages.map((page) => {
+        const row = asRecord(page);
+        return {
+          page: Math.max(1, asNumber(row.page, 1)),
+          width: row.width != null ? asNumber(row.width, 0) : undefined,
+          height: row.height != null ? asNumber(row.height, 0) : undefined,
+          kind: asString(row.kind) || undefined,
+          title: asString(row.title) || undefined,
+        };
+      })
+    : [];
+  return {
+    pageCount: asNumber(item.pageCount, pages.length),
+    pages,
+    policyPages: pageNumbers(item.policyPages),
+    formPages: pageNumbers(item.formPages),
+    acknowledgePages: pageNumbers(item.acknowledgePages),
+  };
+}
+
+function normalizeReadAndAcknowledge(raw: unknown): { policiesOnly: boolean; pages: number[] } | undefined {
+  const item = asRecord(raw);
+  if (Object.keys(item).length === 0) return undefined;
+  return {
+    policiesOnly: asBool(item.policiesOnly, true),
+    pages: pageNumbers(item.pages),
   };
 }
 
@@ -594,6 +686,25 @@ export function normalizeAssignment(raw: unknown): DocumentAssignment {
     smsDelivery: normalizeSmsDelivery(item.smsDelivery),
     hasPublicLink: asBool(item.hasPublicLink, Boolean(item.publicTokenExpiresAt || item.recipientType === "external_new_hire")),
     publicTokenExpiresAt: asString(item.publicTokenExpiresAt) || undefined,
+    requiresManagerApproval: asBool(item.requiresManagerApproval, asBool(item.requiresCountersign, false)),
+    approvingManagerId: asString(item.approvingManagerId) || undefined,
+    approvingManagerName: asString(item.approvingManagerName) || undefined,
+    managerApprovalSms: normalizeSmsDelivery(item.managerApprovalSms),
+    license: normalizeLicenseSummary(item.license),
+    approvalLabel: asString(item.approvalLabel) || undefined,
+    onboardingChecklistId: asString(item.onboardingChecklistId) || undefined,
+  };
+}
+
+function normalizeLicenseSummary(raw: unknown): DocumentAssignment["license"] {
+  const item = asRecord(raw);
+  if (Object.keys(item).length === 0) return null;
+  return {
+    entryMethod: asString(item.entryMethod) || undefined,
+    hasLicenseNumber: asBool(item.hasLicenseNumber, Boolean(item.licenseNumberLast4)),
+    licenseNumberLast4: asString(item.licenseNumberLast4) || undefined,
+    licenseState: asString(item.licenseState) || undefined,
+    licenseExpiration: asString(item.licenseExpiration) || undefined,
   };
 }
 
@@ -785,6 +896,7 @@ export function buildPublicDraftPayload(
     fieldValues: { ...values, ...asStringMap(extras) },
     canonicalValues: composed,
     step: extras.step,
+    taxAnswers: extras.taxAnswers,
   };
 }
 
@@ -795,6 +907,7 @@ export function buildPublicSubmitPayload(input: {
   signerName: string;
   consentAccepted: boolean;
   policiesAcknowledged?: boolean;
+  taxAnswers?: Record<string, unknown>;
 }) {
   return {
     fieldValues: {
@@ -805,6 +918,7 @@ export function buildPublicSubmitPayload(input: {
     signatureDataUrl: input.signatureDataUrl,
     typedSignatureName: input.signerName,
     consentAccepted: true as const,
+    taxAnswers: input.taxAnswers,
   };
 }
 
@@ -900,10 +1014,24 @@ export function unwrapAssignmentDetail(payload: unknown): AssignmentDetail | nul
   const template = normalizeTemplate(record.template ?? assignment);
   if (!template._id) template._id = assignment.templateId;
   if (!template.title || template.title === "Untitled template") template.title = assignment.templateTitle;
+  const remaining = Array.isArray(record.remainingEmployerFields) ? record.remainingEmployerFields : [];
+  const managerFields = Array.isArray(record.managerFields)
+    ? record.managerFields.map((field, index) => normalizeField(field, index))
+    : undefined;
   return {
     assignment,
     template,
     prefill: unwrapPrefill(payload),
+    remainingEmployerFields: remaining.map((field) => {
+      const row = asRecord(field);
+      return {
+        name: asString(row.name),
+        label: asString(row.label || row.name),
+        reason: asString(row.reason) || undefined,
+      };
+    }).filter((field) => field.name),
+    canViewLicense: record.canViewLicense === true,
+    managerFields,
   };
 }
 
@@ -1127,6 +1255,7 @@ export function uniqueFormFields(fields: DocumentField[], policySections: Policy
   const unique: DocumentField[] = [];
   for (const field of fields) {
     if (field.role === "manager" || isEmployerOrManagerField(field)) continue;
+    if (field.hidden || field.derived) continue;
     if (isRemovedFromEmployeePacket(field) || isManagerFilledJobField(field)) continue;
     if (field.canonicalKey && STEP1_CANONICAL_KEYS.has(field.canonicalKey) && field.canonicalKey !== "signedDate") continue;
     if (isComposedField(field)) continue;
@@ -1271,6 +1400,7 @@ export function buildSubmitPayload(input: {
   signerName: string;
   consentAccepted: boolean;
   policiesAcknowledged?: boolean;
+  taxAnswers?: Record<string, unknown>;
 }) {
   return {
     values: input.values,
@@ -1279,6 +1409,7 @@ export function buildSubmitPayload(input: {
     signerName: input.signerName,
     consentAccepted: input.consentAccepted,
     policiesAcknowledged: Boolean(input.policiesAcknowledged),
+    taxAnswers: input.taxAnswers,
   };
 }
 
@@ -1583,7 +1714,16 @@ export function applyExclusiveChoice(
 }
 
 export function signerFormFields(fields: DocumentField[]): DocumentField[] {
-  return fields.filter((field) => field.role !== "manager" && !isEmployerOrManagerField(field) && field.type !== "signature");
+  return fields.filter(
+    (field) =>
+      field.role !== "manager" &&
+      !isEmployerOrManagerField(field) &&
+      field.type !== "signature" &&
+      !field.hidden &&
+      !field.derived &&
+      !isRemovedFromEmployeePacket(field) &&
+      !isManagerFilledJobField(field),
+  );
 }
 
 export function managerFormFields(fields: DocumentField[]): DocumentField[] {
@@ -1708,18 +1848,33 @@ export function canManageDocuments(role: string | undefined): boolean {
   return role === "admin" || role === "manager" || role === "super_admin";
 }
 
-export function canAssignApprovingManager(role: string | undefined, department?: string | null): boolean {
-  const value = (role || "").toLowerCase();
-  if (value === "admin" || value === "super_admin" || value === "owner" || value === "hr") return true;
+function isHrDepartmentName(department?: string | null): boolean {
   const dept = String(department || "")
     .trim()
     .toLowerCase()
-    .replace(/[_-]+/g, " ");
-  return dept === "hr" || dept === "human resources" || dept.includes("human resource");
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
+  if (!dept) return false;
+  return dept === "hr" || dept === "human resources" || dept === "humanresources" || dept === "hr department" || dept.includes("human resource");
 }
 
-export function canViewEmployeeFile(role: string | undefined, department?: string | null): boolean {
-  return canAssignApprovingManager(role, department);
+export function canAssignApprovingManager(
+  role: string | undefined,
+  department?: string | null,
+  payrollAccess?: boolean,
+): boolean {
+  const value = (role || "").toLowerCase();
+  if (value === "admin" || value === "super_admin" || value === "owner") return true;
+  if (value === "manager" && (isHrDepartmentName(department) || payrollAccess === true)) return true;
+  return false;
+}
+
+export function canViewEmployeeFile(
+  role: string | undefined,
+  department?: string | null,
+  payrollAccess?: boolean,
+): boolean {
+  return canAssignApprovingManager(role, department, payrollAccess);
 }
 
 export function assignmentMatchesSearch(assignment: DocumentAssignment, search: string): boolean {
@@ -1747,7 +1902,7 @@ export function formatDocDate(iso?: string): string {
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
-export const W4_CHILD_CREDIT = 2000;
+export const W4_CHILD_CREDIT = 2200;
 export const W4_OTHER_DEPENDENT_CREDIT = 500;
 export const W4_CHILDREN_COUNT_KEY = "__w4_children_count";
 export const W4_OTHER_DEPENDENTS_COUNT_KEY = "__w4_other_dependents_count";
@@ -1892,7 +2047,17 @@ export function isFillOutPacketPage(page: number, fields: DocumentField[]): bool
   });
 }
 
-export function packetPolicyPages(template: Pick<DocumentTemplate, "pageCount" | "fields" | "policySections">): number[] {
+export function packetPolicyPages(
+  template: Pick<DocumentTemplate, "pageCount" | "fields" | "policySections" | "packetLayout" | "readAndAcknowledge">,
+): number[] {
+  const fromContract = template.readAndAcknowledge?.pages?.length
+    ? template.readAndAcknowledge.pages
+    : template.packetLayout?.acknowledgePages?.length
+      ? template.packetLayout.acknowledgePages
+      : template.packetLayout?.policyPages?.length
+        ? template.packetLayout.policyPages
+        : [];
+  if (fromContract.length > 0) return [...new Set(fromContract)].sort((a, b) => a - b);
   const pageCount = Math.max(template.pageCount || 0, ...template.fields.map((field) => field.page), 0);
   if (pageCount <= 0) return [];
   const fromSections = template.policySections
@@ -1977,4 +2142,82 @@ export function applyLicenseScanToPacket(
 
 export function employeePacketFieldsForStep2(fields: DocumentField[], policySections: PolicySection[] = []): DocumentField[] {
   return uniqueFormFields(fields, policySections).filter((field) => !isW4Field(field));
+}
+
+export type TaxAnswers = {
+  filingStatus: "single" | "married" | "head_of_household" | "";
+  multipleJobs: boolean;
+  exemptFromWithholding: boolean;
+  claimDependents: boolean;
+  qualifyingChildrenCount: number;
+  otherDependentsCount: number;
+  hasOtherIncome: boolean;
+  otherIncome: string;
+  hasDeductions: boolean;
+  deductions: string;
+  wantsExtraWithholding: boolean;
+  extraWithholding: string;
+  citizenship: "citizen" | "noncitizen_national" | "permanent_resident" | "alien_authorized" | "";
+  uscisNumber: string;
+  workAuthorizationExpires: string;
+  i94Number: string;
+  foreignPassport: string;
+};
+
+export function buildTaxAnswers(
+  fields: DocumentField[],
+  values: Record<string, string>,
+): TaxAnswers {
+  const selected = (group: string, pattern: RegExp) =>
+    fields.some((field) => exclusiveChoiceGroup(field) === group && pattern.test(`${field.name} ${field.label}`) && values[field.name] === "true");
+  const filingStatus: TaxAnswers["filingStatus"] = selected("w4-filing-status", /married filing jointly/i)
+    ? "married"
+    : selected("w4-filing-status", /head of household/i)
+      ? "head_of_household"
+      : selected("w4-filing-status", /single|separately/i)
+        ? "single"
+        : "";
+  const citizenship: TaxAnswers["citizenship"] = selected("i9-citizenship", /u\.?s\.? citizen/i)
+    ? "citizen"
+    : selected("i9-citizenship", /noncitizen national/i)
+      ? "noncitizen_national"
+      : selected("i9-citizenship", /permanent resident/i)
+        ? "permanent_resident"
+        : selected("i9-citizenship", /alien authorized/i)
+          ? "alien_authorized"
+          : "";
+  const counts = readW4Counts(values, fields);
+  const fieldValueFor = (kind: ReturnType<typeof w4FieldKind>) => {
+    const field = fields.find((item) => w4FieldKind(item) === kind);
+    return field ? values[field.name] || "" : "";
+  };
+  const textFor = (pattern: RegExp) => {
+    const field = fields.find((item) => pattern.test(`${item.name} ${item.label} ${item.pdfName || ""}`));
+    return field ? values[field.name] || "" : "";
+  };
+  const multipleJobs = fields.some((field) => w4FieldKind(field) === "multipleJobs" && values[field.name] === "true");
+  const exempt = fields.some((field) => w4FieldKind(field) === "exempt" && values[field.name] === "true");
+  const otherIncome = fieldValueFor("otherIncome");
+  const deductions = fieldValueFor("deductions");
+  const extraWithholding = fieldValueFor("extraWithholding");
+  const claimDependents = !exempt && (counts.childrenCount > 0 || counts.otherDependentsCount > 0 || filingStatusShowsDependents(fields, values));
+  return {
+    filingStatus,
+    multipleJobs,
+    exemptFromWithholding: exempt,
+    claimDependents,
+    qualifyingChildrenCount: claimDependents ? counts.childrenCount : 0,
+    otherDependentsCount: claimDependents ? counts.otherDependentsCount : 0,
+    hasOtherIncome: Boolean(otherIncome),
+    otherIncome,
+    hasDeductions: Boolean(deductions),
+    deductions,
+    wantsExtraWithholding: Boolean(extraWithholding),
+    extraWithholding,
+    citizenship,
+    uscisNumber: textFor(/uscis|a-?number/i),
+    workAuthorizationExpires: textFor(/work authorization expiration|exp date/i),
+    i94Number: textFor(/i-?94|admission number/i),
+    foreignPassport: textFor(/foreign passport/i),
+  };
 }

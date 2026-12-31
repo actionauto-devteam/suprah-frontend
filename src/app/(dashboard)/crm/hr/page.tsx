@@ -59,6 +59,7 @@ interface CrmUserData {
   avatar?: string;
   role: string;
   department?: string;
+  payrollAccess?: boolean;
 }
 
 interface MilestoneEntry {
@@ -929,7 +930,12 @@ function TeamEngagementView() {
                 </div>
               )}
               {activeTab === "documents" && canManageDocs && (
-                <DocumentsTab token={token} viewerRole={user?.role} viewerDepartment={user?.department} />
+                <DocumentsTab
+                  token={token}
+                  viewerRole={user?.role}
+                  viewerDepartment={user?.department}
+                  viewerPayrollAccess={user?.payrollAccess}
+                />
               )}
               {activeTab === "documents" && !canManageDocs && authChecked && (
                 <div className="px-5 py-10 text-center text-xs text-muted-foreground">
