@@ -1389,6 +1389,8 @@ function MovedOffRow({ d, meId, onTaken }: { d: DealSummary; meId?: string; onTa
   const moved = d.fmClockMovedOff;
   const takeBack = async () => {
     if (!meId) return;
+    const holder = moved?.toFm?.name || 'the current Finance Manager';
+    if (!window.confirm(`Take deal #${d.dealNumber} back from ${holder}?`)) return;
     setBusy(true);
     try {
       await dealDeskApi.assign(d.id, 'fm', meId);

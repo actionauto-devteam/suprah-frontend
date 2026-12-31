@@ -24,6 +24,7 @@ test('Moved off me is a My Deals tab that lists the leave reason and Take back',
   assert.match(queue, /Take back/);
   assert.match(queue, /Moved to \{moved\.toFm\?\.name/);
   assert.match(queue, /dealDeskApi\.assign\(d\.id, 'fm', meId\)/);
+  assert.match(queue, /Take deal #\$\{d\.dealNumber\} back from/);
   const api = read('lib/deal-desk/api.ts');
   assert.match(api, /movedOffMe/);
   const hooks = read('lib/deal-desk/hooks.ts');
