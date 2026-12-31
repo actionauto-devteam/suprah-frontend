@@ -70,6 +70,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { readableDescription } from "@/lib/appointment-description";
 
 export function initials(name?: string) {
   return (name || "U")
@@ -2144,9 +2145,9 @@ function AgendaView({
                       >
                         {item.title}
                       </span>
-                      {item.description && (
+                      {readableDescription(item.description) && (
                         <span className="mt-1 hidden truncate text-[11px] font-medium opacity-80 sm:block">
-                          {item.description}
+                          {readableDescription(item.description)}
                         </span>
                       )}
                     </div>

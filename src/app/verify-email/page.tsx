@@ -10,7 +10,7 @@ export default function VerifyEmailPage() {
             <div className="absolute bottom-[-20%] right-[-20%] w-[50%] h-[50%] rounded-full bg-primary/5 blur-[130px]" />
 
             {/* Subtle Overlay Pattern */}
-            <div className="absolute inset-0 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-[0.03] pointer-events-none" />
+            <div className="absolute inset-0 bg-[url('/noise.svg')] opacity-[0.03] pointer-events-none" />
 
             <Suspense fallback={
                 <div className="flex flex-col items-center gap-4">

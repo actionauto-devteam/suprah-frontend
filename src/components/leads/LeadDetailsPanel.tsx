@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { Layers, Pencil, Save, ScanBarcode } from "lucide-react";
 import { ContactDetailsPanel } from "@/components/conversation-workspace/ContactDetailsPanel";
 import { LeadOverview } from "./LeadOverview";
@@ -27,6 +28,8 @@ import { getPossibleDuplicates, type PossibleDuplicateLead } from "@/lib/api/lea
 import { LeadShippingCard } from "@/components/transportation/LeadShippingCard";
 import { toast } from "@/lib/readable-toast";
 import { userErrorMessage } from "@/lib/user-error";
+
+const TestDriveAgreementCard = dynamic(() => import("./TestDriveAgreementCard"), { ssr: false });
 
 function timelineItemKind(item: CustomerTimelineItem): WorkspaceActivityItem["kind"] {
   if (item.id.endsWith(":created") && item.id.startsWith("lead:")) return "inquiry";
@@ -128,6 +131,8 @@ interface LeadDetailsPanelProps {
   canManageSplit?: boolean;
   composerBeside?: boolean;
   onMerge?: (initialOther?: PickedLead) => void;
+  autoOpenTestDriveAgreement?: boolean;
+  onAutoOpenTestDriveAgreement?: () => void;
 }
 
 const STATUS_OPTIONS = LEAD_STATUS_SELECT_OPTIONS;
@@ -173,6 +178,8 @@ export function LeadDetailsPanel({
   canManageSplit,
   composerBeside = false,
   onMerge,
+  autoOpenTestDriveAgreement = false,
+  onAutoOpenTestDriveAgreement,
 }: LeadDetailsPanelProps) {
   const { getToken } = useAuth();
   const [noteIntent, setNoteIntent] = React.useState(0);
@@ -498,6 +505,20 @@ export function LeadDetailsPanel({
         </>
       }
       quickActionColumns={actions.length}
+      afterQuickActions={
+        lead?._id ? (
+          <TestDriveAgreementCard
+            key={`test-drive-agreement-${lead._id}`}
+            leadId={String(lead._id)}
+            autoOpenSend={autoOpenTestDriveAgreement}
+            onAutoOpenHandled={onAutoOpenTestDriveAgreement}
+            refreshKey={timelineItems
+              .filter((item) => /test drive agreement/i.test(`${item.title} ${item.body || ""}`))
+              .map((item) => item.id)
+              .join("|")}
+          />
+        ) : null
+      }
       detailsTop={
         lead?._id ? (
           <div className="space-y-2">

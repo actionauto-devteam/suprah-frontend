@@ -9,6 +9,7 @@ const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.Modu
 function config(env) {
   const sandbox = { exports: {}, process: { env: { ...env } }, URL, require: name => {
     if (name === '@serwist/next') return { default: () => value => value };
+    if (name === './src/lib/suprahExtension') return { suprahExtensionIds: () => [] };
     throw new Error(`Unexpected import ${name}`);
   } };
   vm.runInNewContext(compiled, sandbox);
