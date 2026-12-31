@@ -1090,11 +1090,7 @@ function AssignModal({ open, onClose, deal, perms, role, setRole, onDeal }: { op
   const filtered = (people || []).filter((p) => !q || `${p.name} ${p.email || ''} ${p.role || ''} ${p.department || ''}`.toLowerCase().includes(q.toLowerCase())).slice(0, 60);
   const effect =
     role === 'fm'
-      ? deal.stage === 'structured'
-        ? 'Skips approval and the rotation — the deal goes straight to F&I with this person.'
-        : ['ready_for_fi', 'offered'].includes(deal.stage)
-          ? 'Skips the 5-minute rotation — the deal goes straight to F&I with this person.'
-          : 'Moves the deal to this Finance Manager.'
+      ? 'Changes only the Finance Manager. The stage stays the same.'
       : role === 'reviewer'
         ? deal.stage === 'submitted'
           ? 'Picks the deal up for this person.'
@@ -1159,6 +1155,29 @@ function AssignModal({ open, onClose, deal, perms, role, setRole, onDeal }: { op
         )}
       </div>
       <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional) — e.g. “Already with the customer in his office”" rows={2} className="mt-3" />
+      {role === 'fm' && perms.assignFm && deal.financeManager && (
+        <Button
+          className="mt-3 w-full"
+          variant="outline"
+          loading={busy}
+          onClick={async () => {
+            setBusy(true);
+            setErr(null);
+            try {
+              const r = await dealDeskApi.clearFm(deal.id, note.trim() || undefined);
+              onDeal(r.deal);
+              toast({ title: 'Finance Manager cleared', body: 'The deal is unclaimed.', tone: 'success' }, 3000);
+              onClose();
+            } catch (e: any) {
+              setErr(e.message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Clear FM (back to unclaimed)
+        </Button>
+      )}
       {err && <p className="mt-2 text-sm text-rose-600">{err}</p>}
     </Modal>
   );
@@ -1825,6 +1844,7 @@ const EVENT_LABEL: Record<string, string> = {
   assigned_fm: 'Assigned to Finance Manager',
   assigned_reviewer: 'Assigned desk owner',
   reassigned_fm: 'Finance Manager changed',
+  fm_cleared: 'Finance Manager cleared',
   fm_clock_reassigned: 'FM clock moved the deal',
   fm_clock_restored: 'Finance Manager restored',
   fm_clock_retake: 'Finance Manager took the deal back',
