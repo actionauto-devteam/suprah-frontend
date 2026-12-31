@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, Copy, Loader2, MessageSquare } from "lucide-react";
+import { Check, Copy, Loader2, Mail, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,6 +24,7 @@ import {
   documentsAuthConfig,
   formatPhoneInput,
   isValidMobilePhone,
+  mailtoSigningLink,
   previewOnboardingSms,
   toSmsPhone,
   type DocumentTemplate,
@@ -78,6 +79,7 @@ export function AssignDocumentDialog({
   const [requireCountersign, setRequireCountersign] = React.useState(false);
   const [customSmsMessage, setCustomSmsMessage] = React.useState("");
   const [sendSms, setSendSms] = React.useState(true);
+  const [sendEmail, setSendEmail] = React.useState(false);
   const [expiresInDays, setExpiresInDays] = React.useState("14");
 
   const [alsoTextEmployee, setAlsoTextEmployee] = React.useState(false);
@@ -87,7 +89,9 @@ export function AssignDocumentDialog({
   const [result, setResult] = React.useState<{
     signingUrl?: string;
     smsResult: SmsSendResult;
+    emailResult?: { sent: boolean; status: string; error?: string; toEmail?: string };
     recipientLabel: string;
+    recipientEmail?: string;
   } | null>(null);
   const [copied, setCopied] = React.useState(false);
 
@@ -96,7 +100,15 @@ export function AssignDocumentDialog({
     setTab(initialTab);
     setResult(null);
     setCopied(false);
-    setSelectedTemplates(templateId ? [templateId] : templates[0]?._id ? [templates[0]._id] : []);
+    const initialIds = templateId ? [templateId] : templates[0]?._id ? [templates[0]._id] : [];
+    setSelectedTemplates(initialIds);
+    setRequireCountersign(
+      templates.some(
+        (template) =>
+          initialIds.includes(template._id) &&
+          (template.requiresCountersign || template.fields.some((field) => field.role === "manager")),
+      ),
+    );
     apiClient
       .get("/api/crm/users?limit=200&status=active", documentsAuthConfig(token))
       .then((res) => {
@@ -121,6 +133,7 @@ export function AssignDocumentDialog({
     setRequireCountersign(false);
     setCustomSmsMessage("");
     setSendSms(true);
+    setSendEmail(false);
     setExpiresInDays("14");
     setAlsoTextEmployee(false);
     setEmployeePhone("");
@@ -156,12 +169,24 @@ export function AssignDocumentDialog({
       toast.error("Enter the new hire's full name");
       return;
     }
-    if (!isValidMobilePhone(recipientPhone)) {
+    if (sendSms && !isValidMobilePhone(recipientPhone)) {
       toast.error("Enter a valid mobile phone number");
+      return;
+    }
+    if (!sendSms && recipientPhone.trim() && !isValidMobilePhone(recipientPhone)) {
+      toast.error("Enter a valid mobile phone number, or leave it blank");
+      return;
+    }
+    if (!sendSms && !sendEmail && !recipientPhone.trim() && !recipientEmail.trim()) {
+      toast.error("Add a mobile phone or an email address");
       return;
     }
     if (selectedTemplates.length === 0) {
       toast.error("Choose at least one onboarding document");
+      return;
+    }
+    if (sendEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail.trim())) {
+      toast.error("Enter a valid email address before sending");
       return;
     }
     setSaving(true);
@@ -169,23 +194,28 @@ export function AssignDocumentDialog({
       const created = await createDocumentAssignments(token, {
         recipientType: "external_new_hire",
         recipientName: recipientName.trim(),
-        recipientPhone: toSmsPhone(recipientPhone),
+        recipientPhone: recipientPhone.trim() ? toSmsPhone(recipientPhone) : "",
         recipientEmail: recipientEmail.trim() || undefined,
         templateIds: selectedTemplates,
         dueDate: dueDate || undefined,
         requireCountersign,
         sendSms,
+        sendEmail,
         customSmsMessage: customSmsMessage.trim() || undefined,
         expiresInDays: expiresInDays ? Number(expiresInDays) : undefined,
       });
       setResult({
         signingUrl: created.signingUrl,
         smsResult: created.smsResult,
+        emailResult: created.emailResult,
         recipientLabel: recipientName.trim(),
+        recipientEmail: recipientEmail.trim() || undefined,
       });
       if (created.smsResult.status === "sent") toast.success("Onboarding text sent");
       else if (created.smsResult.status === "failed") toast.error(created.smsResult.error || "SMS failed to send");
-      else toast.success("Signing link created");
+      if (sendEmail && created.emailResult?.status === "sent") toast.success("Onboarding email sent");
+      else if (sendEmail && created.emailResult?.status === "failed") toast.error(created.emailResult.error || "Email failed to send");
+      else if (!sendSms && !sendEmail) toast.success("Signing link created");
       onAssigned();
     } catch (error) {
       toast.error(userErrorMessage(error, "text these onboarding documents"));
@@ -218,6 +248,7 @@ export function AssignDocumentDialog({
           signingUrl: created.signingUrl,
           smsResult: created.smsResult,
           recipientLabel: employees.find((item) => item._id === selected[0])?.fullName || "Employee",
+          recipientEmail: employees.find((item) => item._id === selected[0])?.email,
         });
         if (created.smsResult.status === "sent") toast.success("Signing link texted");
         else if (created.smsResult.status === "failed") toast.error(created.smsResult.error || "SMS failed to send");
@@ -239,10 +270,10 @@ export function AssignDocumentDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{tab === "new_hire" ? "Text Onboarding Docs" : "Assign Document"}</DialogTitle>
+          <DialogTitle>{tab === "new_hire" ? "Send Onboarding Docs" : "Assign Document"}</DialogTitle>
           <DialogDescription>
             {tab === "new_hire"
-              ? "Send a new hire a mobile link to fill out and sign onboarding packets."
+              ? "Create a signing link for a new hire. You can text it, email it from Suprah, or copy it."
               : "Send a packet to specific people or a whole group."}
           </DialogDescription>
         </DialogHeader>
@@ -270,6 +301,12 @@ export function AssignDocumentDialog({
               {result.smsResult.status === "not_sent" && (
                 <p>Signing link created for {result.recipientLabel}. SMS was not sent.</p>
               )}
+              {result.emailResult?.status === "sent" && (
+                <p>Email sent{result.emailResult.toEmail ? ` to ${result.emailResult.toEmail}` : ""}.</p>
+              )}
+              {result.emailResult?.status === "failed" && (
+                <p>Email failed{result.emailResult.error ? `: ${result.emailResult.error}` : "."} You can still copy the signing link or open it in your mail app.</p>
+              )}
             </div>
             {result.signingUrl && (
               <div className="space-y-1.5">
@@ -281,6 +318,18 @@ export function AssignDocumentDialog({
                     Copy Signing Link
                   </Button>
                 </div>
+                <Button type="button" variant="outline" className="w-full gap-1.5" asChild>
+                  <a
+                    href={mailtoSigningLink({
+                      email: result.recipientEmail,
+                      recipientName: result.recipientLabel,
+                      signingUrl: result.signingUrl,
+                    })}
+                  >
+                    <Mail className="h-4 w-4" />
+                    Email Signing Link
+                  </a>
+                </Button>
               </div>
             )}
             <DialogFooter>
@@ -297,7 +346,7 @@ export function AssignDocumentDialog({
                   tab === "new_hire" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"
                 }`}
               >
-                New Hire (Text via SMS)
+                New Hire Link
               </button>
               <button
                 type="button"
@@ -323,7 +372,7 @@ export function AssignDocumentDialog({
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <Label htmlFor="new-hire-phone">Mobile phone</Label>
+                    <Label htmlFor="new-hire-phone">{sendSms ? "Mobile phone" : "Mobile phone (optional)"}</Label>
                     <Input
                       id="new-hire-phone"
                       inputMode="tel"
@@ -333,7 +382,7 @@ export function AssignDocumentDialog({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="new-hire-email">Email (optional)</Label>
+                    <Label htmlFor="new-hire-email">{sendEmail ? "Email" : "Email (optional)"}</Label>
                     <Input
                       id="new-hire-email"
                       type="email"
@@ -351,11 +400,19 @@ export function AssignDocumentDialog({
                         <label key={template._id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-muted/40">
                           <Checkbox
                             checked={checked}
-                            onCheckedChange={(value) =>
-                              setSelectedTemplates((current) =>
-                                value ? [...current, template._id] : current.filter((id) => id !== template._id),
-                              )
-                            }
+                            onCheckedChange={(value) => {
+                              setSelectedTemplates((current) => {
+                                const next = value ? [...current, template._id] : current.filter((id) => id !== template._id);
+                                setRequireCountersign(
+                                  templates.some(
+                                    (item) =>
+                                      next.includes(item._id) &&
+                                      (item.requiresCountersign || item.fields.some((field) => field.role === "manager")),
+                                  ),
+                                );
+                                return next;
+                              });
+                            }}
                           />
                           <span className="min-w-0 truncate">{template.title}</span>
                         </label>
@@ -396,6 +453,10 @@ export function AssignDocumentDialog({
                 <label className="flex items-center justify-between rounded-xl border border-border/40 px-3 py-2 text-sm">
                   Send SMS immediately
                   <Switch checked={sendSms} onCheckedChange={setSendSms} />
+                </label>
+                <label className="flex items-center justify-between rounded-xl border border-border/40 px-3 py-2 text-sm">
+                  Send email from Suprah
+                  <Switch checked={sendEmail} onCheckedChange={setSendEmail} />
                 </label>
               </div>
             ) : (
@@ -543,7 +604,7 @@ export function AssignDocumentDialog({
               {tab === "new_hire" ? (
                 <Button disabled={saving} onClick={submitNewHire}>
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageSquare className="h-4 w-4" />}
-                  {sendSms ? "Send Text" : "Create Link"}
+                  {sendEmail && sendSms ? "Send Text and Email" : sendEmail ? "Send Email" : sendSms ? "Send Text" : "Create Link"}
                 </Button>
               ) : (
                 <Button

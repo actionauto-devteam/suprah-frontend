@@ -17,6 +17,7 @@ import { EventModal, PollModal } from '@/components/supraspace/ConversationCreat
 import { ThreadReportModal, type ThreadReportAction } from '@/components/supraspace/ThreadReportModal';
 import { MessageSafetyActions } from '@/components/app-safety/MessageSafetyActions';
 import { isSenderCurrentlyBlocked } from '@/lib/app-safety-runtime';
+import { useIsNativeApp } from '@/components/mobile/useIsNativeApp';
 import { useAppSafety } from '@/hooks/useAppSafety';
 import { ManageMembersModal } from '@/components/supraspace/ManageMembersModal';
 import { ConversationSettingsModal } from '@/components/supraspace/ConversationSettingsModal';
@@ -37,7 +38,7 @@ import {
   Pencil, Check as CheckIcon,
   Mic, BarChart3, CalendarPlus, Archive, ArchiveRestore,
   UserPlus, UserMinus, Palette, Film, Wifi, Clock, MapPin, LogOut, Play, Pause,
-  MoreHorizontal, MoreVertical, Copy, GripVertical, Link2, Star, MailOpen, Share2,
+  MoreHorizontal, MoreVertical, Copy, GripVertical, Link2, Star, MailOpen, Share2, Flag, Ban,
   Bell, VolumeX, EyeOff, Volume2, Settings as SettingsIcon,
   Bold, Italic, Underline, Strikethrough, List, ListOrdered, TextQuote, Code2, Table2, Type, ZoomIn, ZoomOut,
   ExternalLink, Maximize2,
@@ -61,6 +62,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { cn, resolveImageUrl } from '@/lib/utils';
 import { isSupraSpaceInstalled } from '@/lib/supraspace-install';
 import { findSupraSpaceUnreadBoundary } from '@/lib/supraspace-unread-boundary';
+import { visibleSupraSpaceMessages } from '@/lib/supraspace-visible-messages';
 import { getSupraSpaceLatestReadReceiptMessageIds } from '@/lib/supraspace-read-receipts';
 import { isSoundEnabled, setSoundEnabled } from '@/lib/notification-sound';
 import { useCrmWebPush } from '@/hooks/useCrmWebPush';
@@ -5279,6 +5281,9 @@ const Bubble = React.memo(function Bubble({
   const menuRef = React.useRef<HTMLDivElement>(null);
   const barWidthRef = React.useRef(0);
   const barHeightRef = React.useRef(0);
+  const nativeApp = useIsNativeApp();
+  const { available: safetyAvailable } = useAppSafety();
+  const [safetyRequest, setSafetyRequest] = React.useState<'report' | 'block' | null>(null);
   const [mobileMenu, setMobileMenu] = React.useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = React.useState(false);
   const [mobileEmojiSheetOpen, setMobileEmojiSheetOpen] = React.useState(false);
@@ -7088,17 +7093,21 @@ const Bubble = React.memo(function Bubble({
                         <span style={{ fontSize: 13, color: 'var(--text-primary, rgba(255,255,255,0.92))' }}>Forward message</span>
                       </button>
                       { }
+                      {!nativeApp && (
                       <button className="w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/5"
                         onClick={() => { toast.info('Mark as unread coming soon'); setMoreActionsOpen(false); setDropdownFixedPos(null); }}>
                         <MailOpen className="h-4 w-4 shrink-0" style={{ color: 'var(--text-secondary, rgba(255,255,255,0.52))' }} />
                         <span style={{ fontSize: 13, color: 'var(--text-primary, rgba(255,255,255,0.92))' }}>Mark as unread</span>
                       </button>
+                      )}
                       { }
+                      {!nativeApp && (
                       <button className="w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/5"
                         onClick={() => { toast.info('Star coming soon'); setMoreActionsOpen(false); setDropdownFixedPos(null); }}>
                         <Star className="h-4 w-4 shrink-0" style={{ color: 'var(--text-secondary, rgba(255,255,255,0.52))' }} />
                         <span style={{ fontSize: 13, color: 'var(--text-primary, rgba(255,255,255,0.92))' }}>Star</span>
                       </button>
+                      )}
                       <div style={{ height: 1, background: 'var(--border-2, rgba(255,255,255,0.10))', margin: '3px 0' }} />
                       { }
                       {onPin && (
@@ -7157,19 +7166,21 @@ const Bubble = React.memo(function Bubble({
                           <span style={{ fontSize: 13, color: '#f87171' }}>Delete message</span>
                         </button>
                       )}
-                      {(!isOwn || isBotMessageAuthor(message.sender)) && (
-                        <div className="px-2 py-1">
-                          <MessageSafetyActions
-                            surface="supraspace"
-                            conversationId={message.conversationId}
-                            messageId={message._id}
-                            senderId={message.sender?._id}
-                            senderName={message.sender?.fullName}
-                            isOwn={isOwn}
-                            isAi={isBotMessageAuthor(message.sender)}
-                            canBlock={!isBotMessageAuthor(message.sender)}
-                          />
-                        </div>
+                      {safetyAvailable && (!isOwn || isBotMessageAuthor(message.sender)) && (
+                        <>
+                          <button className="w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/5"
+                            onClick={() => { setSafetyRequest('report'); setMoreActionsOpen(false); setDropdownFixedPos(null); }}>
+                            <Flag className="h-4 w-4 shrink-0" style={{ color: 'var(--text-secondary, rgba(255,255,255,0.52))' }} />
+                            <span style={{ fontSize: 13, color: 'var(--text-primary, rgba(255,255,255,0.92))' }}>Report</span>
+                          </button>
+                          {!isBotMessageAuthor(message.sender) && message.sender?._id && (
+                            <button className="w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/5"
+                              onClick={() => { setSafetyRequest('block'); setMoreActionsOpen(false); setDropdownFixedPos(null); }}>
+                              <Ban className="h-4 w-4 shrink-0" style={{ color: '#f87171' }} />
+                              <span style={{ fontSize: 13, color: '#f87171' }}>Block</span>
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>,
@@ -7406,13 +7417,13 @@ const Bubble = React.memo(function Bubble({
               color: 'var(--text-primary)',
               borderTop: '1px solid var(--border-2)',
               boxShadow: '0 -18px 48px rgba(0,0,0,0.28)',
-              paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)',
+              paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + var(--mobile-bottom-nav-offset, 6.25rem) + 12px)',
               animation: 'ss4-mobile-sheet-in .18s cubic-bezier(.2,.8,.2,1) both',
             }}
             onClick={e => e.stopPropagation()}
           >
             <div className="mx-auto mb-4 h-1 w-10 rounded-full" style={{ background: 'var(--border-3)' }} />
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button onClick={() => { onReply(message); setMobileMenu(false); setMobileReactionPos(null); setMobileCopyAttachment(null); }}
                 className="flex flex-col items-center gap-2 rounded-2xl px-1 py-3" style={{ color: 'var(--text-primary)' }}>
                 <Reply className="h-8 w-8" style={{ color: '#4f7cff' }} />
@@ -7434,12 +7445,42 @@ const Bubble = React.memo(function Bubble({
                 <Copy className="h-8 w-8" style={{ color: '#4f7cff' }} />
                 <span className="text-center text-sm">Copy</span>
               </button>
+              {!nativeApp && (
               <button
                 onClick={() => toast.info('Reminder feature coming soon')}
                 className="flex flex-col items-center gap-2 rounded-2xl px-1 py-3" style={{ color: 'var(--text-primary)' }}>
                 <Clock className="h-8 w-8" style={{ color: '#4f7cff' }} />
                 <span className="text-center text-sm">Set reminder</span>
               </button>
+              )}
+              {safetyAvailable && (!isOwn || isBotMessageAuthor(message.sender)) && (
+                <button
+                  onClick={() => {
+                    setSafetyRequest('report');
+                    setMobileMenu(false);
+                    setMobileMoreOpen(false);
+                    setMobileReactionPos(null);
+                    setMobileCopyAttachment(null);
+                  }}
+                  className="flex flex-col items-center gap-2 rounded-2xl px-1 py-3" style={{ color: 'var(--text-primary)' }}>
+                  <Flag className="h-8 w-8" style={{ color: '#4f7cff' }} />
+                  <span className="text-center text-sm">Report</span>
+                </button>
+              )}
+              {safetyAvailable && !isOwn && !isBotMessageAuthor(message.sender) && message.sender?._id && (
+                <button
+                  onClick={() => {
+                    setSafetyRequest('block');
+                    setMobileMenu(false);
+                    setMobileMoreOpen(false);
+                    setMobileReactionPos(null);
+                    setMobileCopyAttachment(null);
+                  }}
+                  className="flex flex-col items-center gap-2 rounded-2xl px-1 py-3" style={{ color: 'var(--text-primary)' }}>
+                  <Ban className="h-8 w-8" style={{ color: '#f87171' }} />
+                  <span className="text-center text-sm">Block</span>
+                </button>
+              )}
               <button
                 onClick={() => {
                   closePicker();
@@ -7483,30 +7524,38 @@ const Bubble = React.memo(function Bubble({
           >
             <h3 className="mb-5 text-3xl font-medium">More</h3>
             <div className="space-y-1">
-              <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" onClick={() => toast.info('Translate feature coming soon')}>Translate</button>
+              {!nativeApp && <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" onClick={() => toast.info('Translate feature coming soon')}>Translate</button>}
               {isOwn && <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" onClick={() => { onDelete(message._id); setMobileMoreOpen(false); }}>Delete</button>}
               {onPin && <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" onClick={() => { onPin(message._id); setMobileMoreOpen(false); }}>{isPinned ? 'Unpin' : 'Pin'}</button>}
               <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" onClick={() => { onForward?.(message); setMobileMoreOpen(false); }}>Forward</button>
               {canEditMessage && <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" onClick={() => { enterEdit(); setMobileMoreOpen(false); }}>Edit</button>}
-              <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" onClick={() => toast.info('Make AI image coming soon')}>Make AI image</button>
-              {(!isOwn || isBotMessageAuthor(message.sender)) && (
-                <div className="pt-1">
-                  <MessageSafetyActions
-                    surface="supraspace"
-                    conversationId={message.conversationId}
-                    messageId={message._id}
-                    senderId={message.sender?._id}
-                    senderName={message.sender?.fullName}
-                    isOwn={isOwn}
-                    isAi={isBotMessageAuthor(message.sender)}
-                    canBlock={!isBotMessageAuthor(message.sender)}
-                  />
-                </div>
+              {!nativeApp && <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" onClick={() => toast.info('Make AI image coming soon')}>Make AI image</button>}
+              {safetyAvailable && (!isOwn || isBotMessageAuthor(message.sender)) && (
+                <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" onClick={() => { setSafetyRequest('report'); setMobileMoreOpen(false); setMobileMenu(false); }}>Report</button>
+              )}
+              {safetyAvailable && !isOwn && !isBotMessageAuthor(message.sender) && message.sender?._id && (
+                <button className="w-full rounded-2xl py-3 text-left text-xl active:bg-white/5" style={{ color: '#f87171' }} onClick={() => { setSafetyRequest('block'); setMobileMoreOpen(false); setMobileMenu(false); }}>Block</button>
               )}
             </div>
           </div>
         </div>,
         mobileOverlayHost,
+      )}
+      {safetyAvailable && (!isOwn || isBotMessageAuthor(message.sender)) && (
+        <MessageSafetyActions
+          presentation="host"
+          request={safetyRequest}
+          onRequestHandled={() => setSafetyRequest(null)}
+          surface="supraspace"
+          conversationId={message.conversationId}
+          messageId={message._id}
+          senderId={message.sender?._id}
+          senderName={message.sender?.fullName}
+          isOwn={isOwn}
+          isAi={isBotMessageAuthor(message.sender)}
+          canBlock={!isBotMessageAuthor(message.sender)}
+          content={message.content}
+        />
       )}
     </div>
   );
@@ -9328,6 +9377,7 @@ interface ConvRowProps {
   setDeleteConfirmConv: (c: SSConversation | null) => void;
   setActiveId: (id: string | null) => void;
   setShowInfo: (show: boolean) => void;
+  onConversationSafety?: (conv: SSConversation, action: 'report' | 'block') => void;
   selectionMode?: boolean;
   isSelected?: boolean;
   selectedConversationIds?: Set<string>;
@@ -9353,8 +9403,11 @@ const ConvRow = React.memo(function ConvRow({
   openConvMenuId, setOpenConvMenuId, isPinnedConv, isArchivedConv, ptrStartRef, convLongPressTimerRef,
   openConversation, setConvMobileSheet, markAsRead, markConversationActivity, setManualUnreadState, setManualUnread, setConvos, togglePinConv, saveNotificationPref,
   setNotifModalConv, handleMoveToSpace, toggleArchiveConv, setDeleteConfirmConv, setActiveId, setShowInfo,
+  onConversationSafety,
   isStandaloneApp, selectionMode = false, isSelected = false, selectedConversationIds, selectionEligible = true, toggleSelection,
 }: ConvRowProps) {
+  const nativeApp = useIsNativeApp();
+  const { available: safetyAvailable } = useAppSafety();
   const [unreadDotColor, setUnreadDotColorState] = React.useState(SS4_UNREAD_DOT_COLOR);
   React.useEffect(() => {
     setUnreadDotColorState(getUnreadDotColor());
@@ -9595,9 +9648,16 @@ const ConvRow = React.memo(function ConvRow({
               <div style={{ height: 1, background: 'var(--border-1)', margin: '3px 4px' }} />
               {conv.type === 'direct' && (
                 <>
-                  <DropdownMenuItem className="gap-2.5 rounded-lg cursor-pointer" style={{ fontSize: 13, color: 'var(--text-primary)' }} onClick={() => toast.info('Block feature coming soon')}>
-                    <UserMinus className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-secondary)' }} /> Block
-                  </DropdownMenuItem>
+                  {safetyAvailable && (
+                    <DropdownMenuItem className="gap-2.5 rounded-lg cursor-pointer" style={{ fontSize: 13, color: 'var(--text-primary)' }} onClick={() => onConversationSafety?.(conv, 'report')}>
+                      <Flag className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-secondary)' }} /> Report
+                    </DropdownMenuItem>
+                  )}
+                  {safetyAvailable && other?._id && (
+                    <DropdownMenuItem className="gap-2.5 rounded-lg cursor-pointer" style={{ fontSize: 13, color: 'var(--text-primary)' }} onClick={() => onConversationSafety?.(conv, 'block')}>
+                      <UserMinus className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-secondary)' }} /> Block
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem className="gap-2.5 rounded-lg cursor-pointer" style={{ fontSize: 13, color: 'var(--text-primary)' }} onClick={() => toggleArchiveConv(conv)}>
                     {archived ? <ArchiveRestore className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-secondary)' }} /> : <EyeOff className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-secondary)' }} />}
                     {archived ? 'Unhide conversation' : 'Hide conversation'}
@@ -9620,9 +9680,11 @@ const ConvRow = React.memo(function ConvRow({
                     }}>
                     <LogOut className="h-3.5 w-3.5 shrink-0" /> Leave
                   </DropdownMenuItem>
+                  {!nativeApp && (
                   <DropdownMenuItem className="gap-2.5 rounded-lg cursor-pointer" style={{ fontSize: 13, color: 'var(--text-primary)' }} onClick={() => toast.info('Block feature coming soon')}>
                     <UserMinus className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-secondary)' }} /> Block
                   </DropdownMenuItem>
+                  )}
                 </>
               )}
             </DropdownMenuContent>
@@ -10205,7 +10267,23 @@ export default function SupraSpacePage() {
   const gifRef = React.useRef<HTMLDivElement>(null);
   const mobileAttachSheetRef = React.useRef<HTMLDivElement>(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const { available: safetyAvailable } = useAppSafety();
+  const [conversationSafety, setConversationSafety] = React.useState<{ conv: SSConversation; action: 'report' | 'block' } | null>(null);
   const [convMobileSheet, setConvMobileSheet] = React.useState<string | null>(null);
+  const openConversationSafety = React.useCallback((conv: SSConversation, action: 'report' | 'block') => {
+    setOpenConvMenuId(null);
+    setConvMobileSheet(null);
+    if (action === 'report') {
+      const cached = msgs[conv._id] || [];
+      const incoming = [...cached].reverse().find(message => message.sender?._id && message.sender._id !== uid && !message.isDeleted)
+        || (conv.lastMessage && conv.lastMessage.sender?._id && conv.lastMessage.sender._id !== uid ? conv.lastMessage : null);
+      if (!incoming?._id) {
+        toast.error('Open this chat and report a message from this person.');
+        return;
+      }
+    }
+    setConversationSafety({ conv, action });
+  }, [msgs, uid]);
   const [moveSpaceSheetConv, setMoveSpaceSheetConv] = React.useState<string | null>(null);
   const [deleteConfirmConv, setDeleteConfirmConv] = React.useState<SSConversation | null>(null);
   const convLongPressTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -10482,7 +10560,11 @@ export default function SupraSpacePage() {
   }, [convos, notifPrefs, setNotifPrefs, token]);
 
   const activeConv = convos.find(c => c._id === activeId);
-  const activeMsgs = activeId ? (msgs[activeId] || []).filter(message => !blockedIds.has(String(message.sender?._id || ''))) : [];
+  const activeSourceMsgs = activeId ? msgs[activeId] : undefined;
+  const activeMsgs = React.useMemo(
+    () => visibleSupraSpaceMessages(activeSourceMsgs, blockedIds),
+    [activeSourceMsgs, blockedIds],
+  );
   const activeMediaGallery = React.useMemo<SS4MediaViewerItem[]>(() => activeMsgs.flatMap(message =>
     (message.attachments || []).flatMap((attachment, attachmentIndex) => {
       if (!isImageAttachment(attachment) && !isVideoAttachment(attachment)) return [];
@@ -14661,6 +14743,7 @@ export default function SupraSpacePage() {
     openConvMenuId, setOpenConvMenuId, isPinnedConv, isArchivedConv, ptrStartRef, convLongPressTimerRef,
     openConversation, openArchivedConversation, setConvMobileSheet, markAsRead: ctxMarkAsRead, markConversationActivity, setManualUnreadState, setManualUnread, setConvos, togglePinConv, saveNotificationPref,
     setNotifModalConv, handleMoveToSpace, toggleArchiveConv, setDeleteConfirmConv, setActiveId, setShowInfo,
+    onConversationSafety: openConversationSafety,
     selectionMode: conversationSelectionMode,
     selectedConversationIds,
     toggleSelection: toggleConversationSelection,
@@ -15591,6 +15674,23 @@ export default function SupraSpacePage() {
                       <button onClick={() => setThreadReportOpen(true)} className="hidden lg:flex ss4-icon-btn h-8 w-8" title="Download thread report">
                         <FileText className="h-5 w-5 lg:h-4 lg:w-4" />
                       </button>
+                      {safetyAvailable && activeConv.type === 'direct' && (
+                        <DropdownMenu modal={false}>
+                          <DropdownMenuTrigger asChild>
+                            <button className="ss4-icon-btn h-10 w-10 lg:h-8 lg:w-8" aria-label="Conversation safety actions" title="Report or block">
+                              <MoreVertical className="h-5 w-5 lg:h-4 lg:w-4" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="z-[10040] min-w-40 rounded-xl p-1">
+                            <DropdownMenuItem className="gap-2 rounded-lg cursor-pointer" onClick={() => openConversationSafety(activeConv, 'report')}>
+                              <Flag className="h-3.5 w-3.5" /> Report
+                            </DropdownMenuItem>
+                            <DropdownMenuItem className="gap-2 rounded-lg cursor-pointer" onClick={() => openConversationSafety(activeConv, 'block')}>
+                              <Ban className="h-3.5 w-3.5" /> Block
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
                       <button onClick={() => setShowInfo(v => !v)} className={cn('ss4-icon-btn h-10 w-10 lg:h-8 lg:w-8', showInfo && 'ss4-video-btn')} title="Details"><Info className="h-5 w-5 lg:h-4 lg:w-4" /></button>
                     </div>
                   </div>
@@ -17200,6 +17300,29 @@ export default function SupraSpacePage() {
         )}
 
         { }
+        {conversationSafety && (() => {
+          const conv = conversationSafety.conv;
+          const other = safeMembers(conv).find(member => member._id !== uid);
+          const cached = msgs[conv._id] || [];
+          const incoming = [...cached].reverse().find(message => message.sender?._id && message.sender._id !== uid && !message.isDeleted)
+            || (conv.lastMessage && conv.lastMessage.sender?._id && conv.lastMessage.sender._id !== uid ? conv.lastMessage as unknown as SSMessage : null);
+          if (conversationSafety.action === 'report' && !incoming?._id) {
+            return null;
+          }
+          return (
+            <MessageSafetyActions
+              presentation="host"
+              request={conversationSafety.action}
+              surface="supraspace"
+              conversationId={conv._id}
+              messageId={incoming?._id || conv._id}
+              senderId={other?._id || incoming?.sender?._id}
+              senderName={other?.fullName || incoming?.sender?.fullName}
+              canBlock={Boolean(other?._id)}
+              content={incoming?.content}
+            />
+          );
+        })()}
         {convMobileSheet && (() => {
           const sheetConv = convos.find(c => c._id === convMobileSheet);
           if (!sheetConv) return null;
@@ -17227,6 +17350,10 @@ export default function SupraSpacePage() {
             setConvMobileSheet(null);
           };
           const sheetActions: { icon: React.ReactNode; label: string; danger?: boolean; onClick: () => void }[] = [
+            ...(safetyAvailable && sheetConv.type === 'direct' ? [
+              { icon: <Flag className="h-5 w-5" />, label: 'Report', onClick: () => openConversationSafety(sheetConv, 'report') },
+              { icon: <Ban className="h-5 w-5" />, label: 'Block', danger: true, onClick: () => openConversationSafety(sheetConv, 'block') },
+            ] : []),
             ...(canMutateSheetConversation ? [
               { icon: <MailOpen className="h-5 w-5" />, label: sheetIsUnread ? 'Mark as read' : 'Mark as unread', onClick: toggleSheetReadState },
               { icon: pinned ? <PinOff className="h-5 w-5" /> : <Pin className="h-5 w-5" />, label: pinned ? 'Unpin' : 'Pin', onClick: () => { togglePinConv(sheetConv); setConvMobileSheet(null); } },

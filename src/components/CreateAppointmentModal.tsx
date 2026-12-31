@@ -19,6 +19,7 @@ import { CustomerBookingForm } from "@/components/CustomerBookingForm"
 import { DatePicker } from "@/components/ui/date-picker"
 import { TimePicker } from "@/components/ui/time-picker"
 import { VehiclePickerModal } from "@/components/VehiclePickerModal"
+import { usePrepareVehiclePicker } from "@/hooks/useVehiclePickerCars"
 import type { Vehicle } from "@/types/inventory"
 import { cn } from "@/lib/utils"
 import { useUser } from "@/providers/AuthProvider"
@@ -235,6 +236,7 @@ export function CreateAppointmentModal({
   initialSalespersonId,
 }: CreateAppointmentModalProps) {
   const { data: teamMembers = [] } = useTeamMembers()
+  usePrepareVehiclePicker(open)
   const [salespersonId,   setSalespersonId]   = React.useState("")
   React.useEffect(() => {
     if (open) setSalespersonId(initialSalespersonId ? String(initialSalespersonId) : "")

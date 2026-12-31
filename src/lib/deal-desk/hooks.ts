@@ -5,6 +5,7 @@ import { dealDeskApi, type DealBundle } from './api';
 import { retainDealDeskSocket, releaseDealDeskSocket, onSocketStatus } from './socket';
 import { OPEN_STAGES, CLOSED_STAGES } from './format';
 import { dealFitsQueueScope, isFollowUpStage } from './followUp';
+import { dealPeopleIds, deskOwnerShown } from './deskOwner';
 import { outcomePendingNotice } from './approvalAccuracy';
 import type { Bootstrap, DealMessage, DealScope, DealSummary, FmPresence, QueueMetrics } from './types';
 
@@ -127,11 +128,15 @@ export interface DealFilters {
 function matchesScope(d: DealSummary, f: DealFilters, boot: Bootstrap | null): boolean {
   if (f.source && d.source !== f.source) return false;
   if (f.stock && !(d.stockNumber || '').toUpperCase().startsWith(f.stock.toUpperCase())) return false;
-  if (f.member && ![d.salesperson?.id, d.createdBy?.id, d.reviewer?.id, d.financeManager?.id].includes(f.member)) return false;
+  const showDeskOwner = deskOwnerShown(boot);
+  if (f.member && !dealPeopleIds(d, showDeskOwner).includes(f.member)) return false;
   if (f.vehicleSold && !(d.vehicleSold && d.vehicleSold.at && !d.vehicleSold.resolvedAt)) return false;
   // Dead deals only ever show on the Dead tab
-  if (f.scope === 'dead') return !!d.dead;
+  if (f.scope === 'dead') return !!d.dead && !d.duplicateOf;
   if (d.dead) return false;
+  // Closed duplicates only show on the admin Duplicates tab
+  if (f.scope === 'duplicates') return !!d.duplicateOf;
+  if (d.duplicateOf) return false;
   if (!dealFitsQueueScope(d.stage, f.scope)) return false;
   if (f.scope === 'follow_up') return isFollowUpStage(d.stage);
   if (f.q) {
@@ -142,7 +147,7 @@ function matchesScope(d: DealSummary, f: DealFilters, boot: Bootstrap | null): b
   // Must mirror the server's rules in listDeals — when these were narrower, a deal
   // that changed stage live (e.g. approved for F&I) vanished from the list.
   const me = boot?.actor.id;
-  const mine = !!me && [d.salesperson?.id, d.createdBy?.id, d.reviewer?.id, d.financeManager?.id].includes(me);
+  const mine = !!me && dealPeopleIds(d, showDeskOwner).includes(me);
   switch (f.scope) {
     // everyone sees every open and closed deal
     case 'open':
@@ -158,7 +163,7 @@ function matchesScope(d: DealSummary, f: DealFilters, boot: Bootstrap | null): b
       const r = boot?.roles;
       if (d.stage === 'needs_info' && (d.salesperson?.id === me || d.createdBy?.id === me)) return true;
       if ((r?.isReviewer || r?.isFm) && d.stage === 'submitted') return true;
-      if (['picked_up', 'processing', 'structured', 'ready_for_fi', 'offered'].includes(d.stage) && d.reviewer?.id === me) return true;
+      if (['picked_up', 'processing', 'structured', 'ready_for_fi', 'offered'].includes(d.stage) && (showDeskOwner ? d.reviewer?.id : d.financeManager?.id) === me) return true;
       if ((d.stage === 'offered' && d.offer?.fmId === me) || ((d.stage === 'working' || d.stage === 'in_fi') && d.financeManager?.id === me)) return true;
       if ((r?.isFm || r?.isManager) && d.stage === 'ready_for_fi') return true;
       if (r?.isManager && ((d.escalated && d.stage === 'offered') || d.stage === 'processing')) return true;
@@ -335,7 +340,18 @@ export function useDeal(id: string | undefined) {
   }, [bundle?.deal.stage]);
 
   const setDeal = useCallback((deal: DealBundle['deal']) => {
-    setBundle((b) => (b ? { ...b, deal } : b));
+    setBundle((b) => {
+      if (!b) return b;
+      // Action responses don't carry the DealersCloud contracted alert. Keep the one
+      // already shown until the refetch (scheduled below) returns the fresh value.
+      if (deal && !('dcContractedAlert' in deal) && b.deal?.dcContractedAlert && String(b.deal.id) === String(deal.id)) {
+        return { ...b, deal: { ...deal, dcContractedAlert: b.deal.dcContractedAlert } };
+      }
+      if (deal && !('dcMismatchWarning' in deal) && b.deal?.dcMismatchWarning && String(b.deal.id) === String(deal.id)) {
+        return { ...b, deal: { ...deal, dcMismatchWarning: b.deal.dcMismatchWarning } };
+      }
+      return { ...b, deal };
+    });
     scheduleRefetch();
   }, [scheduleRefetch]);
 

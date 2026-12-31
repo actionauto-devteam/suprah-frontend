@@ -83,6 +83,42 @@ interface SignaturePadProps {
   onChange: (dataUrl: string | null) => void
   saveToProfile?: boolean
   heightClassName?: string
+  trimMargins?: boolean
+}
+
+function trimSignatureDataUrl(canvas: HTMLCanvasElement): string {
+  const context = canvas.getContext("2d")
+  if (!context) return canvas.toDataURL("image/png")
+  const { width, height } = canvas
+  const pixels = context.getImageData(0, 0, width, height).data
+  let minX = width
+  let minY = height
+  let maxX = -1
+  let maxY = -1
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = (y * width + x) * 4
+      const ink = pixels[index + 3] > 12 && (pixels[index] < 245 || pixels[index + 1] < 245 || pixels[index + 2] < 245)
+      if (!ink) continue
+      if (x < minX) minX = x
+      if (y < minY) minY = y
+      if (x > maxX) maxX = x
+      if (y > maxY) maxY = y
+    }
+  }
+  if (maxX < minX || maxY < minY) return canvas.toDataURL("image/png")
+  const pad = Math.round(8 * (window.devicePixelRatio || 1))
+  const left = Math.max(0, minX - pad)
+  const top = Math.max(0, minY - pad)
+  const cropWidth = Math.min(width - left, maxX - minX + 1 + pad * 2)
+  const cropHeight = Math.min(height - top, maxY - minY + 1 + pad * 2)
+  const trimmed = document.createElement("canvas")
+  trimmed.width = cropWidth
+  trimmed.height = cropHeight
+  const trimmedContext = trimmed.getContext("2d")
+  if (!trimmedContext) return canvas.toDataURL("image/png")
+  trimmedContext.drawImage(canvas, left, top, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight)
+  return trimmed.toDataURL("image/png")
 }
 
 export function SignaturePad({
@@ -90,6 +126,7 @@ export function SignaturePad({
   onChange,
   saveToProfile = true,
   heightClassName = "h-40",
+  trimMargins = false,
 }: SignaturePadProps) {
   const canvasRef = React.useRef<HTMLCanvasElement | null>(null)
   const drawingRef = React.useRef(false)
@@ -173,7 +210,7 @@ export function SignaturePad({
   const confirmSignature = async () => {
     const canvas = canvasRef.current
     if (!canvas || !hasStrokes) return
-    const dataUrl = canvas.toDataURL("image/png")
+    const dataUrl = trimMargins ? trimSignatureDataUrl(canvas) : canvas.toDataURL("image/png")
     onChange(dataUrl)
     setIsDrawingMode(false)
     setHasStrokes(false)

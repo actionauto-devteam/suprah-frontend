@@ -22,9 +22,14 @@ import { canShowSalespersonClaim, isUnassignedDeal } from '@/lib/deal-desk/sales
 import { AccuracyWeekLink } from './AccuracyView';
 import { DupStockBadge } from './DuplicateStockWarning';
 import { VehicleSoldBadge } from './VehicleSoldBanner';
+import { DcContractedBadge } from './DcContractedAlert';
+import { DcMismatchBadge } from './DcMismatchWarning';
+import { isDcContracted } from '@/lib/deal-desk/dcContractedAlert';
 import { isVehicleSold } from '@/lib/deal-desk/vehicleSold';
 import { AutoAdvanceChip } from './AutoAdvance';
 import { InsightsView } from './InsightsView';
+import { FmClockChip } from './FmClockChip';
+import { FmScoreboardView } from './FmScoreboardView';
 import { useDeals, useMetrics, usePresence, useSocketConnected, useNow, toast, loadBootstrap, useBootstrap } from '@/lib/deal-desk/hooks';
 import { queueTradeLabel, readFeatures } from '@/lib/deal-desk/trades';
 import { dealDeskApi } from '@/lib/deal-desk/api';
@@ -32,14 +37,15 @@ import { OPEN_STAGES, CORE_COLUMNS, STAGE_META, duration, money, cn, slaState, c
 import { isDcEntryRequested } from '@/lib/deal-desk/dcHandoff';
 import { isOutcomePending } from '@/lib/deal-desk/approvalAccuracy';
 import { configuredBotReviewerIds, countUnclaimedDeals, isUnclaimedDeal } from '@/lib/deal-desk/unclaimed';
-import type { DealScope, DealSummary, DealStage } from '@/lib/deal-desk/types';
+import { deskOwnerShown } from '@/lib/deal-desk/deskOwner';
+import type { DealScope, DealSummary, DealStage, LikelyDuplicateGroup } from '@/lib/deal-desk/types';
 import { canMoveToFollowUp, followUpBackLabel, followUpReturnStage, isFollowUpStage } from '@/lib/deal-desk/followUp';
 
 type View = 'board' | 'list';
 
 /** Managers can delete anyone's draft; everyone else only their own. */
 const ManagerCtx = React.createContext(false);
-type Tab = 'queue' | 'insights';
+type Tab = 'queue' | 'insights' | 'scoreboard';
 
 /* glass surface used across the page */
 const glass =
@@ -58,6 +64,7 @@ export function QueueView() {
   const [needsDcResult, setNeedsDcResult] = React.useState(false);
   const [vehicleSold, setVehicleSold] = React.useState(false);
   const [unclaimed, setUnclaimed] = React.useState(false);
+  const [dcContracted, setDcContracted] = React.useState(false);
   const botReviewerIds = React.useMemo(() => configuredBotReviewerIds(), []);
   // "All members" or one teammate — everyone can look at anyone's deals
   const [member, setMemberState] = React.useState(params.get('member') || '');
@@ -110,7 +117,8 @@ export function QueueView() {
   const vehicleSoldCount = deals.filter(isVehicleSold).length;
   const unclaimedOpts = React.useMemo(() => ({ botReviewerIds }), [botReviewerIds]);
   const unclaimedCount = countUnclaimedDeals(deals, unclaimedOpts);
-  const shownDeals = deals.filter((deal) => (dcRequested ? isDcEntryRequested(deal) : true) && (needsDcResult ? isOutcomePending(deal) : true) && (vehicleSold ? isVehicleSold(deal) : true) && (unclaimed ? isUnclaimedDeal(deal, unclaimedOpts) : true));
+  const dcContractedCount = deals.filter(isDcContracted).length;
+  const shownDeals = deals.filter((deal) => (dcRequested ? isDcEntryRequested(deal) : true) && (needsDcResult ? isOutcomePending(deal) : true) && (vehicleSold ? isVehicleSold(deal) : true) && (unclaimed ? isUnclaimedDeal(deal, unclaimedOpts) : true) && (dcContracted ? isDcContracted(deal) : true));
   const [prefs, updatePrefs] = useBoardPrefs();
   const roles = boot?.roles;
   const sla = boot?.settings.sla;
@@ -140,6 +148,7 @@ export function QueueView() {
         { value: 'closed', label: 'Closed' },
         { value: 'follow_up', label: 'Follow Up' },
         { value: 'dead', label: 'Dead deals' },
+        ...(roles?.isAdmin ? [{ value: 'duplicates' as DealScope, label: 'Duplicates' }] : []),
       ]
     : [
         { value: 'mine', label: 'My deals' },
@@ -156,7 +165,7 @@ export function QueueView() {
   const showBoard = view === 'board' && boardable;
 
   return (
-    <div className="relative isolate mx-auto w-full max-w-[1680px] px-3 pb-24 sm:px-6">
+    <div className="relative isolate mx-auto w-full max-w-[1680px] px-3 pb-[calc(var(--mobile-bottom-nav-offset,6.25rem)+2.75rem)] sm:px-6 md:pb-24">
       <Aurora />
 
       {/* ── hero ── */}
@@ -213,6 +222,10 @@ export function QueueView() {
         <div className="mt-5">
           <InsightsView />
         </div>
+      ) : tab === 'scoreboard' ? (
+        <div className="mt-5">
+          <FmScoreboardView />
+        </div>
       ) : (
         <>
           <KpiGrid metrics={metrics} />
@@ -221,7 +234,7 @@ export function QueueView() {
           {/* ── sticky filter bar ── */}
           <div className="sticky top-2 z-30 mt-5">
             <div className={cn(glass, 'flex flex-col gap-2 p-2 md:flex-row md:items-center')}>
-              <div className="-mx-0.5 flex items-center gap-1 overflow-x-auto px-0.5 [scrollbar-width:none]">
+              <div className="-mx-0.5 flex flex-wrap items-center gap-1 px-0.5 md:flex-nowrap md:overflow-x-auto md:[scrollbar-width:thin]">
                 {scopeOptions.map((o) => (
                   <button
                     key={o.value}
@@ -360,6 +373,20 @@ export function QueueView() {
                 >
                   Unclaimed · {unclaimedCount}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setDcContracted((on) => !on)}
+                  aria-pressed={dcContracted}
+                  title="Open deals that DealersCloud already shows as Contracted or Funded"
+                  className={cn(
+                    'h-9 shrink-0 rounded-xl px-3 text-xs font-semibold transition',
+                    dcContracted
+                      ? 'bg-amber-500/15 text-amber-800 ring-2 ring-amber-500/30 dark:text-amber-200'
+                      : 'border border-black/[0.07] bg-background/50 text-muted-foreground hover:text-foreground dark:border-white/[0.08]',
+                  )}
+                >
+                  DC contracted{dcContractedCount > 0 ? ` · ${dcContractedCount}` : ''}
+                </button>
                 <CustomizeMenu prefs={prefs} update={updatePrefs} />
                 <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-black/[0.07] bg-background/40 p-0.5 dark:border-white/[0.08]">
                   {([
@@ -401,11 +428,11 @@ export function QueueView() {
               <div className={glass}>
                 <EmptyState
                   icon={<Inbox className="size-5" />}
-                  title={unclaimed ? 'No unclaimed deals' : vehicleSold ? 'No deals need a vehicle reassigned' : needsDcResult ? 'No deals need a DealersCloud result' : dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : scope === 'follow_up' ? 'No Follow Up deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
-                  body={unclaimed ? 'This filter lists deals past pickup that no desk owner or Finance Manager has claimed. Search still applies across every stage in this tab.' : vehicleSold ? 'This filter only lists deals whose stock sold on another deal or left inventory.' : needsDcResult ? 'This filter only lists deals the desk has predicted and the FM has not recorded yet.' : dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : scope === 'follow_up' ? 'Deals waiting on the customer sit here, apart from the deals being worked.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
+                  title={dcContracted ? 'No deals are contracted in DealersCloud' : unclaimed ? 'No unclaimed deals' : vehicleSold ? 'No deals need a vehicle reassigned' : needsDcResult ? 'No deals need a DealersCloud result' : dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : scope === 'follow_up' ? 'No Follow Up deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
+                  body={dcContracted ? 'This filter only lists open deals that DealersCloud already shows as Contracted or Funded. Update each deal in Suprah.' : unclaimed ? 'This filter lists deals past pickup that no desk owner or Finance Manager has claimed. Search still applies across every stage in this tab.' : vehicleSold ? 'This filter only lists deals whose stock sold on another deal or left inventory.' : needsDcResult ? 'This filter only lists deals the desk has predicted and the FM has not recorded yet.' : dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : scope === 'follow_up' ? 'Deals waiting on the customer sit here, apart from the deals being worked.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
                   action={
-                    unclaimed || vehicleSold || needsDcResult || dcRequested ? (
-                      <Button variant="outline" onClick={() => { setUnclaimed(false); setVehicleSold(false); setNeedsDcResult(false); setDcRequested(false); }}>Show all in this tab</Button>
+                    dcContracted || unclaimed || vehicleSold || needsDcResult || dcRequested ? (
+                      <Button variant="outline" onClick={() => { setDcContracted(false); setUnclaimed(false); setVehicleSold(false); setNeedsDcResult(false); setDcRequested(false); }}>Show all in this tab</Button>
                     ) : (
                       <Link href="/crm/deal-desk/new">
                         <Button icon={<Plus className="size-4" />}>New deal</Button>
@@ -416,6 +443,8 @@ export function QueueView() {
               </div>
             ) : scope === 'dead' ? (
               <DeadList deals={shownDeals} onRestored={() => reload()} />
+            ) : scope === 'duplicates' ? (
+              <DuplicatesAdmin deals={shownDeals} onChanged={() => reload()} />
             ) : scope === 'follow_up' ? (
               <ManagerCtx.Provider value={!!roles?.isManager}><DealList deals={shownDeals} sla={sla} flash={flash} meId={boot?.actor.id} isReviewer={roles?.isReviewer || roles?.isFm} isFm={roles?.isFm || roles?.isManager} prefs={prefs} onClaimed={() => reload()} /></ManagerCtx.Provider>
             ) : showBoard ? (
@@ -450,6 +479,7 @@ function TabSwitch({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
       {([
         { v: 'queue', label: 'Queue', icon: Inbox },
         { v: 'insights', label: 'Insights', icon: BarChart3 },
+        { v: 'scoreboard', label: 'Scoreboard', icon: BarChart3 },
       ] as const).map(({ v, label, icon: Icon }) => (
         <button
           key={v}
@@ -822,11 +852,15 @@ const STAGE_HELP: Partial<Record<DealStage, string>> = {
 };
 
 /** Short "what happens next" line for each card. */
-function nextStep(d: DealSummary, meId?: string, purchaseContract = false): string {
+function nextStep(d: DealSummary, meId?: string, purchaseContract = false, showDeskOwner = true): string {
   switch (d.stage) {
     case 'submitted':
       return 'Needs pickup';
     case 'picked_up':
+      if (!showDeskOwner) {
+        const fm = d.financeManager;
+        return fm?.id && fm.id === meId ? 'Run the Deal Builder' : `${fm?.name?.split(' ')[0] || 'The desk'} is reviewing`;
+      }
       return d.reviewer?.id === meId ? 'Run the Deal Builder' : `${d.reviewer?.name?.split(' ')[0] || 'Desk'} is reviewing`;
     case 'processing':
       return 'AI is pricing lenders…';
@@ -1064,10 +1098,10 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
   const state = slaState(deal.stage, deal.stageEnteredAt, sla, now);
   const offeredToMe = deal.stage === 'offered' && deal.offer?.fmId === meId;
   const lender = deal.selectedLender || deal.bestLender;
-  const people = [deal.salesperson, deal.reviewer, deal.financeManager].filter(Boolean) as { name: string }[];
+  const people = [deal.salesperson, ...(deskOwnerShown(boot) ? [deal.reviewer] : []), deal.financeManager].filter(Boolean) as { name: string }[];
   const compact = prefs.density === 'compact';
   const href = `/crm/deal-desk/${deal.id}`;
-  const step = nextStep(deal, meId, purchaseContract);
+  const step = nextStep(deal, meId, purchaseContract, deskOwnerShown(boot));
   const isManager = React.useContext(ManagerCtx);
   const canDelete = deal.stage === 'draft' && (isManager || (!!meId && (deal.createdBy?.id === meId || deal.salesperson?.id === meId)));
   const [confirmDelete, setConfirmDelete] = React.useState(false);
@@ -1076,6 +1110,29 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
     const t = setTimeout(() => setConfirmDelete(false), 4000);
     return () => clearTimeout(t);
   }, [confirmDelete]);
+
+  // In a crowded column the flex list squeezes cards (they clip with overflow-hidden) down to
+  // their first line. When that hides the customer name, show it beside the deal # instead.
+  const cardRef = React.useRef<HTMLElement>(null);
+  const nameRef = React.useRef<HTMLDivElement>(null);
+  const [nameClipped, setNameClipped] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const card = cardRef.current;
+    const name = nameRef.current;
+    if (!card || !name) return;
+    const check = () => {
+      const c = card.getBoundingClientRect();
+      const n = name.getBoundingClientRect();
+      setNameClipped(n.height > 0 && n.bottom > c.bottom - 1);
+    };
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(check);
+    ro.observe(card);
+    ro.observe(name);
+    return () => ro.disconnect();
+  }, [deal.customerName, compact]);
+  const showInlineName = nameClipped && !!deal.customerName;
   const doDelete = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -1117,6 +1174,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
 
   return (
     <article
+      ref={cardRef}
       className={cn(
         'group relative overflow-hidden rounded-xl border border-black/[0.07] bg-background/60 backdrop-blur-md transition-all duration-200 dark:border-white/[0.08]',
         'before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:content-[""]',
@@ -1130,18 +1188,30 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
       )}
     >
       {/* whole card is the link; buttons sit above it */}
-      <Link href={href} className="absolute inset-0 z-0 focus-visible:outline-none" aria-label={`Open deal #${deal.dealNumber}, ${deal.customerName}`} />
+      <Link href={href} className="absolute inset-0 z-0 focus-visible:outline-none" aria-label={`Open deal #${deal.dealNumber}, ${deal.customerName}`} title={showInlineName ? deal.customerName : undefined} />
 
       <div className="pointer-events-none relative">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
+              <span className="shrink-0 font-mono text-[11px] font-semibold text-muted-foreground">#{deal.dealNumber}</span>
+              {showInlineName && (
+                <span
+                  data-testid="condensed-card-customer-name"
+                  title={deal.customerName}
+                  className="min-w-0 max-w-[45%] truncate text-xs font-semibold leading-tight text-foreground group-hover:text-primary"
+                >
+                  {deal.customerName}
+                </span>
+              )}
               <DealSourceBadge deal={deal} compact />
               <CreditAppReceivedBadge deal={deal} />
               <DealWarningChips deal={deal} />
+              <FmClockChip clock={deal.fmClock} />
               <DupStockBadge show={deal.hasDuplicateStock} />
               <VehicleSoldBadge deal={deal} />
+              <DcContractedBadge deal={deal} />
+              <DcMismatchBadge deal={deal} />
               <DcStatusChip status={deal.dcHandoff?.status} />
               <NeedsDcResultBadge pending={deal.outcomePending} />
               <UnclaimedBadge show={isUnclaimedDeal(deal, { botReviewerIds: configuredBotReviewerIds() })} />
@@ -1161,7 +1231,7 @@ function QueueCard({ deal, sla, flashAt, meId, isReviewer, isFm, prefs = DEFAULT
               )}
               {compact && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} className="ml-auto" />}
             </div>
-            <div className={cn('truncate font-semibold leading-tight group-hover:text-primary', compact ? 'mt-0.5 text-sm' : 'mt-1 text-[15px]')}>{deal.customerName}</div>
+            <div ref={nameRef} className={cn('truncate font-semibold leading-tight group-hover:text-primary', compact ? 'mt-0.5 text-sm' : 'mt-1 text-[15px]')}>{deal.customerName}</div>
             <div className="mt-0.5 truncate text-xs text-muted-foreground">
               {deal.vehicleLabel || 'Vehicle not set'}
               {compact && prefs.show.amount && deal.amountFinanced != null && <span className="font-semibold text-foreground"> · {money(deal.amountFinanced)}</span>}
@@ -1329,8 +1399,11 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
             <DealSourceBadge deal={d} compact />
             <CreditAppReceivedBadge deal={d} />
             <DealWarningChips deal={d} />
+            <FmClockChip clock={d.fmClock} />
             <DupStockBadge show={d.hasDuplicateStock} />
             <VehicleSoldBadge deal={d} />
+            <DcContractedBadge deal={d} />
+            <DcMismatchBadge deal={d} />
             <DcStatusChip status={d.dcHandoff?.status} />
             <NeedsDcResultBadge pending={d.outcomePending} />
             <IncompleteBadge deal={d} />
@@ -1354,6 +1427,104 @@ function DeadRow({ d, onRestored }: { d: DealSummary; onRestored: () => void }) 
         </div>
       )}
     </li>
+  );
+}
+
+function DuplicatesAdmin({ deals, onChanged }: { deals: DealSummary[]; onChanged: () => void }) {
+  const [groups, setGroups] = React.useState<LikelyDuplicateGroup[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+  const [preview, setPreview] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    dealDeskApi.likelyDuplicates().then((r) => setGroups(r.groups || [])).catch((e) => setError(e.message)).finally(() => setLoading(false));
+  }, []);
+  const dryRun = async (group: LikelyDuplicateGroup) => {
+    const keep = group.suggestedKeep;
+    const pairs = group.deals.filter((d) => d.dealNumber !== keep).map((d) => ({ dup: d.dealNumber, keep, reason: group.matchWhy.join('; ') }));
+    try {
+      const res = await dealDeskApi.bulkCloseDuplicates({ pairs, dryRun: true });
+      setPreview(res.results.map((row) => row.ok ? `#${row.dup} → keep #${row.keep}` : `#${row.dup} skipped: ${row.skipReason}`).join(' · '));
+    } catch (e: any) {
+      toast({ title: 'Dry run failed', body: e.message, tone: 'error' });
+    }
+  };
+  return (
+    <div className="space-y-6">
+      <section>
+        <h2 className="mb-2 text-sm font-semibold">Likely duplicates</h2>
+        <p className="mb-3 text-xs text-muted-foreground">Read-only. Groups share a customer name, phone or email. Nothing is written until someone closes a deal.</p>
+        {loading ? <Skeleton className="h-24" /> : error ? <ErrorBanner message={error} /> : groups.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No likely duplicates right now.</p>
+        ) : (
+          <ul className="space-y-3">
+            {groups.map((group) => (
+              <li key={group.deals.map((d) => d.dealNumber).join('-')} className={cn(glass, 'p-4')}>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold">Keep #{group.suggestedKeep}</div>
+                    <div className="text-xs text-muted-foreground">{group.suggestedKeepWhy}</div>
+                    <div className="mt-1 text-xs text-muted-foreground">{group.matchWhy.join(' · ')}</div>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => dryRun(group)}>Dry run close</Button>
+                </div>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full min-w-[32rem] text-left text-xs">
+                    <thead className="text-muted-foreground">
+                      <tr>
+                        <th className="py-1 pr-3 font-medium">Deal</th>
+                        <th className="py-1 pr-3 font-medium">Customer</th>
+                        <th className="py-1 pr-3 font-medium">Stage</th>
+                        <th className="py-1 pr-3 font-medium">FM</th>
+                        <th className="py-1 pr-3 font-medium">Created</th>
+                        <th className="py-1 font-medium">DC #</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.deals.map((d) => (
+                        <tr key={d.dealNumber} className="border-t border-border/60">
+                          <td className="py-1.5 pr-3 font-mono">#{d.dealNumber}{d.dealNumber === group.suggestedKeep ? ' · keep' : ''}</td>
+                          <td className="py-1.5 pr-3">{d.customerName}</td>
+                          <td className="py-1.5 pr-3">{STAGE_META[d.stage as DealStage]?.label || d.stage}</td>
+                          <td className="py-1.5 pr-3">{d.financeManager || '—'}</td>
+                          <td className="py-1.5 pr-3">{d.createdAt ? new Date(d.createdAt).toLocaleDateString() : '—'}</td>
+                          <td className="py-1.5">{d.dcDealNumber || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {preview && <p className="mt-3 text-xs text-muted-foreground" data-testid="duplicate-dry-run">{preview}</p>}
+      </section>
+      <section>
+        <h2 className="mb-2 text-sm font-semibold">Closed duplicates</h2>
+        {deals.length === 0 ? <p className="text-sm text-muted-foreground">No deals are closed as duplicates.</p> : (
+          <ul className="space-y-3">
+            {deals.map((d) => (
+              <li key={d.id} className={cn(glass, 'flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between')}>
+                <Link href={`/crm/deal-desk/${d.id}`} className="min-w-0 hover:underline">
+                  <div className="font-mono text-xs text-muted-foreground">#{d.dealNumber}</div>
+                  <div className="truncate font-semibold">{d.customerName}</div>
+                  <div className="text-xs text-muted-foreground">Closed as duplicate of #{d.duplicateOf?.keepDealNumber} · was {STAGE_META[d.stage]?.label || d.stage}</div>
+                </Link>
+                <Button size="sm" variant="outline" onClick={async () => {
+                  try {
+                    await dealDeskApi.reopenDuplicate(d.id);
+                    toast({ title: `Deal #${d.dealNumber} reopened`, tone: 'success' }, 3000);
+                    onChanged();
+                  } catch (e: any) {
+                    toast({ title: 'Couldn’t reopen', body: e.message, tone: 'error' });
+                  }
+                }}>Reopen</Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
   );
 }
 
@@ -1393,6 +1564,7 @@ function DealList({ deals, sla, flash, meId, isReviewer, isFm, prefs, onClaimed 
 }
 
 function ListRow({ d, sla, flashAt, onClaimed }: { d: DealSummary; sla?: Record<string, number>; flashAt?: number; onClaimed?: () => void }) {
+  const { boot } = useBootstrap();
   const router = useRouter();
   const now = useNow();
   const flashing = !!flashAt && now - flashAt < 2500;
@@ -1411,8 +1583,11 @@ function ListRow({ d, sla, flashAt, onClaimed }: { d: DealSummary; sla?: Record<
           <DealSourceBadge deal={d} />
           <CreditAppReceivedBadge deal={d} />
           <DealWarningChips deal={d} />
+          <FmClockChip clock={d.fmClock} />
           <DupStockBadge show={d.hasDuplicateStock} />
           <VehicleSoldBadge deal={d} />
+          <DcContractedBadge deal={d} />
+          <DcMismatchBadge deal={d} />
           <DcStatusChip status={d.dcHandoff?.status} />
           <NeedsDcResultBadge pending={d.outcomePending} />
           <UnclaimedBadge show={isUnclaimedDeal(d, { botReviewerIds: configuredBotReviewerIds() })} />
@@ -1447,7 +1622,7 @@ function ListRow({ d, sla, flashAt, onClaimed }: { d: DealSummary; sla?: Record<
       </td>
       <td className="px-3 py-3">
         <div className="flex items-center -space-x-1.5">
-          {[d.salesperson, d.reviewer, d.financeManager].filter(Boolean).map((p, i) => (
+          {[d.salesperson, ...(deskOwnerShown(boot) ? [d.reviewer] : []), d.financeManager].filter(Boolean).map((p, i) => (
             <Avatar key={i} name={p!.name} size="xs" ring="ring-2 ring-background" />
           ))}
         </div>

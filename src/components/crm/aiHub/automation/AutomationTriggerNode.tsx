@@ -181,6 +181,23 @@ export function TriggerCard({ trigger, sources, options, readOnly, onChange, onE
         </div>
       )}
 
+      {trigger.event === "lead_created" && (
+        <div className="border-t border-border/40 px-4 py-3">
+          <label className={cn("flex items-start gap-2 text-xs font-semibold", readOnly ? "cursor-default opacity-60" : "cursor-pointer")}>
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 shrink-0"
+              checked={Boolean(trigger.includeStaffAdded)}
+              disabled={readOnly}
+              onChange={(event) => patch({ includeStaffAdded: event.target.checked })}
+              data-testid="automation-include-staff-added"
+            />
+            <span>Also run for leads added by staff</span>
+          </label>
+          <p className="mt-1 pl-6 text-[11px] text-muted-foreground">When this is off, leads your team adds by hand do not start this automation.</p>
+        </div>
+      )}
+
       {help && <p className="border-t border-border/40 px-4 py-2.5 text-[11px] text-muted-foreground">{help}</p>}
 
       <AudienceEditor filters={trigger.filters || []} options={options} readOnly={readOnly} onChange={(filters) => patch({ filters })} />

@@ -95,12 +95,19 @@ export function editPlacePayload(
 }
 
 /** How the customer hears about a new address once it's saved; null when there's no way to reach them. */
-export function newAddressNote(contact: { phone?: unknown; email?: unknown } | null | undefined): string | null {
+export const newAddressNote = (contact: CustomerContact) => customerNews(contact, (by) => `gets the new address ${by}`)
+
+/** The same, for a cancelled appointment that's put back on (2026-12-22). */
+export const backOnNote = (contact: CustomerContact) => customerNews(contact, (by) => `is told ${by} that it's back on`)
+
+type CustomerContact = { phone?: unknown; email?: unknown } | null | undefined
+
+function customerNews(contact: CustomerContact, says: (by: string) => string): string | null {
   const byText = Boolean(text(contact?.phone))
   const byEmail = Boolean(text(contact?.email))
-  if (byText && byEmail) return "When you save, the customer gets the new address by text and email. They won't get the text if they turned texts off."
-  if (byText) return "When you save, the customer gets the new address by text, unless they turned texts off."
-  return byEmail ? "When you save, the customer gets the new address by email." : null
+  if (byText && byEmail) return `When you save, the customer ${says("by text and email")}. They won't get the text if they turned texts off.`
+  if (byText) return `When you save, the customer ${says("by text")}, unless they turned texts off.`
+  return byEmail ? `When you save, the customer ${says("by email")}.` : null
 }
 
 /** Saved forms from before the dropdown only had a typed location. */

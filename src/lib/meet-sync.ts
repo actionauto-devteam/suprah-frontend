@@ -1,6 +1,7 @@
 import { io, type Socket } from "socket.io-client";
 import { apiClient } from "@/lib/api-client";
-import { apiBase, getDealDeskToken } from "@/lib/deal-desk/http";
+import { getDealDeskToken } from "@/lib/deal-desk/http";
+import { resolveSocketBaseUrl } from "@/lib/socket-url";
 import type { MeetLayout, MeetTheme } from "@/lib/meet-purpose";
 
 /**
@@ -109,7 +110,7 @@ export async function postMeetReaction(code: string, emoji: string, token: strin
 export async function watchMeeting(code: string, token: string | null, handlers: MeetWatchHandlers): Promise<() => void> {
   const authToken = token || await getDealDeskToken();
   if (!authToken) return () => undefined;
-  const socket: Socket = io(`${apiBase()}/meet`, {
+  const socket: Socket = io(`${resolveSocketBaseUrl()}/meet`, {
     path: process.env.NEXT_PUBLIC_SOCKET_PATH || "/socket.io",
     withCredentials: true,
     transports: ["websocket", "polling"],

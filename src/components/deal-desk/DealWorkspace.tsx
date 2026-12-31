@@ -25,12 +25,17 @@ import { CustomerStatusPanel } from './CustomerStatusPanel';
 import { FinanceHandoffPanel } from './FinanceHandoffPanel';
 import { Linkify } from './Linkify';
 import { StageBadge, DealSourceBadge, CreditAppReceivedBadge, DealWarningChips, DealWarningNotes, SmsConsentBadge, MissingChecklist, CompletenessChecklist, IncompleteBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
-import { afcuDtiFallbackNotice, cyprusFallbackVisible, ratesUnverifiedVisible, signedResponseWarnings, RATES_UNVERIFIED_LABEL } from '@/lib/deal-desk/cashWarnings';
+import { afcuDtiFallbackNotice, cyprusFallbackVisible, rankUnverifiedLendersForDisplay, ratesUnverifiedVisible, signedResponseWarnings, RATES_UNVERIFIED_LABEL } from '@/lib/deal-desk/cashWarnings';
 import { canEditDeal, isEditableIncompleteStage } from '@/lib/deal-desk/completeness';
+import { deskOwnerShown } from '@/lib/deal-desk/deskOwner';
+import { confirmingFm, signedConfirmBody, signedConfirmLabel, signedConfirmationText, signedEventConfirmationText } from '@/lib/deal-desk/signedConfirm';
 import { ClaimSalespersonButton, UnassignedBadge, UnassignedSalespersonBanner } from './ClaimSalesperson';
 import { canShowSalespersonClaim, isUnassignedDeal } from '@/lib/deal-desk/salespersonClaim';
 import { DuplicateStockWarning } from './DuplicateStockWarning';
 import { VehicleSoldBanner } from './VehicleSoldBanner';
+import { DcContractedBanner } from './DcContractedAlert';
+import { FmClockChip } from './FmClockChip';
+import { DcMismatchBanner } from './DcMismatchWarning';
 import { TurnCarsPanel } from './TurnCarsPanel';
 import { parseVehicleUnavailable, isFiBlockedBySoldVehicle } from '@/lib/deal-desk/vehicleSold';
 import { parseTurnCarsList, shouldOpenTurnCarsTab, turnCarsTabCount } from '@/lib/deal-desk/turnCars';
@@ -44,7 +49,7 @@ import { dealDeskApi } from '@/lib/deal-desk/api';
 import { STEPPER, STAGE_META, money, duration, shortTime, cn } from '@/lib/deal-desk/format';
 import { stageGateFailure } from '@/lib/deal-desk/missing';
 import { canMoveToFollowUp, followUpBackLabel, followUpInMoreMenu, followUpPickerStages, followUpReturnStage, isFollowUpStage } from '@/lib/deal-desk/followUp';
-import { doesntQualifyList, eligibilityStatus, lenderReasonLine } from '@/lib/deal-desk/lenderRules';
+import { doesntQualifyList, eligibilityStatus, lenderReasonLine, membershipPathLabel, membershipUseAnyway } from '@/lib/deal-desk/lenderRules';
 import { LenderEligibilityBlock, UnknownChip } from './LenderEligibility';
 import { readFeatures, summaryTradeLines, type TradeLine, type TradeTotals } from '@/lib/deal-desk/trades';
 import { participantPeople } from '@/lib/deal-desk/mentions';
@@ -66,7 +71,7 @@ import {
 import type { DealDetail, DealEvent, DealPermissions, DealStage, LenderMatch, Person } from '@/lib/deal-desk/types';
 
 type Tab = 'overview' | 'numbers' | 'turn-cars' | 'documents' | 'timeline' | 'log' | 'thread';
-type ModalKind = null | 'info' | 'cancel' | 'delete' | 'undoFunded' | 'dead' | 'deposit' | 'release' | 'approve' | 'ssn' | 'assign' | 'back' | 'moveBack' | 'signed';
+type ModalKind = null | 'info' | 'cancel' | 'delete' | 'undoFunded' | 'dead' | 'duplicate' | 'deposit' | 'release' | 'approve' | 'ssn' | 'assign' | 'back' | 'moveBack' | 'signed';
 type AssignRole = 'fm' | 'reviewer' | 'salesperson';
 
 const STAGE_NAME: Record<string, string> = {
@@ -150,7 +155,7 @@ export function DealWorkspace({ id }: { id: string }) {
 
   return (
     <AutoAdvanceScope deal={deal} onDeal={refresh}>
-    <div data-deal-workspace="" className="mx-auto w-full max-w-[1500px] px-3 pb-24 sm:px-6">
+    <div data-deal-workspace="" className="mx-auto w-full max-w-[1500px] px-3 pb-[calc(var(--mobile-bottom-nav-offset,6.25rem)+2.75rem)] sm:px-6 md:pb-24">
       <Header deal={deal} sla={sla} perms={permissions} onDeal={refresh} leadId={leadId} onOpenCrmChat={openCrmChat} />
       <UnassignedSalespersonBanner deal={deal} onClaimed={refresh} onConflict={() => reload()} />
       <NextStep
@@ -169,7 +174,29 @@ export function DealWorkspace({ id }: { id: string }) {
       <OutcomeCard deal={deal} onDeal={refresh} />
       <CustomerStatusPanel deal={deal} />
       <FinanceHandoffPanel deal={deal} />
+      {deal.duplicateOf && (
+        <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-100" data-testid="duplicate-banner">
+          <div className="font-semibold">Closed as duplicate of #{deal.duplicateOf.keepDealNumber}</div>
+          <div className="mt-0.5 text-xs opacity-80">
+            {deal.duplicateOf.by?.name || 'Someone'} closed it{deal.duplicateOf.reason ? ` · ${deal.duplicateOf.reason}` : ''}.{' '}
+            <Link href={`/crm/deal-desk/n/${deal.duplicateOf.keepDealNumber}`} className="underline">Open #{deal.duplicateOf.keepDealNumber}</Link>
+          </div>
+        </div>
+      )}
+      {!!deal.closedDuplicates?.length && (
+        <div className="mb-4 rounded-xl border border-border bg-muted/40 px-4 py-2 text-xs text-muted-foreground" data-testid="kept-duplicate-note">
+          {deal.closedDuplicates.map((row) => (
+            <div key={row.dealNumber}>
+              #{row.dealNumber} was closed as a duplicate of this deal
+              {row.by?.name ? ` by ${row.by.name}` : ''}.{' '}
+              <Link href={`/crm/deal-desk/n/${row.dealNumber}`} className="underline">Open #{row.dealNumber}</Link>
+            </div>
+          ))}
+        </div>
+      )}
       <VehicleSoldBanner deal={deal} onDeal={refresh} canMarkDead={!!permissions.markDead} onMarkDead={() => setModal('dead')} />
+      <DcContractedBanner deal={deal} />
+      <DcMismatchBanner deal={deal} canRelease={!!permissions.releaseHeldCar} onDeal={refresh} />
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
@@ -236,7 +263,7 @@ function Header({ deal, sla, perms, onDeal, leadId, onOpenCrmChat }: { deal: Dea
       setPdfBusy(false);
     }
   };
-  const lender = deal.selectedLender || deal.lenderMatches.find((m) => m.fit !== 'fail');
+  const lender = deal.selectedLender || rankUnverifiedLendersForDisplay(deal.lenderMatches).find((m) => m.fit !== 'fail');
 
   return (
     <div className="relative isolate pt-4 sm:pt-5">
@@ -258,9 +285,17 @@ function Header({ deal, sla, perms, onDeal, leadId, onOpenCrmChat }: { deal: Dea
             <DealSourceBadge deal={deal} />
             <CreditAppReceivedBadge deal={deal} />
             <DealWarningChips deal={deal} />
+            <FmClockChip clock={deal.fmClock} />
             <SmsConsentBadge consent={deal.smsConsent} className="max-sm:hidden" />
             {deal.dead && <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><Archive className="size-3" />Dead</span>}
+            {deal.duplicateOf && <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">Duplicate of #{deal.duplicateOf.keepDealNumber}</span>}
             <StageBadge stage={deal.stage} />
+            {['signed', 'funded'].includes(deal.stage) && signedConfirmationText(deal.signedConfirmation) && (
+              <Pill className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" title={deal.signedConfirmation?.confirmedAt ? shortTime(deal.signedConfirmation.confirmedAt) : undefined}>
+                <CheckCircle2 className="size-3" />{signedConfirmationText(deal.signedConfirmation)}
+                {deal.signedConfirmation?.confirmedAt ? <span className="font-normal opacity-80"> · {shortTime(deal.signedConfirmation.confirmedAt)}</span> : null}
+              </Pill>
+            )}
             <IncompleteBadge deal={deal} />
             <UnassignedBadge show={isUnassignedDeal(deal)} />
             {deal.stage === 'offered' ? <OfferCountdown expiresAt={deal.offer?.expiresAt} offeredAt={deal.offer?.offeredAt} /> : !deal.dead && !['signed', 'funded', 'cancelled', 'draft'].includes(deal.stage) && <SlaTimer stage={deal.stage} enteredAt={deal.stageEnteredAt} sla={sla} showTarget />}
@@ -400,7 +435,18 @@ function NextStep({
   let body: React.ReactNode = null;
   const main: Act[] = [];
 
-  if (deal.dead) {
+  if (deal.duplicateOf) {
+    tone = 'amber';
+    icon = <Archive className="size-5" />;
+    title = `Closed as duplicate of #${deal.duplicateOf.keepDealNumber}`;
+    body = (
+      <>
+        <span>This deal is off the board and out of every count. It is still here by direct link.</span>
+        {deal.duplicateOf.reason && <span className="mt-1 block whitespace-pre-wrap">{deal.duplicateOf.reason}</span>}
+      </>
+    );
+    if (perms.reopenDuplicate) main.push({ key: 'reopenDup', label: 'Reopen', icon: <ArchiveRestore className="size-4" />, run: () => dealDeskApi.reopenDuplicate(deal.id), ok: `Reopened to ${STAGE_META[deal.stage]?.label || deal.stage}` });
+  } else if (deal.dead) {
     tone = 'rose';
     icon = <Archive className="size-5" />;
     title = 'Dead deal';
@@ -422,7 +468,7 @@ function NextStep({
     case 'needs_info':
       tone = 'amber';
       icon = <MessageCircleQuestion className="size-5" />;
-      title = `${deal.reviewer?.name || 'The desk'} needs more info`;
+      title = `${(deskOwnerShown(boot) ? deal.reviewer?.name : deal.financeManager?.name || deal.reviewer?.name) || 'The desk'} needs more info`;
       body = <Linkify text={deal.needsInfoNote} className="whitespace-pre-wrap" />;
       if (perms.submit) main.push({ key: 'fix', label: 'Fix & resubmit', icon: <Pencil className="size-4" />, href: `/crm/deal-desk/new?edit=${deal.id}` });
       break;
@@ -430,10 +476,10 @@ function NextStep({
       title = perms.pickup ? 'New deal — pick it up' : 'Waiting for the online sales team';
       body = perms.pickup ? 'Picking it up tells everyone you’re working it. Or assign it to whoever already has the customer.' : 'Someone will pick it up shortly. You’ll get a notification.';
       if (perms.pickup) main.push({ key: 'pickup', label: 'Pick up', icon: <Hand className="size-4" />, run: () => dealDeskApi.pickup(deal.id), ok: 'You picked up the deal' });
-      if (perms.assignReviewer) main.push({ key: 'assign', label: 'Assign…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('reviewer') });
+      if (perms.assignReviewer && deskOwnerShown(boot)) main.push({ key: 'assign', label: 'Assign…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('reviewer') });
       break;
     case 'picked_up':
-      title = perms.analyze ? 'Run the Deal Builder' : `${deal.reviewer?.name || 'The desk'} is reviewing the deal`;
+      title = perms.analyze ? 'Run the Deal Builder' : `${(deskOwnerShown(boot) ? deal.reviewer?.name : deal.financeManager?.name || deal.reviewer?.name) || 'The desk'} is reviewing the deal`;
       body = perms.analyze ? 'It reads the documents, works out LTV / DTI / PTI and prices every partner lender from its rate sheet. Takes a few seconds.' : 'Next it gets priced with every lender.';
       if (perms.analyze) main.push({ key: 'analyze', label: deal.analysis ? 'Re-run Deal Builder' : 'Run Deal Builder', icon: <Bot className="size-4" />, gate: true, run: () => dealDeskApi.analyze(deal.id) });
       break;
@@ -611,7 +657,7 @@ function NextStep({
   }
   if (perms.assignFm || perms.assignReviewer || perms.assignSalesperson) more.push('divider');
   if (perms.assignFm) more.push({ label: deal.financeManager ? 'Reassign Finance Manager' : 'Assign Finance Manager', icon: <UserPlus />, hint: 'Skip the rotation', onClick: () => openAssign('fm') });
-  if (perms.assignReviewer) more.push({ label: deal.reviewer ? 'Hand desk work to…' : 'Assign desk owner', icon: <Users />, onClick: () => openAssign('reviewer') });
+  if (perms.assignReviewer && deskOwnerShown(boot)) more.push({ label: deal.reviewer ? 'Hand desk work to…' : 'Assign desk owner', icon: <Users />, onClick: () => openAssign('reviewer') });
   if (perms.assignSalesperson) more.push({ label: 'Change salesperson', icon: <User />, onClick: () => openAssign('salesperson') });
   if (perms.returnToQueue || perms.release || perms.revealSsn || perms.downloadSummary) more.push('divider');
   if (deal.vehicle?.stockNumber || deal.vehicle?.vin)
@@ -637,6 +683,8 @@ function NextStep({
   if (perms.returnToQueue) more.push({ label: 'Put back in queue', icon: <Undo2 />, onClick: () => run({ key: 'return', label: '', icon: null, run: () => dealDeskApi.returnToQueue(deal.id), ok: 'Back in the queue' }) });
   if (perms.release) more.push({ label: 'Release to F&I queue', icon: <LogOut />, onClick: () => openModal('release') });
   if (perms.revealSsn) more.push({ label: 'View SSN', icon: <Eye />, hint: 'Logged', onClick: () => openModal('ssn') });
+  if (perms.closeAsDuplicate) more.push('divider', { label: 'Close as duplicate of #N', icon: <Archive />, hint: 'Same customer twice — leaves every count, can be reopened', onClick: () => openModal('duplicate') });
+  if (perms.reopenDuplicate) more.push('divider', { label: 'Reopen', icon: <ArchiveRestore />, hint: `Back to ${STAGE_META[deal.stage]?.label || deal.stage}`, onClick: () => run({ key: 'reopenDup', label: 'Reopen', icon: null, run: () => dealDeskApi.reopenDuplicate(deal.id), ok: 'Deal reopened' }) });
   if (perms.markDead) more.push('divider', { label: 'Dead Deal', icon: <Archive />, tone: 'danger', hint: 'Archive it with a reason — can be restored', onClick: () => openModal('dead') });
   if (perms.restoreDead) more.push('divider', { label: 'Restore deal', icon: <ArchiveRestore />, hint: `Back to ${STAGE_META[deal.stage]?.label || deal.stage}`, onClick: () => run({ key: 'restore', label: 'Restore', icon: null, run: () => dealDeskApi.restoreDead(deal.id), ok: 'Deal restored' }) });
   if (perms.undoFunded) more.push('divider', { label: 'Undo Funded (admin)', icon: <Undo2 />, tone: 'danger', hint: 'Back to Signed — for a mistake', onClick: () => openModal('undoFunded') });
@@ -767,6 +815,8 @@ function DealModals({
   const [moveError, setMoveError] = React.useState<string | null>(null);
   const [dcNumber, setDcNumber] = React.useState('');
   const [signedError, setSignedError] = React.useState<string | null>(null);
+  const { boot: signedBoot } = useBootstrap();
+  const [fmConfirmed, setFmConfirmed] = React.useState(true);
   const close = () => {
     setModal(null);
     setNote('');
@@ -776,11 +826,14 @@ function DealModals({
     setMoveError(null);
     setDcNumber('');
     setSignedError(null);
+    setFmConfirmed(true);
   };
   React.useEffect(() => {
     if (modal === 'signed') {
       setDcNumber(dcDealNumberPrefill(deal.dcDealNumber));
       setSignedError(null);
+      // Pre-checked so confirming stays one click on "Mark signed".
+      setFmConfirmed(true);
     }
     if (modal === 'moveBack') {
       setMoveTo(previousMoveBackStage(deal) || '');
@@ -900,7 +953,7 @@ function DealModals({
             <Button
               variant="success"
               loading={busy === 'signed'}
-              disabled={!dcNumber.trim()}
+              disabled={!dcNumber.trim() || !fmConfirmed}
               icon={<PenLine className="size-4" />}
               onClick={async () => {
                 const body = markSignedBody(dcNumber);
@@ -911,7 +964,13 @@ function DealModals({
                 setBusy('signed');
                 setSignedError(null);
                 try {
-                  const res = await dealDeskApi.changeStage(deal.id, 'signed', undefined, body.dcDealNumber);
+                  const res = await dealDeskApi.changeStage(
+                  deal.id,
+                  'signed',
+                  undefined,
+                  body.dcDealNumber,
+                  signedConfirmBody({ confirmed: fmConfirmed }),
+                );
                   onDeal(res.deal);
                   const notices = signedResponseWarnings(res);
                   if (notices.length) toast({ title: 'Marked signed', body: notices.join(' '), tone: 'warn' }, 10000);
@@ -954,6 +1013,13 @@ function DealModals({
         {signedFormatWarning && !signedError && (
           <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300" role="status">{signedFormatWarning}</p>
         )}
+        <div className="mt-4" data-testid="signed-fm-confirm">
+          <Checkbox
+            checked={fmConfirmed}
+            onChange={setFmConfirmed}
+            label={<span className="font-medium">{signedConfirmLabel(confirmingFm({ assignedFm: deal.financeManager, me: signedBoot?.actor }))}</span>}
+          />
+        </div>
       </Modal>
 
       <Modal open={modal === 'cancel'} onClose={close} title={`Cancel deal #${deal.dealNumber}?`} description="This closes the deal for everyone. It stays in history." footer={<><Button variant="outline" onClick={close}>Keep deal</Button><Button variant="danger" loading={busy === 'cancel'} disabled={note.trim().length < 3} onClick={() => run('cancel', () => dealDeskApi.changeStage(deal.id, 'cancelled', note.trim()), 'Deal cancelled')}>Cancel deal</Button></>}>
@@ -975,6 +1041,8 @@ function DealModals({
         </div>
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Explain why this deal is dead…" rows={3} autoFocus aria-label="Reason" />
       </Modal>
+
+      <DuplicateCloseModal open={modal === 'duplicate'} deal={deal} onClose={close} onDeal={onDeal} busy={busy} setBusy={setBusy} />
 
       <DepositModal open={modal === 'deposit'} deal={deal} onClose={close} onDeal={onDeal} />
 
@@ -1027,6 +1095,7 @@ function DealModals({
 let peopleCache: Person[] | null = null;
 
 function AssignModal({ open, onClose, deal, perms, role, setRole, onDeal }: { open: boolean; onClose: () => void; deal: DealDetail; perms: DealPermissions; role: AssignRole; setRole: (r: AssignRole) => void; onDeal: (d?: DealDetail) => void }) {
+  const { boot } = useBootstrap();
   const [people, setPeople] = React.useState<Person[] | null>(peopleCache);
   const [q, setQ] = React.useState('');
   const [pick, setPick] = React.useState<string | null>(null);
@@ -1045,7 +1114,7 @@ function AssignModal({ open, onClose, deal, perms, role, setRole, onDeal }: { op
 
   const roles: { value: AssignRole; label: string }[] = [];
   if (perms.assignFm) roles.push({ value: 'fm', label: 'Finance Manager' });
-  if (perms.assignReviewer) roles.push({ value: 'reviewer', label: 'Desk owner' });
+  if (perms.assignReviewer && deskOwnerShown(boot)) roles.push({ value: 'reviewer', label: 'Desk owner' });
   if (perms.assignSalesperson) roles.push({ value: 'salesperson', label: 'Salesperson' });
   const current = role === 'fm' ? deal.financeManager || (deal.stage === 'offered' ? { id: deal.offer?.fmId, name: deal.offer?.fmName || '' } : null) : role === 'reviewer' ? deal.reviewer : deal.salesperson;
   const filtered = (people || []).filter((p) => !q || `${p.name} ${p.email || ''} ${p.role || ''} ${p.department || ''}`.toLowerCase().includes(q.toLowerCase())).slice(0, 60);
@@ -1147,7 +1216,7 @@ function Overview({ deal, perms, openAssign }: { deal: DealDetail; perms: DealPe
   const ca = deal.creditApp;
   const ws = deal.worksheet || {};
   const price = fs.salePrice ?? v.price;
-  const lender = deal.selectedLender || deal.lenderMatches.find((m) => m.fit !== 'fail');
+  const lender = deal.selectedLender || rankUnverifiedLendersForDisplay(deal.lenderMatches).find((m) => m.fit !== 'fail');
   const contractMode = readFeatures(boot).purchaseContract && (fs.purchaseType || deal.purchaseType) === 'purchase_contract';
   const tradeList = summaryTradeLines(deal);
   return (
@@ -1237,7 +1306,7 @@ function Overview({ deal, perms, openAssign }: { deal: DealDetail; perms: DealPe
           <div className="grid gap-3 p-4 sm:grid-cols-3 sm:p-5">
             {([
               { role: 'Salesperson', p: deal.salesperson, assign: perms.assignSalesperson ? 'salesperson' : null },
-              { role: 'Desk owner', p: deal.reviewer, assign: perms.assignReviewer ? 'reviewer' : null },
+              ...(deskOwnerShown(boot) ? [{ role: 'Desk owner', p: deal.reviewer, assign: perms.assignReviewer ? 'reviewer' : null }] : []),
               { role: 'Finance Manager', p: deal.financeManager || (deal.stage === 'offered' && deal.offer?.fmName ? { name: `${deal.offer.fmName} (offered)` } : null), assign: perms.assignFm ? 'fm' : null },
             ] as { role: string; p: { name: string } | null; assign: AssignRole | null }[]).map(({ role, p, assign }) => (
               <div key={role} className="flex items-center gap-3 rounded-xl border border-border p-3">
@@ -1311,7 +1380,7 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
       </Card>
     );
   const cash = deal.fourSquare?.purchaseType === 'cash';
-  const matches = Array.isArray(deal.lenderMatches) ? deal.lenderMatches : [];
+  const matches = rankUnverifiedLendersForDisplay(Array.isArray(deal.lenderMatches) ? deal.lenderMatches : []);
   const fits = contractMode ? [] : matches.filter((m) => m.fit !== 'fail');
   const fails = matches.filter((m) => m.fit === 'fail');
   const blocked = contractMode ? [] : doesntQualifyList(deal);
@@ -1350,7 +1419,7 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
       ) : fits.length ? (
         <div className="flex items-center gap-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 px-4 py-3 text-sm">
           <Star className="size-4 shrink-0 text-primary" />
-          <span>No lender chosen yet. The best match is <b>{fits[0].name}</b> at <b>{fits[0].rate}%</b> — pick one below with <b>Use this lender</b>.</span>
+          <span>No lender chosen yet. The best match is <b>{fits[0].name}</b> at <b>{fits[0].rate}%</b>{membershipPathLabel(fits[0]) ? <> · {membershipPathLabel(fits[0])}</> : null} — pick one below with <b>Use this lender</b>.</span>
         </div>
       ) : null}
 
@@ -1433,7 +1502,7 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
         <div className="mb-2 flex items-end justify-between gap-2">
           <div>
             <h3 className="text-base font-semibold">Lenders that fit</h3>
-            <p className="text-xs text-muted-foreground">{fits.length} ranked{blocked.length ? ` · ${blocked.length} don’t qualify` : ''} · lowest rate first · priced from each lender’s rate sheet</p>
+            <p className="text-xs text-muted-foreground">{fits.length} ranked{blocked.length ? ` · ${blocked.length} don’t qualify` : ''} · best fit first · unverified lenders after the core credit unions · priced from each lender’s rate sheet</p>
           </div>
         </div>
         {afcuDtiFallbackNotice(deal) && (
@@ -1459,7 +1528,21 @@ function Numbers({ deal, perms, onDeal }: { deal: DealDetail; perms: DealPermiss
               <Card className="mt-2 divide-y divide-border/60">
                 {blocked.map((m) => (
                   <div key={m.lenderId || m.name} className="px-4 py-3">
-                    <div className="text-sm font-medium">{m.name}</div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-sm font-medium">{m.name}</div>
+                      {membershipUseAnyway(m) && perms.selectLender && (
+                        <Button size="sm" variant="ghost" onClick={async () => {
+                          try {
+                            const r = await dealDeskApi.selectLender(deal.id, { lenderId: m.lenderId, name: m.name, useAnyway: true });
+                            onDeal(r.deal);
+                            toast({ title: `${m.name} selected`, body: 'Used anyway — membership is still unconfirmed with the lender.', tone: 'success' }, 3000);
+                          } catch (e: any) {
+                            toast({ title: 'Couldn’t choose that lender', body: e.message, tone: 'error' });
+                          }
+                        }}>Use anyway</Button>
+                      )}
+                    </div>
+                    {membershipPathLabel(m) && <p className="text-xs text-muted-foreground">{m.membership?.soft ? 'Soft miss · ' : ''}{membershipPathLabel(m)}</p>}
                     {!lenderReasonLine(m) && <p className="text-xs text-muted-foreground">{(m.reasons || []).filter(Boolean).join(' · ') || 'Doesn’t meet this lender’s program rules'}</p>}
                     <LenderEligibilityBlock match={m} />
                   </div>
@@ -1553,16 +1636,18 @@ function LenderCard({ m, deal, perms, onDeal, best, chosen, isSelected }: { m: L
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               {chosen && <Pill className="border-primary/30 bg-primary text-primary-foreground"><Star className="size-3" />Chosen lender</Pill>}
-              {!chosen && best && <Pill className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">Lowest rate</Pill>}
+              {!chosen && best && <Pill className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">Best fit</Pill>}
               {!chosen && isSelected && <Pill className="border-primary/30 bg-primary/10 text-primary">Selected</Pill>}
               <FitPill fit={m.fit} />
               {eligibilityStatus(m) === 'unknown' && <UnknownChip />}
+              {membershipPathLabel(m) === 'Membership: confirm' && <Pill className="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200">Membership: confirm</Pill>}
               {m.estimateOnly && <Pill className="border-border text-muted-foreground">“As low as”</Pill>}
               {ratesUnverifiedVisible(m) && <Pill className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">{RATES_UNVERIFIED_LABEL}</Pill>}
               {cyprusFallbackVisible(m) && <Pill className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">AFCU DTI fallback</Pill>}
             </div>
             <div className="mt-1.5 truncate text-base font-semibold">{m.name}</div>
             <div className="truncate text-xs text-muted-foreground">{m.tierLabel || (m.type || '').replace('_', ' ')}</div>
+            {membershipPathLabel(m) && membershipPathLabel(m) !== 'Membership: confirm' && <div className="mt-0.5 text-xs text-muted-foreground">{membershipPathLabel(m)}</div>}
           </div>
           <div className="text-right">
             <div className="text-2xl font-bold tabular-nums">{m.rate != null ? `${m.rate}%` : '—'}</div>
@@ -1638,6 +1723,76 @@ function Mini({ k, v }: { k: string; v: string }) {
 /* ───────────────────────── timeline ───────────────────────── */
 
 const DEPOSIT_METHOD: Record<string, string> = { cash: 'cash', personal_check: 'personal check', cashiers_check: 'cashier’s check', card: 'card', ach: 'bank transfer', other: 'other' };
+
+function DuplicateCloseModal({
+  open, deal, onClose, onDeal, busy, setBusy,
+}: {
+  open: boolean; deal: DealDetail; onClose: () => void; onDeal: (d?: DealDetail) => void;
+  busy: string | null; setBusy: (v: string | null) => void;
+}) {
+  const [keep, setKeep] = React.useState('');
+  const [reason, setReason] = React.useState('');
+  const [mergeThread, setMergeThread] = React.useState(false);
+  const [hits, setHits] = React.useState<{ id: string; dealNumber: number; stage: string; customerName: string }[]>([]);
+  React.useEffect(() => {
+    if (!open) return;
+    setKeep('');
+    setReason('');
+    setMergeThread(false);
+    setHits([]);
+  }, [open]);
+  React.useEffect(() => {
+    if (!open || keep.trim().length < 1) { setHits([]); return; }
+    const handle = window.setTimeout(() => {
+      dealDeskApi.lookupDeals({ q: keep.trim(), excludeDealId: deal.id }).then((r) => setHits(r.deals || [])).catch(() => setHits([]));
+    }, 200);
+    return () => window.clearTimeout(handle);
+  }, [open, keep, deal.id]);
+  const keepNumber = Number(String(keep).replace(/^#/, ''));
+  const canClose = Number.isInteger(keepNumber) && keepNumber > 0 && keepNumber !== deal.dealNumber;
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="sm"
+      title={`Close #${deal.dealNumber} as a duplicate`}
+      description="The kept deal stays as it is. This deal leaves the board and every count, and can be reopened."
+      footer={<><Button variant="outline" onClick={onClose}>Keep both</Button><Button loading={busy === 'duplicate'} disabled={!canClose} onClick={async () => {
+        setBusy('duplicate');
+        try {
+          const res = await dealDeskApi.closeAsDuplicate(deal.id, { keepDealNumber: keepNumber, reason: reason.trim() || undefined, mergeThread });
+          onDeal(res.deal);
+          toast({ title: `Closed as duplicate of #${keepNumber}`, tone: 'success' }, 3000);
+          onClose();
+        } catch (e: any) {
+          toast({ title: 'Couldn’t close as duplicate', body: e.message, tone: 'error' });
+        } finally {
+          setBusy(null);
+        }
+      }}>Close as duplicate</Button></>}
+    >
+      <Field label="Keep deal #" required className="mb-3">
+        <Input value={keep} onChange={(e) => setKeep(e.target.value)} placeholder="11" inputMode="numeric" autoFocus aria-label="Keep deal number" />
+      </Field>
+      {hits.length > 0 && (
+        <ul className="mb-3 max-h-40 overflow-y-auto rounded-lg border border-border">
+          {hits.map((hit) => (
+            <li key={hit.id}>
+              <button type="button" className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => setKeep(String(hit.dealNumber))}>
+                <span className="font-medium">#{hit.dealNumber}</span>
+                <span className="min-w-0 truncate text-muted-foreground">{hit.customerName}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Field label="Reason" className="mb-3">
+        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional — same customer as the kept deal" rows={2} />
+      </Field>
+      <Checkbox checked={mergeThread} onChange={setMergeThread} label="Merge the thread and notes into the kept deal" />
+    </Modal>
+  );
+}
 
 function DepositModal({ open, deal, onClose, onDeal }: { open: boolean; deal: DealDetail; onClose: () => void; onDeal: (d?: DealDetail) => void }) {
   const [amount, setAmount] = React.useState('');
@@ -1756,6 +1911,9 @@ const EVENT_LABEL: Record<string, string> = {
   fi_started: 'Started F&I',
   marked_dead: 'Marked Dead',
   restored: 'Restored',
+  closed_as_duplicate: 'Closed as duplicate',
+  duplicate_closed_into_this_deal: 'Duplicate closed into this deal',
+  reopened_duplicate: 'Reopened duplicate',
   funded_undone: 'Undid Funded',
   analysis_timed_out: 'Deal Builder timed out',
   edited: 'Deal edited',
@@ -1791,6 +1949,7 @@ const EVENT_LABEL: Record<string, string> = {
   lender_selected: 'Lender chosen',
   lender_cleared: 'Lender choice cleared',
   stepped_back: 'Moved back a step',
+  held_car_released: 'Released held car',
   summary_downloaded: 'Summary PDF downloaded',
 };
 
@@ -1841,6 +2000,7 @@ function Timeline({ deal, events, sla }: { deal: DealDetail; events: { id: strin
                 {(e.action.startsWith('reassigned') && e.meta?.toName) ? <span className="text-muted-foreground"> → {String(e.meta.toName)}</span> : null}
                 {e.action === 'lender_selected' && e.meta?.lender ? <span className="text-muted-foreground"> · {String(e.meta.lender)} {String(e.meta.rate ?? '')}%</span> : null}
                 {e.action === 'stepped_back' && e.meta?.reason ? <span className="text-muted-foreground"> · {String(e.meta.reason)}</span> : null}
+                {(e.action === 'signed' || e.action === 'follow_up_returned') && signedEventConfirmationText(e.meta) ? <span className="text-muted-foreground"> · {signedEventConfirmationText(e.meta)}</span> : null}
               </span>
               <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{shortTime(e.createdAt)}</span>
             </li>
