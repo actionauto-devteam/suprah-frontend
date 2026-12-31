@@ -110,6 +110,88 @@ test("submit payload sends disclosure version and acknowledgment", () => {
   assert.equal(payload.insuranceCarrier, "Example Mutual");
 });
 
+test("v2 unwrap keeps stores, multiple vehicles, and addendum coverage", () => {
+  const state = tda.unwrapLeadState({
+    success: true,
+    data: {
+      leadId: "lead1",
+      dealershipName: "Wasatch Motors",
+      customerFirstName: "Jordan",
+      suggestedVehicle: { year: "2021", make: "Honda", model: "Accord", label: "2021 Honda Accord" },
+      canSend: true,
+      blockers: [],
+      disclosure: { version: "2026.12.1", text: "Terms" },
+      locations: [
+        { id: "orem", code: "orem", name: "Orem", fullAddress: "100 Example Blvd, Orem, UT 84057" },
+        { id: "lehi", code: "lehi", name: "Lehi", fullAddress: "200 Sample Rd, Lehi, UT 84043" },
+      ],
+      defaultLocation: { id: "orem", code: "orem", name: "Orem", fullAddress: "100 Example Blvd, Orem, UT 84057" },
+      latest: {
+        id: "agr-1",
+        status: "signed",
+        vehicle: { year: "2021", make: "Honda", model: "Accord", label: "2021 Honda Accord" },
+        vehicles: [
+          { year: "2021", make: "Honda", model: "Accord", label: "2021 Honda Accord", coverage: "original" },
+          { year: "2020", make: "Toyota", model: "RAV4", label: "2020 Toyota RAV4", coverage: "addendum_pending", addendumId: "add-1" },
+        ],
+        location: { id: "orem", name: "Orem", fullAddress: "100 Example Blvd, Orem, UT 84057" },
+        addendums: [{ id: "add-1", status: "sent", vehicle: { make: "Toyota", model: "RAV4", label: "2020 Toyota RAV4" } }],
+      },
+      agreements: [],
+    },
+  });
+  assert.equal(state.defaultStoreId, "orem");
+  assert.equal(state.stores[1].address.includes("Lehi"), true);
+  assert.equal(state.latest.vehicles.length, 2);
+  assert.equal(tda.coverageLabel(state.latest.vehicles[1].coverage), "Addendum pending");
+  assert.equal(tda.pickDefaultStore(state.stores, "lehi").name, "Lehi");
+});
+
+test("public agreement lists every vehicle and addendum statement names insurance", () => {
+  const unsigned = tda.unwrapPublicAgreement({
+    data: {
+      status: "sent",
+      dealershipName: "Wasatch Motors",
+      customerFirstName: "Jordan",
+      vehicle: { make: "Honda", model: "Accord", label: "2021 Honda Accord" },
+      vehicles: [
+        { make: "Honda", model: "Accord", label: "2021 Honda Accord" },
+        { make: "Honda", model: "Civic", label: "2022 Honda Civic" },
+      ],
+      location: { name: "Orem", fullAddress: "100 Example Blvd" },
+      disclosure: { version: "2026.12.1", text: "Terms" },
+    },
+  });
+  assert.equal(unsigned.vehicles.length, 2);
+  assert.equal(tda.vehiclesLabel(unsigned.vehicles), "2021 Honda Accord, 2022 Honda Civic");
+
+  const addendum = tda.unwrapPublicAddendum({
+    data: {
+      status: "sent",
+      dealershipName: "Wasatch Motors",
+      vehicle: { make: "Toyota", model: "RAV4", label: "2020 Toyota RAV4" },
+      insuranceCarrier: "Example Mutual",
+    },
+  });
+  assert.match(addendum.statement, /same terms/i);
+  assert.match(addendum.statement, /Example Mutual/);
+});
+
+test("signed copy unwrap includes addenda", () => {
+  const copy = tda.unwrapPublicSignedCopy({
+    data: {
+      status: "signed",
+      dealershipName: "Wasatch Motors",
+      vehicles: [{ make: "Honda", model: "Accord", label: "2021 Honda Accord", coverage: "original" }],
+      addenda: [{ id: "add-1", vehicle: { make: "Toyota", model: "RAV4", label: "2020 Toyota RAV4" }, signedAt: "2026-12-30T19:10:00.000Z" }],
+      signerName: "Jordan Lee",
+      insuranceCarrier: "Example Mutual",
+    },
+  });
+  assert.equal(copy.addenda.length, 1);
+  assert.equal(copy.signerName, "Jordan Lee");
+});
+
 test("public page and staff card stay isolated from lead lists and localStorage", () => {
   const page = read("src/app/test-drive-agreement/[token]/page.tsx");
   const form = read("src/components/test-drive-agreement/PublicAgreementForm.tsx");
@@ -131,6 +213,17 @@ test("public page and staff card stay isolated from lead lists and localStorage"
   assert.doesNotMatch(scanner, /tda-apply-scan/);
   assert.match(read("src/components/leads/LeadDetailsPanel.tsx"), /afterQuickActions/);
   assert.match(read("src/components/leads/AddLeadModal.tsx"), /probeTestDriveAgreementAvailable/);
+  assert.match(read("src/components/leads/AddLeadModal.tsx"), /test drive store and vehicles/);
+  assert.match(card, /tda-store-picker|StoreLocationPicker/);
+  assert.match(card, /Add a vehicle/);
+  assert.match(card, /addendum/);
+  assert.match(read("src/app/test-drive-agreement-addendum/[token]/page.tsx"), /getPublicTestDriveAddendum/);
+  assert.match(read("src/app/test-drive-agreement-copy/[token]/page.tsx"), /downloadPublicSignedCopyPdf/);
+  assert.match(read("src/lib/api/testDriveAgreement.ts"), /\/addendums\//);
+  assert.match(read("src/lib/api/testDriveAgreement.ts"), /locationId/);
+  assert.match(read("src/lib/api/testDriveAgreement.ts"), /\/addendum/);
+  assert.match(read("src/app/test-drive-agreement/[token]/page.tsx"), /vehicles/);
+  assert.doesNotMatch(read("src/components/test-drive-agreement/PublicAddendumForm.tsx"), /localStorage/);
   assert.doesNotMatch(leads, /test-drive-agreement/);
   assert.match(read("src/lib/driverLicense/decodeLicenseBarcode.ts"), /\/vendor\/zxing-wasm-3.1.5\/zxing_reader.wasm/);
 });

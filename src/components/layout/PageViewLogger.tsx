@@ -32,7 +32,7 @@ export function PageViewLogger() {
     // The token in /sign-document/<token> is the new hire's secret. Don't log it.
     if (pathname.startsWith("/sign-document/")) return;
     // The token in /test-drive-agreement/<token> is the customer's secret. Don't log it.
-    if (pathname.startsWith("/test-drive-agreement/")) return;
+    if (pathname.startsWith("/test-drive-agreement/") || pathname.startsWith("/test-drive-agreement-copy/") || pathname.startsWith("/test-drive-agreement-addendum/") || pathname.startsWith("/test-drive-agreement-addendum-copy/")) return;
     const page = `${pathname}${search ? `?${search}` : ""}`;
     if (lastSent.current === page) return;
     const token = currentToken();

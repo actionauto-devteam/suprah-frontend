@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { PublicAgreementForm } from "@/components/test-drive-agreement/PublicAgreementForm";
 import { getPublicTestDriveAgreement, PublicTestDriveAgreementError } from "@/lib/api/testDriveAgreement";
-import { vehicleLabel, type PublicAgreement, type PublicAgreementErrorCode } from "@/lib/test-drive-agreement";
+import { storeAddressText, vehicleLabel, vehiclesLabel, type PublicAgreement, type PublicAgreementErrorCode } from "@/lib/test-drive-agreement";
 
 type Screen =
   | { kind: "loading" }
@@ -93,7 +93,8 @@ export default function PublicTestDriveAgreementPage() {
   }
 
   const { agreement } = screen;
-  const vehicle = vehicleLabel(agreement.vehicle);
+  const vehicles = agreement.vehicles?.length ? agreement.vehicles : agreement.vehicle ? [agreement.vehicle] : [];
+  const vehicle = vehiclesLabel(vehicles) || vehicleLabel(agreement.vehicle);
 
   if (agreement.status === "signed") {
     return (
@@ -105,6 +106,7 @@ export default function PublicTestDriveAgreementPage() {
             {agreement.dealershipName} already has the signed test drive agreement
             {vehicle ? ` for ${vehicle}` : ""}.
           </p>
+          <p className="mt-3 text-sm text-slate-500">If the dealership texted you a copy link, open that text to view or download the PDF.</p>
         </div>
       </div>
     );
@@ -116,7 +118,18 @@ export default function PublicTestDriveAgreementPage() {
         <div className="mx-auto max-w-md">
           <p className="text-xs font-semibold uppercase tracking-widest text-slate-500">{agreement.dealershipName}</p>
           <h1 className="mt-1 text-xl font-semibold">Test drive agreement</h1>
-          {vehicle ? <p className="mt-1 text-base text-slate-700" data-testid="tda-vehicle">{vehicle}</p> : null}
+          {vehicles.length > 0 ? (
+            <ul className="mt-2 space-y-1" data-testid="tda-vehicle">
+              {vehicles.map((item, index) => (
+                <li key={`${vehicleLabel(item)}-${index}`} className="text-base text-slate-700">
+                  {vehicleLabel(item)}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {agreement.store ? (
+            <p className="mt-1 text-sm text-slate-600" data-testid="tda-store">{storeAddressText(agreement.store)}</p>
+          ) : null}
           <p className="mt-1 text-sm text-slate-500">No account needed. Takes a few minutes on your phone.</p>
         </div>
       </header>

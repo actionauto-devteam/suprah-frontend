@@ -18,6 +18,7 @@ import {
   emptyCustomerForm,
   validateCustomerForm,
   vehicleLabel,
+  vehiclesLabel,
   type CustomerAgreementForm,
   type CustomerDetailField,
   type PublicAgreementUnsigned,
@@ -75,7 +76,8 @@ export function PublicAgreementForm({
   const [scanMissing, setScanMissing] = React.useState<LicenseIdentityField[]>([]);
   const [error, setError] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
-  const vehicle = vehicleLabel(agreement.vehicle);
+  const vehicles = agreement.vehicles?.length ? agreement.vehicles : agreement.vehicle ? [agreement.vehicle] : [];
+  const vehicle = vehiclesLabel(vehicles) || vehicleLabel(agreement.vehicle);
 
   const update = (patch: Partial<CustomerAgreementForm>) => {
     setForm((current) => ({ ...current, ...patch }));
@@ -294,10 +296,18 @@ export function PublicAgreementForm({
             </span>
             <span>I have read this agreement, I understand it, and I agree to it.</span>
           </label>
-          {vehicle ? (
+          {vehicles.length > 0 ? (
             <div className="rounded-xl border-2 border-slate-400 bg-white p-3" data-testid="tda-sign-vehicle">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Vehicle for this test drive</p>
-              <p className="mt-1 text-base font-semibold text-slate-900">{vehicle}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                {vehicles.length > 1 ? "Vehicles for this test drive" : "Vehicle for this test drive"}
+              </p>
+              <ul className="mt-1 space-y-1">
+                {vehicles.map((item, index) => (
+                  <li key={`${vehicleLabel(item)}-${index}`} className="text-base font-semibold text-slate-900">
+                    {vehicleLabel(item)}
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : null}
           <CustomerSignaturePad value={form.signatureDataUrl} onChange={(signatureDataUrl) => update({ signatureDataUrl })} />

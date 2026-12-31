@@ -41,6 +41,10 @@ export const InstallPrompt = () => {
         pathname?.startsWith("/book/") ||
         pathname?.startsWith("/sign-document/") ||
         pathname?.startsWith("/test-drive-agreement/") ||
+        pathname?.startsWith("/test-drive-agreement-copy/") ||
+        pathname?.startsWith("/test-drive-agreement-addendum/") ||
+        pathname?.startsWith("/test-drive-agreement-addendum-copy/") ||
+        pathname === "/dev/test-drive-agreement-preview" ||
         // A customer paying an invoice from a link, often with no account.
         pathname?.startsWith("/pay/") ||
         pathname === "/status" ||

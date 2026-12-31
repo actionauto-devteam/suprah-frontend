@@ -604,6 +604,11 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
             Add lead and text test drive agreement
           </Button>
         ) : null}
+        {!messaging && onCreatedForAgreement && agreementAvailable ? (
+          <p className="text-xs text-muted-foreground" data-testid="add-lead-agreement-hint">
+            Next you will confirm the test drive store and vehicles before the link is texted.
+          </p>
+        ) : null}
 
         <DriverLicenseScanDialog
           open={scanOpen}
