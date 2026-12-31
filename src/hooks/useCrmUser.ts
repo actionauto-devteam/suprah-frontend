@@ -16,11 +16,6 @@ export interface CrmHeaderUser {
   payrollAccess?: boolean;
 }
 
-function withAvatarCacheBust(avatar?: string | null) {
-  if (!avatar) return undefined;
-  return `${avatar}${avatar.includes('?') ? '&' : '?'}v=${Date.now()}`;
-}
-
 /**
  * Fetches the logged-in CRM employee (`/api/crm/me`) for chrome that needs
  * to display who's logged in — e.g. the shared CrmHeader. Self-contained and
@@ -60,9 +55,7 @@ export function useCrmUser() {
           email: data.email,
           role: data.role,
           department: data.department,
-          avatarSrc: resolveImageUrl(
-            withAvatarCacheBust(profileAvatar || data.avatarUrl || data.avatar),
-          ),
+          avatarSrc: resolveImageUrl(profileAvatar || data.avatarUrl || data.avatar),
           onlineStatus: profile?.onlineStatus,
           lastDeviceType: profile?.lastDeviceType,
           payrollAccess: !!data.payrollAccess,

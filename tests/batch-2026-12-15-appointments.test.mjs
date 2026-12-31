@@ -715,3 +715,201 @@ test('the buttons say whether each kind shows, fit a phone, and never scroll sid
   assert.match(filter, /ENTRY_TYPE_CONFIG\[kind\]\.badge/);
   assert.doesNotMatch(filter, /\btruncate\b|overflow-x-(auto|scroll)|whitespace-nowrap|style=\{/);
 });
+
+// ─── Readable descriptions on the cards, 2026-12-28 ─────────────────────────
+// The helper reuses the shared code decoder, so it loads through the tests' own .ts resolver.
+let descriptionTools;
+const loadDescriptionTools = () => (descriptionTools ??= import('node:module').then(({ register }) => {
+  register('./ts-ext-loader.mjs', import.meta.url);
+  return import('../src/lib/appointment-description.ts');
+}));
+
+const GOOGLE_DESCRIPTION = '<b>📢 MEETING SCHEDULE UPDATE — EFFECTIVE TODAY</b><br><br>Starting <b>today</b>, the '
+  + '<b>CRM Testing &amp; Calibration Sync</b> is at <b>11:00 AM</b>.<br><br><b>Boss E joins<b>, while </b>Boss J may join.'
+  + '<br><br>Everyone is expected to:<ul><li>• ⏰ <b>Join on time</b><br></li><li>💬 Participate</li></ul><br>Thank you, team! 👍';
+
+test("Google's formatting on a card becomes plain words", async () => {
+  const { readableDescription } = await loadDescriptionTools();
+  assert.equal(readableDescription(GOOGLE_DESCRIPTION),
+    '📢 MEETING SCHEDULE UPDATE — EFFECTIVE TODAY\n\nStarting today, the CRM Testing & Calibration Sync is at 11:00 AM.'
+    + '\n\nBoss E joins, while Boss J may join.\n\nEveryone is expected to:\n• ⏰ Join on time\n• 💬 Participate\n\nThank you, team! 👍');
+  assert.equal(readableDescription('<html-blob>Hi&nbsp;there<!-- note --></html-blob>'), 'Hi there');
+  assert.equal(readableDescription('<p>One</p><p>Two</p>'), 'One\nTwo');
+  assert.equal(readableDescription('<a href="https://example.com/x">Open the file</a>'), 'Open the file');
+  assert.equal(readableDescription('<b></b><br>'), '');
+});
+
+test('descriptions without formatting stay exactly as they are', async () => {
+  const { hasFormatting, readableDescription } = await loadDescriptionTools();
+  for (const typed of ['Test drive for John & Mary', 'Call back in <3 days', 'Price < 5000 and > 3000', 'Line one\nLine two',
+    'a  b   spaced', '', '  leading and trailing  ', 'Customer wants a test drive.\n\n--- Appointment Details ---\nType: appointment',
+    '1 < 2 > 0 & done', 'Email me at <name at dealer>']) {
+    assert.equal(hasFormatting(typed), false, typed);
+    assert.equal(readableDescription(typed), typed);
+  }
+});
+
+test('codes are read once, and only formatted text loses its tags', async () => {
+  const { readableDescription } = await loadDescriptionTools();
+  // Text that was escaped on purpose still shows its own < and >.
+  assert.equal(readableDescription('&amp;lt;b&amp;gt; shown'), '&lt;b&gt; shown');
+  assert.equal(readableDescription('Tom &amp; Jerry &#128077;'), 'Tom & Jerry 👍');
+  assert.equal(readableDescription('<b>Bold</b> and <o:p>office</o:p>'), 'Bold and office');
+  assert.equal(readableDescription('<div>Due &lt;3 days</div>'), 'Due <3 days');
+});
+
+test('a card gets a copy only when something changes', async () => {
+  const { withReadableDescription } = await loadDescriptionTools();
+  for (const appointment of [{ _id: 1, description: 'Plain words' }, { _id: 2 }, { _id: 3, description: null }, { _id: 4, description: '' }]) {
+    assert.equal(withReadableDescription(appointment), appointment);
+  }
+  const fromGoogle = { _id: 5, title: 'Sync', entryType: 'event', description: '<b>Hi</b>' };
+  const shown = withReadableDescription(fromGoogle);
+  assert.notEqual(shown, fromGoogle);
+  assert.deepEqual(shown, { ...fromGoogle, description: 'Hi' });
+  assert.equal(fromGoogle.description, '<b>Hi</b>');
+});
+
+test('the Agenda list and the details window show the words too, while the Edit box keeps the saved text', async () => {
+  const { readableDescription } = await loadDescriptionTools();
+  assert.equal(readableDescription(undefined), '');
+  assert.equal(readableDescription(null), '');
+  const calendar = read('components/SuprahCalendar.tsx');
+  const details = read('components/AppointmentDetailsModal.tsx');
+  assert.match(calendar, /import \{ readableDescription \} from "@\/lib\/appointment-description";/);
+  assert.match(calendar, /\{readableDescription\(item\.description\) && \(\n\s*<span className="mt-1 hidden truncate text-\[11px\] font-medium opacity-80 sm:block">\n\s*\{readableDescription\(item\.description\)\}/);
+  assert.doesNotMatch(calendar, /\{item\.description\}/);
+  assert.match(details, /import \{ readableDescription \} from "@\/lib\/appointment-description"/);
+  assert.match(details, /<p className="text-sm text-muted-foreground leading-relaxed">\{readableDescription\(appointment\.description\)\}<\/p>/);
+  assert.match(details, /description: {5}appointment\.description \|\| "",/);
+  assert.match(details, /<Textarea value=\{editData\.description\}/);
+  // The calendar's search still looks through the description as saved.
+  assert.match(calendar, /const searchableText = \[\n\s*item\.title,\n\s*item\.description,/);
+});
+
+test('the cards show the words, while a click opens the appointment as saved', () => {
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  const helper = read('lib/appointment-description.ts');
+  assert.equal(page.match(/<UpcomingAppointmentCard/g).length, 3);
+  assert.equal(page.match(/appointment=\{withReadableDescription\(apt\)\}/g).length, 3);
+  assert.doesNotMatch(page, /appointment=\{apt\}/);
+  assert.match(page, /onClick=\{\(\) => onAppointmentClick\(apt\)\}/);
+  assert.equal(page.match(/onClick=\{\(\) => handleAppointmentClick\(apt\)\}/g).length, 2);
+  assert.doesNotMatch(page, /Click\(withReadableDescription/);
+  // The card's own lines are unchanged: it still prints the description it's given.
+  assert.match(page, /\{appointment\.description && \(\n\s*<p className="text-xs text-muted-foreground \[overflow-wrap:anywhere\]">\n\s*\{appointment\.description\}\n\s*<\/p>/);
+  // Words only, never run as formatting.
+  assert.match(helper, /import \{ decodeHtmlEntities \} from "\.\/utils"/);
+  assert.doesNotMatch(helper + page, /dangerouslySetInnerHTML|innerHTML|DOMParser/);
+});
+
+// ─── Send my appointments to Google Calendar, 2026-12-28 ────────────────────
+const loadGoogleSend = () => import('../src/lib/appointment-google-send.ts');
+
+test("reads the server's answer, and anything odd counts as zero", async () => {
+  const { readSendResult } = await loadGoogleSend();
+  assert.deepEqual(readSendResult({ success: true, data: { sent: 3, failed: 1, left: 2, waiting: 1 } }), { sent: 3, failed: 1, left: 2, waiting: 1 });
+  assert.deepEqual(readSendResult({ sent: 2 }), { sent: 2, failed: 0, left: 0, waiting: 0 });
+  for (const odd of [null, undefined, 'text', { data: null }, { data: { sent: -1, failed: 'two', left: NaN, waiting: Infinity } }]) {
+    assert.deepEqual(readSendResult(odd), { sent: 0, failed: 0, left: 0, waiting: 0 });
+  }
+  assert.deepEqual(readSendResult({ data: { sent: 2.7 } }), { sent: 2, failed: 0, left: 0, waiting: 0 });
+});
+
+test('says what happened in plain words', async () => {
+  const { sendResultText, sendResultTone } = await loadGoogleSend();
+  const say = (sent, failed, left, waiting) => sendResultText({ sent, failed, left, waiting });
+  assert.equal(say(0, 0, 0, 0), 'Nothing to send. Your appointments from the last 3 months on are already on your Google Calendar.');
+  assert.equal(say(1, 0, 0, 0), 'Sent 1 appointment to your Google Calendar.');
+  assert.equal(say(25, 0, 4, 0), 'Sent 25 appointments to your Google Calendar. 4 more appointments to send: press the button again.');
+  assert.equal(say(2, 1, 1, 0), "Sent 2 appointments to your Google Calendar. 1 appointment couldn't be sent this time. "
+    + 'Try again in a few minutes. If it keeps happening, disconnect Google Calendar and connect it again.');
+  assert.equal(say(0, 3, 5, 0), "Google Calendar didn't take your appointments this time. "
+    + 'Try again in a few minutes. If it keeps happening, disconnect Google Calendar and connect it again. 2 more appointments to send: press the button again.');
+  assert.equal(say(0, 1, 1, 0).startsWith("Google Calendar didn't take your appointment this time."), true);
+  assert.equal(say(0, 0, 0, 1), '1 appointment was booked or changed just now: send again in 2 minutes.');
+  assert.equal(say(1, 0, 0, 2), 'Sent 1 appointment to your Google Calendar. 2 appointments were booked or changed just now: send again in 2 minutes.');
+  assert.equal(sendResultTone({ sent: 1, failed: 0, left: 0, waiting: 0 }), 'done');
+  assert.equal(sendResultTone({ sent: 1, failed: 1, left: 1, waiting: 0 }), 'problem');
+  assert.equal(sendResultTone({ sent: 0, failed: 0, left: 0, waiting: 1 }), 'info');
+});
+
+test('the button shows only when Google Calendar is connected, and sends nothing but the sign-in', () => {
+  const button = read('components/appointments/AppointmentGoogleSend.tsx');
+  assert.match(button, /apiClient\.get\("\/api\/crm\/calendar\/status", await getAuthHeaders\(\)\)/);
+  assert.match(button, /apiClient\.post\("\/api\/crm\/calendar\/appointments\/send-to-google", \{\}, \{ \.\.\.\(await getAuthHeaders\(\)\), timeout: 60_000 \}\)/);
+  assert.match(button, /const \{ data: connected = false, refetch \} = useQuery\(/);
+  assert.match(button, /refetchOnWindowFocus: true/);
+  // After Google's sign-in window closes on a computer; only while not connected.
+  assert.match(button, /if \(connected\) return\n\s*const checkAgain = \(\) => void refetch\(\)\n\s*window\.addEventListener\("focus", checkAgain\)\n\s*return \(\) => window\.removeEventListener\("focus", checkAgain\)/);
+  assert.match(button, /if \(!connected\) return null/);
+  assert.match(button, /SHOW_ANSWER\.problem\(userErrorMessage\(error, "send your appointments to Google Calendar"\)\)\n\s*\/\/ Disconnected meanwhile, for example: the button goes away with the next check\.\n\s*void refetch\(\)/);
+  assert.match(button, /disabled=\{send\.isPending\}/);
+});
+
+test('the button says what it is doing, fits each header, and never scrolls sideways', () => {
+  const button = read('components/appointments/AppointmentGoogleSend.tsx');
+  assert.match(button, /aria-busy=\{send\.isPending \|\| undefined\}/);
+  // In a header (2026-12-30): only the icon below 1024 px (screen readers still get the words),
+  // "Send to Google" up to 1536 px, then the full words. Measured: nothing spills or covers the title.
+  assert.match(button, /<span className="sr-only lg:not-sr-only">Send<span className="hidden 2xl:inline"> my appointments<\/span> to Google<span className="hidden 2xl:inline"> Calendar<\/span><\/span>/);
+  assert.match(button, /<span className="sr-only lg:not-sr-only">Sending<span className="hidden 2xl:inline"> to Google Calendar<\/span>…<\/span>/);
+  // Anywhere else: the full words.
+  assert.match(button, /: <span>\{send\.isPending \? "Sending to Google Calendar…" : "Send my appointments to Google Calendar"\}<\/span>/);
+  assert.match(button, /compact = false,/);
+  // Same size and look as the header's other buttons; square when it's only the icon.
+  assert.match(button, /variant="outline"\n\s*size="sm"\n\s*className=\{cn\("gap-1\.5", compact \? "px-2\.5 lg:px-4" : "px-3 sm:px-4", className\)\}/);
+  assert.doesNotMatch(button, /\btruncate\b|overflow-x-(auto|scroll)|style=\{|dangerouslySetInnerHTML/);
+});
+
+test('each answer is a pop-up message, one at a time, also if the button went away meanwhile', () => {
+  const button = read('components/appointments/AppointmentGoogleSend.tsx');
+  assert.match(button, /import \{ toast \} from "@\/lib\/readable-toast"/);
+  assert.match(button, /const SEND_TOAST_ID = "appointments-google-send"/);
+  assert.match(button, /done: text => void toast\.success\(text, \{ id: SEND_TOAST_ID \}\),\n\s*problem: text => void toast\.error\(text, \{ id: SEND_TOAST_ID \}\),\n\s*info: text => void toast\.info\(text, \{ id: SEND_TOAST_ID \}\),/);
+  // On the mutation itself, not on the press, so it still runs after the button goes away.
+  assert.match(button, /onSuccess: result => SHOW_ANSWER\[sendResultTone\(result\)\]\(sendResultText\(result\)\),/);
+  assert.match(button, /onClick=\{\(\) => send\.mutate\(\)\}/);
+  // Nothing written under the button any more.
+  assert.doesNotMatch(button, /aria-live|const answer|TONE_STYLE/);
+});
+
+test('Disconnect hides the button at once, without its last answer', async () => {
+  const { GOOGLE_CALENDAR_CHANGED, announceGoogleCalendarChange } = await loadGoogleSend();
+  assert.equal(GOOGLE_CALENDAR_CHANGED, 'suprah:google-calendar-changed');
+  const heard = [];
+  globalThis.window = { dispatchEvent: (event) => heard.push(event.type) };
+  try { announceGoogleCalendarChange(); } finally { delete globalThis.window; }
+  assert.deepEqual(heard, [GOOGLE_CALENDAR_CHANGED]);
+  assert.doesNotThrow(() => announceGoogleCalendarChange()); // no page: nothing to tell
+  const connect = read('components/CrmCalendarConnect.tsx');
+  assert.match(connect, /import \{ announceGoogleCalendarChange \} from "@\/lib\/appointment-google-send"/);
+  assert.match(connect, /setIsConnected\(false\)\n\s*announceGoogleCalendarChange\(\)\n\s*toast\.success\("Google Calendar disconnected\."\)/);
+  assert.equal(connect.match(/announceGoogleCalendarChange\(\)/g).length, 1);
+  const button = read('components/appointments/AppointmentGoogleSend.tsx');
+  assert.match(button, /const disconnected = \(\) => \{ toast\.dismiss\(SEND_TOAST_ID\); void refetch\(\) \}\n\s*window\.addEventListener\(GOOGLE_CALENDAR_CHANGED, disconnected\)\n\s*return \(\) => window\.removeEventListener\(GOOGLE_CALENDAR_CHANGED, disconnected\)/);
+});
+
+test('the hint says connecting sends them, and that Google changes change Suprah without messaging the customer', () => {
+  const button = read('components/appointments/AppointmentGoogleSend.tsx');
+  // Shown on hover or keyboard focus only (2026-12-30).
+  assert.match(button, /<Tooltip>\n\s*<TooltipTrigger asChild>\n\s*<Button/);
+  assert.match(button, /<TooltipContent side="bottom" sideOffset=\{6\} collisionPadding=\{8\} className="max-w-xs text-left \[overflow-wrap:anywhere\]">\n\s*Connecting sends/);
+  assert.match(button, /Connecting sends the appointments you booked from the last 3 months on, all but cancelled ones; this adds any that are missing\. Nobody gets an invitation\./);
+  assert.match(button, /Moving or deleting one in Google Calendar also moves or cancels it here, and the customer isn&apos;t messaged\. A Completed or No-show one stays as it is here\./);
+});
+
+test('the page puts it beside Sync Calendar, in the normal header and in full screen', () => {
+  const page = read('app/(dashboard)/crm/appointments/page.tsx');
+  assert.match(page, /const googleSend = \(props: \{ compact\?: boolean; className\?: string \} = \{\}\) => \(\n\s*<AppointmentGoogleSend getAuthHeaders=\{getAuthHeaders\} \{\.\.\.props\} \/>\n\s*\);/);
+  assert.equal(page.match(/\{googleSend\(/g).length, 3);
+  const sync = '<CrmCalendarSyncButton onSyncComplete={handleSyncComplete} compactOnMobile />';
+  // Normal header: beside Sync Calendar, except on 768–1023 px screens, where the side menu leaves
+  // no room beside the title; there it sits under "Show appointments for" instead.
+  assert.ok(page.includes(`${sync}\n        {googleSend({ compact: true, className: "md:max-lg:hidden" })}\n        <Button\n          asChild`));
+  assert.match(page, /\{staffFilter\(\)\}\n\s*\{googleSend\(\{ className: "hidden md:max-lg:inline-flex" \}\)\}\n\s*<PayPeriodSwitcher/);
+  // Full screen: always beside Sync Calendar.
+  assert.ok(page.includes(`${sync}\n        {googleSend({ compact: true })}\n        <Button\n          asChild`));
+  // Nothing left in the full screen filter area.
+  assert.match(page, /overflow-y-auto border-b border-border\/50 bg-card px-3 py-2 sm:px-5">\n\s*\{staffFilter\(\)\}\n\s*<PayPeriodSwitcher/);
+});

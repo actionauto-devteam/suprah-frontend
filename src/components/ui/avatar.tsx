@@ -4,6 +4,7 @@ import * as React from "react";
 import * as AvatarPrimitive from "@radix-ui/react-avatar";
 
 import { cn, resolveImageUrl } from "@/lib/utils";
+import { hasFailedAvatar, rememberFailedAvatar } from "@/lib/avatar-failure";
 
 function Avatar({
   className,
@@ -24,11 +25,18 @@ function Avatar({
 function AvatarImage({
   className,
   src,
+  onLoadingStatusChange,
   ...props
 }: React.ComponentProps<typeof AvatarPrimitive.Image>) {
   const normalizedSrc = typeof src === "string" ? resolveImageUrl(src) : src;
+  const srcKey = typeof normalizedSrc === "string" ? normalizedSrc : "";
+  const [failed, setFailed] = React.useState(() => hasFailedAvatar(srcKey));
 
-  if (!normalizedSrc) {
+  React.useEffect(() => {
+    setFailed(hasFailedAvatar(srcKey));
+  }, [srcKey]);
+
+  if (!normalizedSrc || failed) {
     return null;
   }
 
@@ -37,6 +45,13 @@ function AvatarImage({
       data-slot="avatar-image"
       className={cn("aspect-square size-full object-cover object-center", className)}
       src={normalizedSrc}
+      onLoadingStatusChange={(status) => {
+        if (status === "error" && srcKey) {
+          rememberFailedAvatar(srcKey);
+          setFailed(true);
+        }
+        onLoadingStatusChange?.(status);
+      }}
       {...props}
     />
   );

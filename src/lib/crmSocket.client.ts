@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import { resolveSocketBaseUrl, SOCKET_CLIENT_TRANSPORTS } from '@/lib/socket-url';
 
 let crmSocket: Socket | null = null;
 
@@ -11,7 +12,7 @@ export const initializeCrmSocket = (token: string): Socket => {
     crmSocket = null;
   }
 
-  const SOCKET_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+  const SOCKET_URL = resolveSocketBaseUrl();
 
   crmSocket = io(SOCKET_URL, {
     auth: { token },
@@ -19,6 +20,7 @@ export const initializeCrmSocket = (token: string): Socket => {
     reconnectionDelay: 1000,
     reconnectionDelayMax: 5000,
     reconnectionAttempts: 5,
+    transports: SOCKET_CLIENT_TRANSPORTS,
   });
 
   crmSocket.on('connect', () => console.log('CRM Socket connected:', crmSocket?.id));

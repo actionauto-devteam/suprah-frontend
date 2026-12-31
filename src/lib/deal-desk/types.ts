@@ -29,6 +29,24 @@ export interface DeadInfo {
   by: PersonRef | null;
 }
 
+export interface DuplicateInfo {
+  at: string;
+  reason?: string | null;
+  keepDealId?: string;
+  keepDealNumber: number;
+  fromStage: DealStage;
+  by: PersonRef | null;
+  mergedThread?: boolean;
+}
+
+export interface ClosedDuplicateNote {
+  dealId?: string;
+  dealNumber: number;
+  at: string;
+  by: PersonRef | null;
+  reason?: string | null;
+}
+
 export interface DealDeposit {
   amount?: number;
   method?: 'cash' | 'personal_check' | 'cashiers_check' | 'card' | 'ach' | 'other';
@@ -221,9 +239,14 @@ export interface DealSummary {
   leadSource?: string | null;
   stage: DealStage;
   stageLabel: string;
+  fmClock?: { remainingMinutes?: number; tone?: 'green' | 'yellow' | 'red'; paused?: boolean; overdue?: boolean; jasonFlag?: boolean; label?: string } | null;
   closedAs?: DealClosedAs | null;
   /** Set while the deal is marked Dead (on the Dead deals tab). */
   dead?: DeadInfo | null;
+  /** Set while the deal is closed as a duplicate of another deal. */
+  duplicateOf?: DuplicateInfo | null;
+  /** On the kept deal: deals closed as its duplicates. */
+  closedDuplicates?: ClosedDuplicateNote[];
   stageEnteredAt: string;
   customerName: string;
   vehicleLabel: string;
@@ -471,6 +494,14 @@ export interface LenderMatch {
    * then stays the rate-sheet list it already was.
    */
   eligibility?: LenderEligibility;
+  membership?: {
+    status?: 'qualifies' | 'association' | 'unknown' | 'not_eligible' | string;
+    path?: string;
+    associationName?: string;
+    associationFee?: number;
+    viaCoBorrower?: boolean;
+    soft?: boolean;
+  };
   appliedRules?: AppliedLenderRule[];
   fmNotes?: FmNote[];
 }
@@ -650,6 +681,22 @@ export interface DealDetail extends DealSummary {
     hasFullSsn?: boolean;
     consent?: { granted: boolean; at?: string };
   };
+  membership?: {
+    borrower?: {
+      workCounty?: string;
+      unionOrSchool?: string;
+      currentCreditUnions?: string[];
+      familyCreditUnions?: string[];
+      willingToJoinAssociation?: boolean;
+    };
+    coBorrower?: {
+      workCounty?: string;
+      unionOrSchool?: string;
+      currentCreditUnions?: string[];
+      familyCreditUnions?: string[];
+      willingToJoinAssociation?: boolean;
+    };
+  };
   documents: DealDocument[];
   analysis: null | {
     computedAt: string;
@@ -738,6 +785,7 @@ export interface DealMessage {
   /** User ids @mentioned in `body`. The body itself still reads "@Name". */
   mentions?: string[];
   createdAt: string;
+  mergedFromDealNumber?: number | null;
 }
 
 export interface DealEvent {
@@ -796,6 +844,10 @@ export interface DealPermissions {
   markDead?: boolean;
   /** …and anyone can bring it back. */
   restoreDead?: boolean;
+  /** Admins and Finance Managers: close this deal as a duplicate of another. */
+  closeAsDuplicate?: boolean;
+  /** Admins and Finance Managers: reopen a deal closed as a duplicate. */
+  reopenDuplicate?: boolean;
 }
 
 export interface Roles {
@@ -832,6 +884,7 @@ export interface Bootstrap {
     purchaseContract?: true;
     purchaseTypes?: Array<'cash' | 'finance' | 'purchase_contract'>;
     purchaseContractDocuments?: string[];
+    cuMembership?: true;
   };
   consentText: string;
   smsConsentText?: string;
@@ -901,6 +954,8 @@ export interface DealDeskSettings {
   showLiveEstimate: boolean;
   /** Show the separate desk owner. Off by default. */
   showDeskOwner?: boolean;
+  fmClockHours?: { timezone: string; days: number[]; start: string; end: string };
+  fmClockExistingGraceMinutes?: number;
   /** Present once the server stores lender-rule governance. Absent on an older settings payload. */
   lenderRuleApproverRoles?: Array<'employee' | 'manager' | 'admin'>;
   lenderRuleApproverIds?: string[];
@@ -1126,4 +1181,19 @@ export interface RateGuide {
   assumptions: string;
 }
 
-export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts' | 'dead' | 'follow_up';
+export type DealScope = 'needs_me' | 'open' | 'mine' | 'closed' | 'drafts' | 'dead' | 'follow_up' | 'duplicates';
+
+export interface LikelyDuplicateGroup {
+  matchOn: Array<'name' | 'phone' | 'email'>;
+  matchWhy: string[];
+  suggestedKeep: number;
+  suggestedKeepWhy: string;
+  deals: Array<{
+    dealNumber: number;
+    stage: string;
+    financeManager: string | null;
+    createdAt: string | null;
+    dcDealNumber: string | null;
+    customerName: string;
+  }>;
+}

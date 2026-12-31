@@ -33,6 +33,7 @@ import { Appointment, AppointmentSmsNotice, AppointmentSmsNoticeStatus } from "@
 import { fmtLongDateMDT, fmtTimeMDT, fmtLongDateTimeMDT, mdtCalendarDate, mdtTimePickerSeed, mdtWallTimeToUtc } from "@/lib/timezone"
 import { useAuth, useUser } from "@/providers/AuthProvider"
 import { apiClient } from "@/lib/api-client"
+import { readableDescription } from "@/lib/appointment-description"
 import { DatePicker } from "@/components/ui/date-picker"
 import { TimePicker } from "@/components/ui/time-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -807,7 +808,7 @@ export function AppointmentDetailsModal({
               {isEditing ? (
                 <Textarea value={editData.description} onChange={(e) => changeForm({ description: e.target.value })} rows={3} />
               ) : (
-                <p className="text-sm text-muted-foreground leading-relaxed">{appointment.description}</p>
+                <p className="text-sm text-muted-foreground leading-relaxed">{readableDescription(appointment.description)}</p>
               )}
             </div>
           )}
