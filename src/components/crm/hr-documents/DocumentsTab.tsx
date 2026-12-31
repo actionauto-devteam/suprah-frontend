@@ -36,7 +36,6 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { userErrorMessage } from "@/lib/user-error";
-import { SignaturePad } from "@/components/create-load/SignaturePad";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   ADMIN_STATUS_FILTERS,
@@ -51,22 +50,14 @@ import {
   mailtoSigningLink,
   type DocumentAssignment,
   type DocumentStats,
-  groupManagerFields,
-  managerFieldDisplayLabel,
-  managerFormFields,
-  toTitleCaseLabel,
-  todayUsDate,
-  type DocumentField,
   type DocumentTemplate,
 } from "@/lib/employee-documents";
 import {
   archiveDocumentTemplate,
-  countersignDocumentAssignment,
   downloadBlob,
   fetchAssignmentPdf,
   emailSendFailureMessage,
   getAssignmentSigningLink,
-  getDocumentAssignment,
   listDocumentAssignments,
   listDocumentTemplates,
   remindDocumentAssignment,
@@ -76,6 +67,7 @@ import {
   voidDocumentAssignment,
 } from "@/lib/api/employee-documents";
 import { AssignDocumentDialog } from "./AssignDocumentDialog";
+import { ManagerApprovalDialog } from "./ManagerApprovalDialog";
 import { PdfFrame } from "./PdfFrame";
 import { statusBadgeClass } from "./status";
 
@@ -87,7 +79,15 @@ const EMPTY_STATS: DocumentStats = {
   overdue: 0,
 };
 
-export function DocumentsTab({ token }: { token: string }) {
+export function DocumentsTab({
+  token,
+  viewerRole,
+  viewerDepartment,
+}: {
+  token: string;
+  viewerRole?: string;
+  viewerDepartment?: string;
+}) {
   const [templates, setTemplates] = React.useState<DocumentTemplate[]>([]);
   const [assignments, setAssignments] = React.useState<DocumentAssignment[]>([]);
   const [stats, setStats] = React.useState<DocumentStats>(EMPTY_STATS);
@@ -133,7 +133,7 @@ export function DocumentsTab({ token }: { token: string }) {
   const kpis = [
     { label: "Total assigned", value: stats.total, icon: FileText },
     { label: "In Progress", value: stats.inProgress, icon: Clock },
-    { label: "Awaiting Countersign", value: stats.awaitingCountersign, icon: ShieldCheck },
+    { label: "Awaiting Manager Approval", value: stats.awaitingCountersign, icon: ShieldCheck },
     { label: "Completed", value: stats.completed, icon: CheckCircle2 },
     { label: "Overdue", value: stats.overdue, icon: Ban },
   ];
@@ -215,7 +215,7 @@ export function DocumentsTab({ token }: { token: string }) {
                     )}
                     {template.requiresCountersign && (
                       <Badge variant="outline" className="h-5 rounded-full border-amber-500/20 bg-amber-500/10 px-2 text-[10px] text-amber-700">
-                        Countersign
+                        Manager Approval
                       </Badge>
                     )}
                   </div>
@@ -321,7 +321,7 @@ export function DocumentsTab({ token }: { token: string }) {
                 (assignment.hasPublicLink || isExternalNewHire(assignment) || Boolean(phone) || Boolean(assignment.smsDelivery));
               const signedReady = assignment.status === "completed" || assignment.status === "submitted";
               return (
-              <div key={assignment._id} className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center">
+              <div key={assignment._id} className="flex flex-col gap-3 px-3 py-3 lg:flex-row lg:items-start">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <p className="truncate text-sm font-semibold">{assignmentRecipientName(assignment)}</p>
@@ -366,10 +366,10 @@ export function DocumentsTab({ token }: { token: string }) {
                     ? "Overdue"
                     : adminStatusLabel(assignment.status)}
                 </Badge>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-1.5 lg:w-44 lg:shrink-0 lg:flex-col lg:items-stretch">
                   {assignment.status === "submitted" && (
                     <Button size="sm" className="h-7 text-[11px]" onClick={() => setCountersignTarget(assignment)}>
-                      Countersign
+                      Manager Approval
                     </Button>
                   )}
                   {canShareLink && assignment.status !== "completed" && (
@@ -552,6 +552,8 @@ export function DocumentsTab({ token }: { token: string }) {
         templates={templates}
         templateId={assignTemplateId}
         initialTab={assignTab}
+        viewerRole={viewerRole}
+        viewerDepartment={viewerDepartment}
         onTemplateIdChange={setAssignTemplateId}
         onOpenChange={setAssignOpen}
         onAssigned={() => {
@@ -577,7 +579,7 @@ export function DocumentsTab({ token }: { token: string }) {
           )}
         </DialogContent>
       </Dialog>
-      <CountersignDialog
+      <ManagerApprovalDialog
         token={token}
         assignment={countersignTarget}
         onOpenChange={(open) => !open && setCountersignTarget(null)}
@@ -680,7 +682,7 @@ function UploadTemplateDialog({
             </div>
           </div>
           <label className="flex items-center justify-between rounded-xl border border-border/40 px-3 py-2 text-sm">
-            Manager / HR countersignature required
+            Manager Approval required
             <Switch checked={requiresCountersign} onCheckedChange={setRequiresCountersign} />
           </label>
         </div>
@@ -713,153 +715,6 @@ function UploadTemplateDialog({
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             Upload
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-
-function CountersignDialog({
-  token,
-  assignment,
-  onOpenChange,
-  onDone,
-}: {
-  token: string;
-  assignment: DocumentAssignment | null;
-  onOpenChange: (open: boolean) => void;
-  onDone: () => void;
-}) {
-  const [signature, setSignature] = React.useState<string | null>(null);
-  const [signerName, setSignerName] = React.useState("");
-  const [note, setNote] = React.useState("");
-  const [saving, setSaving] = React.useState(false);
-  const [managerFields, setManagerFields] = React.useState<DocumentField[]>([]);
-  const [managerValues, setManagerValues] = React.useState<Record<string, string>>({});
-
-  React.useEffect(() => {
-    if (!assignment) {
-      setSignature(null);
-      setSignerName("");
-      setNote("");
-      setManagerFields([]);
-      setManagerValues({});
-      return;
-    }
-    let cancelled = false;
-    getDocumentAssignment(token, assignment._id)
-      .then((detail) => {
-        if (cancelled || !detail) return;
-        const fields = managerFormFields(detail.template.fields).filter((field) => field.type !== "signature");
-        const today = todayUsDate();
-        const next: Record<string, string> = {};
-        for (const field of fields) {
-          const haystack = `${field.name} ${field.label}`.toLowerCase();
-          if (/date reviewed|date signed/.test(haystack)) next[field.name] = today;
-        }
-        setManagerFields(fields);
-        setManagerValues(next);
-      })
-      .catch(() => {
-        if (!cancelled) setManagerFields([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [assignment, token]);
-
-  return (
-    <Dialog open={Boolean(assignment)} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-4xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Countersign {assignment?.templateTitle}</DialogTitle>
-          <DialogDescription>
-            Review {assignment?.employeeName}&apos;s signed packet, complete the employer fields, then apply your manager signature.
-          </DialogDescription>
-        </DialogHeader>
-        {assignment && (
-          <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-            <div className="h-[50vh] min-w-0 overflow-hidden">
-              <PdfFrame token={token} assignmentId={assignment._id} kind="signed" title="Signed PDF" />
-            </div>
-            <div className="min-w-0 space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="countersign-name">Your name</Label>
-                <Input id="countersign-name" value={signerName} onChange={(event) => setSignerName(event.target.value)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Manager signature</Label>
-                <SignaturePad value={signature} onChange={setSignature} trimMargins />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="countersign-note">Note</Label>
-                <Textarea id="countersign-note" value={note} onChange={(event) => setNote(event.target.value)} />
-              </div>
-              {managerFields.length > 0 && (
-                <div className="max-h-[40vh] space-y-3 overflow-y-auto rounded-xl border border-border/40 p-3">
-                  <p className="text-sm font-semibold">Employer Fields</p>
-                  {groupManagerFields(managerFields).map((group) => (
-                    <div key={group.section} className="space-y-2">
-                      <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{group.section}</p>
-                      {group.fields.map((field) => (
-                        <div key={field.id} className="space-y-1">
-                          <Label htmlFor={`manager-${field.id}`}>{managerFieldDisplayLabel(field, group.section)}</Label>
-                          {field.type === "checkbox" ? (
-                            <label className="flex items-center gap-2 text-sm">
-                              <input
-                                type="checkbox"
-                                checked={managerValues[field.name] === "true"}
-                                onChange={(event) =>
-                                  setManagerValues((current) => ({ ...current, [field.name]: event.target.checked ? "true" : "" }))
-                                }
-                              />
-                              {managerFieldDisplayLabel(field, group.section)}
-                            </label>
-                          ) : (
-                            <Input
-                              id={`manager-${field.id}`}
-                              value={managerValues[field.name] || ""}
-                              onChange={(event) => setManagerValues((current) => ({ ...current, [field.name]: event.target.value }))}
-                            />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button
-            disabled={!assignment || !signature || saving}
-            onClick={async () => {
-              if (!assignment || !signature) return;
-              setSaving(true);
-              try {
-                await countersignDocumentAssignment(token, assignment._id, {
-                  signatureDataUrl: signature,
-                  signerName: signerName || undefined,
-                  note: note || undefined,
-                  values: Object.keys(managerValues).length ? managerValues : undefined,
-                });
-                toast.success("Document countersigned");
-                onDone();
-              } catch (error) {
-                toast.error(userErrorMessage(error, "countersign this document"));
-              } finally {
-                setSaving(false);
-              }
-            }}
-          >
-            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            Apply countersignature
           </Button>
         </DialogFooter>
       </DialogContent>

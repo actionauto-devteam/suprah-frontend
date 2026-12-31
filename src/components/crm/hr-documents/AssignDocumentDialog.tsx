@@ -21,6 +21,7 @@ import { apiClient } from "@/lib/api-client";
 import { DEPARTMENTS, deptLabel } from "@/lib/departments";
 import { userErrorMessage } from "@/lib/user-error";
 import {
+  canAssignApprovingManager,
   documentsAuthConfig,
   formatPhoneInput,
   isValidMobilePhone,
@@ -38,6 +39,7 @@ interface EmployeeOption {
   email: string;
   phone?: string;
   department?: string;
+  role?: string;
 }
 
 type AssignTab = "new_hire" | "employee";
@@ -48,6 +50,8 @@ export function AssignDocumentDialog({
   templates,
   templateId,
   initialTab,
+  viewerRole,
+  viewerDepartment,
   onTemplateIdChange,
   onOpenChange,
   onAssigned,
@@ -57,6 +61,8 @@ export function AssignDocumentDialog({
   templates: DocumentTemplate[];
   templateId: string;
   initialTab: AssignTab;
+  viewerRole?: string;
+  viewerDepartment?: string;
   onTemplateIdChange: (id: string) => void;
   onOpenChange: (open: boolean) => void;
   onAssigned: () => void;
@@ -77,6 +83,8 @@ export function AssignDocumentDialog({
   const [recipientEmail, setRecipientEmail] = React.useState("");
   const [selectedTemplates, setSelectedTemplates] = React.useState<string[]>([]);
   const [requireCountersign, setRequireCountersign] = React.useState(false);
+  const [approvingManagerId, setApprovingManagerId] = React.useState("");
+  const canPickManager = canAssignApprovingManager(viewerRole, viewerDepartment);
   const [customSmsMessage, setCustomSmsMessage] = React.useState("");
   const [sendSms, setSendSms] = React.useState(true);
   const [sendEmail, setSendEmail] = React.useState(false);
@@ -131,6 +139,7 @@ export function AssignDocumentDialog({
     setRecipientPhone("");
     setRecipientEmail("");
     setRequireCountersign(false);
+    setApprovingManagerId("");
     setCustomSmsMessage("");
     setSendSms(true);
     setSendEmail(false);
@@ -199,6 +208,10 @@ export function AssignDocumentDialog({
         templateIds: selectedTemplates,
         dueDate: dueDate || undefined,
         requireCountersign,
+        requireManagerApproval: requireCountersign,
+        requiresCountersign: requireCountersign,
+        approvingManagerId: canPickManager && approvingManagerId ? approvingManagerId : undefined,
+        authorizedReviewerIds: canPickManager && approvingManagerId ? [approvingManagerId] : undefined,
         sendSms,
         sendEmail,
         customSmsMessage: customSmsMessage.trim() || undefined,
@@ -242,6 +255,11 @@ export function AssignDocumentDialog({
         sendSms: alsoTextEmployee || undefined,
         recipientPhone: alsoTextEmployee && employeePhone ? toSmsPhone(employeePhone) : undefined,
         customSmsMessage: alsoTextEmployee ? employeeSmsMessage.trim() || undefined : undefined,
+        requireCountersign,
+        requireManagerApproval: requireCountersign,
+        requiresCountersign: requireCountersign,
+        approvingManagerId: canPickManager && approvingManagerId ? approvingManagerId : undefined,
+        authorizedReviewerIds: canPickManager && approvingManagerId ? [approvingManagerId] : undefined,
       });
       if (alsoTextEmployee) {
         setResult({
@@ -437,9 +455,29 @@ export function AssignDocumentDialog({
                   </div>
                 </div>
                 <label className="flex items-center justify-between rounded-xl border border-border/40 px-3 py-2 text-sm">
-                  Require HR/Manager countersign
+                  Require Manager Approval
                   <Switch checked={requireCountersign} onCheckedChange={setRequireCountersign} />
                 </label>
+                {canPickManager && requireCountersign && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="approving-manager">Manager who will approve</Label>
+                    <select
+                      id="approving-manager"
+                      value={approvingManagerId}
+                      onChange={(event) => setApprovingManagerId(event.target.value)}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                    >
+                      <option value="">Choose a manager</option>
+                      {employees
+                        .filter((employee) => !employee.role || ["admin", "manager", "super_admin", "owner", "hr"].includes(employee.role))
+                        .map((employee) => (
+                          <option key={employee._id} value={employee._id}>
+                            {employee.fullName}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label htmlFor="new-hire-sms">Custom SMS message (optional)</Label>
                   <Textarea
@@ -541,6 +579,30 @@ export function AssignDocumentDialog({
                     <option value="Utah">Utah</option>
                     <option value="Philippines">Philippines</option>
                   </select>
+                )}
+                <label className="flex items-center justify-between rounded-xl border border-border/40 px-3 py-2 text-sm">
+                  Require Manager Approval
+                  <Switch checked={requireCountersign} onCheckedChange={setRequireCountersign} />
+                </label>
+                {canPickManager && requireCountersign && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="assign-approving-manager">Manager who will approve</Label>
+                    <select
+                      id="assign-approving-manager"
+                      value={approvingManagerId}
+                      onChange={(event) => setApprovingManagerId(event.target.value)}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                    >
+                      <option value="">Choose a manager</option>
+                      {employees
+                        .filter((employee) => !employee.role || ["admin", "manager", "super_admin", "owner", "hr"].includes(employee.role))
+                        .map((employee) => (
+                          <option key={employee._id} value={employee._id}>
+                            {employee.fullName}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
                 )}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">

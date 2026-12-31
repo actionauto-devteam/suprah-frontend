@@ -1,0 +1,200 @@
+"use client";
+
+import * as React from "react";
+import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { SignaturePad } from "@/components/create-load/SignaturePad";
+import { userErrorMessage } from "@/lib/user-error";
+import {
+  groupManagerFields,
+  managerApprovalFormFields,
+  managerFieldDisplayLabel,
+  managerJobDetailFields,
+  todayUsDate,
+  type DocumentAssignment,
+  type DocumentField,
+} from "@/lib/employee-documents";
+import { countersignDocumentAssignment, getDocumentAssignment } from "@/lib/api/employee-documents";
+import { PdfFrame } from "./PdfFrame";
+
+export function ManagerApprovalDialog({
+  token,
+  assignment,
+  onOpenChange,
+  onDone,
+}: {
+  token: string;
+  assignment: DocumentAssignment | null;
+  onOpenChange: (open: boolean) => void;
+  onDone: () => void;
+}) {
+  const [signature, setSignature] = React.useState<string | null>(null);
+  const [signerName, setSignerName] = React.useState("");
+  const [note, setNote] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
+  const [managerFields, setManagerFields] = React.useState<DocumentField[]>([]);
+  const [managerValues, setManagerValues] = React.useState<Record<string, string>>({});
+
+  React.useEffect(() => {
+    if (!assignment) {
+      setSignature(null);
+      setSignerName("");
+      setNote("");
+      setManagerFields([]);
+      setManagerValues({});
+      return;
+    }
+    let cancelled = false;
+    getDocumentAssignment(token, assignment._id)
+      .then((detail) => {
+        if (cancelled || !detail) return;
+        const jobFields = managerJobDetailFields(detail.template.fields);
+        const fields = [
+          ...jobFields,
+          ...managerApprovalFormFields(detail.template.fields).filter(
+            (field) => !jobFields.some((job) => job.name === field.name),
+          ),
+        ];
+        const today = todayUsDate();
+        const next: Record<string, string> = { ...(detail.assignment.values || {}) };
+        for (const field of fields) {
+          const haystack = `${field.name} ${field.label}`.toLowerCase();
+          if (/date reviewed|date signed/.test(haystack) && !next[field.name]) next[field.name] = today;
+        }
+        setManagerFields(fields);
+        setManagerValues(next);
+      })
+      .catch(() => {
+        if (!cancelled) setManagerFields([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [assignment, token]);
+
+  return (
+    <Dialog open={Boolean(assignment)} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="flex h-[96dvh] w-[calc(100%-0.75rem)] max-w-[min(98vw,1440px)] flex-col overflow-hidden p-4 sm:p-6"
+        data-testid="manager-approval-modal"
+      >
+        <DialogHeader>
+          <DialogTitle>Manager Approval · {assignment?.templateTitle}</DialogTitle>
+          <DialogDescription>
+            Review {assignment?.employeeName}&apos;s signed packet here, fill the manager fields, then approve.
+          </DialogDescription>
+        </DialogHeader>
+        {assignment && (
+          <div className="grid min-h-0 flex-1 gap-4 overflow-hidden lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.8fr)]">
+            <div className="min-h-[50vh] min-w-0 overflow-hidden lg:min-h-0">
+              <PdfFrame token={token} assignmentId={assignment._id} kind="signed" title="Signed packet" forceCanvas fitPage />
+            </div>
+            <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
+              <div className="space-y-1.5">
+                <Label htmlFor="manager-approval-name">Your name</Label>
+                <Input id="manager-approval-name" value={signerName} onChange={(event) => setSignerName(event.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Manager signature</Label>
+                <SignaturePad value={signature} onChange={setSignature} trimMargins />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="manager-approval-note">Note</Label>
+                <Textarea id="manager-approval-note" value={note} onChange={(event) => setNote(event.target.value)} />
+              </div>
+              {managerFields.length > 0 && (
+                <div className="space-y-3 rounded-xl border border-border/40 p-3">
+                  <p className="text-sm font-semibold">Manager fields</p>
+                  <p className="text-xs text-muted-foreground">
+                    Fill department or role, official start date, and approved days off. Employer tax boxes stay limited to what the employer must complete.
+                  </p>
+                  {managerFields.filter((field) => managerJobDetailFields([field]).length > 0).map((field) => (
+                    <div key={field.id} className="space-y-1">
+                      <Label htmlFor={`manager-${field.id}`}>{field.label}</Label>
+                      <Input
+                        id={`manager-${field.id}`}
+                        type={field.type === "date" || /date/i.test(field.label) ? "date" : "text"}
+                        value={managerValues[field.name] || ""}
+                        onChange={(event) => setManagerValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                      />
+                    </div>
+                  ))}
+                  {groupManagerFields(managerFields.filter((field) => managerJobDetailFields([field]).length === 0)).map((group) => (
+                    <div key={group.section} className="space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{group.section}</p>
+                      {group.fields.map((field) => (
+                        <div key={field.id} className="space-y-1">
+                          <Label htmlFor={`manager-${field.id}`}>{managerFieldDisplayLabel(field, group.section)}</Label>
+                          {field.type === "checkbox" ? (
+                            <label className="flex items-center gap-2 text-sm">
+                              <input
+                                type="checkbox"
+                                checked={managerValues[field.name] === "true"}
+                                onChange={(event) =>
+                                  setManagerValues((current) => ({ ...current, [field.name]: event.target.checked ? "true" : "" }))
+                                }
+                              />
+                              {managerFieldDisplayLabel(field, group.section)}
+                            </label>
+                          ) : (
+                            <Input
+                              id={`manager-${field.id}`}
+                              type={field.type === "date" || /date/i.test(field.label) ? "date" : "text"}
+                              value={managerValues[field.name] || ""}
+                              onChange={(event) => setManagerValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button
+            disabled={!assignment || !signature || saving}
+            onClick={async () => {
+              if (!assignment || !signature) return;
+              setSaving(true);
+              try {
+                await countersignDocumentAssignment(token, assignment._id, {
+                  signatureDataUrl: signature,
+                  signerName: signerName || undefined,
+                  note: note || undefined,
+                  values: Object.keys(managerValues).length ? managerValues : undefined,
+                });
+                toast.success("Packet approved");
+                onDone();
+              } catch (error) {
+                toast.error(userErrorMessage(error, "approve this packet"));
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            Approve packet
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

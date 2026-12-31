@@ -60,8 +60,9 @@ test("draft and submit payloads send both values and canonicalValues", () => {
 
 test("employee and admin status labels match the documents workflow", () => {
   assert.equal(docs.employeeStatusLabel("assigned"), "Needs Signature");
-  assert.equal(docs.employeeStatusLabel("submitted"), "Submitted — Awaiting HR");
-  assert.equal(docs.adminStatusLabel("submitted"), "Awaiting Countersign");
+  assert.equal(docs.employeeStatusLabel("submitted"), "Submitted — Awaiting Manager Approval");
+  assert.equal(docs.adminStatusLabel("submitted"), "Awaiting Manager Approval");
+  assert.equal(docs.employeeStatusLabel("submitted"), "Submitted — Awaiting Manager Approval");
   assert.equal(docs.normalizeStatus("awaiting_countersign"), "submitted");
   assert.equal(docs.pendingDocumentsCount([{ status: "assigned" }, { status: "completed" }, { status: "in_progress" }]), 2);
 });
@@ -351,6 +352,7 @@ test("signer form hides employer fields and treats I-9 and W-4 choices as exclus
     page: 7,
   });
   assert.equal(otherLast.canonicalKey, undefined);
+  assert.equal(otherLast.label, "Other Last Names Used (If Any)");
   const filing = docs.normalizeField({
     name: "topmostSubform[0].Page1[0].c1_1[0]",
     label: "W-4 filing status: Single or married filing separately",
@@ -427,4 +429,88 @@ test("custom packets without policy sections still require a full packet review"
   assert.equal(docs.validatePacketReviewStep(true, [1, 2], 3, true).ok, false);
   assert.equal(docs.validatePacketReviewStep(true, [1, 2, 3], 3, true).ok, true);
   assert.match(docs.mailtoSigningLink({ email: "jordan@example.com", recipientName: "Jordan Lee", signingUrl: "https://app.test/s" }), /^mailto:/);
+});
+
+test("recon packet v2 hides employee job fields, computes W-4 credits, and keeps policy pages", () => {
+  const tshirt = docs.normalizeField({ name: "emp_tshirt", label: "T-shirt size", page: 1 });
+  const department = docs.normalizeField({ name: "emp_department", label: "Department or role", page: 1 });
+  const start = docs.normalizeField({ name: "emp_start_date", label: "Official start date", page: 1 });
+  const daysOff = docs.normalizeField({ name: "approved_day_off", label: "Approved day off", page: 1 });
+  const children = docs.normalizeField({
+    name: "topmostSubform[0].Page1[0].f1_06[0]",
+    label: "Qualifying Children Amount",
+    page: 9,
+  });
+  const others = docs.normalizeField({
+    name: "topmostSubform[0].Page1[0].f1_07[0]",
+    label: "Other Dependents Amount",
+    page: 9,
+  });
+  const total = docs.normalizeField({
+    name: "topmostSubform[0].Page1[0].f1_08[0]",
+    label: "Step 3 Total Credits",
+    page: 9,
+  });
+  const married = docs.normalizeField({
+    name: "W-4 Filing Status Married Filing Jointly",
+    label: "Married filing jointly",
+    type: "checkbox",
+    page: 9,
+  });
+  const policyAck = docs.normalizeField({
+    name: "handbook_ack",
+    label: "I acknowledge the handbook policy",
+    type: "checkbox",
+    page: 3,
+  });
+  const unique = docs.uniqueFormFields([tshirt, department, start, daysOff, children, policyAck], []);
+  assert.equal(unique.some((field) => field.name === "emp_tshirt"), false);
+  assert.equal(unique.some((field) => field.name === "emp_department"), false);
+  assert.equal(docs.computeW4Credits(2, 1).childrenAmount, "4000");
+  assert.equal(docs.computeW4Credits(2, 1).otherAmount, "500");
+  assert.equal(docs.computeW4Credits(2, 1).totalCredits, "4500");
+  const computed = docs.applyW4ComputedValues([children, others, total], {}, 2, 1);
+  assert.equal(computed[children.name], "4000");
+  assert.equal(computed[others.name], "500");
+  assert.equal(computed[total.name], "4500");
+  assert.equal(docs.filingStatusShowsDependents([married], { [married.name]: "true" }), true);
+  const template = docs.normalizeTemplate({
+    _id: "recon",
+    title: "Recon Onboarding Packet",
+    pageCount: 4,
+    fields: [
+      { name: "emp_first_name", label: "First name", canonicalKey: "firstName", page: 1 },
+      { name: "I-9 US Citizen", label: "U.S. citizen", type: "checkbox", page: 2 },
+      { name: "handbook_ack", label: "I acknowledge the handbook policy", type: "checkbox", page: 3 },
+      { name: "W-4 Filing Status Single or Married Filing Separately", label: "Single or married filing separately", type: "checkbox", page: 4 },
+    ],
+  });
+  assert.deepEqual(docs.packetPolicyPages(template), [3]);
+  assert.equal(docs.validatePacketReviewStep(true, [3], 4, true, [3]).ok, true);
+  assert.equal(docs.canAssignApprovingManager("manager"), false);
+  assert.equal(docs.canAssignApprovingManager("admin"), true);
+  assert.equal(docs.canViewEmployeeFile("hr"), true);
+  const scanned = docs.applyLicenseScanToPacket({}, {}, [
+    docs.normalizeField({ name: "emp_dl_number", label: "Driver's license number", page: 1 }),
+    docs.normalizeField({ name: "emp_dl_state", label: "Driver's License State", page: 1 }),
+  ], {
+    firstName: "Jordan",
+    lastName: "Lee",
+    middleName: "A",
+    street: "100 Main St",
+    city: "Orem",
+    state: "UT",
+    postalCode: "84057",
+    dateOfBirth: "1998-04-02",
+    licenseNumber: "D1234567",
+    licenseState: "UT",
+  });
+  assert.equal(scanned.canonicalValues.firstName, "Jordan");
+  assert.equal(scanned.canonicalValues.dob, "04/02/1998");
+  assert.equal(scanned.values.emp_dl_number, "D1234567");
+  const employerEin = docs.normalizeField({ name: "topmostSubform[0].Page1[0].f1_14[0]", label: "EIN", page: 9, role: "manager" });
+  const employeeWithholding = docs.normalizeField({ name: "topmostSubform[0].Page1[0].f1_11[0]", label: "Extra Withholding", page: 9 });
+  const approvalFields = docs.managerApprovalFormFields([employerEin, employeeWithholding, department]);
+  assert.equal(approvalFields.some((field) => field.name === employerEin.name), true);
+  assert.equal(approvalFields.some((field) => field.name === employeeWithholding.name), false);
 });

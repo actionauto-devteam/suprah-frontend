@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -15,7 +15,7 @@ import {
   submitPublicDocument,
 } from "@/lib/api/employee-documents";
 import {
-  nextIncompleteSibling,
+  PACKET_THANK_YOU,
   packetProgress,
   type PublicAssignmentDetail,
   type PublicDocumentErrorCode,
@@ -52,7 +52,6 @@ function errorCopy(code: PublicDocumentErrorCode): { title: string; body: string
 }
 
 export default function PublicSignDocumentPage() {
-  const router = useRouter();
   const params = useParams<{ token: string }>();
   const token = tokenFrom(params);
   const [screen, setScreen] = React.useState<Screen>({ kind: "loading" });
@@ -138,10 +137,8 @@ export default function PublicSignDocumentPage() {
 
   const { detail } = screen;
   const progress = packetProgress(siblings, detail.assignment._id);
-  const nextSibling = nextIncompleteSibling(siblings, token);
   const alreadyDone =
     detail.assignment.status === "submitted" || detail.assignment.status === "completed" || justSubmitted;
-  const allDone = alreadyDone && !nextSibling;
 
   return (
     <div className="min-h-screen w-full bg-background">
@@ -181,25 +178,12 @@ export default function PublicSignDocumentPage() {
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10">
               <CheckCircle2 className="h-6 w-6 text-emerald-500" />
             </div>
-            <h2 className="text-lg font-bold">
-              {allDone ? "All signed! Your copy has been sent to HR & management." : "Packet submitted"}
+            <h2 className="text-lg font-bold" data-testid="packet-thank-you">
+              {PACKET_THANK_YOU}
             </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {nextSibling
-                ? `Next up: ${nextSibling.templateName}`
-                : "You can download your signed copy below."}
-            </p>
             <div className="mt-5 flex flex-col items-center gap-2">
-              {nextSibling?.token && (
-                <Button
-                  className="h-12 w-full max-w-sm text-base"
-                  onClick={() => router.push(`/sign-document/${encodeURIComponent(nextSibling.token)}`)}
-                >
-                  Continue to Next Document
-                </Button>
-              )}
               <Button
-                variant={nextSibling ? "outline" : "default"}
+                variant="outline"
                 className="h-12 w-full max-w-sm text-base"
                 onClick={async () => {
                   try {
@@ -227,24 +211,9 @@ export default function PublicSignDocumentPage() {
             touchFriendly
             saveSignatureToProfile={false}
             downloadLabel="Download My Signed Copy"
-            completionTitle={
-              nextSibling
-                ? "Packet submitted"
-                : "All signed! Your copy has been sent to HR & management."
-            }
-            completionBody={
-              nextSibling
-                ? `Continue to ${nextSibling.templateName} when you are ready.`
-                : "HR and management now have your signed onboarding documents."
-            }
-            nextAction={
-              nextSibling?.token
-                ? {
-                    label: "Continue to Next Document",
-                    onClick: () => router.push(`/sign-document/${encodeURIComponent(nextSibling.token)}`),
-                  }
-                : null
-            }
+            completionTitle={PACKET_THANK_YOU}
+            completionBody=""
+            nextAction={null}
             onSubmitted={(result) => {
               if (result?.siblingAssignments?.length) setSiblings(result.siblingAssignments);
               setJustSubmitted(true);

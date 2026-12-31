@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2, Download, Eye, Loader2 } from "lucide-react";
+import dynamic from "next/dynamic";
+import { CheckCircle2, Download, Eye, Loader2, PencilLine, ScanLine } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,15 +13,20 @@ import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { SignaturePad } from "@/components/create-load/SignaturePad";
 import { userErrorMessage } from "@/lib/user-error";
+import type { LicenseIdentityFields } from "@/lib/driverLicense/aamva";
 import {
   AUTOSAVE_DEBOUNCE_MS,
+  PACKET_THANK_YOU,
   PERSONAL_INFO_FIELDS,
   WIZARD_STEPS,
   applyExclusiveChoice,
+  applyLicenseScanToPacket,
   applyPrefill,
+  applyW4ComputedValues,
   autocompleteForCanonical,
   composeDerivedCanonicalValues,
   derivePolicySections,
+  employeePacketFieldsForStep2,
   employeeStatusLabel,
   exclusiveChoiceGroup,
   groupFieldsByPage,
@@ -28,7 +34,10 @@ import {
   i9ConditionalFieldVisible,
   inputModeForCanonical,
   isSensitiveField,
+  isW4Field,
   mergeCanonicalIntoValues,
+  packetPolicyPages,
+  readW4Counts,
   signerFormFields,
   toIsoDateInput,
   fieldValue,
@@ -52,6 +61,17 @@ import {
 } from "@/lib/api/employee-documents";
 import { PdfFrame } from "./PdfFrame";
 import { SensitiveInput } from "./SensitiveInput";
+import { TaxWithholdingFields } from "./TaxWithholdingFields";
+
+const CustomerLicenseScanner = dynamic(() => import("@/components/test-drive-agreement/CustomerLicenseScanner"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+      <Loader2 className="h-5 w-5 animate-spin" />
+      Loading the license scanner…
+    </div>
+  ),
+});
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -108,8 +128,21 @@ export function FillSignWizard({
     () => uniqueFormFields(template.fields, policySections),
     [template.fields, policySections],
   );
+  const step2Fields = React.useMemo(
+    () => employeePacketFieldsForStep2(template.fields, policySections),
+    [template.fields, policySections],
+  );
+  const taxFields = React.useMemo(
+    () => uniqueFields.filter((field) => isW4Field(field)),
+    [uniqueFields],
+  );
+  const policyPages = React.useMemo(() => packetPolicyPages(template), [template]);
   const signerFields = React.useMemo(() => signerFormFields(template.fields), [template.fields]);
 
+  const [licenseMode, setLicenseMode] = React.useState<"choose" | "scan" | "done">(() =>
+    assignment.status === "in_progress" || Object.keys(assignment.canonicalValues || {}).length > 0 ? "done" : "choose",
+  );
+  const [licenseScan, setLicenseScan] = React.useState<LicenseIdentityFields | null>(null);
   const [step, setStep] = React.useState(1);
   const [showPdf, setShowPdf] = React.useState(false);
   const [showAllFields, setShowAllFields] = React.useState(false);
@@ -121,7 +154,7 @@ export function FillSignWizard({
     assignment.values?.policiesAcknowledged === "true",
   );
   const [viewedPages, setViewedPages] = React.useState<number[]>([]);
-  const [reviewPage, setReviewPage] = React.useState(1);
+  const [reviewPage, setReviewPage] = React.useState(policyPages[0] || 1);
   const [pdfPageCount, setPdfPageCount] = React.useState(template.pageCount || 0);
   const [pdfAvailable, setPdfAvailable] = React.useState(false);
   const [pdfUnavailableReason, setPdfUnavailableReason] = React.useState("");
@@ -139,7 +172,9 @@ export function FillSignWizard({
     async (nextValues = values, nextCanonical = canonicalValues, acknowledged = policiesAcknowledged) => {
       if (readOnly) return;
       const composed = composeDerivedCanonicalValues(nextCanonical);
-      const merged = mergeCanonicalIntoValues(template.fields, nextValues, composed);
+      const counts = readW4Counts(nextValues, template.fields);
+      const withTax = applyW4ComputedValues(template.fields, nextValues, counts.childrenCount, counts.otherDependentsCount);
+      const merged = mergeCanonicalIntoValues(template.fields, withTax, composed);
       const snapshot = JSON.stringify({ merged, composed, acknowledged, step });
       if (snapshot === lastSaved.current) {
         setSaveState("saved");
@@ -147,12 +182,30 @@ export function FillSignWizard({
       }
       setSaveState("saving");
       try {
+        const extras = {
+          policiesAcknowledged: acknowledged,
+          step,
+          driverLicense: licenseScan
+            ? {
+                firstName: licenseScan.firstName,
+                middleName: licenseScan.middleName,
+                lastName: licenseScan.lastName,
+                street: licenseScan.street,
+                city: licenseScan.city,
+                state: licenseScan.state,
+                postalCode: licenseScan.postalCode,
+                dateOfBirth: licenseScan.dateOfBirth,
+                licenseNumber: licenseScan.licenseNumber,
+                licenseState: licenseScan.licenseState,
+                licenseExpiration: licenseScan.licenseExpiration,
+                source: "aamva-scan",
+              }
+            : undefined,
+        };
         if (runtime) {
-          await runtime.saveDraft(merged, composed, { policiesAcknowledged: acknowledged, step });
+          await runtime.saveDraft(merged, composed, extras);
         } else {
-          await saveDocumentDraft(token, assignment._id, merged, composed, {
-            policiesAcknowledged: acknowledged,
-          });
+          await saveDocumentDraft(token, assignment._id, merged, composed, extras);
         }
         lastSaved.current = snapshot;
         setSaveState("saved");
@@ -161,7 +214,7 @@ export function FillSignWizard({
         toast.error(userErrorMessage(error, "save this draft"));
       }
     },
-    [assignment._id, canonicalValues, policiesAcknowledged, readOnly, runtime, step, template.fields, token, values],
+    [assignment._id, canonicalValues, licenseScan, policiesAcknowledged, readOnly, runtime, step, template.fields, token, values],
   );
 
   React.useEffect(() => {
@@ -218,7 +271,7 @@ export function FillSignWizard({
       }
     }
     if (step === 2) {
-      const fields = showAllFields ? signerFields : uniqueFields;
+      const fields = showAllFields ? signerFields : [...step2Fields, ...taxFields];
       const check = validateRequiredFields(fields, values, composeDerivedCanonicalValues(canonicalValues));
       if (!check.ok) {
         toast.error(`Please complete: ${check.missing.map((field) => field.label).join(", ")}`);
@@ -236,6 +289,7 @@ export function FillSignWizard({
         viewedPages,
         pdfAvailable ? pdfPageCount || template.pageCount : 0,
         pdfAvailable,
+        policyPages,
       );
       if (!check.ok) {
         toast.error(check.missing[0]);
@@ -261,7 +315,9 @@ export function FillSignWizard({
     }
     setSubmitting(true);
     try {
-      const merged = mergeCanonicalIntoValues(template.fields, values, composed);
+      const counts = readW4Counts(values, template.fields);
+      const withTax = applyW4ComputedValues(template.fields, values, counts.childrenCount, counts.otherDependentsCount);
+      const merged = mergeCanonicalIntoValues(template.fields, withTax, composed);
       const payload = {
         values: merged,
         canonicalValues: composed,
@@ -292,21 +348,13 @@ export function FillSignWizard({
         <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10">
           <CheckCircle2 className="h-6 w-6 text-emerald-500" />
         </div>
-        <h2 className="text-lg font-bold">{completionTitle || "Packet submitted"}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {completionBody ||
-            (assignment.requiresCountersign
-              ? "HR will countersign next. You can download the signed PDF now."
-              : "Your signed PDF is ready to download.")}
-        </p>
+        <h2 className="text-lg font-bold">{completionTitle || PACKET_THANK_YOU}</h2>
+        {completionBody ? (
+          <p className="mt-1 text-sm text-muted-foreground">{completionBody}</p>
+        ) : null}
         <div className="mt-5 flex flex-col items-center justify-center gap-2 sm:flex-row">
-          {nextAction && (
-            <Button className={`gap-1.5 ${touchFriendly ? "h-12 px-5 text-base" : ""}`} onClick={nextAction.onClick}>
-              {nextAction.label}
-            </Button>
-          )}
           <Button
-            variant={nextAction ? "outline" : "default"}
+            variant="outline"
             className={`gap-1.5 ${touchFriendly ? "h-12 px-5 text-base" : ""}`}
             onClick={async () => {
               try {
@@ -330,6 +378,69 @@ export function FillSignWizard({
   const inputClass = touchFriendly ? "h-12 text-base" : "text-base";
   const canPreviewPdf = !hidePdfPreview && pdfAvailable;
   const composed = composeDerivedCanonicalValues(canonicalValues);
+
+  if (!readOnly && licenseMode !== "done") {
+    return (
+      <div className="rounded-2xl border border-border/40 bg-card p-4 sm:p-5" data-testid="license-start-step">
+        <h2 className="text-base font-bold">Start with your driver&apos;s license</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Scan the barcode on the back of your license to fill in your name, address, and date of birth. You can also type everything yourself.
+        </p>
+        {licenseMode === "choose" ? (
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <Button
+              type="button"
+              className={`gap-1.5 ${touchFriendly ? "h-12 px-5 text-base" : ""}`}
+              onClick={() => setLicenseMode("scan")}
+              data-testid="scan-license-button"
+            >
+              <ScanLine className="h-4 w-4" />
+              Scan driver&apos;s license
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className={`gap-1.5 ${touchFriendly ? "h-12 px-5 text-base" : ""}`}
+              onClick={() => setLicenseMode("done")}
+              data-testid="manual-entry-button"
+            >
+              <PencilLine className="h-4 w-4" />
+              Enter info manually
+            </Button>
+          </div>
+        ) : (
+          <div className="mt-4 space-y-3">
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button type="button" variant="outline" className={touchFriendly ? "h-12 px-5 text-base" : undefined} onClick={() => setLicenseMode("choose")}>
+                Back
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className={`gap-1.5 ${touchFriendly ? "h-12 px-5 text-base" : ""}`}
+                onClick={() => setLicenseMode("done")}
+                data-testid="manual-entry-button"
+              >
+                <PencilLine className="h-4 w-4" />
+                Enter info manually
+              </Button>
+            </div>
+            <CustomerLicenseScanner
+              onApply={(fields) => {
+                const next = applyLicenseScanToPacket(canonicalValues, values, template.fields, fields);
+                setCanonicalValues(next.canonicalValues);
+                setValues(next.values);
+                setLicenseScan(fields);
+                setSignerName(next.canonicalValues.fullName || signerName);
+                setLicenseMode("done");
+              }}
+              onManual={() => setLicenseMode("done")}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -434,21 +545,34 @@ export function FillSignWizard({
                   onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
                   onToggle={(field, checked) => setValues((current) => applyExclusiveChoice(template.fields, current, field, checked))}
                 />
-              ) : uniqueFields.length === 0 ? (
-                <p className="text-sm text-muted-foreground">This packet has no extra questions beyond your info, packet review, and signature.</p>
               ) : (
-                groupFieldsBySection(uniqueFields.filter((field) => i9ConditionalFieldVisible(field, template.fields, values))).map((group) => (
-                  <div key={group.section} className="space-y-3">
-                    <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{group.section}</p>
-                    <ChoiceAwareFields
-                      fields={group.fields}
+                <>
+                  {taxFields.length > 0 && (
+                    <TaxWithholdingFields
+                      fields={taxFields}
+                      allFields={template.fields}
                       values={values}
                       inputClass={inputClass}
-                      onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
-                      onToggle={(field, checked) => setValues((current) => applyExclusiveChoice(template.fields, current, field, checked))}
+                      onChangeValues={setValues}
                     />
-                  </div>
-                ))
+                  )}
+                  {step2Fields.length === 0 && taxFields.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">This packet has no extra questions beyond your info, packet review, and signature.</p>
+                  ) : (
+                    groupFieldsBySection(step2Fields.filter((field) => i9ConditionalFieldVisible(field, template.fields, values))).map((group) => (
+                      <div key={group.section} className="space-y-3">
+                        <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{group.section}</p>
+                        <ChoiceAwareFields
+                          fields={group.fields}
+                          values={values}
+                          inputClass={inputClass}
+                          onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
+                          onToggle={(field, checked) => setValues((current) => applyExclusiveChoice(template.fields, current, field, checked))}
+                        />
+                      </div>
+                    ))
+                  )}
+                </>
               )}
             </section>
           )}
@@ -456,21 +580,24 @@ export function FillSignWizard({
           {step === 3 && (
             <section className="space-y-4">
               <div>
-                <h2 className="text-base font-bold">Read & Acknowledge Packet</h2>
+                <h2 className="text-base font-bold">Read & Acknowledge</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Read every page, including consents, policies, payroll forms, I-9, and W-4, then acknowledge the packet.
+                  Read each policy page, then acknowledge the policies. The fill-out pages are completed in the earlier steps.
                 </p>
               </div>
               {pdfAvailable ? (
-                <div className="h-[72vh]">
+                <div className="h-[78vh]" data-testid="policy-reader">
                   <PdfFrame
                     token={token}
                     assignmentId={assignment._id}
                     kind="template"
-                    title="Read the packet"
+                    title="Read the policies"
                     loadBlob={loadPreviewPdf}
                     page={reviewPage}
                     mobilePager
+                    forceCanvas
+                    fitPage
+                    allowedPages={policyPages}
                     onPageCount={(count) => {
                       setPdfPageCount(count);
                     }}
@@ -483,7 +610,7 @@ export function FillSignWizard({
                 </p>
               )}
               <p className="text-sm text-muted-foreground">
-                Reviewed {viewedPages.length} of {pdfPageCount || template.pageCount || 1} pages. Use Next until you reach the last page.
+                Reviewed {policyPages.filter((page) => viewedPages.includes(page)).length} of {policyPages.length || 1} policy pages. Use Next until you reach the last policy page.
               </p>
               <label className="flex items-start gap-3 rounded-xl border border-border/40 px-3 py-3 text-sm">
                 <Checkbox
@@ -491,7 +618,7 @@ export function FillSignWizard({
                   onCheckedChange={(value) => setPoliciesAcknowledged(Boolean(value))}
                   className="mt-0.5"
                 />
-                I have read every page of this packet and acknowledge the policies, consents, and forms in it.
+                I have read the policies and acknowledge them.
               </label>
             </section>
           )}

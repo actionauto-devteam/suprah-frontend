@@ -100,6 +100,11 @@ export type CreateEmployeeAssignmentsBody = {
   recipientEmail?: string;
   customSmsMessage?: string;
   customEmailMessage?: string;
+  requireCountersign?: boolean;
+  requireManagerApproval?: boolean;
+  requiresCountersign?: boolean;
+  approvingManagerId?: string;
+  authorizedReviewerIds?: string[];
 };
 
 export type CreateNewHireAssignmentsBody = {
@@ -110,6 +115,10 @@ export type CreateNewHireAssignmentsBody = {
   templateIds: string[];
   dueDate?: string;
   requireCountersign?: boolean;
+  requireManagerApproval?: boolean;
+  requiresCountersign?: boolean;
+  approvingManagerId?: string;
+  authorizedReviewerIds?: string[];
   sendSms: boolean;
   sendEmail?: boolean;
   customSmsMessage?: string;

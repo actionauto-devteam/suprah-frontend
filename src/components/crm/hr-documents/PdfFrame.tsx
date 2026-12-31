@@ -24,6 +24,9 @@ export function PdfFrame({
   onPageCount,
   onPageChange,
   mobilePager = false,
+  forceCanvas = false,
+  fitPage = false,
+  allowedPages,
 }: {
   token?: string;
   assignmentId?: string;
@@ -35,6 +38,9 @@ export function PdfFrame({
   onPageCount?: (count: number) => void;
   onPageChange?: (page: number) => void;
   mobilePager?: boolean;
+  forceCanvas?: boolean;
+  fitPage?: boolean;
+  allowedPages?: number[];
 }) {
   const [url, setUrl] = React.useState<string | null>(null);
   const [blob, setBlob] = React.useState<Blob | null>(null);
@@ -42,12 +48,17 @@ export function PdfFrame({
   const [loading, setLoading] = React.useState(true);
   const [pageCount, setPageCount] = React.useState(0);
   const [currentPage, setCurrentPage] = React.useState(page || 1);
-  const [zoom, setZoom] = React.useState(1.6);
+  const [zoom, setZoom] = React.useState(fitPage ? 1 : 1.6);
   const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
   const scrollerRef = React.useRef<HTMLDivElement | null>(null);
   const dragRef = React.useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const [useCanvas, setUseCanvas] = React.useState(false);
   const pdfDocRef = React.useRef<{ numPages: number; getPage: (n: number) => Promise<any> } | null>(null);
+  const allowedPagesKey = allowedPages && allowedPages.length > 0 ? allowedPages.join(",") : "";
+  const pageList = React.useMemo(
+    () => (allowedPagesKey ? allowedPagesKey.split(",").map((value) => Number(value)).filter((value) => value >= 1) : null),
+    [allowedPagesKey],
+  );
 
   React.useEffect(() => {
     if (page) setCurrentPage(page);
@@ -86,8 +97,8 @@ export function PdfFrame({
 
   React.useEffect(() => {
     const coarse = typeof window !== "undefined" && window.matchMedia("(max-width: 900px), (pointer: coarse)").matches;
-    setUseCanvas(Boolean(mobilePager || coarse));
-  }, [mobilePager]);
+    setUseCanvas(Boolean(forceCanvas || fitPage || mobilePager || coarse));
+  }, [mobilePager, forceCanvas, fitPage]);
 
   React.useEffect(() => {
     if (!blob || !useCanvas) return;
@@ -103,13 +114,22 @@ export function PdfFrame({
         if (!doc || cancelled) return;
         setPageCount(doc.numPages);
         onPageCount?.(doc.numPages);
-        const pageNumber = Math.min(Math.max(currentPage, 1), doc.numPages);
+        const requested = pageList?.includes(currentPage) ? currentPage : pageList?.[0] || currentPage;
+        const pageNumber = Math.min(Math.max(requested, 1), doc.numPages);
+        if (pageNumber !== currentPage) {
+          setCurrentPage(pageNumber);
+          onPageChange?.(pageNumber);
+        }
         const pdfPage = await doc.getPage(pageNumber);
         const canvas = canvasRef.current;
+        const scroller = scrollerRef.current;
         if (!canvas || cancelled) return;
         const base = pdfPage.getViewport({ scale: 1 });
-        const width = scrollerRef.current?.clientWidth || canvas.parentElement?.clientWidth || 360;
-        const fit = Math.max(0.8, (width - 8) / base.width);
+        const width = scroller?.clientWidth || canvas.parentElement?.clientWidth || 360;
+        const height = scroller?.clientHeight || canvas.parentElement?.clientHeight || 480;
+        const fitWidth = Math.max(0.35, (width - 8) / base.width);
+        const fitHeight = Math.max(0.35, (height - 8) / base.height);
+        const fit = fitPage ? Math.min(fitWidth, fitHeight) : Math.max(0.8, fitWidth);
         const scaled = pdfPage.getViewport({ scale: fit * zoom });
         const context = canvas.getContext("2d");
         if (!context) return;
@@ -127,7 +147,7 @@ export function PdfFrame({
     return () => {
       cancelled = true;
     };
-  }, [blob, currentPage, onPageCount, useCanvas, zoom]);
+  }, [blob, currentPage, onPageCount, onPageChange, pageList, useCanvas, zoom, fitPage]);
 
   const openTab = async () => {
     try {
@@ -145,6 +165,24 @@ export function PdfFrame({
       setError("Could not open the PDF.");
     }
   };
+
+  const goToPage = (next: number) => {
+    const max = pageCount || next;
+    let target = Math.min(Math.max(next, 1), max);
+    if (pageList) {
+      if (next > currentPage) target = pageList.find((item) => item > currentPage) || currentPage;
+      else if (next < currentPage) target = [...pageList].reverse().find((item) => item < currentPage) || currentPage;
+      else target = pageList.includes(next) ? next : pageList[0];
+    }
+    setCurrentPage(target);
+    onPageChange?.(target);
+    scrollerRef.current?.scrollTo({ top: 0, left: 0 });
+  };
+
+  const atFirst = pageList ? currentPage <= pageList[0] : currentPage <= 1;
+  const atLast = pageList ? currentPage >= pageList[pageList.length - 1] : pageCount > 0 && currentPage >= pageCount;
+  const visibleIndex = pageList ? Math.max(1, pageList.indexOf(currentPage) + 1) : currentPage;
+  const visibleTotal = pageList ? pageList.length : pageCount;
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     const scroller = scrollerRef.current;
@@ -170,38 +208,40 @@ export function PdfFrame({
         <div className="flex flex-wrap items-center gap-1">
           {useCanvas && (
             <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-9 px-2"
-                disabled={currentPage <= 1}
-                onClick={() => {
-                  const next = Math.max(1, currentPage - 1);
-                  setCurrentPage(next);
-                  onPageChange?.(next);
-                }}
-              >
+              <Button type="button" variant="outline" size="sm" className="h-9 px-2" disabled={atFirst} onClick={() => goToPage(currentPage - 1)}>
                 Prev
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-9 px-2"
-                disabled={pageCount > 0 && currentPage >= pageCount}
-                onClick={() => {
-                  const next = currentPage + 1;
-                  setCurrentPage(next);
-                  onPageChange?.(next);
-                }}
-              >
+              <Button type="button" variant="outline" size="sm" className="h-9 px-2" disabled={atLast} onClick={() => goToPage(currentPage + 1)}>
                 Next
               </Button>
-              <Button type="button" variant="ghost" size="sm" className="h-9 px-2" onClick={() => setZoom((value) => Math.max(1, Number((value - 0.3).toFixed(1))))} aria-label="Zoom out">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-9 px-2"
+                onClick={() => setZoom((value) => Math.max(0.4, Number((value - 0.2).toFixed(1))))}
+                aria-label="Zoom out"
+              >
                 <ZoomOut className="h-4 w-4" />
               </Button>
-              <Button type="button" variant="ghost" size="sm" className="h-9 px-2" onClick={() => setZoom((value) => Math.min(3, Number((value + 0.3).toFixed(1))))} aria-label="Zoom in">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-9 px-2"
+                onClick={() => setZoom(1)}
+                aria-label="Fit page"
+              >
+                Fit
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-9 px-2"
+                onClick={() => setZoom((value) => Math.min(3, Number((value + 0.2).toFixed(1))))}
+                aria-label="Zoom in"
+              >
                 <ZoomIn className="h-4 w-4" />
               </Button>
             </>
@@ -219,48 +259,30 @@ export function PdfFrame({
       ) : error ? (
         <div className="flex flex-1 items-center justify-center px-4 text-center text-xs text-muted-foreground">{error}</div>
       ) : useCanvas ? (
-        <div className="flex flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col">
           <div
             ref={scrollerRef}
-            className="flex-1 cursor-grab overflow-auto bg-white p-1 active:cursor-grabbing"
+            className="min-h-0 flex-1 cursor-grab overflow-auto bg-white p-1 active:cursor-grabbing"
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
           >
-            <canvas ref={canvasRef} className="block" />
+            <canvas ref={canvasRef} className="mx-auto block" />
           </div>
-          <p className="px-3 pt-1 text-center text-[11px] text-muted-foreground">Pinch or use zoom, then drag to read the page.</p>
+          <p className="px-3 pt-1 text-center text-[11px] text-muted-foreground">
+            The full page is shown. Zoom in to read small print, then drag or scroll to move around.
+          </p>
           <div className="sticky bottom-0 z-10 flex shrink-0 items-center justify-between gap-2 border-t border-border/30 bg-background px-3 py-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 px-3"
-              disabled={currentPage <= 1}
-              onClick={() => {
-                const next = Math.max(1, currentPage - 1);
-                setCurrentPage(next);
-                onPageChange?.(next);
-              }}
-            >
+            <Button type="button" variant="outline" className="h-11 px-3" disabled={atFirst} onClick={() => goToPage(currentPage - 1)}>
               <ChevronLeft className="h-4 w-4" />
               Previous
             </Button>
             <p className="text-sm font-semibold">
-              Page {currentPage}
-              {pageCount ? ` of ${pageCount}` : ""}
+              Page {visibleIndex}
+              {visibleTotal ? ` of ${visibleTotal}` : ""}
             </p>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 px-3"
-              disabled={pageCount > 0 && currentPage >= pageCount}
-              onClick={() => {
-                const next = currentPage + 1;
-                setCurrentPage(next);
-                onPageChange?.(next);
-              }}
-            >
+            <Button type="button" variant="outline" className="h-11 px-3" disabled={atLast} onClick={() => goToPage(currentPage + 1)}>
               Next
               <ChevronRight className="h-4 w-4" />
             </Button>
