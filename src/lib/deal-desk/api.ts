@@ -26,6 +26,7 @@ import type {
   AutoAdvance,
   AutoAdvanceHold,
   DealStage,
+  LikelyDuplicateGroup,
 } from './types';
 
 export interface DealPayload {
@@ -100,8 +101,9 @@ export const dealDeskApi = {
   acceptOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/accept`, { body: {} }),
   declineOffer: (id: string) => request<{ deal: DealDetail }>(`/deals/${id}/offer/decline`, { body: {} }),
   release: (id: string, reason?: string) => request<{ deal: DealDetail }>(`/deals/${id}/release`, { body: { reason } }),
-  changeStage: (id: string, to: DealStage | string, reason?: string, dcDealNumber?: number) =>
-    request<{ deal: DealDetail; warning?: string; warnings?: { code: string; message: string }[] }>(`/deals/${id}/stage`, { body: { to, reason, ...(dcDealNumber != null ? { dcDealNumber } : {}) } }),
+  releaseHeldCar: (id: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/release-held-car`, { body: {} }),
+  changeStage: (id: string, to: DealStage | string, reason?: string, dcDealNumber?: number, confirm?: { fmConfirmed: boolean }) =>
+    request<{ deal: DealDetail; warning?: string; warnings?: { code: string; message: string }[] }>(`/deals/${id}/stage`, { body: { to, reason, ...(dcDealNumber != null ? { dcDealNumber } : {}), ...(confirm || {}) } }),
   /** Move to an earlier stage. Sets a manual-move-back lock so auto-advance will not re-advance. */
   moveStageBack: (id: string, body: { reason: string; to?: DealStage | string }) =>
     request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/stage/back`, { body }),
@@ -130,12 +132,22 @@ export const dealDeskApi = {
   markDead: (id: string, reason: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/dead`, { body: { reason } }),
   /** Bring a Dead deal back to the stage it was in. */
   restoreDead: (id: string, note?: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/restore`, { body: { note } }),
+  closeAsDuplicate: (id: string, body: { keepDealNumber: number; reason?: string; mergeThread?: boolean }) =>
+    request<{ deal: DealDetail; permissions: DealPermissions; keepDealNumber: number }>(`/deals/${id}/duplicate`, { body }),
+  reopenDuplicate: (id: string, note?: string) =>
+    request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/duplicate/reopen`, { body: { note } }),
+  lookupDeals: (params: { q: string; excludeDealId?: string }, signal?: AbortSignal) =>
+    request<{ deals: { id: string; dealNumber: number; stage: string; customerName: string }[] }>(`/deals/lookup${qs(params)}`, { signal }),
+  likelyDuplicates: (signal?: AbortSignal) =>
+    request<{ groups: LikelyDuplicateGroup[]; scanned: number }>('/duplicates/likely', { signal }),
+  bulkCloseDuplicates: (body: { pairs: { dup: number; keep: number; reason?: string }[]; dryRun?: boolean }) =>
+    request<{ dryRun: boolean; results: { dup: number; keep: number; ok: boolean; skipReason?: string; closed?: boolean }[] }>('/duplicates/close-bulk', { body }),
   /** Admin: a deal marked funded by mistake goes back to Signed. */
   undoFunded: (id: string, reason: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/undo-funded`, { body: { reason } }),
   revealSsn: (id: string) => request<{ ssn: string }>(`/deals/${id}/reveal-ssn`, { body: {} }),
   assign: (id: string, role: 'fm' | 'reviewer' | 'salesperson', userId: string, note?: string) =>
     request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/assign`, { body: { role, userId, note } }),
-  selectLender: (id: string, pick: { lenderId?: string; name?: string; note?: string; clear?: boolean }) => request<{ deal: DealDetail }>(`/deals/${id}/select-lender`, { body: pick }),
+  selectLender: (id: string, pick: { lenderId?: string; name?: string; note?: string; clear?: boolean; useAnyway?: boolean }) => request<{ deal: DealDetail }>(`/deals/${id}/select-lender`, { body: pick }),
   /** What the desk predicted, and every DealersCloud result recorded for this deal. `{enabled:false}` when the flag is off. */
   getOutcome: (id: string) => request<Record<string, unknown>>(`/deals/${id}/outcome`),
   /** Appends a version. `source` is always `fm` from this desk. */
@@ -146,7 +158,7 @@ export const dealDeskApi = {
   backStep: (id: string, reason: string) => request<{ deal: DealDetail; permissions: DealPermissions }>(`/deals/${id}/back`, { body: { reason } }),
   /** Fetches the PDF with the Bearer token and saves/opens it. */
   downloadSummary: (id: string, dealNumber: number, open = false) => downloadSummaryPdf(id, dealNumber, open),
-  quote: (body: Record<string, number | string | boolean | undefined>, signal?: AbortSignal) => request<QuoteResult>('/quote', { body, signal }),
+  quote: (body: Record<string, unknown>, signal?: AbortSignal) => request<QuoteResult>('/quote', { body, signal }),
   rateGuide: () => request<RateGuide>('/rate-guide'),
 
   uploadDocument: (id: string, file: File, kind: string, onProgress?: (pct: number) => void) =>
@@ -159,6 +171,7 @@ export const dealDeskApi = {
     request<{ message: DealMessage }>(`/deals/${id}/messages`, { body: { body, mentions } }),
 
   metrics: (range: string) => request<QueueMetrics>(`/metrics${qs({ range, tzOffset: -new Date().getTimezoneOffset() })}`),
+  fmClockScoreboard: () => request<{ day: string; hardDealDefinition: string; rows: Array<{ fmId: string; name: string; dealsWorked: number; hardDeals: number; reassignedAway: number; averageFirstResponseMs: number | null; medianFirstResponseMs: number | null }> }>('/fm-clock/scoreboard'),
   presence: () => request<{ presence: FmPresence[] }>('/fm'),
   setAvailability: (available: boolean) => request<{ available: boolean; activeDealCount: number }>('/fm/availability', { body: { available } }),
 

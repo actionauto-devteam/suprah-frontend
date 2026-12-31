@@ -1,4 +1,5 @@
 import { io, Socket } from "socket.io-client";
+import { resolveSocketBaseUrl, SOCKET_CLIENT_TRANSPORTS } from "@/lib/socket-url";
 
 /**
  * Shared Socket.IO client for the Appointment Dashboard chat.
@@ -14,10 +15,7 @@ import { io, Socket } from "socket.io-client";
 
 let socket: Socket | null = null;
 
-const SOCKET_URL =
-  process.env.NEXT_PUBLIC_SOCKET_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  (typeof window !== "undefined" ? window.location.origin : "");
+const SOCKET_URL = resolveSocketBaseUrl();
 
 export function getDashboardSocket(token: string): Socket {
   if (socket) {
@@ -30,7 +28,7 @@ export function getDashboardSocket(token: string): Socket {
   socket = io(SOCKET_URL, {
     path: "/socket.io",
     auth: { token },
-    transports: ["websocket", "polling"],
+    transports: SOCKET_CLIENT_TRANSPORTS,
     autoConnect: true,
     reconnection: true,
     reconnectionAttempts: 5,

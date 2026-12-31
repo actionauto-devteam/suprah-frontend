@@ -12,6 +12,7 @@ import {
 import { SupraLeoAvatar } from '@/components/supra-leo-ai/SupraLeoAvatar'
 import { useSupraLeoChat, ChatModule, ChatMessage } from '@/hooks/useSupraLeoChat'
 import { apiClient } from '@/lib/api-client'
+import { MessageSafetyActions } from '@/components/app-safety/MessageSafetyActions'
 
 const PAGE_CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Exo+2:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap');
@@ -1117,6 +1118,9 @@ function MessageBubble({ msg }: { msg: ChatMessage }) {
           </>
         )}
       </div>
+      {!isStreaming && msg.content && (
+        <MessageSafetyActions surface="supra_leo" messageId={String(msg._id || '')} content={msg.content} isAi senderName="SupraLeo" canBlock={false} />
+      )}
     </div>
   )
 }

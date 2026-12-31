@@ -438,7 +438,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     [isNativeApp],
   );
   const premiumItems = React.useMemo(
-    () => (isNativeApp ? filterNavForNativeApp(data.premium) : data.premium),
+    () => (isNativeApp ? [] : data.premium),
     [isNativeApp],
   );
 

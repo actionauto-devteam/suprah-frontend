@@ -247,13 +247,21 @@ export function useAlert() {
     [showAlert],
   );
 
+  // Made again only when the pop-up itself changes (opens, closes or gets new
+  // words), not on every redraw of the screen using it. A new one on every
+  // redraw rebuilt the open pop-up each time the screen behind it updated,
+  // which replayed its fade-in (a flicker) and dropped its "Processing..."
+  // state, so its button could be pressed a second time mid-action.
+  const AlertComponent = React.useCallback(
+    () => <AlertDialog {...alertState} onOpenChange={hideAlert} />,
+    [alertState, hideAlert],
+  );
+
   return {
     alert: alertState,
     showAlert,
     hideAlert,
     confirm,
-    AlertComponent: () => (
-      <AlertDialog {...alertState} onOpenChange={hideAlert} />
-    ),
+    AlertComponent,
   };
 }

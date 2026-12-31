@@ -10,6 +10,10 @@ import {
   LinkedBalance,
 } from "@/lib/linkedAccountApi";
 import { useAlert } from "@/components/AlertDialog";
+import {
+  NATIVE_EXTERNAL_CONNECT_MESSAGE,
+  shouldBlockNativeExternalFlow,
+} from "@/lib/native-external-flow";
 
 const GREEN = "#16A34A";
 const GREEN_DARK = "#0F7A39";
@@ -186,6 +190,11 @@ export function LinkedAccountProvider({
     try {
       const { authUrl, message } = await linkedAccountApi.startConnect(p);
       if (authUrl) {
+        if (shouldBlockNativeExternalFlow()) {
+          problem = NATIVE_EXTERNAL_CONNECT_MESSAGE;
+          setError(problem);
+          return problem;
+        }
         window.location.href = authUrl; // real OAuth redirect
         return null;
       }

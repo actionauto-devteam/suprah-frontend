@@ -95,8 +95,11 @@ export type CreateEmployeeAssignmentsBody = {
   dueDate?: string;
   note?: string;
   sendSms?: boolean;
+  sendEmail?: boolean;
   recipientPhone?: string;
+  recipientEmail?: string;
   customSmsMessage?: string;
+  customEmailMessage?: string;
 };
 
 export type CreateNewHireAssignmentsBody = {
@@ -108,7 +111,9 @@ export type CreateNewHireAssignmentsBody = {
   dueDate?: string;
   requireCountersign?: boolean;
   sendSms: boolean;
+  sendEmail?: boolean;
   customSmsMessage?: string;
+  customEmailMessage?: string;
   expiresInDays?: number;
 };
 
@@ -121,6 +126,7 @@ export async function createDocumentAssignments(
   createdCount: number;
   signingUrl?: string;
   smsResult: SmsSendResult;
+  emailResult: EmailSendResult;
 }> {
   const res = await apiClient.post(`${DOCUMENTS_API_BASE}/assignments`, body, auth(token));
   const data = res.data?.data || res.data || {};
@@ -133,6 +139,7 @@ export async function createDocumentAssignments(
     createdCount: Number(data.createdCount ?? assignments.length),
     signingUrl: signing.signingUrl || undefined,
     smsResult: unwrapSmsResult(res.data),
+    emailResult: unwrapEmailResult(res.data),
   };
 }
 
@@ -150,6 +157,57 @@ export async function sendAssignmentSms(
   };
 }
 
+export type EmailSendResult = {
+  sent: boolean;
+  status: "sent" | "failed" | "not_sent";
+  toEmail?: string;
+  error?: string;
+};
+
+export function unwrapEmailResult(payload: unknown): EmailSendResult {
+  const data = payload && typeof payload === "object" ? ((payload as { data?: unknown }).data ?? payload) : {};
+  const record = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+  const raw = record.emailResult && typeof record.emailResult === "object" ? (record.emailResult as Record<string, unknown>) : record;
+  const statusRaw = String(raw.status || "").toLowerCase();
+  const status: EmailSendResult["status"] =
+    statusRaw === "sent" || raw.sent === true ? "sent" : statusRaw === "failed" ? "failed" : "not_sent";
+  return {
+    sent: raw.sent === true || status === "sent",
+    status,
+    toEmail: typeof raw.toEmail === "string" ? raw.toEmail : undefined,
+    error: typeof raw.error === "string" ? raw.error : undefined,
+  };
+}
+
+export async function sendAssignmentEmail(
+  token: string,
+  id: string,
+  body: { email?: string; customMessage?: string } = {},
+): Promise<{ assignment: DocumentAssignment | null; signingUrl?: string; emailResult: EmailSendResult }> {
+  const res = await apiClient.post(`${DOCUMENTS_API_BASE}/assignments/${id}/send-email`, body, auth(token));
+  const signing = unwrapSigningUrl(res.data);
+  return {
+    assignment: unwrapAssignment(res.data),
+    signingUrl: signing.signingUrl || undefined,
+    emailResult: unwrapEmailResult(res.data),
+  };
+}
+
+export function emailSendFailureMessage(error: unknown): string {
+  const status = typeof error === "object" && error && "response" in error
+    ? Number((error as { response?: { status?: number } }).response?.status)
+    : 0;
+  const message = typeof error === "object" && error && "response" in error
+    ? String((error as { response?: { data?: { message?: string; error?: string } } }).response?.data?.message
+      || (error as { response?: { data?: { error?: string } } }).response?.data?.error
+      || "")
+    : "";
+  if (status === 503) return message || "Email is not configured for this dealership. Copy the link or open it in your mail app.";
+  if (status === 429) return message || "Please wait before emailing this signing link again.";
+  if (status === 400) return message || "Add a valid email address before sending.";
+  return message || "The email could not be sent. Copy the link or open it in your mail app.";
+}
+
 export async function getAssignmentSigningLink(
   token: string,
   id: string,
@@ -161,7 +219,7 @@ export async function getAssignmentSigningLink(
 export async function countersignDocumentAssignment(
   token: string,
   id: string,
-  body: { signatureDataUrl: string; signerName?: string; note?: string },
+  body: { signatureDataUrl: string; signerName?: string; note?: string; values?: Record<string, string> },
 ): Promise<DocumentAssignment | null> {
   const res = await apiClient.post(`${DOCUMENTS_API_BASE}/assignments/${id}/countersign`, body, auth(token));
   return unwrapAssignment(res.data);
@@ -319,6 +377,26 @@ export async function fetchPublicDocumentPdf(token: string): Promise<Blob> {
   const response = await fetch(publicEmployeeDocumentPath(token, "/pdf"), { cache: "no-store" });
   if (!response.ok) throw await readPublicError(response);
   return response.blob();
+}
+
+export async function fetchPublicTemplatePdf(token: string): Promise<Blob> {
+  const attempts = [
+    publicEmployeeDocumentPath(token, "/pdf?kind=template"),
+    publicEmployeeDocumentPath(token, "/template-pdf"),
+  ];
+  let lastError: PublicDocumentError | null = null;
+  for (const path of attempts) {
+    const response = await fetch(path, { cache: "no-store" });
+    if (response.ok) {
+      const blob = await response.blob();
+      if (blob.size > 0 && (blob.type.includes("pdf") || blob.type === "application/octet-stream" || blob.type === "")) {
+        return blob;
+      }
+    } else {
+      lastError = await readPublicError(response);
+    }
+  }
+  throw lastError || new PublicDocumentError("INVALID", "The packet PDF is not available to preview yet.", 404);
 }
 
 export function downloadBlob(blob: Blob, filename: string) {

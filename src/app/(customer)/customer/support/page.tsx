@@ -39,6 +39,9 @@ import {
   AttachmentLightbox,
   type LightboxAttachment,
 } from "@/components/chat/AttachmentLightbox";
+import { MessageSafetyActions } from "@/components/app-safety/MessageSafetyActions";
+import { useAppSafety } from "@/hooks/useAppSafety";
+import { isSenderCurrentlyBlocked } from "@/lib/app-safety-runtime";
 import {
   Sheet,
   SheetContent,
@@ -213,6 +216,7 @@ function MessageBubble({
   ownName,
   ownAvatar,
   onOpenMedia,
+  conversationId,
 }: {
   message: ConcernMessage;
   groupStart: boolean;
@@ -220,6 +224,7 @@ function MessageBubble({
   ownName: string;
   ownAvatar?: string;
   onOpenMedia: (attachment: LightboxAttachment) => void;
+  conversationId?: string | null;
 }) {
   const isOwn = isOwnMessage(message);
 
@@ -279,6 +284,15 @@ function MessageBubble({
             {displayContent}
           </div>
         ) : null}
+        {!isOwn && (
+          <MessageSafetyActions
+            surface="support_chat"
+            conversationId={conversationId}
+            messageId={message._id}
+            senderId={message.sender?._id}
+            senderName={senderName}
+          />
+        )}
 
         {/* Image / video attachments */}
         {message.attachments
@@ -637,6 +651,7 @@ function CustomerConcernChat({ mode = "page" }: { mode?: Mode }) {
   const [activeCaseId, setActiveCaseId] = React.useState<string | null>(null);
   const [creatingCase, setCreatingCase] = React.useState(false);
   const [messages, setMessages] = React.useState<ConcernMessage[]>([]);
+  const { isBlocked } = useAppSafety();
   const [input, setInput] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
@@ -786,6 +801,7 @@ function CustomerConcernChat({ mode = "page" }: { mode?: Mode }) {
       message: ConcernMessage;
     }) => {
       if (conversationId === activeCaseId) {
+        if (isSenderCurrentlyBlocked(message.sender?._id)) return;
         setMessages((p) =>
           p.find((m) => m._id === message._id) ? p : [...p, message],
         );
@@ -986,9 +1002,9 @@ function CustomerConcernChat({ mode = "page" }: { mode?: Mode }) {
           </div>
         </div>
       ) : (
-        messages.map((msg, i) => {
-          const prev = messages[i - 1];
-          const next = messages[i + 1];
+        messages.filter((msg) => isOwnMessage(msg) || !isBlocked(msg.sender?._id)).map((msg, i, visible) => {
+          const prev = visible[i - 1];
+          const next = visible[i + 1];
           const showDate =
             !prev || fmtDateKey(msg.createdAt) !== fmtDateKey(prev.createdAt);
           const nextShowsDate =
@@ -1005,6 +1021,7 @@ function CustomerConcernChat({ mode = "page" }: { mode?: Mode }) {
                 ownName={ownName}
                 ownAvatar={ownAvatar}
                 onOpenMedia={setLightbox}
+                conversationId={activeCaseId}
               />
             </React.Fragment>
           );

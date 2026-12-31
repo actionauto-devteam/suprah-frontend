@@ -31,6 +31,8 @@ import { fmtTimeMDT, fmtFullDateTimeMDT, MDT_TZ } from "@/lib/timezone";
 import { linkifyText } from "@/lib/chatFormat";
 import { InvoiceBuilder } from "@/components/billing/InvoiceBuilder";
 import { useSuprahPaySettings } from "@/hooks/useSuprahPay";
+import { MessageSafetyActions } from "@/components/app-safety/MessageSafetyActions";
+import { isSenderCurrentlyBlocked } from "@/lib/app-safety-runtime";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -301,6 +303,14 @@ function ThreadBubble({ msg, crmUserId }: { msg: ThreadMessage; crmUserId: strin
             )}
           </div>
         )}
+        {!isOwn && (
+          <MessageSafetyActions
+            surface="support_chat"
+            messageId={msg._id}
+            senderId={msg.sender?._id}
+            senderName={senderName}
+          />
+        )}
         <span className="text-[10px] text-muted-foreground/50 tabular-nums font-mono flex items-center gap-1">
           {fmtFull(msg.createdAt)}
           {!isCustomer && isOwn && (msg.readBy?.length > 1 ? <CheckCheck className="h-2.5 w-2.5 text-primary" /> : <Check className="h-2.5 w-2.5 text-muted-foreground/40" />)}
@@ -343,6 +353,7 @@ function InquiryThread({ conversationId }: { conversationId: string }) {
     if (!socket) return;
     const onMsg = ({ conversationId: cid, message }: { conversationId: string; message: ThreadMessage }) => {
       if (cid !== conversationId) return;
+      if (isSenderCurrentlyBlocked(message.sender?._id)) return;
       setMessages((p) => (p.find((m) => m._id === message._id) ? p : [...p, message]));
     };
     socket.on("message:new", onMsg);
@@ -418,7 +429,7 @@ function InquiryThread({ conversationId }: { conversationId: string }) {
         ) : messages.length === 0 ? (
           <p className="text-xs text-muted-foreground text-center py-6">No replies yet.</p>
         ) : (
-          messages.map((m) => <ThreadBubble key={m._id} msg={m} crmUserId={crmUserId} />)
+          messages.filter((m) => !isSenderCurrentlyBlocked(m.sender?._id)).map((m) => <ThreadBubble key={m._id} msg={m} crmUserId={crmUserId} />)
         )}
         <div ref={endRef} />
       </div>

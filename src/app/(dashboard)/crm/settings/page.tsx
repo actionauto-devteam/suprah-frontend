@@ -20,6 +20,7 @@ import {
 import { isSoundEnabled, setSoundEnabled as setGlobalSoundEnabled } from "@/lib/notification-sound";
 import { CrmSettingsNav } from "@/components/crm/settings/CrmSettingsNav";
 import { PasskeySettingsCard } from "@/components/auth/PasskeySettingsCard";
+import { AppSafetySettingsCard } from "@/components/app-safety/AppSafetySettingsCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api-client";
@@ -142,6 +143,13 @@ export default function CrmSettingsPage() {
           {/* ─── Main panel ─── */}
           <div className="lg:col-span-9 space-y-4">
             <PasskeySettingsCard />
+            <AppSafetySettingsCard
+              reportsHref={
+                user.role === "admin" || user.role === "manager"
+                  ? "/crm/settings/content-reports"
+                  : undefined
+              }
+            />
             {/* User Management card */}
             <div className="rounded-2xl border border-border/40 bg-card overflow-hidden">
               {/* Card header */}

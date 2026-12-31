@@ -102,6 +102,7 @@ export function vehicleSoldBannerText(deal: unknown): string | null {
   if (!flag) return null;
   const stock = flag.stockNumber || 'this unit';
   if (flag.soldOnDealNumber != null) return `Stock ${stock} sold on Deal #${flag.soldOnDealNumber}`;
+  if (flag.source === 'dealerscloud') return `Stock ${stock} is sold in DealersCloud`;
   return `Stock ${stock} is sold or no longer in inventory`;
 }
 
