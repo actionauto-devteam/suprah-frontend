@@ -103,6 +103,7 @@ export type LeaderboardRepRow = {
   avgBackendPerDeal: number | null
   backEndGross?: number | null
   pvr?: number | null
+  dcAftermarketRetail?: number | null
   salesRank: number | null
   performanceRank: number | null
   score: number
@@ -147,6 +148,8 @@ export type PerformanceLeaderboard = {
     revenue: number | null
     backendTotal: number | null
     avgBackendPerDeal: number | null
+    missingBackendCount?: number | null
+    contractedDeals?: number | null
     activeRepCount: number
     dealDeskLinkedCount: number
     dataNotes: string[]
@@ -183,7 +186,13 @@ export const LANE_PILLS: Array<{ key: LeaderboardLane; label: string }> = [
   { key: "finance", label: "F&I" },
 ]
 export const STANDINGS_CAPTION = "Daily, Weekly & Monthly standings at 3 PM MT"
-export const FINANCE_DEALS_PVR_RANKING_CAPTION = "Ranked by total back-end gross · ties broken by PVR, then deals"
+export const FINANCE_DEALS_PVR_RANKING_CAPTION = "Ranked by total back-end profit · ties broken by PVR, then deals"
+
+export function financeContractedCaption(missingBackendCount: number | null | undefined, dealCount?: number | null): string {
+  const missing = Number.isFinite(missingBackendCount) ? Math.max(0, Math.round(Number(missingBackendCount))) : 0
+  const total = Number.isFinite(dealCount) ? Math.max(0, Math.round(Number(dealCount))) : 0
+  return `Contracted deals only · back-end profit · ${missing} of ${total} deals missing back-end`
+}
 export const DEAL_DESK_PENALTIES_PAUSED_NOTE = "Deal Desk Penalties: PAUSED"
 
 export const BOARD_PERIODS: Array<{ key: LeaderboardPeriodKey; label: string }> = [
@@ -871,6 +880,12 @@ export function financeGrossLabel(row: LeaderboardRepRow): string {
   return formatMoney(financeBackEndGross(row)) || "$0"
 }
 
+export function financeRetailTitle(row: LeaderboardRepRow): string | undefined {
+  const retail = row.dcAftermarketRetail
+  if (retail == null || !Number.isFinite(retail)) return undefined
+  return `DC aftermarket retail ${formatMoney(retail) || "$0"}`
+}
+
 export function financePvrLabel(row: LeaderboardRepRow): string {
   return `${formatMoney(financePvr(row)) || "$0"} PVR`
 }
@@ -1136,6 +1151,7 @@ export function normalizeRepRow(input: unknown): LeaderboardRepRow | null {
     avgBackendPerDeal: asNullableNumber(row.avgBackendPerDeal ?? row.pvr ?? row.avgPvr),
     backEndGross: asNullableNumber(row.backEndGross ?? row.backendGross ?? row.totalBackEndGross ?? row.totalBackendGross ?? row.backendTotal),
     pvr: asNullableNumber(row.pvr ?? row.avgPvr ?? row.avgBackendPerDeal),
+    dcAftermarketRetail: asNullableNumber(row.dcAftermarketRetail),
     salesRank: asNullableNumber(row.salesRank),
     performanceRank: asNullableNumber(row.performanceRank),
     score: asNumber(row.score),
@@ -1250,6 +1266,8 @@ export function normalizePerformanceBoard(input: unknown): PerformanceLeaderboar
       revenue: asNullableNumber(totals.revenue),
       backendTotal: asNullableNumber(totals.backendTotal),
       avgBackendPerDeal: asNullableNumber(totals.avgBackendPerDeal),
+      missingBackendCount: asNullableNumber(totals.missingBackendCount),
+      contractedDeals: asNullableNumber(totals.contractedDeals),
       activeRepCount: asNumber(totals.activeRepCount, rows.length),
       dealDeskLinkedCount: asNumber(totals.dealDeskLinkedCount),
       dataNotes: Array.isArray(totals.dataNotes)

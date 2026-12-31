@@ -815,6 +815,7 @@ function DealModals({
   const [signedError, setSignedError] = React.useState<string | null>(null);
   const { boot: signedBoot } = useBootstrap();
   const [fmConfirmed, setFmConfirmed] = React.useState(true);
+  const [backendProfit, setBackendProfit] = React.useState('');
   const close = () => {
     setModal(null);
     setNote('');
@@ -825,6 +826,7 @@ function DealModals({
     setDcNumber('');
     setSignedError(null);
     setFmConfirmed(true);
+    setBackendProfit('');
   };
   React.useEffect(() => {
     if (modal === 'signed') {
@@ -832,6 +834,11 @@ function DealModals({
       setSignedError(null);
       // Pre-checked so confirming stays one click on "Mark signed".
       setFmConfirmed(true);
+      setBackendProfit('');
+      dealDeskApi.backendProfitPrefill(deal.id).then((prefill) => {
+        if (prefill?.source !== 'dc' || prefill?.amount == null || !Number.isFinite(prefill.amount)) return;
+        setBackendProfit((current) => (current === '' ? String(prefill.amount) : current));
+      }).catch(() => undefined);
     }
     if (modal === 'moveBack') {
       setMoveTo(previousMoveBackStage(deal) || '');
@@ -967,7 +974,7 @@ function DealModals({
                   'signed',
                   undefined,
                   body.dcDealNumber,
-                  signedConfirmBody({ confirmed: fmConfirmed }),
+                  signedConfirmBody({ confirmed: fmConfirmed, backendProfit }),
                 );
                   onDeal(res.deal);
                   const notices = signedResponseWarnings(res);
@@ -1008,6 +1015,18 @@ function DealModals({
           />
         </Field>
         <p className="mt-1.5 text-xs text-muted-foreground">{DC_DEAL_ID_HELPER}</p>
+        <Field label="Back-end profit" className="mt-3">
+          <Input
+            value={backendProfit}
+            onChange={(e) => setBackendProfit(e.target.value)}
+            inputMode="decimal"
+            placeholder="Enter back-end profit (products + reserve)"
+            aria-label="Back-end profit"
+          />
+        </Field>
+        {!backendProfit.trim() && (
+          <p className="mt-1.5 text-xs text-muted-foreground">Enter back-end profit (products + reserve)</p>
+        )}
         {signedFormatWarning && !signedError && (
           <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300" role="status">{signedFormatWarning}</p>
         )}

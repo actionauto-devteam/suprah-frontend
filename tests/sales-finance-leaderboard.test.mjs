@@ -383,7 +383,8 @@ test('standings caption fallback stays short and does not repeat the reset line'
 });
 
 test('F&I data notes keep period, ranking, and paused Deal Desk context without inventing copy', () => {
-  assert.equal(board.FINANCE_DEALS_PVR_RANKING_CAPTION, 'Ranked by total back-end gross · ties broken by PVR, then deals');
+  assert.equal(board.FINANCE_DEALS_PVR_RANKING_CAPTION, 'Ranked by total back-end profit · ties broken by PVR, then deals');
+  assert.equal(board.financeContractedCaption(3, 40), 'Contracted deals only · back-end profit · 3 of 40 deals missing back-end');
   const notes = board.leaderboardDataNotes({
     lane: 'finance',
     period: { key: 'pay_period', from: '2026-12-16', to: '2026-12-23' },
@@ -393,7 +394,7 @@ test('F&I data notes keep period, ranking, and paused Deal Desk context without 
   assert.deepEqual(notes, [
     'Dec 16, 2026 – Dec 23, 2026 · Resets 1st & 16th (MT)',
     'Split deals count half for each salesperson.',
-    'Ranked by total back-end gross · ties broken by PVR, then deals',
+    'Ranked by total back-end profit · ties broken by PVR, then deals',
     'Deal Desk Penalties: PAUSED',
   ]);
   const alreadyCovered = board.leaderboardDataNotes({
@@ -401,14 +402,14 @@ test('F&I data notes keep period, ranking, and paused Deal Desk context without 
     period: { key: 'pay_period', from: '2026-12-16', to: '2026-12-23' },
     totals: { dataNotes: [
       'Dec 16, 2026 – Dec 23, 2026 · Resets 1st & 16th (MT)',
-      'Ranked by total back-end gross · ties broken by PVR, then deals',
+      'Ranked by total back-end profit · ties broken by PVR, then deals',
       'Deal Desk Penalties: PAUSED while system is being upgraded.',
     ] },
     dealDeskPenaltiesPaused: true,
   }, 'finance');
   assert.deepEqual(alreadyCovered, [
     'Dec 16, 2026 – Dec 23, 2026 · Resets 1st & 16th (MT)',
-    'Ranked by total back-end gross · ties broken by PVR, then deals',
+    'Ranked by total back-end profit · ties broken by PVR, then deals',
     'Deal Desk Penalties: PAUSED while system is being upgraded.',
   ]);
 });
@@ -423,6 +424,8 @@ test('leaderboard UI copy names Deals & PVR ranking, clickable data notes, and v
   assert.match(boardUi, /PopoverTrigger/);
   assert.match(boardUi, /aria-label="Data notes"/);
   assert.match(boardUi, /leaderboardDataNotes\(board, lane\)/);
+  assert.match(boardUi, /financeContractedCaption/);
+  assert.match(boardUi, /missingBackendCount != null \|\| board\.totals\.contractedDeals != null/);
   assert.match(boardUi, /LANE_PILLS/);
   assert.match(boardUi, /scopeBoardToLane/);
   assert.doesNotMatch(boardUi, /Sales & Online/);
