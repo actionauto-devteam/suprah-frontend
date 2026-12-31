@@ -1,26 +1,59 @@
-import Link from "next/link";
-import { CarFront, CheckCircle2, CreditCard, ShieldCheck, Tag, Wrench } from "lucide-react";
-import { ACTION_AUTO_BENEFITS_REP, ACTION_AUTO_SERVICE_DISCOUNT_PERCENT } from "@/lib/customer-benefits";
+import Link from "next/link"
+import { CarFront, CheckCircle2, CreditCard, ShieldAlert, ShieldCheck, Tag, Wrench } from "lucide-react"
+import { ACTION_AUTO_BENEFITS_REP, ACTION_AUTO_SERVICE_DISCOUNT_PERCENT } from "@/lib/customer-benefits"
+import { offerFromUnknown } from "@/lib/customer-launch"
 
 type MemberBenefitsPageProps = {
-  params: Promise<{ memberId: string }>;
-  searchParams?: Promise<{ name?: string; dealer?: string }>;
-};
-
-function shortMemberId(memberId: string) {
-  const raw = String(memberId || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-  if (raw.length <= 12) return raw || "MEMBER";
-  const tail = raw.slice(-12);
-  return `${tail.slice(0, 4)} ${tail.slice(4, 8)} ${tail.slice(8, 12)}`;
+  params: Promise<{ memberId: string }>
+  searchParams?: Promise<{ name?: string; dealer?: string }>
 }
 
-export default async function MemberBenefitsPage({ params, searchParams }: MemberBenefitsPageProps) {
-  const { memberId } = await params;
-  const query = searchParams ? await searchParams : {};
-  const memberName = query.name?.trim() || "Customer";
-  const dealer = query.dealer?.trim() || "Your Dealership";
-  const memberCode = shortMemberId(memberId);
+type VerifyState =
+  | { status: "valid"; firstName: string; dealership: string; offer: { text: string; terms: string } | null }
+  | { status: "invalid" }
+  | { status: "unavailable" }
 
+function shortMemberId(memberId: string) {
+  const raw = String(memberId || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase()
+  if (raw.length <= 12) return raw || "MEMBER"
+  const tail = raw.slice(-12)
+  return `${tail.slice(0, 4)} ${tail.slice(4, 8)} ${tail.slice(8, 12)}`
+}
+
+async function loadVerification(token: string): Promise<VerifyState> {
+  if (!token) return { status: "invalid" }
+  const base = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000").replace(/\/$/, "")
+  try {
+    const res = await fetch(`${base}/api/public/members/${encodeURIComponent(token)}`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    })
+    if (res.status === 404 || res.status === 405 || res.status === 501) return { status: "unavailable" }
+    if (!res.ok) return { status: "invalid" }
+    const payload = await res.json().catch(() => null)
+    const data = payload?.data ?? payload
+    if (!data?.valid) return { status: "invalid" }
+    return {
+      status: "valid",
+      firstName: data.firstName || "Member",
+      dealership: data.dealership || "Dealership",
+      offer: offerFromUnknown(data.offer),
+    }
+  } catch {
+    return { status: "unavailable" }
+  }
+}
+
+function LegacyBenefitPage({
+  memberId,
+  memberName,
+  dealer,
+}: {
+  memberId: string
+  memberName: string
+  dealer: string
+}) {
+  const memberCode = shortMemberId(memberId)
   return (
     <main className="min-h-screen bg-[#050807] text-white">
       <section className="mx-auto flex min-h-screen w-full max-w-3xl flex-col px-5 py-6 sm:px-8 sm:py-10">
@@ -119,5 +152,80 @@ export default async function MemberBenefitsPage({ params, searchParams }: Membe
         </div>
       </section>
     </main>
-  );
+  )
+}
+
+export default async function MemberBenefitsPage({ params, searchParams }: MemberBenefitsPageProps) {
+  const { memberId } = await params
+  const query = searchParams ? await searchParams : {}
+  const result = await loadVerification(String(memberId || ""))
+
+  // Until the launch verify API is deployed, keep the current QR landing page
+  // so shop staff can still scan cards already in customers' wallets.
+  if (result.status === "unavailable") {
+    return (
+      <LegacyBenefitPage
+        memberId={String(memberId || "")}
+        memberName={query.name?.trim() || "Customer"}
+        dealer={query.dealer?.trim() || "Your Dealership"}
+      />
+    )
+  }
+
+  return (
+    <main className="min-h-screen bg-[#050807] text-white">
+      <section className="mx-auto flex min-h-screen w-full max-w-lg flex-col px-5 py-8">
+        <p className="text-[10px] font-black uppercase tracking-[0.28em] text-emerald-300">
+          Counter verification
+        </p>
+        <h1 className="mt-2 text-2xl font-black tracking-tight">Membership check</h1>
+        <p className="mt-2 text-sm leading-6 text-white/70">
+          Shop staff can confirm a customer card here. No login is required.
+        </p>
+
+        <div className="mt-6 rounded-3xl border border-white/10 bg-white/[0.04] p-5">
+          {result.status === "invalid" && (
+            <div className="flex gap-3">
+              <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+              <div>
+                <p className="font-bold">This card could not be verified</p>
+                <p className="mt-1 text-sm leading-6 text-white/70">
+                  The code may be expired, revoked, or from an older card. Ask the customer to open a fresh membership card.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {result.status === "valid" && (
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-100">
+                <CheckCircle2 className="h-4 w-4 text-emerald-300" />
+                Verified member
+              </div>
+              <p className="mt-4 text-3xl font-black">{result.firstName}</p>
+              <p className="mt-1 text-sm text-white/70">{result.dealership}</p>
+              {result.offer ? (
+                <div className="mt-5 rounded-2xl bg-white/5 p-4">
+                  <p className="text-[10px] font-black uppercase tracking-[0.22em] text-white/45">Today&apos;s offer</p>
+                  {result.offer.text && <p className="mt-2 text-base font-semibold">{result.offer.text}</p>}
+                  {result.offer.terms && <p className="mt-2 text-sm leading-6 text-white/70">{result.offer.terms}</p>}
+                </div>
+              ) : (
+                <p className="mt-5 text-sm leading-6 text-white/70">
+                  Membership is confirmed.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-5 flex gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-300" />
+          <p className="text-sm leading-6 text-white/70">
+            This page shows the customer&apos;s first name, dealership, and any current offer.
+          </p>
+        </div>
+      </section>
+    </main>
+  )
 }

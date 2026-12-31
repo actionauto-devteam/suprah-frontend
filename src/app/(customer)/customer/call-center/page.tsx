@@ -27,6 +27,9 @@ import type { Socket } from "socket.io-client";
 import { userErrorMessage } from "@/lib/user-error";
 import { MessageSafetyActions } from "@/components/app-safety/MessageSafetyActions";
 import { isSenderCurrentlyBlocked } from "@/lib/app-safety-runtime";
+import { getCallRouting } from "@/lib/api/customer-launch";
+import { isLaunchApiMissing, type SupportRouting } from "@/lib/customer-launch";
+import { UnlinkedSupportFallback } from "@/components/customer/UnlinkedSupportFallback";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -475,6 +478,26 @@ function CallFAQ() {
 export default function CustomerCallCenterPage() {
   const { getToken } = useAuth();
   const { user } = useUser();
+  const [routing, setRouting] = React.useState<SupportRouting | null>(null);
+  const [routingReady, setRoutingReady] = React.useState(false);
+
+  React.useEffect(() => {
+    let active = true;
+    getCallRouting()
+      .then((data) => {
+        if (active) setRouting(data);
+      })
+      .catch((error) => {
+        if (!active) return;
+        if (!isLaunchApiMissing(error)) setRouting(null);
+      })
+      .finally(() => {
+        if (active) setRoutingReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [conversation, setConversation] = React.useState<CallConversation | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -636,6 +659,18 @@ export default function CustomerCallCenterPage() {
   const meta = STATUS_META[status] ?? STATUS_META.idle;
   const canRequest = status === "idle" || status === "ended" || status === "declined";
   const canJoin = status === "in_progress" || status === "about_to_start";
+
+  if (!routingReady) {
+    return (
+      <div className="flex h-64 items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (routing && routing.linked === false) {
+    return <UnlinkedSupportFallback routing={routing} title="Call Center" />;
+  }
 
   // ── Jitsi full-screen overlay ──────────────────────────────────────────────
   if (jitsi) {

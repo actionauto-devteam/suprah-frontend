@@ -156,3 +156,14 @@ export const customerAppNav: BottomNavItem[] = [
     { label: "Shop", href: "/customer/shop", icon: Car },
     { label: "Wishlist", href: "/customer/saved", icon: Heart },
 ];
+
+/** Native bottom bar after launch readiness: Rewards returns when membership is ready. */
+export function customerAppNavFor(readyPaths?: string[] | null): BottomNavItem[] {
+    if (!readyPaths?.includes("/customer/membership")) return customerAppNav;
+    return [
+        { label: "Home", href: "/customer", icon: Wrench },
+        { label: "Rewards", href: "/customer/membership", icon: Crown },
+        { label: "Shop", href: "/customer/shop", icon: Car },
+        { label: "Wishlist", href: "/customer/saved", icon: Heart },
+    ];
+}

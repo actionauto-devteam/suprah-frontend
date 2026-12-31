@@ -20,6 +20,8 @@ import type { PointSourceType } from "@/types/membership";
 import { cn } from "@/lib/utils";
 import { ACTION_AUTO_BENEFITS_REP, ACTION_AUTO_SERVICE_DISCOUNT_PERCENT } from "@/lib/customer-benefits";
 import { TIER_TEXT, tierColorVars } from "@/lib/membership-theme";
+import { LaunchMembershipView } from "@/components/customer/LaunchMembershipView";
+import { hasLaunchOverlay } from "@/lib/customer-launch";
 
 const TIER_ICONS: Record<string, React.ElementType> = {
   ignition: Key,
@@ -154,6 +156,10 @@ export default function MembershipPage() {
         <Skeleton className="h-28 w-full rounded-[14px]" />
       </div>
     );
+  }
+
+  if (membership && hasLaunchOverlay(membership.launch)) {
+    return <LaunchMembershipView membership={membership} />;
   }
 
   // `accent` reads well on dark screens, `ink` on light screens (2026-11-18).

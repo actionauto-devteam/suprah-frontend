@@ -16,7 +16,8 @@ import { ProfileProvider } from "@/context/ProfileContext";
 import { useProfileContext } from "@/context/ProfileContext";
 import { ProfileToastProvider } from "@/components/ProfileToast";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
-import { customerAppNav, customerNav } from "@/components/layout/mobile-nav-config";
+import { customerAppNavFor, customerNav } from "@/components/layout/mobile-nav-config";
+import { usePortalReadiness } from "@/hooks/usePortalReadiness";
 import { useIsNativeApp } from "@/components/mobile/useIsNativeApp";
 import { ThemeModeToggle } from "@/components/layout/ThemeModeToggle";
 import { useRouter } from "next/navigation";
@@ -56,6 +57,7 @@ function CustomerLayoutContent({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   // Inside the iPhone app the bottom bar offers only finished sections (2026-11-11).
   const isNativeApp = useIsNativeApp();
+  const { data: readiness } = usePortalReadiness();
   const [logoutOpen, setLogoutOpen] = React.useState(false);
 
   React.useEffect(() => {
@@ -180,7 +182,7 @@ function CustomerLayoutContent({ children }: { children: React.ReactNode }) {
               {children}
             </div>
           </main>
-          <MobileBottomNav items={isNativeApp ? customerAppNav : customerNav} />
+          <MobileBottomNav items={isNativeApp ? customerAppNavFor(readiness?.readyPaths) : customerNav} />
         </SidebarInset>
         {/* The dealership AI Agent chat, on every customer page. */}
         <CustomerAgentChat />

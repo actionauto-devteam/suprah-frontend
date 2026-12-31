@@ -6,6 +6,7 @@ import { Construction } from "lucide-react"
 import { SUPPORT_EMAIL } from "@/lib/support-contact"
 import { inDevelopmentFor } from "@/lib/customer-in-development"
 import { useIsNativeApp } from "@/components/mobile/useIsNativeApp"
+import { usePortalReadiness } from "@/hooks/usePortalReadiness"
 
 /**
  * "Still under development" at the top of a customer portal section that
@@ -19,7 +20,8 @@ export function InDevelopmentNotice() {
   const pathname = usePathname()
   const router = useRouter()
   const isNativeApp = useIsNativeApp()
-  const notice = inDevelopmentFor(pathname)
+  const { data: readiness } = usePortalReadiness()
+  const notice = inDevelopmentFor(pathname, readiness?.readyPaths)
 
   React.useEffect(() => {
     if (isNativeApp && notice) router.replace("/customer")

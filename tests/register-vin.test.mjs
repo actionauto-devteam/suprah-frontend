@@ -20,7 +20,7 @@ test('?add=vehicle opens Add vehicle once and drops itself from the address', ()
 });
 
 test('every Register VIN link opens My Vehicles with Add vehicle', () => {
-  for (const rel of ['components/customer/MembershipCardModal.tsx', 'app/(customer)/customer/membership/page.tsx', 'app/member/[memberId]/page.tsx']) {
+  for (const rel of ['components/customer/MembershipCardModal.tsx', 'app/(customer)/customer/membership/page.tsx']) {
     const file = read(rel);
     assert.match(file, /\/customer\?tab=vehicles&add=vehicle/, rel);
     assert.doesNotMatch(file, /"\/customer\?tab=vehicles"/, rel);

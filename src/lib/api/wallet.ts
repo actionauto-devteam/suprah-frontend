@@ -13,12 +13,25 @@ export interface Transaction {
     };
 }
 
+export interface WalletLaunchFlags {
+    referralTrackingEnabled?: boolean;
+    automaticCashReferralPayouts?: boolean;
+    cashWithdrawalsEnabled?: boolean;
+    referralRewardEnabled?: boolean;
+    referralRewardAmount?: number | null;
+    legacyWithdrawalsEnabled?: boolean;
+    existingBalanceWithdrawable?: boolean;
+    withdrawableBalance?: number | null;
+    withdrawalsAllowed?: boolean;
+}
+
 export interface WalletDashboardData {
     walletBalance: number;
     totalEarned: number;
     referralCode: string;
     pendingLeads: number;
     recentTransactions: Transaction[];
+    launch?: WalletLaunchFlags;
 }
 
 export const getWalletDashboard = async () => {

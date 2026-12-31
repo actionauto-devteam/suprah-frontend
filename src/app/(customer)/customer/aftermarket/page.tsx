@@ -21,6 +21,8 @@ import { Input } from "@/components/ui/input";
 import { cn, resolveImageUrl } from "@/lib/utils";
 import { apiClient } from "@/lib/api-client";
 import { userErrorMessage } from "@/lib/user-error";
+import { usePortalReadiness } from "@/hooks/usePortalReadiness";
+import { sectionMode } from "@/lib/customer-launch";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -134,12 +136,14 @@ function ProductCard({
   onBuyNow,
   onAddToCart,
   onInquire,
+  browseAndAsk = false,
 }: {
   product: AftermarketProduct;
   buying: boolean;
   onBuyNow: () => void;
   onAddToCart: () => void;
   onInquire: () => void;
+  browseAndAsk?: boolean;
 }) {
   const priced = product.price != null;
   const isVideo = product.media?.mediaType === "video" || product.media?.mimeType?.startsWith("video/");
@@ -180,7 +184,11 @@ function ProductCard({
         )}
 
         <div className="pt-1 mt-auto">
-          {priced ? (
+          {browseAndAsk || !priced ? (
+            <Button variant="outline" size="sm" onClick={onInquire} className="h-9 rounded-xl gap-1.5 w-full">
+              <MessageSquarePlus className="h-3.5 w-3.5" /> {browseAndAsk ? "Ask about this product" : "Contact for pricing"}
+            </Button>
+          ) : (
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={onAddToCart} className="h-9 rounded-xl gap-1.5 flex-1">
                 <ShoppingCart className="h-3.5 w-3.5" /> Cart
@@ -190,10 +198,6 @@ function ProductCard({
                 Buy Now
               </Button>
             </div>
-          ) : (
-            <Button variant="outline" size="sm" onClick={onInquire} className="h-9 rounded-xl gap-1.5 w-full">
-              <MessageSquarePlus className="h-3.5 w-3.5" /> Contact for pricing
-            </Button>
           )}
         </div>
       </div>
@@ -306,6 +310,11 @@ export default function CustomerAftermarketPage() {
   const [inquiryFor, setInquiryFor] = React.useState<AftermarketProduct | null>(null);
   const [checkingOut, setCheckingOut] = React.useState(false);
   const [notice, setNotice] = React.useState<string | null>(null);
+  const { data: readiness } = usePortalReadiness();
+  const browseAndAsk = Boolean(readiness) && (
+    sectionMode(readiness, "aftermarket") === "browse_and_ask" ||
+    Boolean(readiness?.unfinishedPaths?.includes("/customer/aftermarket"))
+  );
 
   React.useEffect(() => {
     const t = setTimeout(() => setDebSearch(search.trim()), 300);
@@ -377,9 +386,12 @@ export default function CustomerAftermarketPage() {
           </div>
           <div className="min-w-0">
             <h1 className="font-bold text-lg tracking-tight min-w-0 break-words [overflow-wrap:anywhere] whitespace-normal">Aftermarket</h1>
-            <p className="text-xs text-muted-foreground min-w-0 break-words [overflow-wrap:anywhere] whitespace-normal">Parts, accessories & add-ons</p>
+            <p className="text-xs text-muted-foreground min-w-0 break-words [overflow-wrap:anywhere] whitespace-normal">
+              {browseAndAsk ? "Browse parts and ask about any product" : "Parts, accessories & add-ons"}
+            </p>
           </div>
         </div>
+        {!browseAndAsk && (
         <Button variant="outline" onClick={() => setCartOpen(true)} className="shrink-0 rounded-xl gap-2 relative px-3 sm:px-4">
           <ShoppingCart className="h-4 w-4" />
           <span className="hidden sm:inline">Cart</span>
@@ -389,6 +401,7 @@ export default function CustomerAftermarketPage() {
             </span>
           )}
         </Button>
+        )}
       </div>
 
       {/* Search */}
@@ -428,11 +441,13 @@ export default function CustomerAftermarketPage() {
               onBuyNow={() => handleBuyNow(p)}
               onAddToCart={() => addToCart(p)}
               onInquire={() => setInquiryFor(p)}
+              browseAndAsk={browseAndAsk}
             />
           ))}
         </div>
       )}
 
+      {!browseAndAsk && (
       <CartSheet
         open={cartOpen}
         lines={cart}
@@ -442,6 +457,7 @@ export default function CustomerAftermarketPage() {
         onCheckout={handleCheckout}
         checkingOut={checkingOut}
       />
+      )}
 
       {inquiryFor && <InquiryModal product={inquiryFor} onClose={() => setInquiryFor(null)} />}
     </div>

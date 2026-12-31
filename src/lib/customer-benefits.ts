@@ -18,3 +18,11 @@ export function buildMemberBenefitsUrl(memberId: string, memberName: string, dea
 
   return `/member/${memberId}?${params.toString()}`;
 }
+
+/** Launch QR values are unguessable card tokens, not user ids. */
+export function buildMemberVerifyUrl(token: string) {
+  if (typeof window !== "undefined") {
+    return `${window.location.origin}/member/${encodeURIComponent(token)}`;
+  }
+  return `/member/${encodeURIComponent(token)}`;
+}

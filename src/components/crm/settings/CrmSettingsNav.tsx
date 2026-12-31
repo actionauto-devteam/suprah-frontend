@@ -15,6 +15,7 @@ import {
   PhoneCall,
   ShieldCheck,
   Flag,
+  Gift,
   Users,
   type LucideIcon,
 } from "lucide-react"
@@ -40,6 +41,7 @@ export const CRM_SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
   { href: "/crm/settings/ai-agent", label: "AI Agent & Automation", icon: Bot },
   { href: "/crm/settings/notification-health", label: "Notification Health", icon: BellRing, roles: ["admin", "manager"] },
   { href: "/crm/settings/content-reports", label: "Content reports", icon: Flag, roles: ["admin", "manager"] },
+  { href: "/crm/settings/loyalty", label: "Loyalty & perks", icon: Gift, roles: ["admin"] },
   { href: "/crm/hr", label: "Team Engagement", icon: HeartHandshake },
   { href: "/crm/time-off", label: "Time Off", icon: CalendarOff },
 ]
