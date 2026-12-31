@@ -55,6 +55,7 @@ import {
   formatPhoneDisplay,
   isExternalNewHire,
   canAssignApprovingManager,
+  canCompleteI9Section2,
   canViewEmployeeFile,
   mailtoSigningLink,
   type DocumentAssignment,
@@ -79,7 +80,7 @@ import { AssignDocumentDialog } from "./AssignDocumentDialog";
 import { EmployerSettingsPanel } from "./EmployerSettingsPanel";
 import { I9Section2Dialog } from "./I9Section2Dialog";
 import { ManagerApprovalDialog } from "./ManagerApprovalDialog";
-import { resendManagerApprovalSms } from "@/lib/api/onboarding-packet-v2";
+import { listOnboardingChecklists, resendManagerApprovalSms } from "@/lib/api/onboarding-packet-v2";
 import { PdfFrame } from "./PdfFrame";
 import { statusBadgeClass } from "./status";
 
@@ -97,11 +98,15 @@ export function DocumentsTab({
   viewerRole,
   viewerDepartment,
   viewerPayrollAccess,
+  viewerName,
+  viewerId,
 }: {
   token: string;
   viewerRole?: string;
   viewerDepartment?: string;
   viewerPayrollAccess?: boolean;
+  viewerName?: string;
+  viewerId?: string;
 }) {
   const [templates, setTemplates] = React.useState<DocumentTemplate[]>([]);
   const [assignments, setAssignments] = React.useState<DocumentAssignment[]>([]);
@@ -117,6 +122,7 @@ export function DocumentsTab({
   const [countersignTarget, setCountersignTarget] = React.useState<DocumentAssignment | null>(null);
   const [i9Target, setI9Target] = React.useState<DocumentAssignment | null>(null);
   const canEditEmployerSettings = canViewEmployeeFile(viewerRole, viewerDepartment, viewerPayrollAccess);
+  const [coordinatorByAssignment, setCoordinatorByAssignment] = React.useState<Record<string, string>>({});
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -124,13 +130,21 @@ export function DocumentsTab({
       const [nextTemplates, nextAssignments] = await Promise.all([
         listDocumentTemplates(token),
         listDocumentAssignments(token, {
-          status: status === "submitted" || status === "awaiting_i9" ? undefined : status,
+          status: status === "submitted" ? undefined : status === "awaiting_i9" ? "awaiting_i9_section2" : status,
           search,
         }),
       ]);
       setTemplates(nextTemplates);
       setAssignments(nextAssignments.assignments);
       setStats(nextAssignments.stats);
+      if (canEditEmployerSettings) {
+        const checklists = await listOnboardingChecklists(token);
+        const nextCoordinators: Record<string, string> = {};
+        for (const checklist of checklists) {
+          if (checklist.assignmentId && checklist.coordinatorId) nextCoordinators[checklist.assignmentId] = checklist.coordinatorId;
+        }
+        setCoordinatorByAssignment(nextCoordinators);
+      }
     } catch (error) {
       toast.error(userErrorMessage(error, "load employee documents"));
       setTemplates([]);
@@ -139,7 +153,7 @@ export function DocumentsTab({
     } finally {
       setLoading(false);
     }
-  }, [token, status, search]);
+  }, [token, status, search, canEditEmployerSettings]);
 
   React.useEffect(() => {
     load();
@@ -405,7 +419,15 @@ export function DocumentsTab({
                       Manager Approval
                     </Button>
                   )}
-                  {assignment.status === "awaiting_i9" && canEditEmployerSettings && (
+                  {assignment.status === "awaiting_i9" &&
+                    canCompleteI9Section2({
+                      role: viewerRole,
+                      department: viewerDepartment,
+                      payrollAccess: viewerPayrollAccess,
+                      name: viewerName,
+                      userId: viewerId,
+                      coordinatorId: coordinatorByAssignment[assignment._id],
+                    }) && (
                     <Button size="sm" className="mb-1.5 h-8 w-full text-[11px]" onClick={() => setI9Target(assignment)}>
                       Complete I-9 Section 2
                     </Button>

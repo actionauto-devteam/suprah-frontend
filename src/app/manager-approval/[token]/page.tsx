@@ -68,17 +68,7 @@ export default function ManagerApprovalPage() {
         }
         setManagerFields(fields);
         setManagerValues(values);
-        const payloadLocations = Array.isArray((next as { workLocations?: WorkLocation[] }).workLocations)
-          ? (next as { workLocations?: WorkLocation[] }).workLocations || []
-          : [];
-        setLocations(
-          payloadLocations.length > 0
-            ? payloadLocations
-            : [
-                { id: "orem", name: "Orem", street: "", city: "", state: "", zip: "" },
-                { id: "lehi", name: "Lehi", street: "", city: "", state: "", zip: "" },
-              ],
-        );
+        setLocations(next.workLocations || []);
         if (next.assignment.status === "completed" || next.assignment.status === "awaiting_i9") setDone(true);
       })
       .catch((err) => {
@@ -139,22 +129,24 @@ export default function ManagerApprovalPage() {
             />
           </div>
           <div className="space-y-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="public-work-location">Work location</Label>
-              <select
-                id="public-work-location"
-                value={workLocationId}
-                onChange={(event) => setWorkLocationId(event.target.value)}
-                className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm"
-              >
-                <option value="">Choose Orem or Lehi</option>
-                {locations.map((location) => (
-                  <option key={location.id} value={location.id}>
-                    {location.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {locations.length > 0 && (
+              <div className="space-y-1.5">
+                <Label htmlFor="public-work-location">Work location</Label>
+                <select
+                  id="public-work-location"
+                  value={workLocationId}
+                  onChange={(event) => setWorkLocationId(event.target.value)}
+                  className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  <option value="">Choose the work location</option>
+                  {locations.map((location) => (
+                    <option key={location.id || location.name} value={location.id || location.name}>
+                      {location.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="public-manager-name">Your name</Label>
               <Input id="public-manager-name" value={signerName} onChange={(event) => setSignerName(event.target.value)} />
@@ -176,9 +168,9 @@ export default function ManagerApprovalPage() {
             )}
             <Button
               className="h-12 w-full"
-              disabled={!signature || !workLocationId || saving}
+              disabled={!signature || (locations.length > 0 && !workLocationId) || saving}
               onClick={async () => {
-                if (!signature || !workLocationId) return;
+                if (!signature || (locations.length > 0 && !workLocationId)) return;
                 setSaving(true);
                 try {
                   const job = (pattern: RegExp) => {
@@ -193,7 +185,7 @@ export default function ManagerApprovalPage() {
                     department: job(/department|role/i),
                     startDate: job(/start date|first day of employment/i),
                     approvedDaysOff: job(/approved days? off/i),
-                    workLocationId,
+                    workLocationId: workLocationId || undefined,
                   });
                   setDone(true);
                 } catch (err) {

@@ -1,6 +1,6 @@
 /**
  * Client for Recon Onboarding Packet v2 endpoints from backend PR #146
- * (branch cursor/recon-onboarding-backend-dbf2, head 976694cf).
+ * (branch cursor/recon-onboarding-backend-dbf2, head db3680dd).
  * Existing document APIs stay in employee-documents.ts.
  */
 import { apiClient } from "@/lib/api-client";
@@ -85,6 +85,7 @@ export type OnboardingChecklistItem = {
   needsReview?: boolean;
   owner?: string | null;
   sectionId?: string;
+  dueDate?: string;
 };
 
 export type OnboardingChecklist = {
@@ -92,6 +93,7 @@ export type OnboardingChecklist = {
   employeeId?: string;
   employeeName?: string;
   assignmentId?: string;
+  coordinatorId?: string;
   status?: string;
   items: OnboardingChecklistItem[];
   placeholder: boolean;
@@ -347,6 +349,7 @@ function unwrapChecklist(raw: unknown): OnboardingChecklist | null {
     employeeId: asString(item.employeeId) || undefined,
     employeeName: asString(item.employeeName) || undefined,
     assignmentId: asString(item.assignmentId) || undefined,
+    coordinatorId: asString(item.coordinatorId) || undefined,
     status: asString(item.status) || undefined,
     placeholder: false,
     items: rawItems.map((entry, index) => {
@@ -362,6 +365,7 @@ function unwrapChecklist(raw: unknown): OnboardingChecklist | null {
         needsReview: row.needsReview === true,
         owner: typeof row.owner === "string" ? row.owner : null,
         sectionId: asString(row.sectionId) || undefined,
+        dueDate: typeof row.dueDate === "string" ? row.dueDate : undefined,
       };
     }),
   };
@@ -457,15 +461,16 @@ export async function fetchPublicManagerApprovalPdf(token: string, page?: number
 export type WorkLocation = {
   id: string;
   name: string;
-  street: string;
+  streetAddress: string;
   city: string;
   state: string;
   zip: string;
+  address: string;
 };
 
 export type EmployerSettings = {
   ein: string;
-  employerName: string;
+  legalBusinessName: string;
   locations: WorkLocation[];
 };
 
@@ -476,84 +481,103 @@ export type I9DocumentFields = {
   expiration: string;
 };
 
-export type I9Section2Record = {
-  assignmentId: string;
-  employeeName?: string;
-  dueDate?: string;
-  firstDayOfEmployment?: string;
-  workLocationId?: string;
-  documentPath?: "list_a" | "list_b_c" | "";
+export type I9Section2Draft = {
+  assignment: DocumentAssignment | null;
+  dueDate: string;
+  startDate: string;
+  workLocation: WorkLocation | null;
+  legalBusinessName: string;
+  suggestedListB: I9DocumentFields | null;
+  documentChoiceHint: string;
+};
+
+export type I9Section2Body = {
+  documentChoice: "list_a" | "list_b_c";
   listA?: I9DocumentFields;
   listB?: I9DocumentFields;
   listC?: I9DocumentFields;
-  examinerName?: string;
-  examinerTitle?: string;
-  businessName?: string;
-  businessAddress?: string;
-  licensePrefill?: {
-    title?: string;
-    issuingAuthority?: string;
-    number?: string;
-    expiration?: string;
-  } | null;
+  firstDayOfEmployment: string;
+  examinerName: string;
+  examinerTitle: string;
+  signedDate: string;
+  signatureDataUrl: string;
 };
 
-const EMPTY_LOCATION = (id: string, name: string): WorkLocation => ({
-  id,
+const EMPTY_LOCATION = (name: string): WorkLocation => ({
+  id: "",
   name,
-  street: "",
+  streetAddress: "",
   city: "",
   state: "",
   zip: "",
+  address: "",
 });
 
-export const DEFAULT_WORK_LOCATIONS: WorkLocation[] = [
-  EMPTY_LOCATION("orem", "Orem"),
-  EMPTY_LOCATION("lehi", "Lehi"),
-];
+export const DEFAULT_WORK_LOCATIONS: WorkLocation[] = [EMPTY_LOCATION("Orem"), EMPTY_LOCATION("Lehi")];
 
-function readLocation(raw: unknown, fallback: WorkLocation): WorkLocation {
+export function readWorkLocation(raw: unknown): WorkLocation {
   const row = asRecord(raw);
+  const streetAddress = asString(row.streetAddress || row.street);
+  const city = asString(row.city);
+  const state = asString(row.state);
+  const zip = asString(row.zip);
   return {
-    id: asString(row.id) || fallback.id,
-    name: asString(row.name) || fallback.name,
-    street: asString(row.street || row.address),
-    city: asString(row.city),
-    state: asString(row.state),
-    zip: asString(row.zip || row.postalCode),
+    id: asString(row.id),
+    name: asString(row.name),
+    streetAddress,
+    city,
+    state,
+    zip,
+    address: asString(row.address) || [streetAddress, city, state, zip].filter(Boolean).join(", "),
   };
+}
+
+function readEmployerSettings(raw: unknown): EmployerSettings {
+  const data = asRecord(raw);
+  const rawLocations = Array.isArray(data.locations) ? data.locations.map(readWorkLocation) : [];
+  const locations = DEFAULT_WORK_LOCATIONS.map((fallback) => {
+    const match = rawLocations.find((item) => item.name.toLowerCase() === fallback.name.toLowerCase());
+    return match || { ...fallback };
+  });
+  for (const location of rawLocations) {
+    if (!locations.some((item) => item.name.toLowerCase() === location.name.toLowerCase())) locations.push(location);
+  }
+  return {
+    ein: asString(data.ein),
+    legalBusinessName: asString(data.legalBusinessName),
+    locations,
+  };
+}
+
+export function employerSettingsSaved(settings: EmployerSettings): boolean {
+  const orem = settings.locations.find((item) => item.name.toLowerCase() === "orem");
+  const lehi = settings.locations.find((item) => item.name.toLowerCase() === "lehi");
+  return Boolean(settings.ein.trim() && orem?.streetAddress.trim() && lehi?.streetAddress.trim());
 }
 
 export async function getEmployerSettings(token: string): Promise<EmployerSettings> {
-  try {
-    const res = await apiClient.get("/api/crm/hr/documents/employer-settings", documentsAuthConfig(token));
-    const data = asRecord(unwrapApiData(res.data));
-    const rawLocations = Array.isArray(data.locations) ? data.locations : [];
-    const locations = DEFAULT_WORK_LOCATIONS.map((fallback) => {
-      const match = rawLocations.find((item) => {
-        const row = asRecord(item);
-        return asString(row.id) === fallback.id || asString(row.name).toLowerCase() === fallback.name.toLowerCase();
-      });
-      return match ? readLocation(match, fallback) : fallback;
-    });
-    return {
-      ein: asString(data.ein),
-      employerName: asString(data.employerName || data.businessName),
-      locations,
-    };
-  } catch {
-    return { ein: "", employerName: "", locations: DEFAULT_WORK_LOCATIONS.map((item) => ({ ...item })) };
-  }
+  const res = await apiClient.get("/api/crm/hr/documents/employer-settings", documentsAuthConfig(token));
+  return readEmployerSettings(unwrapApiData(res.data));
 }
 
 export async function saveEmployerSettings(token: string, settings: EmployerSettings): Promise<EmployerSettings> {
-  const res = await apiClient.put("/api/crm/hr/documents/employer-settings", settings, documentsAuthConfig(token));
-  const data = asRecord(unwrapApiData(res.data));
-  return {
-    ein: asString(data.ein) || settings.ein,
-    employerName: asString(data.employerName) || settings.employerName,
-    locations: settings.locations,
-  };
+  const res = await apiClient.put(
+    "/api/crm/hr/documents/employer-settings",
+    {
+      ein: settings.ein,
+      legalBusinessName: settings.legalBusinessName,
+      locations: settings.locations.map((location) => ({
+        ...(location.id ? { id: location.id } : {}),
+        name: location.name,
+        streetAddress: location.streetAddress,
+        city: location.city,
+        state: location.state,
+        zip: location.zip,
+      })),
+    },
+    documentsAuthConfig(token),
+  );
+  return readEmployerSettings(unwrapApiData(res.data));
 }
 
 function readI9Document(raw: unknown): I9DocumentFields {
@@ -566,39 +590,32 @@ function readI9Document(raw: unknown): I9DocumentFields {
   };
 }
 
-export async function getI9Section2(token: string, assignmentId: string): Promise<I9Section2Record | null> {
-  try {
-    const res = await apiClient.get(
-      `/api/crm/hr/documents/assignments/${encodeURIComponent(assignmentId)}/i9-section2`,
-      documentsAuthConfig(token),
-    );
-    const data = asRecord(unwrapApiData(res.data));
-    const path = asString(data.documentPath);
-    return {
-      assignmentId,
-      employeeName: asString(data.employeeName) || undefined,
-      dueDate: asString(data.dueDate) || undefined,
-      firstDayOfEmployment: asString(data.firstDayOfEmployment || data.startDate) || undefined,
-      workLocationId: asString(data.workLocationId) || undefined,
-      documentPath: path === "list_a" || path === "list_b_c" ? path : "",
-      listA: readI9Document(data.listA),
-      listB: readI9Document(data.listB),
-      listC: readI9Document(data.listC),
-      examinerName: asString(data.examinerName) || undefined,
-      examinerTitle: asString(data.examinerTitle) || undefined,
-      businessName: asString(data.businessName) || undefined,
-      businessAddress: asString(data.businessAddress) || undefined,
-      licensePrefill: data.licensePrefill ? readI9Document(data.licensePrefill) : null,
-    };
-  } catch {
-    return null;
-  }
+function dateField(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+export async function getI9Section2(token: string, assignmentId: string): Promise<I9Section2Draft> {
+  const res = await apiClient.get(
+    `/api/crm/hr/documents/assignments/${encodeURIComponent(assignmentId)}/i9-section2`,
+    documentsAuthConfig(token),
+  );
+  const data = asRecord(unwrapApiData(res.data));
+  const suggested = data.suggestedListB == null ? null : readI9Document(data.suggestedListB);
+  return {
+    assignment: unwrapAssignment({ data: data.assignment }),
+    dueDate: dateField(data.dueDate),
+    startDate: dateField(data.startDate),
+    workLocation: data.workLocation ? readWorkLocation(data.workLocation) : null,
+    legalBusinessName: asString(data.legalBusinessName),
+    suggestedListB: suggested && (suggested.title || suggested.number) ? suggested : null,
+    documentChoiceHint: asString(data.documentChoiceHint),
+  };
 }
 
 export async function submitI9Section2(
   token: string,
   assignmentId: string,
-  body: Record<string, unknown>,
+  body: I9Section2Body,
 ): Promise<DocumentAssignment | null> {
   const res = await apiClient.post(
     `/api/crm/hr/documents/assignments/${encodeURIComponent(assignmentId)}/i9-section2`,

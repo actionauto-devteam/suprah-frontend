@@ -935,6 +935,8 @@ function TeamEngagementView() {
                   viewerRole={user?.role}
                   viewerDepartment={user?.department}
                   viewerPayrollAccess={user?.payrollAccess}
+                  viewerName={user?.fullName}
+                  viewerId={user?._id}
                 />
               )}
               {activeTab === "documents" && !canManageDocs && authChecked && (

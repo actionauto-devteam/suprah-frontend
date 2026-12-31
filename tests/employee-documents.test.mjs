@@ -64,7 +64,8 @@ test("employee and admin status labels match the documents workflow", () => {
   assert.equal(docs.adminStatusLabel("submitted"), "Awaiting Manager Approval");
   assert.equal(docs.employeeStatusLabel("submitted"), "Submitted — Awaiting Manager Approval");
   assert.equal(docs.normalizeStatus("awaiting_countersign"), "submitted");
-  assert.equal(docs.normalizeStatus("awaiting_i9_section_2"), "awaiting_i9");
+  assert.equal(docs.normalizeStatus("awaiting_i9_section2"), "awaiting_i9");
+  assert.equal(docs.unwrapStats({ data: { stats: { awaiting_i9_section2: 2 }, summary: { awaitingI9Section2: 2 } } }).awaitingI9Section2, 2);
   assert.equal(docs.adminStatusLabel("awaiting_i9"), "Awaiting I-9 Section 2");
   assert.equal(docs.i9Section2DueDate("2027-01-15"), "2027-01-20");
   assert.equal(docs.pendingDocumentsCount([{ status: "assigned" }, { status: "completed" }, { status: "in_progress" }]), 2);

@@ -194,6 +194,8 @@ export interface DocumentAssignment {
   workLocationName?: string;
   i9Section2DueDate?: string;
   managerStartDate?: string;
+  startDate?: string;
+  i9Section2Complete?: boolean;
 }
 
 export interface RemainingEmployerField {
@@ -236,6 +238,15 @@ export interface AssignmentDetail {
   remainingEmployerFields?: RemainingEmployerField[];
   canViewLicense?: boolean;
   managerFields?: DocumentField[];
+  workLocations?: Array<{
+    id: string;
+    name: string;
+    streetAddress: string;
+    city: string;
+    state: string;
+    zip: string;
+    address: string;
+  }>;
 }
 
 export interface PublicAssignmentDetail extends AssignmentDetail {
@@ -713,9 +724,17 @@ export function normalizeAssignment(raw: unknown): DocumentAssignment {
     onboardingChecklistId: asString(item.onboardingChecklistId) || undefined,
     workLocationId: asString(item.workLocationId) || undefined,
     workLocationName: asString(item.workLocationName || item.workLocation) || undefined,
-    i9Section2DueDate: asString(item.i9Section2DueDate || item.i9DueDate) || undefined,
-    managerStartDate: asString(item.managerStartDate || item.startDate) || undefined,
+    i9Section2DueDate: dateText(item.i9Section2DueDate || item.i9DueDate) || undefined,
+    managerStartDate: dateText(item.managerStartDate || item.startDate) || undefined,
+    startDate: dateText(item.startDate) || undefined,
+    i9Section2Complete: item.i9Section2Complete === true,
   };
+}
+
+function dateText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString();
+  return "";
 }
 
 function normalizeLicenseSummary(raw: unknown): DocumentAssignment["license"] {
@@ -987,14 +1006,18 @@ export function unwrapAssignments(payload: unknown): DocumentAssignment[] {
 export function unwrapStats(payload: unknown, assignments: DocumentAssignment[] = []): DocumentStats {
   const data = asRecord(unwrapApiData(payload));
   const stats = asRecord(data.stats);
-  if (Object.keys(stats).length > 0) {
+  const summary = asRecord(data.summary);
+  if (Object.keys(stats).length > 0 || Object.keys(summary).length > 0) {
     return {
-      total: asNumber(stats.total ?? stats.totalAssigned, assignments.length),
-      inProgress: asNumber(stats.inProgress ?? stats.in_progress, 0),
-      awaitingCountersign: asNumber(stats.awaitingCountersign ?? stats.awaiting_countersign ?? stats.submitted, 0),
-      awaitingI9Section2: asNumber(stats.awaitingI9Section2 ?? stats.awaiting_i9_section_2 ?? stats.awaitingI9, 0),
-      completed: asNumber(stats.completed, 0),
-      overdue: asNumber(stats.overdue, 0),
+      total: asNumber(stats.total ?? summary.totalAssigned ?? stats.totalAssigned, assignments.length),
+      inProgress: asNumber(stats.inProgress ?? stats.in_progress ?? summary.inProgress, 0),
+      awaitingCountersign: asNumber(stats.awaitingCountersign ?? stats.awaiting_countersign ?? summary.awaitingCountersign ?? stats.submitted, 0),
+      awaitingI9Section2: asNumber(
+        stats.awaiting_i9_section2 ?? stats.awaitingI9Section2 ?? summary.awaitingI9Section2 ?? stats.awaiting_i9_section_2,
+        0,
+      ),
+      completed: asNumber(stats.completed ?? summary.completed, 0),
+      overdue: asNumber(stats.overdue ?? summary.overdue, 0),
     };
   }
   return {
@@ -1056,6 +1079,21 @@ export function unwrapAssignmentDetail(payload: unknown): AssignmentDetail | nul
     }).filter((field) => field.name),
     canViewLicense: record.canViewLicense === true,
     managerFields,
+    workLocations: Array.isArray(record.workLocations)
+      ? record.workLocations.map((item) => {
+          const row = asRecord(item);
+          const streetAddress = asString(row.streetAddress || row.street || row.address);
+          return {
+            id: asString(row.id),
+            name: asString(row.name),
+            streetAddress,
+            city: asString(row.city),
+            state: asString(row.state),
+            zip: asString(row.zip),
+            address: asString(row.address) || [streetAddress, asString(row.city), asString(row.state), asString(row.zip)].filter(Boolean).join(", "),
+          };
+        }).filter((item) => item.id || item.name)
+      : [],
   };
 }
 
@@ -1468,7 +1506,7 @@ export function todayUsDate(now = new Date()): string {
 
 export function toIsoDateInput(value: string): string {
   const text = String(value || "").trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
   const us = text.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
   if (!us) return "";
   return `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}`;
@@ -1918,6 +1956,19 @@ export function canViewEmployeeFile(
   payrollAccess?: boolean,
 ): boolean {
   return canAssignApprovingManager(role, department, payrollAccess);
+}
+
+export function canCompleteI9Section2(input: {
+  role?: string;
+  department?: string | null;
+  payrollAccess?: boolean;
+  name?: string | null;
+  userId?: string | null;
+  coordinatorId?: string | null;
+}): boolean {
+  if (canAssignApprovingManager(input.role, input.department, input.payrollAccess)) return true;
+  if (/aloiza/i.test(String(input.name || ""))) return true;
+  return Boolean(input.userId && input.coordinatorId && input.userId === input.coordinatorId);
 }
 
 export function assignmentMatchesSearch(assignment: DocumentAssignment, search: string): boolean {

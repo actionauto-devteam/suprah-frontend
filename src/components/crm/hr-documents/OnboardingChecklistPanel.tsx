@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Checkbox } from "@/components/ui/checkbox";
-import { PLACEHOLDER_ONBOARDING_CHECKLIST } from "@/lib/employee-documents";
+import { formatDocDate, PLACEHOLDER_ONBOARDING_CHECKLIST } from "@/lib/employee-documents";
 import {
   getOnboardingChecklist,
   listOnboardingChecklists,
@@ -68,6 +68,7 @@ export function OnboardingChecklistPanel({
             <span>
               {item.label}
               {item.description ? <span className="mt-0.5 block text-xs text-muted-foreground">{item.description}</span> : null}
+              {item.dueDate ? <span className="mt-0.5 block text-xs text-muted-foreground">Due {formatDocDate(item.dueDate)}</span> : null}
               {(item.placeholder || placeholder) && (
                 <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">Placeholder</span>
               )}
