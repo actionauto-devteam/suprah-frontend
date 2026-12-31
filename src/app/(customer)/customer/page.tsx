@@ -55,7 +55,12 @@ function CustomerDashboardContent() {
   const urlTab = tabParam && TAB_VALUES.includes(tabParam) ? tabParam : "overview";
   const [activeTab, setActiveTab] = React.useState(urlTab);
 
-  const { data: vehicles, isLoading: isLoadingVehicles } = useQuery({
+  const {
+    data: vehicles,
+    isLoading: isLoadingVehicles,
+    isError: vehiclesFailed,
+    refetch: refetchVehicles,
+  } = useQuery({
     queryKey: ["vehicles"],
     queryFn: fetchOwnedVehicles,
   });
@@ -170,6 +175,7 @@ function CustomerDashboardContent() {
                     onClick={() => setIsMembershipCardOpen(true)}
                     variant="outline"
                     size="sm"
+                    aria-label="My Card"
                     className="gap-1.5 rounded-xl font-semibold h-9 border-green-600/40 text-green-600 hover:bg-green-50 dark:text-green-400 dark:hover:bg-green-900/20"
                   >
                     <CreditCard className="h-3.5 w-3.5" />
@@ -220,6 +226,8 @@ function CustomerDashboardContent() {
           <VehiclesTab
             vehicles={vehicles}
             isLoading={isLoadingVehicles}
+            isError={vehiclesFailed}
+            onRetry={() => { void refetchVehicles(); }}
             onAdd={() => setIsAddVehicleOpen(true)}
             onEdit={handleEditVehicle}
             onDelete={handleDeleteVehicle}
@@ -233,7 +241,12 @@ function CustomerDashboardContent() {
         </TabsContent>
 
         <TabsContent value="history" className="mt-0">
-          <ServiceLogTab vehicles={vehicles} onLogService={handleLogService} />
+          <ServiceLogTab
+            vehicles={vehicles}
+            vehiclesFailed={vehiclesFailed}
+            onRetryVehicles={() => { void refetchVehicles(); }}
+            onLogService={handleLogService}
+          />
         </TabsContent>
       </Tabs>
 

@@ -142,7 +142,9 @@ function SavedVehiclesFloatingButton({ savedVehicles, liftForTray }: { savedVehi
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setOpen(false)}
+                  aria-label="Close saved vehicles"
                   className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
                 >
                   <X className="h-4 w-4" />
@@ -596,6 +598,7 @@ function ShopVehiclesContent() {
                   size="sm"
                   className="gap-1.5 text-xs h-8 rounded-xl border-border/50"
                   onClick={() => setIsTradeInOpen(true)}
+                  aria-label="Estimate trade-in"
                 >
                   <ArrowLeftRight className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Trade-In</span>
@@ -603,6 +606,7 @@ function ShopVehiclesContent() {
                 <button
                   onClick={fetchVehicles}
                   disabled={isLoading}
+                  aria-label="Refresh listings"
                   className={cn(
                     "flex items-center gap-1.5 rounded-xl border border-border/50 bg-muted/60 hover:bg-muted px-3 py-1.5 text-xs font-medium transition-all",
                     "text-foreground disabled:opacity-50 disabled:cursor-not-allowed",

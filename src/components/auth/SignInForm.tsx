@@ -177,7 +177,7 @@ export function SignInForm({ onToggleMode }: { onToggleMode?: () => void }) {
       <div className="flex flex-col items-center gap-4 pb-2 text-center">
         <AuthLogo />
         <AuthHeading
-          kicker="Suprah.AI Dispatch"
+          kicker="Suprah.AI"
           title="Sign in"
           subtitle="Pick up where you left off."
         />
@@ -337,6 +337,9 @@ export function SignInForm({ onToggleMode }: { onToggleMode?: () => void }) {
           >
             Sign Up
           </button>
+        </p>
+        <p className="mt-2 text-zinc-500 text-sm font-light">
+          Bought a car? Use the invite link from your dealership, or sign in if you already have an account.
         </p>
       </div>
 

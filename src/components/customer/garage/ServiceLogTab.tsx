@@ -25,10 +25,12 @@ const SERVICE_TYPE_COLORS: Record<string, string> = {
 
 interface ServiceLogTabProps {
   vehicles: OwnedVehicle[] | undefined;
+  vehiclesFailed?: boolean;
+  onRetryVehicles?: () => void;
   onLogService: (vehicle: OwnedVehicle) => void;
 }
 
-export function ServiceLogTab({ vehicles, onLogService }: ServiceLogTabProps) {
+export function ServiceLogTab({ vehicles, vehiclesFailed = false, onRetryVehicles, onLogService }: ServiceLogTabProps) {
   const [historyVehicleId, setHistoryVehicleId] = React.useState<string>("");
 
   const historyVehicle = React.useMemo(
@@ -36,7 +38,15 @@ export function ServiceLogTab({ vehicles, onLogService }: ServiceLogTabProps) {
     [vehicles, historyVehicleId],
   );
 
-  const { data: serviceHistory, isLoading: isLoadingHistory } = useQuery({
+  React.useEffect(() => {
+    if (!vehicles?.length) return;
+    const selectedStillThere = vehicles.some((v) => (v.id || v._id) === historyVehicleId);
+    if (!historyVehicleId || !selectedStillThere) {
+      setHistoryVehicleId(vehicles[0].id || vehicles[0]._id);
+    }
+  }, [vehicles, historyVehicleId]);
+
+  const { data: serviceHistory, isLoading: isLoadingHistory, isError: historyFailed, refetch: refetchHistory } = useQuery({
     queryKey: ["serviceHistory", historyVehicle?.id],
     queryFn: () => fetchServiceHistory(historyVehicle!.id),
     enabled: !!historyVehicle?.id,
@@ -83,11 +93,40 @@ export function ServiceLogTab({ vehicles, onLogService }: ServiceLogTabProps) {
         </div>
       </div>
 
-      {isLoadingHistory ? (
+      {vehiclesFailed ? (
+        <div className="flex flex-col items-center justify-center py-16 gap-4 text-center rounded-2xl border border-dashed border-border/50 bg-muted/20">
+          <p className="text-sm font-bold text-foreground">Couldn&apos;t load your vehicles</p>
+          <p className="text-xs text-muted-foreground">Check your internet connection and try again.</p>
+          {onRetryVehicles && (
+            <Button variant="outline" size="sm" className="rounded-xl" onClick={onRetryVehicles}>
+              Try again
+            </Button>
+          )}
+        </div>
+      ) : vehicles === undefined ? (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => (
             <div key={i} className="h-16 rounded-2xl bg-muted animate-pulse dark:bg-zinc-900" />
           ))}
+        </div>
+      ) : !historyVehicle ? (
+        <div className="flex flex-col items-center justify-center py-16 gap-4 text-center rounded-2xl border border-dashed border-border/50 bg-muted/20">
+          <p className="text-sm font-bold text-foreground">Add a vehicle first</p>
+          <p className="text-xs text-muted-foreground max-w-xs">Service history is kept for each car in My Garage. Add a vehicle, then log visits here.</p>
+        </div>
+      ) : isLoadingHistory ? (
+        <div className="space-y-3">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="h-16 rounded-2xl bg-muted animate-pulse dark:bg-zinc-900" />
+          ))}
+        </div>
+      ) : historyFailed ? (
+        <div className="flex flex-col items-center justify-center py-16 gap-4 text-center rounded-2xl border border-dashed border-border/50 bg-muted/20">
+          <p className="text-sm font-bold text-foreground">Couldn&apos;t load service history</p>
+          <p className="text-xs text-muted-foreground">Check your internet connection and try again.</p>
+          <Button variant="outline" size="sm" className="rounded-xl" onClick={() => { void refetchHistory(); }}>
+            Try again
+          </Button>
         </div>
       ) : !serviceHistory || serviceHistory.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 gap-4 text-center rounded-2xl border border-dashed border-border/50 bg-muted/20">

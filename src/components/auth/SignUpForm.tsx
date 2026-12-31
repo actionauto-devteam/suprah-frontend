@@ -159,6 +159,7 @@ export function SignUpForm({ onToggleMode }: { onToggleMode?: () => void }) {
                 icon={<Users className="h-6 w-6" />}
                 title="Customer"
                 locked
+                hint="Ask your dealership for an invite link. If you already have an account, sign in."
                 onClick={() =>
                   toast.info("Ask your dealership for an invite link.")
                 }
@@ -389,12 +390,14 @@ function IdentityCard({
   title,
   onClick,
   locked,
+  hint,
 }: {
   index: string;
   icon: React.ReactNode;
   title: string;
   onClick: () => void;
   locked?: boolean;
+  hint?: string;
 }) {
   return (
     <div className="group relative flex flex-col overflow-hidden rounded-md border border-border bg-card transition-all hover:border-emerald-500/50">
@@ -409,12 +412,12 @@ function IdentityCard({
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground transition-colors group-hover:bg-emerald-500/10 group-hover:text-emerald-500">
             {icon}
           </span>
-          <h3 className="min-w-0 flex-1 truncate text-foreground font-bold text-lg transition-colors group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+          <h3 className="min-w-0 flex-1 text-foreground font-bold text-lg transition-colors group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
             {title}
           </h3>
         </span>
         {locked ? (
-          <span className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-[10px] font-mono font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-[11px] font-mono font-semibold uppercase tracking-wider text-muted-foreground">
             <Lock className="h-3 w-3" />
             Invite Only
           </span>
@@ -422,6 +425,11 @@ function IdentityCard({
           <ArrowRight className="h-5 w-5 shrink-0 text-muted-foreground/50 transition-all group-hover:translate-x-1 group-hover:text-emerald-500" />
         )}
       </button>
+      {hint && (
+        <p className="border-t border-border px-5 py-3 text-sm text-muted-foreground">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }

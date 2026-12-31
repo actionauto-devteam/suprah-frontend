@@ -44,6 +44,8 @@ function WishlistContent() {
   // so they can be removed (2026-11-09).
   const {
     isLoading,
+    isError: savedFailed,
+    refetch: refetchSaved,
     available: savedVehicles,
     unavailable: unavailableVehicles,
     savedIds,
@@ -211,6 +213,14 @@ function WishlistContent() {
                 style={{ aspectRatio: "5/4" }}
               />
             ))}
+          </div>
+        ) : savedFailed ? (
+          <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border/50 bg-muted/20 px-6 py-14 text-center">
+            <h2 className="text-lg font-black text-foreground">Couldn&apos;t load your Wishlist</h2>
+            <p className="max-w-xs text-sm text-muted-foreground">Check your internet connection and try again.</p>
+            <Button className="rounded-xl" size="sm" onClick={() => { void refetchSaved(); }}>
+              Try again
+            </Button>
           </div>
         ) : !hasVehicles ? (
 

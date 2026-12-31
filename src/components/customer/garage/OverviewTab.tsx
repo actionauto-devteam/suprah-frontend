@@ -33,6 +33,8 @@ import { useNotifications } from "@/context/NotificationContext";
 import { useProfileContext } from "@/context/ProfileContext";
 import { getNotificationRoute } from "@/components/notifications/notification-utils";
 import { openNotificationDrawer } from "@/lib/notification-open";
+import { shownInApp } from "@/lib/customer-in-development";
+import { useIsNativeApp } from "@/components/mobile/useIsNativeApp";
 
 // What the overview reads from the marketplace and appointments lists.
 type SpotlightVehicle = {
@@ -62,6 +64,7 @@ export function OverviewTab() {
   const { avatarUrl } = useProfileContext();
   const { unreadCount, notifications, markAsRead } = useNotifications();
   const router = useRouter();
+  const isNativeApp = useIsNativeApp();
   // A notification opens what it's about (the shipment, its chat, the car…)
   // and counts as read (2026-11-13).
   const openNotification = (notif: (typeof notifications)[number]) => {
@@ -104,16 +107,14 @@ export function OverviewTab() {
     },
   });
 
-  const { data: inventorySpotlight = [] } = useQuery({
+  const { data: inventorySpotlight = [], isLoading: spotlightLoading, isError: spotlightFailed, refetch: refetchSpotlight } = useQuery({
     queryKey: ["marketplace", "spotlight"],
     queryFn: async () => {
-      try {
-        const res = await apiClient.get("/api/vehicles/marketplace", {
-          params: { limit: 50, sortBy: "demand", sortOrder: "desc" },
-        });
-        const d = res.data?.data || res.data;
-        return (d?.vehicles || d || []) as SpotlightVehicle[];
-      } catch { return [] as SpotlightVehicle[]; }
+      const res = await apiClient.get("/api/vehicles/marketplace", {
+        params: { limit: 50, sortBy: "demand", sortOrder: "desc" },
+      });
+      const d = res.data?.data || res.data;
+      return (d?.vehicles || d || []) as SpotlightVehicle[];
     },
   });
 
@@ -169,14 +170,16 @@ export function OverviewTab() {
       timeZoneName: "short",
     }).format(now)
     : "";
+  const deviceTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const localTime = now
     ? new Intl.DateTimeFormat(undefined, {
-      timeZone: "America/Denver",
+      timeZone: deviceTimeZone,
       hour: "numeric",
       minute: "2-digit",
       hour12: true,
     }).format(now)
     : "";
+  const showDeviceTime = Boolean(deviceTimeZone && deviceTimeZone !== "America/Denver");
   const userInitial = user?.firstName?.charAt(0)?.toUpperCase() || "M";
 
   const QUICK_ACTIONS: QuickAction[] = [
@@ -230,7 +233,9 @@ export function OverviewTab() {
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1.5 font-semibold tabular-nums">
                   <Clock className="h-3.5 w-3.5 text-primary/60" />
                   {mstTime}
-                  <span className="text-muted-foreground/60 font-normal">({localTime} your time)</span>
+                  {showDeviceTime && (
+                    <span className="text-muted-foreground/60 font-normal">({localTime} your time)</span>
+                  )}
                 </p>
               )}
             </div>
@@ -292,8 +297,24 @@ export function OverviewTab() {
           </Link>
         </div>
 
-        {inventorySpotlight.length === 0 ? (
+        {spotlightLoading ? (
           <div className="h-80 sm:h-112 lg:h-128 rounded-2xl bg-muted animate-pulse dark:bg-zinc-800/60" />
+        ) : spotlightFailed ? (
+          <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border/50 bg-muted/20 px-4 py-8 text-center">
+            <p className="text-sm font-bold text-foreground">Couldn&apos;t load shop cars</p>
+            <p className="text-xs text-muted-foreground">Check your internet connection and try again.</p>
+            <Button variant="outline" size="sm" className="rounded-xl" onClick={() => { void refetchSpotlight(); }}>
+              Try again
+            </Button>
+          </div>
+        ) : inventorySpotlight.length === 0 ? (
+          <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border/50 bg-muted/20 px-4 py-8 text-center">
+            <p className="text-sm font-bold text-foreground">No cars to show right now</p>
+            <p className="text-xs text-muted-foreground">Open Shop to browse the full inventory.</p>
+            <Button asChild size="sm" className="rounded-xl">
+              <Link href="/customer/shop">Browse Shop</Link>
+            </Button>
+          </div>
         ) : (
           <>
             {/* Coverflow stage */}
@@ -490,7 +511,7 @@ export function OverviewTab() {
             iconBg: "bg-emerald-500/10",
             iconCl: "text-emerald-500",
           },
-        ].map((stat) => {
+        ].filter((stat) => !isNativeApp || shownInApp(stat.href.split("#")[0])).map((stat) => {
           const tile = (
             <div
               className={cn(
@@ -535,7 +556,7 @@ export function OverviewTab() {
           Quick Actions
         </p>
         <div className="grid grid-cols-2 gap-3">
-          {QUICK_ACTIONS.map((item) => {
+          {QUICK_ACTIONS.filter((item) => !isNativeApp || shownInApp(item.href)).map((item) => {
             const inner = (
               <div
                 className={cn(

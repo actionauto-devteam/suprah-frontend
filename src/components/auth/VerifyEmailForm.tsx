@@ -73,8 +73,10 @@ export function VerifyEmailForm() {
             if (result.status === "complete") {
                 setIsSuccess(true);
                 toast.success("Email verified successfully! Welcome to Suprah.AI.");
+                const role = String(result.user?.role || "");
+                const nextPath = role === "customer" ? "/customer" : role === "driver" ? "/driver" : "/";
                 setTimeout(() => {
-                    window.location.href = "/";
+                    window.location.href = nextPath;
                 }, 2000);
             }
         } catch (err: any) {

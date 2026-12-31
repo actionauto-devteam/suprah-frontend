@@ -5,7 +5,7 @@ import { NotificationPage } from '@/components/notifications';
 
 export default function CustomerNotificationsPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<p className="p-8 text-center text-sm text-muted-foreground">Loading notifications...</p>}>
       <NotificationPage />
     </Suspense>
   );

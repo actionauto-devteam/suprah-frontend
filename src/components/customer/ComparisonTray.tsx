@@ -87,7 +87,9 @@ export function ComparisonTray({ vehicles, onRemove, onClear, onCompare }: Compa
                 {/* Actions */}
                 <div className="ml-auto flex items-center gap-2 shrink-0">
                   <button
+                    type="button"
                     onClick={onClear}
+                    aria-label="Clear comparison"
                     className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors px-2 py-1 rounded-lg hover:bg-muted"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
