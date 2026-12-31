@@ -1,5 +1,5 @@
 /** Hard cap so the 2027 workspace loader cannot sit on screen forever. */
-export const WORKSPACE_BOOT_TIMEOUT_MS = 8000;
+export const WORKSPACE_BOOT_TIMEOUT_MS = 15000;
 
 export function shouldHoldWorkspaceBoot(input: {
   hasResolvedOrgAccess: boolean;
@@ -19,4 +19,15 @@ export function shouldHoldWorkspaceBoot(input: {
     || input.isRedirecting
     || input.authIndeterminate
   );
+}
+
+export type WorkspaceBootScreen = "loader" | "fallback" | "ready";
+
+/**
+ * Fallback is only a waiting screen. If auth/org later resolves, hold becomes
+ * false and the workspace opens without a Retry click.
+ */
+export function workspaceBootScreen(hold: boolean, timedOut: boolean): WorkspaceBootScreen {
+  if (!hold) return "ready";
+  return timedOut ? "fallback" : "loader";
 }

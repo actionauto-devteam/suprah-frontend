@@ -81,7 +81,7 @@ import { PlanGuard } from "@/components/billing/PlanLockedScreen";
 import { ChristmasSnow, ChristmasToggle } from "@/components/seasonal";
 import { PunchLoader } from "@/components/loading/PunchLoader";
 import { WorkspaceBootFallback } from "@/components/loading/WorkspaceBootFallback";
-import { shouldHoldWorkspaceBoot, WORKSPACE_BOOT_TIMEOUT_MS } from "@/lib/workspace-boot";
+import { shouldHoldWorkspaceBoot, workspaceBootScreen, WORKSPACE_BOOT_TIMEOUT_MS } from "@/lib/workspace-boot";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -301,7 +301,7 @@ function DashboardLayoutContent({
   const isCustomer = userRole === "customer";
   const isEmployee = userRole === "employee";
 
-  if (
+  const bootScreen = workspaceBootScreen(
     shouldHoldWorkspaceBoot({
       hasResolvedOrgAccess,
       isCustomer,
@@ -311,11 +311,13 @@ function DashboardLayoutContent({
       isSuperAdmin,
       isRedirecting,
       authIndeterminate,
-    })
-  ) {
-    if (bootTimedOut) {
-      return <WorkspaceBootFallback onRetry={retryWorkspaceBoot} />;
-    }
+    }),
+    bootTimedOut,
+  );
+  if (bootScreen === "fallback") {
+    return <WorkspaceBootFallback onRetry={retryWorkspaceBoot} />;
+  }
+  if (bootScreen === "loader") {
     return (
       <PunchLoader variant={authIndeterminate ? "reconnecting" : "preparing"} />
     );

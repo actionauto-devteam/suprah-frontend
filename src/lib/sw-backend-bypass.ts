@@ -7,7 +7,8 @@
  * 2027 workspace loader.
  *
  * These requests must leave the service worker entirely so the browser
- * talks to the API directly.
+ * talks to the API directly. Same-origin pages and static assets stay on
+ * the normal worker path.
  */
 
 const LOCAL_API_HOSTS = new Set(["localhost", "127.0.0.1"]);
@@ -21,17 +22,37 @@ export function apiOriginFromEnv(apiBaseUrl: string | undefined | null): string 
   }
 }
 
-export function isBackendNetworkRequest(url: URL, apiBaseUrl?: string | null): boolean {
-  const path = url.pathname;
-  if (path === "/api" || path.startsWith("/api/") || path.startsWith("/socket.io")) {
-    return true;
+function isApiOrSocketPath(pathname: string): boolean {
+  return (
+    pathname === "/api"
+    || pathname.startsWith("/api/")
+    || pathname === "/socket.io"
+    || pathname.startsWith("/socket.io/")
+  );
+}
+
+export function isBackendNetworkRequest(
+  url: URL,
+  apiBaseUrl?: string | null,
+  pageOrigin?: string | null,
+): boolean {
+  const apiOrSocket = isApiOrSocketPath(url.pathname);
+
+  // Never treat same-origin HTML, RSC, JS, CSS, images, or other assets as
+  // backend traffic, even if NEXT_PUBLIC_API_URL is mis-set to the app origin.
+  if (pageOrigin && url.origin === pageOrigin) {
+    return apiOrSocket;
   }
+
+  if (apiOrSocket) return true;
 
   const host = url.hostname.toLowerCase();
   if (host === "api.suprah-app.com") return true;
 
   const configuredOrigin = apiOriginFromEnv(apiBaseUrl);
-  if (configuredOrigin && url.origin === configuredOrigin) return true;
+  if (configuredOrigin && url.origin === configuredOrigin && configuredOrigin !== pageOrigin) {
+    return true;
+  }
 
   // Local API and the desktop tray auth helper. Do not treat the Next.js
   // app origin as backend traffic.

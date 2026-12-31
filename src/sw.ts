@@ -103,7 +103,7 @@ const privateDataBypass: RuntimeCaching[] = [
     // Same-origin `/api/*` AND cross-origin API hosts (api.suprah-app.com).
     // The fetch listener below also refuses to intercept these requests so
     // they never enter defaultCache's cross-origin NetworkFirst route.
-    matcher: ({ url }) => isBackendNetworkRequest(url, process.env.NEXT_PUBLIC_API_URL),
+    matcher: ({ url }) => isBackendNetworkRequest(url, process.env.NEXT_PUBLIC_API_URL, self.location.origin),
     handler: new NetworkOnly(),
   },
   {
@@ -339,7 +339,7 @@ self.addEventListener("fetch", (event: any) => {
   // Leave API, Socket.IO, and the configured backend host to the browser.
   // Registering this before serwist.addEventListeners() and calling
   // stopImmediatePropagation() keeps those requests out of defaultCache.
-  if (isBackendNetworkRequest(url, process.env.NEXT_PUBLIC_API_URL)) {
+  if (isBackendNetworkRequest(url, process.env.NEXT_PUBLIC_API_URL, self.location.origin)) {
     event.stopImmediatePropagation();
     return;
   }
