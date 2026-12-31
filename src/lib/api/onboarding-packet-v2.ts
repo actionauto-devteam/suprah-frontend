@@ -1,6 +1,6 @@
 /**
  * Client for Recon Onboarding Packet v2 endpoints from backend PR #146
- * (branch cursor/recon-onboarding-backend-dbf2, head 09b64184).
+ * (branch cursor/recon-onboarding-backend-dbf2, head 976694cf).
  * Existing document APIs stay in employee-documents.ts.
  */
 import { apiClient } from "@/lib/api-client";
@@ -36,6 +36,38 @@ export type DriverLicenseRecord = {
   licenseNumber?: string;
   licenseState?: string;
   licenseExpiration?: string;
+  hasLicenseNumber?: boolean;
+  licenseNumberLast4?: string;
+  assignmentId?: string;
+  hasImage?: boolean;
+};
+
+export type EmployeeFilePacket = {
+  assignmentId: string;
+  templateTitle: string;
+  status?: string;
+  filedAt?: string;
+  signedPdfAvailable: boolean;
+};
+
+export type EmployeeFileChecklistSummary = {
+  id: string;
+  assignmentId?: string;
+  status?: string;
+  department?: string;
+  sections: string[];
+  reviewItemCount: number;
+  itemCount: number;
+  doneCount: number;
+};
+
+export type EmployeeFileRecord = {
+  employeeId: string;
+  employeeName: string;
+  department?: string;
+  packets: EmployeeFilePacket[];
+  license: DriverLicenseRecord | null;
+  checklists: EmployeeFileChecklistSummary[];
 };
 
 export type LicenseCapturePayload = {
@@ -197,6 +229,16 @@ export async function fetchAssignmentLicenseImage(token: string, assignmentId: s
   }
 }
 
+function readAutofill(payload: unknown): Record<string, string> {
+  const data = asRecord(unwrapApiData(payload));
+  const autofill = asRecord(data.autofill);
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(autofill)) {
+    if (typeof value === "string") next[key] = value;
+  }
+  return next;
+}
+
 export async function savePublicLicense(token: string, body: LicenseCapturePayload): Promise<{
   autofill: Record<string, string>;
 }> {
@@ -205,13 +247,86 @@ export async function savePublicLicense(token: string, body: LicenseCapturePaylo
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const data = asRecord(unwrapApiData(payload));
-  const autofill = asRecord(data.autofill);
-  const next: Record<string, string> = {};
-  for (const [key, value] of Object.entries(autofill)) {
-    if (typeof value === "string") next[key] = value;
+  return { autofill: readAutofill(payload) };
+}
+
+export async function saveStaffLicense(
+  token: string,
+  assignmentId: string,
+  body: LicenseCapturePayload,
+): Promise<{ autofill: Record<string, string> }> {
+  const res = await apiClient.post(
+    `/api/crm/hr/documents/assignments/${encodeURIComponent(assignmentId)}/license`,
+    body,
+    documentsAuthConfig(token),
+  );
+  return { autofill: readAutofill(res.data) };
+}
+
+function readLicenseRecord(raw: unknown): DriverLicenseRecord | null {
+  const license = asRecord(raw);
+  if (Object.keys(license).length === 0) return null;
+  return {
+    entryMethod: asString(license.entryMethod) || undefined,
+    firstName: asString(license.firstName) || undefined,
+    middleName: asString(license.middleName) || undefined,
+    lastName: asString(license.lastName) || undefined,
+    street: asString(license.street) || undefined,
+    city: asString(license.city) || undefined,
+    state: asString(license.state) || undefined,
+    postalCode: asString(license.postalCode) || undefined,
+    dateOfBirth: asString(license.dateOfBirth) || undefined,
+    licenseNumber: asString(license.licenseNumber) || undefined,
+    licenseState: asString(license.licenseState) || undefined,
+    licenseExpiration: asString(license.licenseExpiration) || undefined,
+    hasLicenseNumber: license.hasLicenseNumber === true,
+    licenseNumberLast4: asString(license.licenseNumberLast4) || undefined,
+    assignmentId: asString(license.assignmentId) || undefined,
+    hasImage: license.hasImage === true,
+  };
+}
+
+export async function getEmployeeFile(token: string, employeeId: string): Promise<EmployeeFileRecord | null> {
+  try {
+    const res = await apiClient.get(
+      `/api/crm/hr/documents/employee-files/${encodeURIComponent(employeeId)}`,
+      documentsAuthConfig(token),
+    );
+    const data = asRecord(unwrapApiData(res.data));
+    const packets = Array.isArray(data.packets) ? data.packets : [];
+    const checklists = Array.isArray(data.checklists) ? data.checklists : [];
+    return {
+      employeeId: asString(data.employeeId) || employeeId,
+      employeeName: asString(data.employeeName),
+      department: asString(data.department) || undefined,
+      packets: packets.map((item) => {
+        const row = asRecord(item);
+        return {
+          assignmentId: asString(row.assignmentId || row._id || row.id),
+          templateTitle: asString(row.templateTitle || row.title) || "Onboarding packet",
+          status: asString(row.status) || undefined,
+          filedAt: asString(row.filedAt || row.completedAt) || undefined,
+          signedPdfAvailable: row.signedPdfAvailable !== false,
+        };
+      }).filter((item) => item.assignmentId),
+      license: data.license == null ? null : readLicenseRecord(data.license),
+      checklists: checklists.map((item) => {
+        const row = asRecord(item);
+        return {
+          id: asString(row.id || row._id),
+          assignmentId: asString(row.assignmentId) || undefined,
+          status: asString(row.status) || undefined,
+          department: asString(row.department) || undefined,
+          sections: Array.isArray(row.sections) ? row.sections.map((section) => asString(section)).filter(Boolean) : [],
+          reviewItemCount: Number(row.reviewItemCount) || 0,
+          itemCount: Number(row.itemCount) || 0,
+          doneCount: Number(row.doneCount) || 0,
+        };
+      }).filter((item) => item.id),
+    };
+  } catch {
+    return null;
   }
-  return { autofill: next };
 }
 
 export async function fetchPublicTemplatePage(token: string, page: number): Promise<Blob> {

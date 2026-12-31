@@ -4,11 +4,14 @@ import * as React from "react";
 import { FileText, IdCard, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { canViewEmployeeFile, formatDocDate } from "@/lib/employee-documents";
-import { downloadBlob, fetchAssignmentPdf, listDocumentAssignments } from "@/lib/api/employee-documents";
+import { downloadBlob, fetchAssignmentPdf } from "@/lib/api/employee-documents";
 import {
   fetchAssignmentLicenseImage,
   getAssignmentLicense,
+  getEmployeeFile,
   type DriverLicenseRecord,
+  type EmployeeFileChecklistSummary,
+  type EmployeeFilePacket,
 } from "@/lib/api/onboarding-packet-v2";
 import { PdfFrame } from "./PdfFrame";
 
@@ -28,7 +31,8 @@ export function EmployeeOnboardingFile({
   const allowed = canViewEmployeeFile(viewerRole, viewerDepartment, viewerPayrollAccess);
   const [license, setLicense] = React.useState<DriverLicenseRecord | null>(null);
   const [licenseImageUrl, setLicenseImageUrl] = React.useState<string | null>(null);
-  const [packets, setPackets] = React.useState<Array<{ assignmentId: string; title: string; completedAt?: string }>>([]);
+  const [packets, setPackets] = React.useState<EmployeeFilePacket[]>([]);
+  const [checklists, setChecklists] = React.useState<EmployeeFileChecklistSummary[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [previewId, setPreviewId] = React.useState<string | null>(null);
 
@@ -37,31 +41,24 @@ export function EmployeeOnboardingFile({
     let cancelled = false;
     let objectUrl: string | null = null;
     setLoading(true);
-    listDocumentAssignments(token, { employeeId })
-      .then(async (listed) => {
+    getEmployeeFile(token, employeeId)
+      .then(async (file) => {
         if (cancelled) return;
-        const completed = listed.assignments.filter(
-          (assignment) => assignment.status === "completed" || assignment.status === "submitted",
-        );
-        setPackets(
-          completed.map((assignment) => ({
-            assignmentId: assignment._id,
-            title: assignment.templateTitle,
-            completedAt: assignment.completedAt || assignment.submittedAt,
-          })),
-        );
-        for (const assignment of completed) {
-          const record = await getAssignmentLicense(token, assignment._id);
-          if (cancelled || !record) continue;
-          setLicense(record.license);
-          if (record.hasImage) {
-            const blob = await fetchAssignmentLicenseImage(token, assignment._id);
-            if (!cancelled && blob) {
-              objectUrl = URL.createObjectURL(blob);
-              setLicenseImageUrl(objectUrl);
-            }
+        setPackets(file?.packets || []);
+        setChecklists(file?.checklists || []);
+        const masked = file?.license || null;
+        setLicense(masked);
+        const assignmentId = masked?.assignmentId;
+        if (!assignmentId) return;
+        const record = await getAssignmentLicense(token, assignmentId);
+        if (cancelled || !record) return;
+        setLicense({ ...masked, ...record.license, assignmentId, hasImage: record.hasImage });
+        if (record.hasImage) {
+          const blob = await fetchAssignmentLicenseImage(token, assignmentId);
+          if (!cancelled && blob) {
+            objectUrl = URL.createObjectURL(blob);
+            setLicenseImageUrl(objectUrl);
           }
-          break;
         }
       })
       .finally(() => {
@@ -90,7 +87,10 @@ export function EmployeeOnboardingFile({
             <div className="space-y-3">
               <dl className="grid gap-2 sm:grid-cols-2">
                 <LicenseRow label="Name" value={[license.firstName, license.middleName, license.lastName].filter(Boolean).join(" ")} />
-                <LicenseRow label="License number" value={license.licenseNumber} />
+                <LicenseRow
+                  label="License number"
+                  value={license.licenseNumber || (license.licenseNumberLast4 ? `••••${license.licenseNumberLast4}` : undefined)}
+                />
                 <LicenseRow label="Issuing state" value={license.licenseState || license.state} />
                 <LicenseRow label="Expiration" value={license.licenseExpiration} />
                 <LicenseRow label="Date of birth" value={license.dateOfBirth} />
@@ -126,8 +126,8 @@ export function EmployeeOnboardingFile({
             packets.map((packet) => (
               <div key={packet.assignmentId} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold">{packet.title}</p>
-                  <p className="text-xs text-muted-foreground">Completed {formatDocDate(packet.completedAt)}</p>
+                  <p className="truncate text-sm font-semibold">{packet.templateTitle}</p>
+                  <p className="text-xs text-muted-foreground">Filed {formatDocDate(packet.filedAt)}</p>
                 </div>
                 <div className="flex gap-2">
                   <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" onClick={() => setPreviewId(packet.assignmentId)}>
@@ -140,7 +140,7 @@ export function EmployeeOnboardingFile({
                     className="h-8 text-xs"
                     onClick={async () => {
                       const blob = await fetchAssignmentPdf(token, packet.assignmentId, "signed");
-                      downloadBlob(blob, `${packet.title}.pdf`);
+                      downloadBlob(blob, `${packet.templateTitle}.pdf`);
                     }}
                   >
                     Download
@@ -151,6 +151,25 @@ export function EmployeeOnboardingFile({
           )}
         </div>
       </div>
+
+      {checklists.length > 0 && (
+        <div className="rounded-xl border border-border/30 bg-card overflow-hidden">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-border/30">
+            <h3 className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground/50">
+              Onboarding checklist
+            </h3>
+          </div>
+          <div className="divide-y divide-border/20">
+            {checklists.map((checklist) => (
+              <p key={checklist.id} className="px-4 py-3 text-sm">
+                {checklist.doneCount} of {checklist.itemCount} items checked
+                {checklist.status ? ` · ${checklist.status}` : ""}
+                {checklist.reviewItemCount ? ` · ${checklist.reviewItemCount} need review` : ""}
+              </p>
+            ))}
+          </div>
+        </div>
+      )}
 
       {previewId && (
         <div className="h-[70vh]">

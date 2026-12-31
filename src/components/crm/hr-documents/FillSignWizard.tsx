@@ -60,7 +60,7 @@ import {
   saveDocumentDraft,
   submitDocumentAssignment,
 } from "@/lib/api/employee-documents";
-import { fetchPublicTemplatePage, fetchStaffTemplatePage, savePublicLicense } from "@/lib/api/onboarding-packet-v2";
+import { fetchPublicTemplatePage, fetchStaffTemplatePage, savePublicLicense, saveStaffLicense } from "@/lib/api/onboarding-packet-v2";
 import { PdfFrame } from "./PdfFrame";
 import { SensitiveInput } from "./SensitiveInput";
 import { TaxWithholdingFields } from "./TaxWithholdingFields";
@@ -436,26 +436,29 @@ export function FillSignWizard({
                 setLicenseScan(fields);
                 setSignerName(next.canonicalValues.fullName || signerName);
                 setLicenseMode("done");
+                const licenseBody = {
+                  entryMethod: "scan" as const,
+                  license: {
+                    firstName: fields.firstName,
+                    middleName: fields.middleName,
+                    lastName: fields.lastName,
+                    street: fields.street,
+                    city: fields.city,
+                    state: fields.state,
+                    postalCode: fields.postalCode,
+                    dateOfBirth: fields.dateOfBirth,
+                    licenseNumber: fields.licenseNumber,
+                    licenseState: fields.licenseState,
+                    licenseExpiration: fields.licenseExpiration,
+                  },
+                };
                 const save = runtime?.saveLicense
                   ? runtime.saveLicense(fields, "scan")
                   : publicToken
-                    ? savePublicLicense(publicToken, {
-                        entryMethod: "scan",
-                        license: {
-                          firstName: fields.firstName,
-                          middleName: fields.middleName,
-                          lastName: fields.lastName,
-                          street: fields.street,
-                          city: fields.city,
-                          state: fields.state,
-                          postalCode: fields.postalCode,
-                          dateOfBirth: fields.dateOfBirth,
-                          licenseNumber: fields.licenseNumber,
-                          licenseState: fields.licenseState,
-                          licenseExpiration: fields.licenseExpiration,
-                        },
-                      }).then(() => undefined)
-                    : Promise.resolve();
+                    ? savePublicLicense(publicToken, licenseBody).then(() => undefined)
+                    : token && assignment._id
+                      ? saveStaffLicense(token, assignment._id, licenseBody).then(() => undefined)
+                      : Promise.resolve();
                 save.catch((error) => toast.error(userErrorMessage(error, "save the license scan")));
               }}
               onManual={() => {
@@ -479,7 +482,9 @@ export function FillSignWizard({
                     )
                   : publicToken
                     ? savePublicLicense(publicToken, { entryMethod: "manual", license: {} }).then(() => undefined)
-                    : Promise.resolve();
+                    : token && assignment._id
+                      ? saveStaffLicense(token, assignment._id, { entryMethod: "manual", license: {} }).then(() => undefined)
+                      : Promise.resolve();
                 save.catch(() => undefined);
               }}
             />
