@@ -154,7 +154,7 @@ export function DealWorkspace({ id }: { id: string }) {
 
   return (
     <AutoAdvanceScope deal={deal} onDeal={refresh}>
-    <div data-deal-workspace="" className="mx-auto w-full max-w-[1500px] px-3 pb-24 sm:px-6">
+    <div data-deal-workspace="" className="mx-auto w-full max-w-[1500px] px-3 pb-[calc(var(--mobile-bottom-nav-offset,6.25rem)+2.75rem)] sm:px-6 md:pb-24">
       <Header deal={deal} sla={sla} perms={permissions} onDeal={refresh} leadId={leadId} onOpenCrmChat={openCrmChat} />
       <UnassignedSalespersonBanner deal={deal} onClaimed={refresh} onConflict={() => reload()} />
       <NextStep

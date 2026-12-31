@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { io, Socket } from 'socket.io-client';
 import { getDeviceType } from '@/lib/device';
+import { resolveSocketBaseUrl } from '@/lib/socket-url';
 
 export interface SSAttachment {
   url: string;
@@ -121,7 +122,7 @@ function resolveSupraSpaceSocketUrl(): string {
     return `${window.location.protocol}//${host}:5000`;
   }
 
-  return configuredUrl || window.location.origin;
+  return configuredUrl || resolveSocketBaseUrl();
 }
 
 interface UseSupraSpaceReturn {

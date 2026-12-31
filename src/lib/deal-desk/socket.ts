@@ -5,7 +5,8 @@
  * (anything other than "/socket.io"), set NEXT_PUBLIC_SOCKET_PATH.
  */
 import { io, type Socket } from 'socket.io-client';
-import { apiBase, getDealDeskToken } from './http';
+import { resolveSocketBaseUrl, SOCKET_CLIENT_TRANSPORTS } from '@/lib/socket-url';
+import { getDealDeskToken } from './http';
 
 let socket: Socket | null = null;
 let refs = 0;
@@ -13,10 +14,10 @@ const statusListeners = new Set<(connected: boolean) => void>();
 
 export function getDealDeskSocket(): Socket {
   if (socket) return socket;
-  socket = io(`${apiBase()}/deal-desk`, {
+  socket = io(`${resolveSocketBaseUrl()}/deal-desk`, {
     path: process.env.NEXT_PUBLIC_SOCKET_PATH || '/socket.io',
     withCredentials: true,
-    transports: ['websocket', 'polling'],
+    transports: SOCKET_CLIENT_TRANSPORTS,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 8000,
     auth: (cb) => {

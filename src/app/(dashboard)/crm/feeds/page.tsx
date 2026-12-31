@@ -49,6 +49,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { apiClient } from "@/lib/api-client"
+import { resolveSocketBaseUrl } from "@/lib/socket-url"
 import { useOrg } from "@/hooks/useOrg"
 import {
   useFeedBadge,
@@ -2170,8 +2171,8 @@ export default function FeedsPage() {
   React.useEffect(() => {
     if (!token || typeof window === "undefined") return
     import("socket.io-client").then(({ io }) => {
-      const socket = io(process.env.NEXT_PUBLIC_SOCKET_URL || "", {
-        auth: { token }, path: "/socket.io", transports: ["websocket"],
+      const socket = io(resolveSocketBaseUrl(), {
+        auth: { token }, path: "/socket.io", transports: ["websocket", "polling"],
       })
       socket.on("feed:new", ({ post }: { post: Post }) => {
         setPosts((prev) => { if (prev.some((p) => p._id === post._id)) return prev; setNewPostCount((c) => c + 1); return prev })
@@ -2209,8 +2210,8 @@ export default function FeedsPage() {
   React.useEffect(() => {
     if (!token || typeof window === "undefined") return
     import("socket.io-client").then(({ io }) => {
-      const ssSocket = io(process.env.NEXT_PUBLIC_SOCKET_URL || "", {
-        auth: { token }, path: "/socket/supraspace", transports: ["websocket"],
+      const ssSocket = io(resolveSocketBaseUrl(), {
+        auth: { token }, path: "/socket/supraspace", transports: ["websocket", "polling"],
       })
       ssSocket.on("feed:new", ({ post }: { post: Post }) => {
         setPosts((prev) => { if (prev.some((p) => p._id === post._id)) return prev; setNewPostCount((c) => c + 1); return prev })

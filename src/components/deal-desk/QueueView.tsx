@@ -165,7 +165,7 @@ export function QueueView() {
   const showBoard = view === 'board' && boardable;
 
   return (
-    <div className="relative isolate mx-auto w-full max-w-[1680px] px-3 pb-24 sm:px-6">
+    <div className="relative isolate mx-auto w-full max-w-[1680px] px-3 pb-[calc(var(--mobile-bottom-nav-offset,6.25rem)+2.75rem)] sm:px-6 md:pb-24">
       <Aurora />
 
       {/* ── hero ── */}
@@ -234,7 +234,7 @@ export function QueueView() {
           {/* ── sticky filter bar ── */}
           <div className="sticky top-2 z-30 mt-5">
             <div className={cn(glass, 'flex flex-col gap-2 p-2 md:flex-row md:items-center')}>
-              <div className="-mx-0.5 flex items-center gap-1 overflow-x-auto px-0.5 [scrollbar-width:none]">
+              <div className="-mx-0.5 flex flex-wrap items-center gap-1 px-0.5 md:flex-nowrap md:overflow-x-auto md:[scrollbar-width:thin]">
                 {scopeOptions.map((o) => (
                   <button
                     key={o.value}

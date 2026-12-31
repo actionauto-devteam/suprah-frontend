@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { apiClient } from "@/lib/api-client"
+import { resolveSocketBaseUrl, SOCKET_CLIENT_TRANSPORTS } from "@/lib/socket-url"
 
 export interface FeedBadgeState {
   unseenPosts: number
@@ -77,10 +78,10 @@ function ensureSocket() {
   socketAttempted = true
   import("socket.io-client")
     .then(({ io }) => {
-      const s = io(process.env.NEXT_PUBLIC_SOCKET_URL || "", {
+      const s = io(resolveSocketBaseUrl(), {
         auth: { token },
         path: "/socket.io",
-        transports: ["websocket"],
+        transports: SOCKET_CLIENT_TRANSPORTS,
       })
       // A new post somewhere in the org — recount (the server excludes the
       // user's own posts and respects their watermark, so a blind +1 here
