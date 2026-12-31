@@ -22,6 +22,7 @@ import { DealMeetingLink } from './DealMeetingLink';
 import { DcHandoffPanel } from './DcHandoffPanel';
 import { OutcomeCard } from './OutcomeCard';
 import { CustomerStatusPanel } from './CustomerStatusPanel';
+import { FinanceHandoffPanel } from './FinanceHandoffPanel';
 import { Linkify } from './Linkify';
 import { StageBadge, DealSourceBadge, CreditAppReceivedBadge, DealWarningChips, DealWarningNotes, SmsConsentBadge, MissingChecklist, CompletenessChecklist, IncompleteBadge, SlaTimer, OfferCountdown, ReadinessRing, FitPill, TrackRecordNote } from './parts';
 import { afcuDtiFallbackNotice, cyprusFallbackVisible, rankUnverifiedLendersForDisplay, ratesUnverifiedVisible, signedResponseWarnings, RATES_UNVERIFIED_LABEL } from '@/lib/deal-desk/cashWarnings';
@@ -172,6 +173,7 @@ export function DealWorkspace({ id }: { id: string }) {
       <DcHandoffPanel deal={deal} onDeal={refresh} />
       <OutcomeCard deal={deal} onDeal={refresh} />
       <CustomerStatusPanel deal={deal} />
+      <FinanceHandoffPanel deal={deal} />
       {deal.duplicateOf && (
         <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-100" data-testid="duplicate-banner">
           <div className="font-semibold">Closed as duplicate of #{deal.duplicateOf.keepDealNumber}</div>

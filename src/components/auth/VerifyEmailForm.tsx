@@ -10,6 +10,7 @@ import { Loader2, ShieldCheck, Mail, ArrowRight, AlertCircle, CheckCircle2 } fro
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
+import { sanitizeRedirectUrl } from "@/lib/navigation";
 
 export function VerifyEmailForm() {
     const { signUp, isLoaded, signUpState } = useSignUp();
@@ -73,8 +74,9 @@ export function VerifyEmailForm() {
             if (result.status === "complete") {
                 setIsSuccess(true);
                 toast.success("Email verified successfully! Welcome to Suprah.AI.");
+                const next = sanitizeRedirectUrl(searchParams.get("next"));
                 setTimeout(() => {
-                    window.location.href = "/";
+                    window.location.href = next || "/";
                 }, 2000);
             }
         } catch (err: any) {

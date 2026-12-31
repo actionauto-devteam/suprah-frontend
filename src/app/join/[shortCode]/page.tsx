@@ -26,21 +26,33 @@ import {
   joinSignedInNote,
   joinVerifyHref,
 } from "@/lib/join-link";
+import {
+  HANDOFF_GARAGE_HREF,
+  emailMatchesBoundMask,
+  handoffJoinNote,
+  handoffSignInHref,
+  handoffSignedInNote,
+  handoffVerifyHref,
+  readPublicHandoffInvite,
+  type PublicHandoffInvite,
+} from "@/lib/finance-handoff";
 
 type Step = "loading" | "invalid" | "form" | "submitting";
-type InvalidReason = "not_found" | "used" | "expired";
+type InvalidReason = "not_found" | "used" | "expired" | "unavailable";
 
 interface OrgInfo {
   orgName: string;
   orgLogo: string | null;
   expiresAt: string;
   accountType: "customer" | "driver";
+  handoff: PublicHandoffInvite | null;
 }
 
 const REASON_MSG: Record<InvalidReason, string> = {
   not_found: "This invite link doesn't exist.",
   used: "This invite link has already been used.",
   expired: "This invite link has expired.",
+  unavailable: "We couldn't check this invite link. Check your internet connection and try again.",
 };
 
 export default function JoinPage() {
@@ -59,15 +71,19 @@ export default function JoinPage() {
   // The email already has an account: offer to sign in instead (2026-11-11).
   const [existingAccount, setExistingAccount] = React.useState(false);
   const [signingOut, setSigningOut] = React.useState(false);
+  const [accepting, setAccepting] = React.useState(false);
   const { isSignedIn, signOut } = useAuth();
   const { user } = useUser();
 
-  // Validate the invite link on mount
+  // Validate the invite link on mount. A used handoff can still be accepted
+  // by the signed-in buyer after login already completed the transfer.
   React.useEffect(() => {
     if (!shortCode) return;
+    let cancel = false;
     apiClient
       .get(`/api/auth/invite/${shortCode}`)
-      .then((res) => {
+      .then(async (res) => {
+        if (cancel) return;
         const data = res.data?.data ?? res.data;
         if (data?.valid) {
           setOrg({
@@ -75,18 +91,32 @@ export default function JoinPage() {
             orgLogo: data.orgLogo,
             expiresAt: data.expiresAt,
             accountType: data.accountType === "driver" ? "driver" : "customer",
+            handoff: readPublicHandoffInvite(data),
           });
           setStep("form");
-        } else {
-          setInvalidReason(data?.reason ?? "not_found");
-          setStep("invalid");
+          return;
         }
+        if (data?.reason === "used" && isSignedIn && user?.role === "customer") {
+          try {
+            await apiClient.post(`/api/auth/invite/${shortCode}/accept`);
+            if (!cancel) router.replace(HANDOFF_GARAGE_HREF);
+            return;
+          } catch {
+            /* ordinary used invite, or this account cannot accept */
+          }
+        }
+        setInvalidReason(data?.reason ?? "not_found");
+        setStep("invalid");
       })
       .catch(() => {
-        setInvalidReason("not_found");
+        if (cancel) return;
+        setInvalidReason("unavailable");
         setStep("invalid");
       });
-  }, [shortCode]);
+    return () => {
+      cancel = true;
+    };
+  }, [shortCode, isSignedIn, user?.role, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,6 +124,10 @@ export default function JoinPage() {
 
     if (!name.trim()) { setError("Please enter your name."); return; }
     if (!email.trim()) { setError("Please enter your email."); return; }
+    if (org?.handoff?.boundEmailMasked && !emailMatchesBoundMask(email, org.handoff.boundEmailMasked)) {
+      setError(`Use the email this invite was sent to (${org.handoff.boundEmailMasked}).`);
+      return;
+    }
     const passwordProblem = passwordRulesMessage(password);
     if (passwordProblem) { setError(passwordProblem); return; }
 
@@ -106,7 +140,7 @@ export default function JoinPage() {
         password,
       });
       // Next: the 6-digit code from the email, which also signs them in (2026-11-11).
-      router.push(joinVerifyHref(email));
+      router.push(org?.handoff ? handoffVerifyHref(email) : joinVerifyHref(email));
     } catch (err: any) {
       const msg = userErrorMessage(err, "create your account");
       setError(msg);
@@ -146,8 +180,19 @@ export default function JoinPage() {
                 </p>
               </div>
               <p className="text-xs text-white/30">
-                Please contact the dealership for a new invite link.
+                {invalidReason === "unavailable"
+                  ? "If this keeps happening, ask the dealership for a new invite link."
+                  : "Please contact the dealership for a new invite link."}
               </p>
+              {invalidReason === "unavailable" && (
+                <Button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="w-full h-11 bg-emerald-600 hover:bg-emerald-500 text-white"
+                >
+                  Try again
+                </Button>
+              )}
             </div>
           )}
 
@@ -177,10 +222,56 @@ export default function JoinPage() {
 
               {/* What this link creates and what comes next (2026-11-11). */}
               <p className="mb-4 rounded-lg border border-white/10 bg-white/5 p-3 text-sm text-white/70">
-                {joinFormNote(org.accountType, org.orgName)}
+                {org.handoff
+                  ? handoffJoinNote(org.orgName, org.handoff.boundEmailMasked)
+                  : joinFormNote(org.accountType, org.orgName)}
               </p>
 
-              {isSignedIn ? (
+              {isSignedIn && org.handoff && user?.role === "customer" ? (
+                <div className="space-y-4 text-center">
+                  <p role="alert" className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 p-3 text-sm text-emerald-100 break-words">
+                    {handoffSignedInNote(user?.primaryEmailAddress?.emailAddress ?? "", org.handoff.boundEmailMasked)}
+                  </p>
+                  {error && (
+                    <p role="alert" className="text-sm text-red-400">{error}</p>
+                  )}
+                  <Button
+                    type="button"
+                    disabled={accepting}
+                    onClick={async () => {
+                      setAccepting(true);
+                      setError("");
+                      try {
+                        await apiClient.post(`/api/auth/invite/${shortCode}/accept`);
+                        router.replace(HANDOFF_GARAGE_HREF);
+                      } catch (err: unknown) {
+                        setError(userErrorMessage(err, "add this vehicle to My Garage"));
+                        setAccepting(false);
+                      }
+                    }}
+                    className="w-full h-11 gap-2 bg-emerald-600 hover:bg-emerald-500 text-white"
+                  >
+                    {accepting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                    Add this vehicle to My Garage
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={signingOut}
+                    onClick={async () => {
+                      setSigningOut(true);
+                      try {
+                        await signOut({ redirectUrl: `/join/${shortCode}` });
+                      } catch {
+                        setSigningOut(false);
+                      }
+                    }}
+                    className="w-full h-11 border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white"
+                  >
+                    Sign in with a different account
+                  </Button>
+                </div>
+              ) : isSignedIn ? (
                 // Someone is already signed in: this link makes a new account,
                 // so it isn't mixed up with theirs (2026-11-11).
                 <div className="space-y-4 text-center">
@@ -221,6 +312,11 @@ export default function JoinPage() {
 
                 <div className="space-y-1.5">
                   <Label htmlFor="email" className="text-white/70 text-sm">Email</Label>
+                  {org.handoff?.boundEmailMasked ? (
+                    <p className="text-xs text-white/50">
+                      This invite is for {org.handoff.boundEmailMasked}. Enter that email to continue.
+                    </p>
+                  ) : null}
                   <Input
                     id="email"
                     type="email"
@@ -268,7 +364,7 @@ export default function JoinPage() {
                       <Button
                         type="button"
                         variant="outline"
-                        onClick={() => router.push(joinSignInHref(org.accountType, email))}
+                        onClick={() => router.push(org.handoff ? handoffSignInHref(email, shortCode) : joinSignInHref(org.accountType, email))}
                         className="w-full h-11 border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white"
                       >
                         Sign in instead
@@ -291,6 +387,16 @@ export default function JoinPage() {
                     "Create account"
                   )}
                 </Button>
+                {org.handoff ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => router.push(handoffSignInHref(email, shortCode))}
+                    className="w-full h-11 border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white"
+                  >
+                    Already have an account? Sign in
+                  </Button>
+                ) : null}
               </form>
               )}
             </>
