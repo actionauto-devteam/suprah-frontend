@@ -83,7 +83,11 @@ export default function CrmLoyaltySettingsPage() {
     setToken(crmToken)
     apiClient
       .get("/api/crm/me", { headers: { Authorization: `Bearer ${crmToken}` }, _skipAuthRefresh: true } as never)
-      .then((res) => setRole(res.data?.data?.user?.role || res.data?.data?.role || res.data?.role))
+      .then((res) => {
+        const nextRole = res.data?.data?.user?.role || res.data?.data?.role || res.data?.role
+        setRole(nextRole)
+        if (nextRole && nextRole !== "admin") router.replace("/crm/settings")
+      })
       .catch(() => setRole(undefined))
 
     load(crmToken)

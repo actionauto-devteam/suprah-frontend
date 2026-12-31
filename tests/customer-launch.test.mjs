@@ -78,3 +78,10 @@ test('blank counter copy is treated as no published offer', () => {
   assert.equal(launch.configuredOffer('', ''), null);
   assert.deepEqual(launch.configuredOffer('Show card', ''), { text: 'Show card', terms: '' });
 });
+
+test('legacy membership QR pages stay available until the verify API exists', () => {
+  const page = fs.readFileSync(fileURLToPath(new URL('../src/app/member/[memberId]/page.tsx', import.meta.url)), 'utf8');
+  assert.match(page, /result\.status === "unavailable"/);
+  assert.match(page, /LegacyBenefitPage/);
+  assert.match(page, /Customer Service Benefit/);
+});
