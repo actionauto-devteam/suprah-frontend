@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { SuprahMeetRoom } from "@/app/(dashboard)/crm/suprah-meet/room/[code]/page";
+import { SuprahMeetRoom } from "@/components/suprah-meet/SuprahMeetStaffRoom";
 
 /** Standalone staff meeting tab. Auth is enforced by the live-meet layout. */
 export default function LiveMeetRoomPage() {

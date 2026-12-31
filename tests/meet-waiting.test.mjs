@@ -7,7 +7,7 @@ import ts from 'typescript';
 // This verifies transitions; camera permissions and browser media still need device QA.
 function roomHarness(guest = false) {
   const relative = guest ? '../src/app/(dashboard)/meet/[code]/page.tsx'
-    : '../src/app/(dashboard)/crm/suprah-meet/room/[code]/page.tsx';
+    : '../src/components/suprah-meet/SuprahMeetStaffRoom.tsx';
   const compiled = ts.transpileModule(fs.readFileSync(new URL(relative, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
