@@ -47,6 +47,9 @@ import { GrokChannelBadge } from '@/components/supraspace/GrokChannelBadge';
 import { BotAuthorTag } from '@/components/supraspace/BotAuthorTag';
 import { GrokChannelControl } from '@/components/supraspace/GrokChannelControl';
 import { grokReadOnlyNotice, grokToggleErrorMessage, isBotMessageAuthor, isGrokEnabled, shouldShowGrokToggle } from '@/lib/supraspace-grok';
+import { filterMentionGroups, mentionGroupAliases, mentionGroupMemberNames, toMentionGroupSuggestion } from '@/lib/supraspace-mention-groups';
+import { useSupraSpaceMentionGroups } from '@/hooks/useSupraSpaceMentionGroups';
+import type { SupraSpaceGroupMentionRender } from './SupraSpaceRichTextInline';
 
 type RequestConfigWithSkipRefresh = AxiosRequestConfig & { _skipAuthRefresh?: boolean };
 
@@ -1155,19 +1158,20 @@ function messagePreviewText(content?: string | null): string {
   return getSupraSpaceMessagePreviewText(content);
 }
 
-function renderInlineMd(text: string, isOwn: boolean, keyPrefix: string, mentionAliases: readonly string[] = []): React.ReactNode[] {
-  return renderSupraSpaceRichTextInline(text, isOwn, keyPrefix, false, mentionAliases);
+function renderInlineMd(text: string, isOwn: boolean, keyPrefix: string, mentionAliases: readonly string[] = [], groupMentions: readonly SupraSpaceGroupMentionRender[] = []): React.ReactNode[] {
+  return renderSupraSpaceRichTextInline(text, isOwn, keyPrefix, false, mentionAliases, groupMentions);
 
 }
 
-const PopupMessageContent = React.memo(function PopupMessageContent({ content, type, isOwn, mentionAliases }: Pick<SSMessage, 'content' | 'type'> & {
+const PopupMessageContent = React.memo(function PopupMessageContent({ content, type, isOwn, mentionAliases, groupMentions = [] }: Pick<SSMessage, 'content' | 'type'> & {
   isOwn: boolean;
   mentionAliases: readonly string[];
+  groupMentions?: readonly SupraSpaceGroupMentionRender[];
 }) {
-  return renderContent({ content, type }, isOwn, mentionAliases);
+  return renderContent({ content, type }, isOwn, mentionAliases, groupMentions);
 });
 
-function renderContent(msg: Pick<SSMessage, 'content' | 'type'>, isOwn: boolean, mentionAliases: readonly string[] = []): React.ReactNode {
+function renderContent(msg: Pick<SSMessage, 'content' | 'type'>, isOwn: boolean, mentionAliases: readonly string[] = [], groupMentions: readonly SupraSpaceGroupMentionRender[] = []): React.ReactNode {
   const label = msg.type === 'voice' || msg.type === 'poll' || msg.type === 'event' ? MEDIA_LABELS[msg.type] : undefined;
   if (label) return label;
 
@@ -1227,7 +1231,7 @@ function renderContent(msg: Pick<SSMessage, 'content' | 'type'>, isOwn: boolean,
       const renderCells = (cells: string[], tag: 'th' | 'td', rowIndex: number) => cells.map((cell, cellIndex) => React.createElement(
         tag,
         { key: `${tag}-${rowIndex}-${cellIndex}`, style: { border: '1px solid rgba(255,255,255,.22)', padding: '5px 7px', textAlign: 'left', verticalAlign: 'top' } },
-        renderInlineMd(cell.replace(/<br>/g, '\n'), isOwn, `table-${blockIndex}-${rowIndex}-${cellIndex}`, mentionAliases),
+        renderInlineMd(cell.replace(/<br>/g, '\n'), isOwn, `table-${blockIndex}-${rowIndex}-${cellIndex}`, mentionAliases, groupMentions),
       ));
       addSeparation('block');
       result.push(<span key={`table-${blockIndex++}`} className="block max-w-full overflow-x-auto my-1.5"><table className="border-collapse text-[11px]" style={{ width: 'max-content', minWidth: '100%' }}><thead><tr style={{ background: 'rgba(255,255,255,.12)' }}>{renderCells(table.header, 'th', 0)}</tr></thead>{table.rows.length > 0 && <tbody>{table.rows.map((row, rowIndex) => <tr key={rowIndex}>{renderCells(row, 'td', rowIndex + 1)}</tr>)}</tbody>}</table></span>);
@@ -1248,7 +1252,7 @@ function renderContent(msg: Pick<SSMessage, 'content' | 'type'>, isOwn: boolean,
         lineIndex += 1;
       }
       addSeparation('block');
-      result.push(<ul key={`ul-${blockIndex++}`} style={{ display: 'flex', flexDirection: 'column', gap: 0, margin: '.18em 0 .32em', padding: 0, listStyle: 'none' }}>{items.map((item, index) => <li key={index} style={{ display: 'flex', alignItems: 'flex-start', gap: 7, margin: 0, marginLeft: `${item.depth * 1.1}em`, padding: 0, listStyle: 'none' }}><span aria-hidden="true" style={{ width: '1em', flex: '0 0 1em', textAlign: 'center', lineHeight: 1.66 }}>{item.marker}</span><span>{renderInlineMd(item.text, isOwn, `bullet-${blockIndex}-${index}`, mentionAliases)}</span></li>)}</ul>);
+      result.push(<ul key={`ul-${blockIndex++}`} style={{ display: 'flex', flexDirection: 'column', gap: 0, margin: '.18em 0 .32em', padding: 0, listStyle: 'none' }}>{items.map((item, index) => <li key={index} style={{ display: 'flex', alignItems: 'flex-start', gap: 7, margin: 0, marginLeft: `${item.depth * 1.1}em`, padding: 0, listStyle: 'none' }}><span aria-hidden="true" style={{ width: '1em', flex: '0 0 1em', textAlign: 'center', lineHeight: 1.66 }}>{item.marker}</span><span>{renderInlineMd(item.text, isOwn, `bullet-${blockIndex}-${index}`, mentionAliases, groupMentions)}</span></li>)}</ul>);
       hasRenderedContent = true;
       continue;
     }
@@ -1263,7 +1267,7 @@ function renderContent(msg: Pick<SSMessage, 'content' | 'type'>, isOwn: boolean,
         lineIndex += 1;
       }
       addSeparation('block');
-      result.push(<ol key={`ol-${blockIndex++}`} style={{ display: 'flex', flexDirection: 'column', gap: 0, margin: '.18em 0 .32em', padding: 0, listStyle: 'none' }}>{items.map((item, index) => <li key={index} style={{ display: 'flex', alignItems: 'flex-start', gap: 7, margin: 0, marginLeft: `${item.depth * 1.1}em`, padding: 0, listStyle: 'none' }}><span aria-hidden="true" style={{ minWidth: '1.35em', flexBasis: 'auto', textAlign: 'right', lineHeight: 1.66 }}>{item.number}.</span><span>{renderInlineMd(item.text, isOwn, `number-${blockIndex}-${index}`, mentionAliases)}</span></li>)}</ol>);
+      result.push(<ol key={`ol-${blockIndex++}`} style={{ display: 'flex', flexDirection: 'column', gap: 0, margin: '.18em 0 .32em', padding: 0, listStyle: 'none' }}>{items.map((item, index) => <li key={index} style={{ display: 'flex', alignItems: 'flex-start', gap: 7, margin: 0, marginLeft: `${item.depth * 1.1}em`, padding: 0, listStyle: 'none' }}><span aria-hidden="true" style={{ minWidth: '1.35em', flexBasis: 'auto', textAlign: 'right', lineHeight: 1.66 }}>{item.number}.</span><span>{renderInlineMd(item.text, isOwn, `number-${blockIndex}-${index}`, mentionAliases, groupMentions)}</span></li>)}</ol>);
       hasRenderedContent = true;
       continue;
     }
@@ -1278,13 +1282,13 @@ function renderContent(msg: Pick<SSMessage, 'content' | 'type'>, isOwn: boolean,
         lineIndex += 1;
       }
       addSeparation('block');
-      result.push(<blockquote key={`quote-${blockIndex++}`} style={{ borderLeft: '2px solid', borderColor: isOwn ? 'rgba(255,255,255,0.4)' : '#60a5fa', margin: '.32em 0', paddingLeft: 10, opacity: 0.88 }}>{quoteLines.map((quoteLine, index) => <React.Fragment key={index}>{index > 0 && <br />}{renderInlineMd(quoteLine, isOwn, `quote-${blockIndex}-${index}`, mentionAliases)}</React.Fragment>)}</blockquote>);
+      result.push(<blockquote key={`quote-${blockIndex++}`} style={{ borderLeft: '2px solid', borderColor: isOwn ? 'rgba(255,255,255,0.4)' : '#60a5fa', margin: '.32em 0', paddingLeft: 10, opacity: 0.88 }}>{quoteLines.map((quoteLine, index) => <React.Fragment key={index}>{index > 0 && <br />}{renderInlineMd(quoteLine, isOwn, `quote-${blockIndex}-${index}`, mentionAliases, groupMentions)}</React.Fragment>)}</blockquote>);
       hasRenderedContent = true;
       continue;
     }
 
     addSeparation('line');
-    result.push(...renderInlineMd(line, isOwn, `line-${blockIndex++}`, mentionAliases));
+    result.push(...renderInlineMd(line, isOwn, `line-${blockIndex++}`, mentionAliases, groupMentions));
     hasRenderedContent = true;
     lineIndex += 1;
   }
@@ -4217,6 +4221,7 @@ interface ChatPopupProps {
 function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onToggleMinimize }: ChatPopupProps) {
   const { theme } = useTheme();
   const { crmUserId, crmToken, socket, markAsRead, notifPrefs, setNotifPrefs, archiveConversation, markConversationUnread, deleteConversation, patchConversation, refreshConversations, messageTextSize } = useSupraSpaceMessenger();
+  const { groups: mentionGroups } = useSupraSpaceMentionGroups(crmToken);
   const hasLeftChannel = conv.type === 'group' && !!crmUserId && (conv.leftBy || []).map(String).includes(crmUserId);
   const isArchivedConversation = !!crmUserId && (conv.archivedBy || []).map(String).includes(crmUserId);
   const isReadOnlyConversation = hasLeftChannel || isArchivedConversation;
@@ -5911,6 +5916,7 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
   const accentColor = conv.theme?.accent || '#16a34a';
   const mentionAliases = React.useMemo(() => [
     ...(conv.type === 'group' ? ['all'] : []),
+    ...mentionGroups.flatMap(group => mentionGroupAliases(group)),
     ...conv.members
       .filter(member => member._id !== crmUserId)
       .flatMap(member => {
@@ -5918,22 +5924,36 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
         const display = parts.length >= 2 ? `${parts[0]} ${parts[parts.length - 1]}` : parts[0];
         return [display, member.fullName, member.username].filter(Boolean) as string[];
       }),
-  ], [conv.members, conv.type, crmUserId]);
+  ], [conv.members, conv.type, crmUserId, mentionGroups]);
+  const groupMentions = React.useMemo<SupraSpaceGroupMentionRender[]>(() => (
+    mentionGroups.map(group => ({
+      aliases: mentionGroupAliases(group),
+      memberNames: mentionGroupMemberNames(group, conv.members),
+    }))
+  ), [conv.members, mentionGroups]);
 
   const mentionOptions = React.useMemo(() => {
     if (mentionQuery === null) return [];
     const q = normalizeMentionSearchText(mentionQuery).trim().toLowerCase();
-    const allOpt = conv.type === 'group' ? [{ id: 'all', name: 'all', fullName: 'Notify all members' }] : [];
+    const allOpt = conv.type === 'group' ? [{ id: 'all', name: 'all', fullName: 'Notify all members', kind: 'all' as const }] : [];
+    const groupOpts = (conv.type === 'group' ? filterMentionGroups(mentionGroups, mentionQuery) : []).map(group => {
+      const suggestion = toMentionGroupSuggestion(group, conv.members);
+      return { id: suggestion.id, name: suggestion.name, fullName: suggestion.memberNames.join(', ') || 'Mention group', kind: 'group' as const };
+    });
     const memberOpts = conv.members.filter(m => m._id !== crmUserId)
       .map(m => {
         const parts = m.fullName.trim().split(/\s+/);
         const name = parts.length >= 2 ? `${parts[0]} ${parts[parts.length - 1]}` : parts[0];
-        return { id: m._id, name, fullName: m.fullName };
+        return { id: m._id, name, fullName: m.fullName, kind: 'person' as const };
       });
-    const opts = [...allOpt, ...memberOpts];
+    const opts = [...allOpt, ...groupOpts, ...memberOpts];
     if (!q) return opts;
     const ranked: Array<{ option: typeof opts[number]; score: number; index: number }> = [];
     opts.forEach((option, index) => {
+      if (option.kind === 'group') {
+        ranked.push({ option, score: 0, index });
+        return;
+      }
       const name = normalizeMentionSearchText(option.name).trim().toLowerCase();
       const fullName = normalizeMentionSearchText(option.fullName).trim().toLowerCase();
       const firstName = fullName.split(/\s+/)[0] || '';
@@ -5945,9 +5965,9 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
       if (score !== null) ranked.push({ option, score, index });
     });
     return ranked
-      .sort((a, b) => a.score - b.score || a.option.name.length - b.option.name.length || a.index - b.index)
+      .sort((a, b) => a.score - b.score || (a.option.kind === 'group' ? -1 : 0) - (b.option.kind === 'group' ? -1 : 0) || a.option.name.length - b.option.name.length || a.index - b.index)
       .map(entry => entry.option);
-  }, [mentionQuery, conv, crmUserId]);
+  }, [mentionQuery, conv, crmUserId, mentionGroups]);
 
   const getCaretOffset = (el: HTMLElement): number => {
     const sel = window.getSelection();
@@ -6848,6 +6868,7 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
     if (!sourceText.includes('@') || sourceText.length > 12000) return;
     const aliases = [
       ...(conv.type === 'group' ? ['all'] : []),
+      ...mentionGroups.flatMap(group => mentionGroupAliases(group)),
       ...conv.members
         .filter(m => m._id !== crmUserId)
         .flatMap(m => {
@@ -6895,7 +6916,7 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
       if (lastIndex < text.length) fragment.appendChild(document.createTextNode(text.slice(lastIndex)));
       textNode.parentNode?.replaceChild(fragment, textNode);
     });
-  }, [accentColor, conv.members, conv.type, crmUserId]);
+  }, [accentColor, conv.members, conv.type, crmUserId, mentionGroups]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -7772,7 +7793,7 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
                               <PopupEventCard event={msg.event} uid={crmUserId || ''} isOwn={isOwn} accentColor={accentColor} onRsvp={(r) => handleRsvpEvent(msg._id, r)} />
                             ) : emojiOnly
                               ? <span className="block text-[32px] leading-none">{msg.content}</span>
-                              : msg.content ? <PopupMessageContent content={msg.content} type={msg.type} isOwn={isOwn} mentionAliases={mentionAliases} /> : null}
+                              : msg.content ? <PopupMessageContent content={msg.content} type={msg.type} isOwn={isOwn} mentionAliases={mentionAliases} groupMentions={groupMentions} /> : null}
                             {videoAttachments.length > 0 && (
                               <div className="flex flex-col gap-1.5 mt-1">
                                 {videoAttachments.map((a: SSAttachment, i: number) => (
@@ -7938,9 +7959,9 @@ function ChatPopup({ conv, stackIndex, baseOffsetPx, isMinimized, onClose, onTog
                       style={idx === mentionIdx ? { background: `${accentColor}1a`, color: accentColor } : undefined}
                     >
                       <span className="font-semibold" style={{ color: accentColor }}>
-                        {renderMentionSuggestionLabel(opt.id === 'all' ? opt.name : opt.fullName, mentionQuery)}
+                        {renderMentionSuggestionLabel(opt.id === 'all' || opt.kind === 'group' ? opt.name : opt.fullName, mentionQuery)}
                       </span>
-                      {opt.id === 'all' && <span className="text-muted-foreground truncate">{opt.fullName}</span>}
+                      {(opt.id === 'all' || opt.kind === 'group') && <span className="text-muted-foreground truncate">{opt.fullName}</span>}
                     </button>
                   ))}
                 </div>

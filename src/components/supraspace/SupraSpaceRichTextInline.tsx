@@ -158,7 +158,59 @@ function findNextToken(text: string, from: number): FormatToken | null {
   return candidates.sort((a, b) => a.start - b.start || (a.type === 'underlineItalic' ? -1 : b.type === 'underlineItalic' ? 1 : a.end - b.end))[0] || null;
 }
 
-export function renderSupraSpaceRichTextInline(text: string, isOwn: boolean, keyPrefix: string, insideLink = false, mentionAliases: readonly string[] = []): React.ReactNode[] {
+export type SupraSpaceGroupMentionRender = {
+  aliases: readonly string[];
+  memberNames: readonly string[];
+};
+
+function groupMentionTitle(token: string, groupMentions: readonly SupraSpaceGroupMentionRender[]): string | undefined {
+  const label = token.replace(/^@\s*/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const match = groupMentions.find(group => group.aliases.some(alias => alias.trim().replace(/^@/, '').toLowerCase() === label));
+  if (!match) return undefined;
+  return match.memberNames.length ? match.memberNames.join(', ') : 'Mention group';
+}
+
+function GroupMentionChip({ token, title, isOwn }: { token: string; title: string; isOwn: boolean }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <span className="relative inline-flex">
+      <button
+        type="button"
+        className="ss4-group-mention font-bold"
+        title={title}
+        aria-label={`${token}: ${title}`}
+        onClick={event => {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(current => !current);
+        }}
+        style={isOwn
+          ? { color: 'rgba(255,255,255,0.95)', background: 'rgba(255,255,255,0.22)', borderRadius: 4, padding: '0 3px', borderBottom: '1px dashed rgba(255,255,255,0.7)' }
+          : { color: 'var(--accent-text)', background: 'var(--accent-muted, rgba(22,163,74,0.12))', borderRadius: 4, padding: '0 3px', borderBottom: '1px dashed var(--accent)' }}
+      >
+        {token}
+      </button>
+      {open && (
+        <span
+          role="tooltip"
+          className="absolute left-0 top-full z-20 mt-1 max-w-56 rounded-md px-2 py-1 text-left font-medium shadow"
+          style={{ fontSize: 11, background: 'var(--bg-elevated, #111)', color: 'var(--text-primary, #fff)', border: '1px solid var(--border-2, rgba(255,255,255,0.12))' }}
+        >
+          {title}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function renderSupraSpaceRichTextInline(
+  text: string,
+  isOwn: boolean,
+  keyPrefix: string,
+  insideLink = false,
+  mentionAliases: readonly string[] = [],
+  groupMentions: readonly SupraSpaceGroupMentionRender[] = [],
+): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   let cursor = 0;
   let index = 0;
@@ -185,9 +237,14 @@ export function renderSupraSpaceRichTextInline(text: string, isOwn: boolean, key
         const code = token.toUpperCase();
         nodes.push(<a key={key} href={getSuprahMeetRoomHref(code)} className="rounded px-1 font-mono font-bold underline underline-offset-2" style={{ color: isOwn ? '#fff' : 'var(--accent-text)', background: isOwn ? 'rgba(255,255,255,0.22)' : 'rgba(20,184,166,0.12)' }} title={`Open Suprah Meet ${code}`}>{code}</a>);
       } else {
-        nodes.push(isOwn
-          ? <span key={key} className="font-bold" style={{ color: 'rgba(255,255,255,0.95)', background: 'rgba(255,255,255,0.22)', borderRadius: 4, padding: '0 3px' }}>{token}</span>
-          : <span key={key} className="font-bold" style={{ color: 'var(--accent-text)' }}>{token}</span>);
+        const groupTitle = groupMentionTitle(token, groupMentions);
+        if (groupTitle) {
+          nodes.push(<GroupMentionChip key={key} token={token} title={groupTitle} isOwn={isOwn} />);
+        } else {
+          nodes.push(isOwn
+            ? <span key={key} className="font-bold" style={{ color: 'rgba(255,255,255,0.95)', background: 'rgba(255,255,255,0.22)', borderRadius: 4, padding: '0 3px' }}>{token}</span>
+            : <span key={key} className="font-bold" style={{ color: 'var(--accent-text)' }}>{token}</span>);
+        }
       }
       last = match.index + token.length;
     }
@@ -203,16 +260,16 @@ export function renderSupraSpaceRichTextInline(text: string, isOwn: boolean, key
     if (token.start > cursor) pushPlain(text.slice(cursor, token.start));
     const key = `${keyPrefix}-fmt-${index++}`;
     const inner = text.slice(token.contentStart, token.contentEnd);
-    if (token.type === 'color') nodes.push(<span key={key} className={readableColorClass(token.color, isOwn)} style={isOwn && blendsIntoOwnBubble(token.color) ? undefined : { color: token.color }}>{renderSupraSpaceRichTextInline(inner, isOwn, key, insideLink, mentionAliases)}</span>);
-    else if (token.type === 'highlight') nodes.push(<span key={key} style={{ backgroundColor: token.color, borderRadius: 3, padding: '0 2px' }}>{renderSupraSpaceRichTextInline(inner, isOwn, key, insideLink, mentionAliases)}</span>);
-    else if (token.type === 'font') nodes.push(<span key={key} style={{ fontFamily: FONT_FAMILIES[token.fontFamily || 'default'] }}>{renderSupraSpaceRichTextInline(inner, isOwn, key, insideLink, mentionAliases)}</span>);
-    else if (token.type === 'size') nodes.push(<span key={key} style={{ fontSize: `calc(${token.fontSize || 16}px * var(--ss4-message-font-scale, 1))` }}>{renderSupraSpaceRichTextInline(inner, isOwn, key, insideLink, mentionAliases)}</span>);
-    else if (token.type === 'bold') nodes.push(<strong key={key}>{renderSupraSpaceRichTextInline(text.slice(token.start + 2, token.end - 2), isOwn, key, insideLink, mentionAliases)}</strong>);
-    else if (token.type === 'strike') nodes.push(<s key={key}>{renderSupraSpaceRichTextInline(text.slice(token.start + 2, token.end - 2), isOwn, key, insideLink, mentionAliases)}</s>);
-    else if (token.type === 'underlineItalic') nodes.push(<u key={key}><em>{renderSupraSpaceRichTextInline(text.slice(token.start + 3, token.end - 3), isOwn, key, insideLink, mentionAliases)}</em></u>);
-    else if (token.type === 'underline') nodes.push(<u key={key}>{renderSupraSpaceRichTextInline(text.slice(token.start + 2, token.end - 2), isOwn, key, insideLink, mentionAliases)}</u>);
-    else if (token.type === 'italic') nodes.push(<em key={key}>{renderSupraSpaceRichTextInline(text.slice(token.start + 1, token.end - 1), isOwn, key, insideLink, mentionAliases)}</em>);
-    else if (token.type === 'link') nodes.push(<a key={key} href={token.linkHref} target="_blank" rel="noopener noreferrer" className="font-semibold underline underline-offset-2" style={{ color: isOwn ? '#fff' : 'var(--accent-text)', wordBreak: 'break-all' }}>{renderSupraSpaceRichTextInline(token.linkText || '', isOwn, key, true, mentionAliases)}</a>);
+    if (token.type === 'color') nodes.push(<span key={key} className={readableColorClass(token.color, isOwn)} style={isOwn && blendsIntoOwnBubble(token.color) ? undefined : { color: token.color }}>{renderSupraSpaceRichTextInline(inner, isOwn, key, insideLink, mentionAliases, groupMentions)}</span>);
+    else if (token.type === 'highlight') nodes.push(<span key={key} style={{ backgroundColor: token.color, borderRadius: 3, padding: '0 2px' }}>{renderSupraSpaceRichTextInline(inner, isOwn, key, insideLink, mentionAliases, groupMentions)}</span>);
+    else if (token.type === 'font') nodes.push(<span key={key} style={{ fontFamily: FONT_FAMILIES[token.fontFamily || 'default'] }}>{renderSupraSpaceRichTextInline(inner, isOwn, key, insideLink, mentionAliases, groupMentions)}</span>);
+    else if (token.type === 'size') nodes.push(<span key={key} style={{ fontSize: `calc(${token.fontSize || 16}px * var(--ss4-message-font-scale, 1))` }}>{renderSupraSpaceRichTextInline(inner, isOwn, key, insideLink, mentionAliases, groupMentions)}</span>);
+    else if (token.type === 'bold') nodes.push(<strong key={key}>{renderSupraSpaceRichTextInline(text.slice(token.start + 2, token.end - 2), isOwn, key, insideLink, mentionAliases, groupMentions)}</strong>);
+    else if (token.type === 'strike') nodes.push(<s key={key}>{renderSupraSpaceRichTextInline(text.slice(token.start + 2, token.end - 2), isOwn, key, insideLink, mentionAliases, groupMentions)}</s>);
+    else if (token.type === 'underlineItalic') nodes.push(<u key={key}><em>{renderSupraSpaceRichTextInline(text.slice(token.start + 3, token.end - 3), isOwn, key, insideLink, mentionAliases, groupMentions)}</em></u>);
+    else if (token.type === 'underline') nodes.push(<u key={key}>{renderSupraSpaceRichTextInline(text.slice(token.start + 2, token.end - 2), isOwn, key, insideLink, mentionAliases, groupMentions)}</u>);
+    else if (token.type === 'italic') nodes.push(<em key={key}>{renderSupraSpaceRichTextInline(text.slice(token.start + 1, token.end - 1), isOwn, key, insideLink, mentionAliases, groupMentions)}</em>);
+    else if (token.type === 'link') nodes.push(<a key={key} href={token.linkHref} target="_blank" rel="noopener noreferrer" className="font-semibold underline underline-offset-2" style={{ color: isOwn ? '#fff' : 'var(--accent-text)', wordBreak: 'break-all' }}>{renderSupraSpaceRichTextInline(token.linkText || '', isOwn, key, true, mentionAliases, groupMentions)}</a>);
     else nodes.push(<code key={key} style={{ fontFamily: 'monospace', fontSize: '0.85em', background: 'rgba(128,128,128,0.15)', padding: '1px 4px', borderRadius: 3 }}>{text.slice(token.start + 1, token.end - 1)}</code>);
     cursor = token.end;
   }

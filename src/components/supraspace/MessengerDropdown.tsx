@@ -145,7 +145,7 @@ export function MessengerDropdown({ open: controlledOpen, onOpenChange }: { open
     if (conversationFilter === 'read') return !unread;
     if (conversationFilter === 'mentions') return (conv.unreadMentionCount || 0) > 0;
     return true;
-  }), conv => getDisplayName(conv, crmUserId), conversationQuery), [conversations, conversationFilter, conversationQuery, crmUserId]);
+  }), conv => getDisplayName(conv, crmUserId), conversationQuery, crmUserId), [conversations, conversationFilter, conversationQuery, crmUserId]);
 
   const archivedConversations = React.useMemo(() => {
     const query = archiveQuery.trim().toLowerCase();

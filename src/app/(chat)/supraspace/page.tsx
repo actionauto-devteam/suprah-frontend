@@ -99,7 +99,11 @@ import { AdaptiveAttachmentImage, getSupraSpaceImageFileDimensions } from '@/com
 import { SeenBySummary } from '@/components/supraspace/SeenBySummary';
 import { getSupraSpaceMessageTextSizeOptions, getSupraSpaceMessageTextStyle, type SupraSpaceMessageTextSize } from '@/lib/supraspace-message-text-size';
 import { runSupraSpaceBulkOperation } from '@/lib/supraspace-bulk-operations';
-import { filterSupraSpaceConversations, recentSupraSpaceConversations } from '@/lib/supraspace-conversation-search';
+import { filterSupraSpaceConversations, peopleWithoutDirectChat, recentSupraSpaceConversations, supraSpaceDirectChatSearchRank } from '@/lib/supraspace-conversation-search';
+import { filterMentionGroups, mentionGroupAliases, mentionGroupMemberNames, toMentionGroupSuggestion, userBelongsToMentionedGroup, type SupraSpaceMentionGroup } from '@/lib/supraspace-mention-groups';
+import { useSupraSpaceMentionGroups } from '@/hooks/useSupraSpaceMentionGroups';
+import { MentionGroupsSettings } from '@/components/supraspace/MentionGroupsSettings';
+import type { SupraSpaceGroupMentionRender } from '@/components/supraspace/SupraSpaceRichTextInline';
 import { createSupraSpaceVoiceRecordingIntent, getSupportedSupraSpaceVoiceMimeType, setSupraSpaceVoiceRecordingSendIntent, type SupraSpaceVoiceRecordingIntent } from '@/lib/supraspace-voice-recording';
 
 const SS4_MAX_UPLOAD_FILES = 10;
@@ -3751,9 +3755,9 @@ function messagePreviewText(content?: string | null): string {
   return getSupraSpaceMessagePreviewText(content);
 }
 
-function renderMessageContent(content: string, isOwn: boolean, mentionAliases: readonly string[] = []): React.ReactNode[] {
+function renderMessageContent(content: string, isOwn: boolean, mentionAliases: readonly string[] = [], groupMentions: readonly SupraSpaceGroupMentionRender[] = []): React.ReactNode[] {
   const result: React.ReactNode[] = [];
-  const renderInline = (text: string, keyPrefix: string, insideLink: boolean = false) => renderSupraSpaceRichTextInline(text, isOwn, keyPrefix, insideLink, mentionAliases);
+  const renderInline = (text: string, keyPrefix: string, insideLink: boolean = false) => renderSupraSpaceRichTextInline(text, isOwn, keyPrefix, insideLink, mentionAliases, groupMentions);
 
   const normalized = normalizeMessageMarkdownForDisplay(content);
   const rawLines = normalized.split('\n');
@@ -4485,10 +4489,11 @@ function renderMentionSuggestionLabel(label: string, query: string | null): Reac
   );
 }
 
-function contentMentionsUser(content: string | null | undefined, fullName?: string | null, username?: string | null): boolean {
+function contentMentionsUser(content: string | null | undefined, fullName?: string | null, username?: string | null, userId?: string | null, mentionGroups: SupraSpaceMentionGroup[] = []): boolean {
   if (!content) return false;
   const mentionText = normalizeMentionSearchText(content);
   if (/(^|[^\w@])@\s*all(?=$|[^\w])/i.test(mentionText)) return true;
+  if (userBelongsToMentionedGroup(content, userId, mentionGroups)) return true;
   return mentionAliasesForUser(fullName, username).some((alias) => {
     const normalizedAlias = escapeRegExp(alias).replace(/\s+/g, '\\s+');
     return new RegExp(`(^|[^\\w@])@\\s*${normalizedAlias}(?=$|[^\\w])`, 'i').test(mentionText);
@@ -4508,6 +4513,7 @@ function hasUnreadMentionForUser(
   fullName?: string | null,
   username?: string | null,
   cachedMessages?: SSMessage[],
+  mentionGroups: SupraSpaceMentionGroup[] = [],
 ): boolean {
   if (!uid) return false;
   if ((conv.unreadMentionCount || 0) > 0) return true;
@@ -4517,7 +4523,7 @@ function hasUnreadMentionForUser(
     !msg.isDeleted &&
     msg.sender?._id !== uid &&
     !msg.readBy?.includes(uid) &&
-    contentMentionsUser(msg.content, fullName, username)
+    contentMentionsUser(msg.content, fullName, username, uid, mentionGroups)
   );
 }
 
@@ -5238,7 +5244,7 @@ async function appendSS4VideoThumbnails(formData: FormData, files: File[]) {
 
 const Bubble = React.memo(function Bubble({
   message, isOwn, showAvatar, uid, onReply, onDelete, onPin, isPinned, onOpenMedia,
-  onReact, onVotePoll, onRsvp, nameFor, mediaGallery, onRefreshMedia, onJumpToMessage, disableActions, suppressActionsDuringScroll, members = [], mentionAliases = [], hideTime = false, onEditSave, onForward, defaultReactionEmoji, operationalKind, messageTextSize, failedSend, onRetryFailed,
+  onReact, onVotePoll, onRsvp, nameFor, mediaGallery, onRefreshMedia, onJumpToMessage, disableActions, suppressActionsDuringScroll, members = [], mentionAliases = [], groupMentions = [], hideTime = false, onEditSave, onForward, defaultReactionEmoji, operationalKind, messageTextSize, failedSend, onRetryFailed,
 }: {
   message: SSMessage; isOwn: boolean; showAvatar: boolean; uid: string;
   onReply: (m: SSMessage) => void; onDelete: (id: string) => void;
@@ -5255,6 +5261,7 @@ const Bubble = React.memo(function Bubble({
   suppressActionsDuringScroll?: boolean;
   members?: Array<{ _id: string; fullName: string; avatar?: string; displayNickname?: string }>;
   mentionAliases?: string[];
+  groupMentions?: SupraSpaceGroupMentionRender[];
   hideTime?: boolean;
   onEditSave?: (id: string, content: string, replacementFiles?: File[], replaceIndex?: number | null) => Promise<void>;
   onForward?: (m: SSMessage) => void;
@@ -5265,8 +5272,8 @@ const Bubble = React.memo(function Bubble({
   onRetryFailed?: (failedSend: FailedSend) => void;
 }) {
   const renderedContent = React.useMemo(
-    () => renderMessageContent(message.content, isOwn, mentionAliases),
-    [message.content, isOwn, mentionAliases]
+    () => renderMessageContent(message.content, isOwn, mentionAliases, groupMentions),
+    [message.content, isOwn, mentionAliases, groupMentions]
   );
   const [hov, setHov] = React.useState(false);
   const [openReactPop, setOpenReactPop] = React.useState<string | null>(null);
@@ -9252,6 +9259,8 @@ function SupraSpaceSettingsPanel({ me, allUsers, presence, uid, isStandaloneApp 
         </div>
       </div>
 
+      <MentionGroupsSettings role={me?.role} users={allUsers} />
+
       {!isStandaloneApp && (
         <>
           <span className="ss4-section-label mt-6 inline-flex">App</span>
@@ -9738,6 +9747,7 @@ export default function SupraSpacePage() {
   const uploadNoticeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const localAttachmentPreviewUrlsRef = React.useRef<Set<string>>(new Set());
   const [token, setToken] = React.useState('');
+  const { groups: mentionGroups } = useSupraSpaceMentionGroups(token);
   const [uid, setUid] = React.useState('');
   const [loading, setLoading] = React.useState(true);
   const [initSlow, setInitSlow] = React.useState(false);
@@ -10750,7 +10760,7 @@ export default function SupraSpacePage() {
     setConvos(p => sortSupraSpaceConversations(p.map(c => {
       if (c._id !== conversationId) return c;
       const isIncomingUnread = message.sender?._id !== uid && !message.readBy?.includes(uid) && conversationId !== activeIdRef.current;
-      const isIncomingMention = message.sender?._id !== uid && contentMentionsUser(message.content, me?.fullName, me?.username);
+      const isIncomingMention = message.sender?._id !== uid && contentMentionsUser(message.content, me?.fullName, me?.username, uid, mentionGroups);
       const isIncomingUnreadMention = isIncomingUnread && isIncomingMention;
       return {
         ...c,
@@ -10761,7 +10771,7 @@ export default function SupraSpacePage() {
         unreadMentionCount: isIncomingUnreadMention ? (c.unreadMentionCount || 0) + 1 : (conversationId === activeIdRef.current ? 0 : c.unreadMentionCount || 0),
       };
     }), uid));
-  }, [uid, me?.fullName, me?.username, markConversationActivity]);
+  }, [uid, me?.fullName, me?.username, markConversationActivity, mentionGroups]);
 
   const replaceMessageLocal = React.useCallback((conversationId: string, tempId: string, message: SSMessage) => {
     if (conversationId === activeIdRef.current && message.attachments?.length) {
@@ -12765,7 +12775,9 @@ export default function SupraSpacePage() {
 
       const matchedQuery = queryVariants.find(query => {
         const queryLower = query.toLowerCase();
-        return queryLower === 'all' || activeConv.members.some(member => {
+        return queryLower === 'all'
+          || mentionGroups.some(group => mentionGroupAliases(group).some(alias => alias.toLowerCase().includes(queryLower) || queryLower.includes(alias.toLowerCase())))
+          || activeConv.members.some(member => {
           if (member._id === uid) return false;
           const fullName = member.fullName.trim().toLowerCase();
           const username = (member.username || '').trim().replace(/^@/, '').toLowerCase();
@@ -12783,6 +12795,7 @@ export default function SupraSpacePage() {
 
     const aliases = [
       ...(activeConv.type === 'group' ? ['all'] : []),
+      ...mentionGroups.flatMap(group => mentionGroupAliases(group)),
       ...activeConv.members
         .filter(m => m._id !== uid)
         .flatMap(m => {
@@ -12810,7 +12823,7 @@ export default function SupraSpacePage() {
     setMentionAnchor(best.anchor);
     setMentionIdx(0);
     return true;
-  }, [activeConv, uid]);
+  }, [activeConv, mentionGroups, uid]);
 
   const highlightMentionsInComposer = React.useCallback((el: HTMLElement) => {
     if (!activeConv) return;
@@ -12818,6 +12831,7 @@ export default function SupraSpacePage() {
     if (!sourceText.includes('@') || sourceText.length > 12000) return;
     const aliases = [
       ...(activeConv.type === 'group' ? ['all'] : []),
+      ...mentionGroups.flatMap(group => mentionGroupAliases(group)),
       ...activeConv.members
         .filter(m => m._id !== uid)
         .flatMap(m => {
@@ -12866,7 +12880,7 @@ export default function SupraSpacePage() {
       if (lastIndex < text.length) frag.appendChild(document.createTextNode(text.slice(lastIndex)));
       node.parentNode?.replaceChild(frag, node);
     });
-  }, [activeConv, uid]);
+  }, [activeConv, mentionGroups, uid]);
 
   const insertMention = React.useCallback((name: string) => {
     const el = textareaRef.current;
@@ -14301,6 +14315,7 @@ export default function SupraSpacePage() {
     if (!activeConv) return [];
     return [
       ...(activeConv.type === 'group' ? ['all'] : []),
+      ...mentionGroups.flatMap(group => mentionGroupAliases(group)),
       ...activeConv.members
         .filter(member => member._id !== uid)
         .flatMap(member => {
@@ -14309,7 +14324,13 @@ export default function SupraSpacePage() {
           return [display, member.fullName, member.username].filter(Boolean) as string[];
         }),
     ];
-  }, [activeConv, uid]);
+  }, [activeConv, mentionGroups, uid]);
+  const activeGroupMentions = React.useMemo<SupraSpaceGroupMentionRender[]>(() => (
+    mentionGroups.map(group => ({
+      aliases: mentionGroupAliases(group),
+      memberNames: mentionGroupMemberNames(group, allUsers),
+    }))
+  ), [allUsers, mentionGroups]);
   const renderTimelineMessage = React.useCallback((message: SSMessage, { showAvatar, hideTime }: { showAvatar: boolean; hideTime: boolean }) => (
     <Bubble
       message={message}
@@ -14330,6 +14351,7 @@ export default function SupraSpacePage() {
       nameFor={nameFor}
       members={msgSeenByMembers[message._id] || EMPTY_MEMBERS_ARRAY}
       mentionAliases={activeMentionAliases}
+      groupMentions={activeGroupMentions}
       hideTime={hideTime}
       disableActions={isArchivedActiveConv || hasLeftChannel}
       onEditSave={handleEdit}
@@ -14341,7 +14363,7 @@ export default function SupraSpacePage() {
       failedSend={failedSends.find(item => item.optimisticMessageId === message._id)}
       onRetryFailed={retryFailedSend}
     />
-  ), [activeConv?.name, activeConv?.theme?.emoji, activeMediaGallery, activeMentionAliases, failedSends, handleDelete, handleEdit, requestPinToggle, handleReact, handleRsvp, handleVotePoll, hasLeftChannel, isArchivedActiveConv, jumpToMessage, messageScrollActive, messageTextSize, msgSeenByMembers, nameFor, pinnedMsgIds, refreshActiveMedia, retryFailedSend, setForwardMsg, setLightbox, setReplyTo, uid]);
+  ), [activeConv?.name, activeConv?.theme?.emoji, activeGroupMentions, activeMediaGallery, activeMentionAliases, failedSends, handleDelete, handleEdit, requestPinToggle, handleReact, handleRsvp, handleVotePoll, hasLeftChannel, isArchivedActiveConv, jumpToMessage, messageScrollActive, messageTextSize, msgSeenByMembers, nameFor, pinnedMsgIds, refreshActiveMedia, retryFailedSend, setForwardMsg, setLightbox, setReplyTo, uid]);
 
   const handleMessageScroll = React.useCallback(() => {
     const el = messageScrollRef.current;
@@ -14430,12 +14452,27 @@ export default function SupraSpacePage() {
         avatar: m.avatar as string | undefined,
       }));
     const allOpt = activeConv.type === 'group'
-      ? [{ id: 'all', name: 'all', fullName: 'Notify all members', avatar: undefined as string | undefined }]
+      ? [{ id: 'all', name: 'all', fullName: 'Notify all members', avatar: undefined as string | undefined, kind: 'all' as const, memberNames: [] as string[] }]
       : [];
-    const opts = [...allOpt, ...memberOpts];
+    const groupOpts = (activeConv.type === 'group' ? filterMentionGroups(mentionGroups, mentionQuery) : []).map(group => {
+      const suggestion = toMentionGroupSuggestion(group, allUsers);
+      return {
+        id: suggestion.id,
+        name: suggestion.name,
+        fullName: suggestion.memberNames.length ? suggestion.memberNames.join(', ') : 'Mention group',
+        avatar: undefined as string | undefined,
+        kind: 'group' as const,
+        memberNames: suggestion.memberNames,
+      };
+    });
+    const opts = [...allOpt, ...groupOpts, ...memberOpts.map(option => ({ ...option, kind: 'person' as const, memberNames: [] as string[] }))];
     if (!q) return opts;
     const ranked: Array<{ option: typeof opts[number]; score: number; index: number }> = [];
     opts.forEach((option, index) => {
+      if (option.kind === 'group') {
+        ranked.push({ option, score: 0, index });
+        return;
+      }
       const name = normalizeMentionSearchText(option.name).trim().toLowerCase();
       const fullName = normalizeMentionSearchText(option.fullName).trim().toLowerCase();
       const firstName = fullName.split(/\s+/)[0] || '';
@@ -14447,9 +14484,9 @@ export default function SupraSpacePage() {
       if (score !== null) ranked.push({ option, score, index });
     });
     return ranked
-      .sort((a, b) => a.score - b.score || a.option.name.length - b.option.name.length || a.index - b.index)
+      .sort((a, b) => a.score - b.score || (a.option.kind === 'group' ? -1 : 0) - (b.option.kind === 'group' ? -1 : 0) || a.option.name.length - b.option.name.length || a.index - b.index)
       .map(entry => entry.option);
-  }, [mentionQuery, activeConv, uid]);
+  }, [allUsers, mentionGroups, mentionQuery, activeConv, uid]);
 
   const wallpaper = activeConv?.theme?.wallpaper || undefined;
 
@@ -14457,15 +14494,15 @@ export default function SupraSpacePage() {
     const unread = isConvUnreadForUser(conv, uid, manualUnread);
     if (conversationFilter === 'unread') return unread;
     if (conversationFilter === 'read') return !unread;
-    if (conversationFilter === 'mentions') return hasUnreadMentionForUser(conv, uid, me?.fullName, me?.username, msgs[conv._id]);
+    if (conversationFilter === 'mentions') return hasUnreadMentionForUser(conv, uid, me?.fullName, me?.username, msgs[conv._id], mentionGroups);
     return true;
-  }, [conversationFilter, uid, manualUnread, me?.fullName, me?.username, msgs]);
+  }, [conversationFilter, uid, manualUnread, me?.fullName, me?.username, mentionGroups, msgs]);
   const allKnownConversations = React.useMemo(
     () => mergeSupraSpaceConversations(convos, ctxConversations, uid),
     [convos, ctxConversations, uid],
   );
   const { visibleConvos, pinnedList, archivedList, normalList, dmList } = React.useMemo(() => {
-    const matching = filterSupraSpaceConversations(allKnownConversations, c => getConvName(c, uid), q);
+    const matching = filterSupraSpaceConversations(allKnownConversations, c => getConvName(c, uid), q, uid);
     const visible = matching.filter(matchesConversationFilter);
     const pinned = visible.filter(c => isPinnedConv(c) && !isArchivedConv(c));
     const archived = matching.filter(c => isArchivedConv(c));
@@ -14473,6 +14510,11 @@ export default function SupraSpacePage() {
     const dms = normal.filter(c => c.type === 'direct');
     return { visibleConvos: visible, pinnedList: pinned, archivedList: archived, normalList: normal, dmList: dms };
   }, [allKnownConversations, uid, q, matchesConversationFilter, isPinnedConv, isArchivedConv]);
+  const searchStartChatPeople = React.useMemo(
+    () => peopleWithoutDirectChat(allUsers, allKnownConversations, q, uid).slice(0, 8),
+    [allKnownConversations, allUsers, q, uid],
+  );
+  const conversationSearchActive = q.trim().length > 0;
   const archivedConversationList = React.useMemo(
     () => allKnownConversations.filter(isArchivedConv),
     [allKnownConversations, isArchivedConv],
@@ -14682,7 +14724,15 @@ export default function SupraSpacePage() {
       const activity = new Date(c.lastMessageAt || c.lastMessage?.createdAt || 0).getTime();
       return { conversation: c, score, activity };
     }).filter((entry): entry is { conversation: SSConversation; score: number; activity: number } => Boolean(entry))
-      .sort((a, b) => a.score - b.score || (a.conversation.type === 'direct' ? -1 : 0) - (b.conversation.type === 'direct' ? -1 : 0) || b.activity - a.activity)
+      .sort((a, b) => {
+        const aDirect = supraSpaceDirectChatSearchRank(a.conversation, term, uid);
+        const bDirect = supraSpaceDirectChatSearchRank(b.conversation, term, uid);
+        const aDirectHit = aDirect === null ? 1 : 0;
+        const bDirectHit = bDirect === null ? 1 : 0;
+        if (aDirectHit !== bDirectHit) return aDirectHit - bDirectHit;
+        if (aDirect !== null && bDirect !== null && aDirect !== bDirect) return aDirect - bDirect;
+        return a.score - b.score || b.activity - a.activity;
+      })
       .slice(0, 20)
       .map(entry => entry.conversation);
   }, [convos, mobileSearchFilter, q, uid]);
@@ -15090,7 +15140,51 @@ export default function SupraSpacePage() {
                   ))}
                 </div>
               )}
-              {isStandaloneApp && q.trim().length >= 2 && archivedList.length > 0 && (
+              {conversationSearchActive && (
+                <div className="pt-1">
+                  {searchStartChatPeople.length > 0 && (
+                    <div className="pb-2">
+                      <div className="px-3 pt-2 pb-1.5">
+                        <span className="ss4-section-label">Start a chat</span>
+                      </div>
+                      <div className="px-2 space-y-0.5">
+                        {searchStartChatPeople.map(person => (
+                          <button
+                            key={`start-${person._id}`}
+                            type="button"
+                            onClick={() => { void handleDM(person._id); setQ(''); }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors hover:bg-[var(--bg-hover)]"
+                          >
+                            <span className={cn('h-9 w-9 rounded-full flex items-center justify-center overflow-hidden text-white font-semibold shrink-0', getAvaColor(person.fullName))} style={{ fontSize: 11 }}>
+                              {person.avatar ? <img src={resolveImageUrl(person.avatar)} alt="" className="h-full w-full object-cover" /> : ini(person.fullName)}
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block truncate font-semibold" style={{ fontSize: 13, color: 'var(--text-primary)' }}>{person.fullName}</span>
+                              <span className="block truncate" style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>Start a direct chat</span>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {visibleConvos.length > 0 && (
+                    <div className="px-2 space-y-0.5">
+                      {visibleConvos.map(c => <ConvRow key={c._id} conv={c} {...sharedConvRowProps} />)}
+                    </div>
+                  )}
+                  {archivedList.length > 0 && (
+                    <div className="pt-2">
+                      <div className="px-3 pt-2 pb-1.5"><span className="ss4-section-label">Archived</span></div>
+                      <div className="px-2 space-y-0.5">{archivedList.map(c => <ConvRow key={c._id} conv={c} compact {...sharedConvRowProps} />)}</div>
+                    </div>
+                  )}
+                  {searchStartChatPeople.length === 0 && visibleConvos.length === 0 && archivedList.length === 0 && (
+                    <p className="px-4 py-6 text-center" style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>No matching chats</p>
+                  )}
+                </div>
+              )}
+
+              {!conversationSearchActive && isStandaloneApp && q.trim().length >= 2 && archivedList.length > 0 && (
                 <div className="pt-1">
                   <div className="px-3 pt-2 pb-1.5 flex items-center gap-2">
                     <span className="h-6 w-6 rounded-full flex items-center justify-center shrink-0" style={{ background: 'rgba(148,163,184,0.18)' }}>
@@ -15102,7 +15196,7 @@ export default function SupraSpacePage() {
                 </div>
               )}
 
-              {pinnedList.length > 0 && (
+              {!conversationSearchActive && pinnedList.length > 0 && (
                 <div className="pt-1">
                   {isStandaloneApp ? (
                     <div className="px-3 pt-2 pb-1.5 flex items-center gap-2">
@@ -15122,7 +15216,7 @@ export default function SupraSpacePage() {
               )}
 
               { }
-              {dmList.length > 0 && (
+              {!conversationSearchActive && dmList.length > 0 && (
                 <div>
                   <button className="w-full px-3 pt-3 pb-1.5 flex items-center justify-between group" onClick={() => toggleSection('dm')}>
                     {isStandaloneApp ? (
@@ -15142,7 +15236,7 @@ export default function SupraSpacePage() {
               )}
 
               { }
-              {orderedSpaces.length > 0 && (
+              {!conversationSearchActive && orderedSpaces.length > 0 && (
                 <div>
                   <button className="w-full px-3 pt-3 pb-1.5 flex items-center justify-between" onClick={() => toggleSection('spaces')}>
                     {isStandaloneApp ? (
@@ -15223,7 +15317,7 @@ export default function SupraSpacePage() {
               )}
 
               { }
-              {(channelList.length > 0 || !!dragConvId) && (
+              {!conversationSearchActive && (channelList.length > 0 || !!dragConvId) && (
                 <div
                   data-drop-zone="__channels__"
                   style={{ borderRadius: 8, transition: 'background .15s', background: dropSpaceId === '__channels__' ? 'rgba(22,163,74,0.12)' : 'transparent', outline: dropSpaceId === '__channels__' ? '1.5px dashed var(--accent)' : 'none', margin: dropSpaceId === '__channels__' ? '0 4px 2px' : undefined }}>
@@ -15265,7 +15359,7 @@ export default function SupraSpacePage() {
                 </div>
               )}
 
-              {!isStandaloneApp && archivedList.length > 0 && (
+              {!conversationSearchActive && !isStandaloneApp && archivedList.length > 0 && (
                 <div className="pt-3">
                   <button type="button" onClick={openArchivedChats} className="w-full px-3 pt-2 pb-1.5 flex items-center justify-between">
                     <span className="ss4-section-label"><Archive className="h-2.5 w-2.5 mr-1" /> Archived · {archivedList.length}</span>
@@ -15391,6 +15485,29 @@ export default function SupraSpacePage() {
                     </div>
                   ) : (
                     <div className="pt-4">
+                      {searchStartChatPeople.length > 0 && mobileSearchFilter === 'messages' && (
+                        <div className="pb-3">
+                          <p className="px-1 pb-2 font-bold uppercase" style={{ fontSize: 11, letterSpacing: '0.08em', color: 'var(--text-tertiary)' }}>Start a chat</p>
+                          <div className="space-y-0.5">
+                            {searchStartChatPeople.map(person => (
+                              <button
+                                key={`mobile-start-${person._id}`}
+                                type="button"
+                                onClick={() => { void handleDM(person._id); setQ(''); }}
+                                className="flex w-full items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left"
+                              >
+                                <span className={cn('h-10 w-10 rounded-full flex items-center justify-center overflow-hidden text-white font-semibold', getAvaColor(person.fullName))} style={{ fontSize: 12 }}>
+                                  {person.avatar ? <img src={resolveImageUrl(person.avatar)} alt="" className="h-full w-full object-cover" /> : ini(person.fullName)}
+                                </span>
+                                <span className="min-w-0">
+                                  <span className="block truncate font-semibold" style={{ fontSize: 14, color: 'var(--text-primary)' }}>{person.fullName}</span>
+                                  <span className="block truncate" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Start a direct chat</span>
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       {mobileSearchConversationMatches.length > 0 && (
                         <div className="pb-3">
                           <p className="px-1 pb-2 font-bold uppercase" style={{ fontSize: 11, letterSpacing: '0.08em', color: 'var(--text-tertiary)' }}>
@@ -15884,7 +16001,7 @@ export default function SupraSpacePage() {
                                 className={cn('w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left transition-colors',
                                   idx === mentionIdx ? 'bg-(--accent-muted)' : 'hover:bg-(--bg-hover)'
                                 )}>
-                                {opt.id === 'all'
+                                {opt.id === 'all' || opt.kind === 'group'
                                   ? <div className="h-6 w-6 rounded-full flex items-center justify-center shrink-0" style={{ background: 'var(--accent-muted)' }}>
                                     <Users className="h-3 w-3" style={{ color: 'var(--accent)' }} />
                                   </div>
@@ -15894,9 +16011,9 @@ export default function SupraSpacePage() {
                                 }
                                 <div className="min-w-0 flex items-baseline gap-1.5">
                                   <span className="font-semibold" style={{ fontSize: 12, color: 'var(--accent-text)' }}>
-                                    {renderMentionSuggestionLabel(opt.id === 'all' ? opt.name : opt.fullName, mentionQuery)}
+                                    {renderMentionSuggestionLabel(opt.id === 'all' || opt.kind === 'group' ? opt.name : opt.fullName, mentionQuery)}
                                   </span>
-                                  {opt.id === 'all' && <span className="truncate" style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{opt.fullName}</span>}
+                                  {(opt.id === 'all' || opt.kind === 'group') && <span className="truncate" style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{opt.fullName}</span>}
                                 </div>
                               </button>
                             ))}
