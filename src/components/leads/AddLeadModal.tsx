@@ -20,6 +20,7 @@ import { isAxiosError } from "axios"
 import { DriverLicenseScanDialog, type LicenseAppliedValues } from "@/components/leads/DriverLicenseScanDialog"
 import { formatSmsRecipient, type ComposerChannel } from "@/lib/api/leadComposer"
 import { last10 } from "@/lib/phoneDialing"
+import { probeTestDriveAgreementAvailable } from "@/lib/api/testDriveAgreement"
 
 interface AddLeadModalProps {
   isOpen: boolean
@@ -28,6 +29,7 @@ interface AddLeadModalProps {
   mode?: "add" | "message"
   onOpenLead?: (leadId: string, channel: ComposerChannel) => void
   onBookAppointment?: (leadId: string, date: Date, time: string) => void
+  onCreatedForAgreement?: (leadId: string) => void
 }
 
 const utahToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver" }).format(new Date())
@@ -56,7 +58,7 @@ type PossibleMatch = {
 const matchLabel = (match: PossibleMatch) =>
   match.sameAddress === true ? "Same name and address" : match.sameAddress === false ? "Same name, different address" : "Same name"
 
-export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode = "add", onOpenLead, onBookAppointment }: AddLeadModalProps) {
+export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode = "add", onOpenLead, onBookAppointment, onCreatedForAgreement }: AddLeadModalProps) {
   const { getToken } = useAuth()
 
   const [firstName, setFirstName] = React.useState("")
@@ -80,6 +82,7 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
   const [duplicateResult, setDuplicateResult] = React.useState<{ key: string; matches: DuplicateMatch[] } | null>(null)
   const duplicateBoxRef = React.useRef<HTMLDivElement>(null)
   const messaging = mode === "message"
+  const [agreementAvailable, setAgreementAvailable] = React.useState(false)
 
   const matchFirst = firstName.trim()
   const matchLast = lastName.trim()
@@ -127,6 +130,24 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
       cancelled = true
     }
   }, [getToken])
+
+  React.useEffect(() => {
+    if (!isOpen || messaging || !onCreatedForAgreement) {
+      setAgreementAvailable(false)
+      return
+    }
+    let cancelled = false
+    probeTestDriveAgreementAvailable()
+      .then((available) => {
+        if (!cancelled) setAgreementAvailable(available)
+      })
+      .catch(() => {
+        if (!cancelled) setAgreementAvailable(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isOpen, messaging, onCreatedForAgreement])
 
   React.useEffect(() => {
     if (!isOpen) {
@@ -232,8 +253,12 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
     setScanApplied(true)
   }
 
-  const handleSubmit = async (addAnyway = false) => {
+  const handleSubmit = async (addAnyway = false, sendAgreement = false) => {
     if (!isValid || isSubmitting || contactSearching) return
+    if (sendAgreement && !trimmedPhone) {
+      toast.error("Add a phone number so the test drive agreement can be texted.")
+      return
+    }
     setIsSubmitting(true)
 
     try {
@@ -262,6 +287,7 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
       onOpenChange(false)
       const createdId: string | undefined = created?._id
       if (messaging && createdId) onOpenLead?.(createdId, trimmedPhone ? "sms" : "email")
+      if (sendAgreement && createdId) onCreatedForAgreement?.(createdId)
       if (wantsAppointment && createdId) {
         const [year, month, day] = apptDate.split("-").map(Number)
         onBookAppointment?.(createdId, new Date(year, month - 1, day), apptTime)
@@ -566,6 +592,18 @@ export function AddLeadModal({ isOpen, onOpenChange, startWithScan = false, mode
         <Button onClick={() => void handleSubmit()} disabled={!isValid || isSubmitting || contactSearching} className="w-full" data-testid="add-lead-submit">
           {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : messaging ? "Add lead and open conversation" : "Add Lead"}
         </Button>
+        {!messaging && onCreatedForAgreement && agreementAvailable ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void handleSubmit(false, true)}
+            disabled={!isValid || isSubmitting || contactSearching}
+            className="w-full"
+            data-testid="add-lead-send-agreement"
+          >
+            Add lead and text test drive agreement
+          </Button>
+        ) : null}
 
         <DriverLicenseScanDialog
           open={scanOpen}

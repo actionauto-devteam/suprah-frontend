@@ -132,8 +132,11 @@ function matchesScope(d: DealSummary, f: DealFilters, boot: Bootstrap | null): b
   if (f.member && !dealPeopleIds(d, showDeskOwner).includes(f.member)) return false;
   if (f.vehicleSold && !(d.vehicleSold && d.vehicleSold.at && !d.vehicleSold.resolvedAt)) return false;
   // Dead deals only ever show on the Dead tab
-  if (f.scope === 'dead') return !!d.dead;
+  if (f.scope === 'dead') return !!d.dead && !d.duplicateOf;
   if (d.dead) return false;
+  // Closed duplicates only show on the admin Duplicates tab
+  if (f.scope === 'duplicates') return !!d.duplicateOf;
+  if (d.duplicateOf) return false;
   if (!dealFitsQueueScope(d.stage, f.scope)) return false;
   if (f.scope === 'follow_up') return isFollowUpStage(d.stage);
   if (f.q) {
