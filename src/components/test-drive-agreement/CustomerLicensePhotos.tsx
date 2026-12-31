@@ -96,11 +96,11 @@ export function CustomerLicensePhotos({
         }}
       />
       <div className="grid grid-cols-2 gap-2">
-        <Button type="button" className="h-12" disabled={busy !== null} onClick={() => cameraRefs[side].current?.click()}>
+        <Button type="button" className="h-12 bg-emerald-700 text-white hover:bg-emerald-800" disabled={busy !== null} onClick={() => cameraRefs[side].current?.click()}>
           {busy === side ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
           {dataUrl ? "Retake" : "Take photo"}
         </Button>
-        <Button type="button" variant="outline" className="h-12" disabled={busy !== null} onClick={() => libraryRefs[side].current?.click()}>
+        <Button type="button" variant="outline" className="h-12 border-2 border-slate-700 bg-white text-slate-900 hover:bg-slate-100 hover:text-slate-900" disabled={busy !== null} onClick={() => libraryRefs[side].current?.click()}>
           <ImageUp className="h-4 w-4" />
           Upload
         </Button>
@@ -118,11 +118,11 @@ export function CustomerLicensePhotos({
         </p>
       ) : null}
       {frontDataUrl && backDataUrl ? (
-        <Button type="button" className="h-12 w-full text-base" onClick={onContinue} data-testid="tda-license-continue">
+        <Button type="button" className="h-12 w-full bg-emerald-700 text-base text-white hover:bg-emerald-800" onClick={onContinue} data-testid="tda-license-continue">
           Review your information
         </Button>
       ) : null}
-      <Button type="button" variant="ghost" className="h-12 w-full" onClick={onManual} data-testid="tda-license-manual">
+      <Button type="button" variant="outline" className="h-12 w-full border-2 border-slate-700 bg-white text-slate-900 hover:bg-slate-100 hover:text-slate-900" onClick={onManual} data-testid="tda-license-manual">
         Type the details yourself
       </Button>
     </div>
