@@ -80,6 +80,8 @@ import { PlanGuard } from "@/components/billing/PlanLockedScreen";
 // user's preference (singleton store, no provider needed).
 import { ChristmasSnow, ChristmasToggle } from "@/components/seasonal";
 import { PunchLoader } from "@/components/loading/PunchLoader";
+import { WorkspaceBootFallback } from "@/components/loading/WorkspaceBootFallback";
+import { shouldHoldWorkspaceBoot, WORKSPACE_BOOT_TIMEOUT_MS } from "@/lib/workspace-boot";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -115,7 +117,7 @@ function DashboardLayoutContent({
   children: React.ReactNode;
 }>) {
   const { user } = useUser();
-  const { signOut } = useAuthActions();
+  const { signOut, refreshUser } = useAuthActions();
   const { avatarUrl } = useProfileContext();
   // Restrictions lifted (Nov 2026): the native iOS app uses the same bottom
   // nav as the mobile website — full platform access. nativeAppNav /
@@ -203,6 +205,21 @@ function DashboardLayoutContent({
 
   const [isRedirecting, setIsRedirecting] = React.useState(false);
   const [hasResolvedOrgAccess, setHasResolvedOrgAccess] = React.useState(false);
+  const [bootTimedOut, setBootTimedOut] = React.useState(false);
+  const [bootAttempt, setBootAttempt] = React.useState(0);
+
+  React.useEffect(() => {
+    setBootTimedOut(false);
+    const timer = window.setTimeout(() => {
+      setBootTimedOut(true);
+    }, WORKSPACE_BOOT_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [bootAttempt]);
+
+  const retryWorkspaceBoot = React.useCallback(() => {
+    setBootAttempt((attempt) => attempt + 1);
+    void refreshUser();
+  }, [refreshUser]);
 
   React.useEffect(() => {
     router.prefetch("/profile");
@@ -285,13 +302,20 @@ function DashboardLayoutContent({
   const isEmployee = userRole === "employee";
 
   if (
-    !hasResolvedOrgAccess ||
-    isCustomer ||
-    isDriver ||
-    (!organization && isEmployee && !isSuperAdmin) ||
-    isRedirecting ||
-    authIndeterminate
+    shouldHoldWorkspaceBoot({
+      hasResolvedOrgAccess,
+      isCustomer,
+      isDriver,
+      organization,
+      isEmployee,
+      isSuperAdmin,
+      isRedirecting,
+      authIndeterminate,
+    })
   ) {
+    if (bootTimedOut) {
+      return <WorkspaceBootFallback onRetry={retryWorkspaceBoot} />;
+    }
     return (
       <PunchLoader variant={authIndeterminate ? "reconnecting" : "preparing"} />
     );
