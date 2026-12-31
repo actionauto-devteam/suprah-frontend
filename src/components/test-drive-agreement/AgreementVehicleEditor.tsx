@@ -84,6 +84,7 @@ export function AgreementVehicleEditor({
   showCoverage?: boolean;
 }) {
   const [mode, setMode] = React.useState<"search" | "typed">("search");
+  const [pickerOpen, setPickerOpen] = React.useState(vehicles.length === 0);
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState<InventoryVehicleSummary[]>([]);
   const [year, setYear] = React.useState("");
@@ -124,6 +125,7 @@ export function AgreementVehicleEditor({
     setYear("");
     setMake("");
     setModel("");
+    setPickerOpen(false);
   };
 
   return (
@@ -166,8 +168,24 @@ export function AgreementVehicleEditor({
           ))}
         </ul>
       )}
-      {vehicles.length < MAX_AGREEMENT_VEHICLES ? (
-        <div className="space-y-2 rounded-lg border p-2.5">
+      {vehicles.length >= MAX_AGREEMENT_VEHICLES ? (
+        <p className="text-xs text-muted-foreground" data-testid="tda-vehicle-cap">
+          This agreement already has {MAX_AGREEMENT_VEHICLES} vehicles.
+        </p>
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          className="h-10 w-full"
+          onClick={() => setPickerOpen(true)}
+          data-testid="tda-add-vehicle"
+        >
+          <Plus className="h-4 w-4" />
+          + Add vehicle
+        </Button>
+      )}
+      {pickerOpen && vehicles.length < MAX_AGREEMENT_VEHICLES ? (
+        <div className="space-y-2 rounded-lg border p-2.5" data-testid="tda-vehicle-picker">
           <div className="grid grid-cols-2 gap-2">
             <Button type="button" variant={mode === "search" ? "default" : "outline"} onClick={() => setMode("search")}>
               Search inventory
@@ -233,6 +251,11 @@ export function AgreementVehicleEditor({
               </Button>
             </div>
           )}
+          {vehicles.length > 0 ? (
+            <Button type="button" variant="ghost" className="w-full" onClick={() => setPickerOpen(false)}>
+              Cancel
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </div>

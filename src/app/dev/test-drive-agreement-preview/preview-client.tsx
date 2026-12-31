@@ -16,6 +16,8 @@ import {
   PREVIEW_PUBLIC_AGREEMENT,
   PREVIEW_SIGNED_LEAD,
   PREVIEW_UNSIGNED_LEAD,
+  PREVIEW_LICENSE_BACK,
+  PREVIEW_LICENSE_FRONT,
 } from "@/lib/test-drive-agreement-preview";
 import {
   PREVIEW_ASSIGNMENT_COUNTS,
@@ -24,6 +26,7 @@ import {
   PREVIEW_LOCATION_HISTORY,
 } from "@/lib/crm-admin-preview";
 import { assignmentCountsCopy, locationAddressText } from "@/lib/crmLocations";
+import { DealDeskLicenseViewer } from "@/components/deal-desk/DealDeskLicenseViewer";
 
 const SCREENS = [
   { id: "staff-send", label: "Staff send" },
@@ -37,6 +40,7 @@ const SCREENS = [
   { id: "admin-location-edit", label: "Admin location edit" },
   { id: "admin-location-view", label: "Manager location view" },
   { id: "admin-edit-user", label: "Admin edit user" },
+  { id: "deal-desk-license", label: "Deal Desk license" },
 ] as const;
 
 export function TestDriveAgreementPreviewClient() {
@@ -99,7 +103,12 @@ export function TestDriveAgreementPreviewClient() {
             ))}
           </ul>
           <div className="mt-4">
-            <PublicAgreementForm token="preview" agreement={PREVIEW_PUBLIC_AGREEMENT} onSigned={() => undefined} />
+            <PublicAgreementForm
+              token="preview"
+              agreement={PREVIEW_PUBLIC_AGREEMENT}
+              previewPhotos={{ front: PREVIEW_LICENSE_FRONT, back: PREVIEW_LICENSE_BACK }}
+              onSigned={() => undefined}
+            />
           </div>
         </div>
       ) : null}
@@ -175,6 +184,9 @@ export function TestDriveAgreementPreviewClient() {
           user={PREVIEW_EDIT_USER}
           previewLocations={PREVIEW_CRM_LOCATIONS}
         />
+      ) : null}
+      {screen === "deal-desk-license" ? (
+        <DealDeskLicenseViewer dealId="preview-deal" preview={{ frontUrl: PREVIEW_LICENSE_FRONT, backUrl: PREVIEW_LICENSE_BACK }} />
       ) : null}
       {screen === "customer-invalid" || screen === "customer-expired" ? (
         <div className="flex min-h-[70dvh] items-center justify-center px-4 py-10">

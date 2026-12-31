@@ -6,6 +6,14 @@ import type {
   TestDriveStore,
 } from "@/lib/test-drive-agreement";
 
+const sampleLicense = (side: "FRONT" | "BACK") =>
+  `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="#f8fafc"/><rect x="16" y="16" width="608" height="368" fill="none" stroke="#334155" stroke-width="4"/><text x="40" y="80" font-size="28" font-family="sans-serif" fill="#0f172a">SAMPLE LICENSE ${side}</text><text x="40" y="130" font-size="20" font-family="sans-serif" fill="#475569">NOT A REAL LICENSE</text><text x="40" y="180" font-size="18" font-family="sans-serif" fill="#475569">Jordan Lee · Example only</text></svg>`,
+  )}`;
+
+export const PREVIEW_LICENSE_FRONT = sampleLicense("FRONT");
+export const PREVIEW_LICENSE_BACK = sampleLicense("BACK");
+
 export const PREVIEW_STORES: TestDriveStore[] = [
   { id: "orem", code: "orem", name: "Orem", address: "100 Example Blvd, Orem, UT 84057" },
   { id: "lehi", code: "lehi", name: "Lehi", address: "200 Sample Rd, Lehi, UT 84043" },
@@ -112,6 +120,8 @@ export const PREVIEW_SIGNED_LEAD: TestDriveLeadState = {
     lastSmsError: null,
     lastPostSignSmsError: null,
     disclosureVersion: "2026.12.1",
+    licenseFrontUrl: PREVIEW_LICENSE_FRONT,
+    licenseBackUrl: PREVIEW_LICENSE_BACK,
   },
   agreements: [],
 };

@@ -36,6 +36,8 @@ const validForm = {
   disclosureAcknowledged: true,
   signatureDataUrl: "data:image/png;base64,AAAA",
   entryMethod: "scan",
+  licenseFrontDataUrl: "data:image/jpeg;base64,FRONT",
+  licenseBackDataUrl: "data:image/jpeg;base64,BACK",
 };
 
 test("staff GET unwraps suggested vehicle and blockers", () => {
@@ -108,6 +110,17 @@ test("submit payload sends disclosure version and acknowledgment", () => {
   assert.equal(payload.disclosureVersion, "2026.12.1");
   assert.equal(payload.entryMethod, "scan");
   assert.equal(payload.insuranceCarrier, "Example Mutual");
+  assert.equal(payload.licenseFrontDataUrl, "data:image/jpeg;base64,FRONT");
+  assert.equal(payload.licenseBackDataUrl, "data:image/jpeg;base64,BACK");
+});
+
+test("submit requires front and back license photos", () => {
+  assert.match(tda.validateCustomerForm({ ...validForm, licenseFrontDataUrl: "", licenseBackDataUrl: "" }), /front of your license/);
+  assert.equal(tda.validateCustomerForm({
+    ...validForm,
+    licenseFrontDataUrl: "data:image/jpeg;base64,FRONT",
+    licenseBackDataUrl: "data:image/jpeg;base64,BACK",
+  }), null);
 });
 
 test("v2 unwrap keeps stores, multiple vehicles, and addendum coverage", () => {
@@ -195,13 +208,15 @@ test("signed copy unwrap includes addenda", () => {
 test("public page and staff card stay isolated from lead lists and localStorage", () => {
   const page = read("src/app/test-drive-agreement/[token]/page.tsx");
   const form = read("src/components/test-drive-agreement/PublicAgreementForm.tsx");
-  const scanner = read("src/components/test-drive-agreement/CustomerLicenseScanner.tsx");
+  const photos = read("src/components/test-drive-agreement/CustomerLicensePhotos.tsx");
   const card = read("src/components/leads/TestDriveAgreementCard.tsx");
   const leads = read("src/components/leads/LeadsList.tsx");
   assert.match(page, /getPublicTestDriveAgreement/);
-  assert.match(form, /dynamic\(\(\) => import\("@\/components\/test-drive-agreement\/CustomerLicenseScanner"\)/);
-  assert.match(scanner, /decodeLicenseBarcode/);
-  assert.doesNotMatch(scanner, /localStorage/);
+  assert.match(form, /CustomerLicensePhotos/);
+  assert.match(photos, /capture="environment"/);
+  assert.match(photos, /decodeLicensePhoto/);
+  assert.doesNotMatch(form, /CustomerLicenseScanner/);
+  assert.doesNotMatch(photos, /localStorage/);
   assert.doesNotMatch(form, /localStorage/);
   assert.match(card, /Text Test Drive Agreement/);
   assert.match(card, /test-drive-agreement-refresh/);
@@ -210,12 +225,15 @@ test("public page and staff card stay isolated from lead lists and localStorage"
   assert.doesNotMatch(form, /max-h-\[50vh\]/);
   assert.match(form, /tda-sign-vehicle/);
   assert.match(form, /border-2 border-slate-500/);
-  assert.doesNotMatch(scanner, /tda-apply-scan/);
+  assert.doesNotMatch(photos, /getUserMedia/);
   assert.match(read("src/components/leads/LeadDetailsPanel.tsx"), /afterQuickActions/);
   assert.match(read("src/components/leads/AddLeadModal.tsx"), /probeTestDriveAgreementAvailable/);
   assert.match(read("src/components/leads/AddLeadModal.tsx"), /test drive store and vehicles/);
   assert.match(card, /tda-store-picker|StoreLocationPicker/);
-  assert.match(card, /Add a vehicle/);
+  assert.match(card, /\+ Add vehicle/);
+  assert.match(read("src/components/test-drive-agreement/AgreementVehicleEditor.tsx"), /\+ Add vehicle/);
+  assert.match(read("src/app/(dashboard)/crm/deal-desk/[id]/page.tsx"), /DealDeskLicenseViewer/);
+  assert.doesNotMatch(read("src/components/deal-desk/DealWorkspace.tsx"), /DealDeskLicenseViewer/);
   assert.match(card, /addendum/);
   assert.match(read("src/app/test-drive-agreement-addendum/[token]/page.tsx"), /getPublicTestDriveAddendum/);
   assert.match(read("src/app/test-drive-agreement-copy/[token]/page.tsx"), /downloadPublicSignedCopyPdf/);

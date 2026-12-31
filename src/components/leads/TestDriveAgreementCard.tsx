@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AgreementVehicleEditor, draftFromVehicle, draftsToSendInput, type DraftAgreementVehicle } from "@/components/test-drive-agreement/AgreementVehicleEditor";
+import { LicensePhotoPair } from "@/components/test-drive-agreement/LicensePhotoPair";
 import { StoreLocationPicker } from "@/components/test-drive-agreement/StoreLocationPicker";
 import { searchInventoryVehicles, type InventoryVehicleSummary } from "@/lib/api/leadVehiclePreview";
 import {
@@ -190,6 +191,8 @@ export function TestDriveAgreementCard({
         },
         signatureDataUrl: null,
         signatureSha256: null,
+        licenseFrontUrl: summary.licenseFrontUrl || null,
+        licenseBackUrl: summary.licenseBackUrl || null,
       });
       setViewOpen(true);
       return;
@@ -339,7 +342,7 @@ export function TestDriveAgreementCard({
               data-testid="test-drive-agreement-add-vehicle"
             >
               <Plus className="h-3.5 w-3.5" />
-              Add a vehicle
+              + Add vehicle
             </button>
             <button
               type="button"
@@ -488,6 +491,12 @@ export function TestDriveAgreementCard({
                 <span className="font-medium">License: </span>
                 {signed.signer.licenseNumber} · {signed.signer.licenseState} · expires {formatUsDate(signed.signer.licenseExpiration)}
               </p>
+              <div>
+                <p className="font-medium">License photos</p>
+                <div className="mt-2">
+                  <LicensePhotoPair frontUrl={signed.licenseFrontUrl} backUrl={signed.licenseBackUrl} />
+                </div>
+              </div>
               <p>
                 <span className="font-medium">Insurance: </span>
                 {signed.signer.insuranceCarrier}
@@ -710,7 +719,7 @@ function AddVehicleDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] w-[calc(100vw-1rem)] overflow-y-auto sm:max-w-md" data-testid="test-drive-agreement-add-dialog">
         <DialogHeader>
-          <DialogTitle>Add a vehicle</DialogTitle>
+          <DialogTitle>+ Add vehicle</DialogTitle>
           <DialogDescription>
             Adding a vehicle automatically texts {customerFirstName || "the customer"} a short addendum to sign. The original agreement stays signed.
           </DialogDescription>

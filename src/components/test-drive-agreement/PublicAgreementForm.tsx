@@ -1,12 +1,12 @@
 "use client";
 
 import * as React from "react";
-import dynamic from "next/dynamic";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CustomerSignaturePad } from "@/components/test-drive-agreement/CustomerSignaturePad";
+import { CustomerLicensePhotos } from "@/components/test-drive-agreement/CustomerLicensePhotos";
 import type { LicenseIdentityField, LicenseIdentityFields } from "@/lib/driverLicense/aamva";
 import {
   PublicTestDriveAgreementError,
@@ -23,16 +23,6 @@ import {
   type CustomerDetailField,
   type PublicAgreementUnsigned,
 } from "@/lib/test-drive-agreement";
-
-const CustomerLicenseScanner = dynamic(() => import("@/components/test-drive-agreement/CustomerLicenseScanner"), {
-  ssr: false,
-  loading: () => (
-    <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-600">
-      <Loader2 className="h-5 w-5 animate-spin" />
-      Loading the license scanner…
-    </div>
-  ),
-});
 
 type Step = "license" | "details" | "sign" | "done";
 
@@ -65,13 +55,19 @@ export function PublicAgreementForm({
   token,
   agreement,
   onSigned,
+  previewPhotos,
 }: {
   token: string;
   agreement: PublicAgreementUnsigned;
   onSigned: (signedAt: string | null) => void;
+  previewPhotos?: { front: string; back: string };
 }) {
   const [step, setStep] = React.useState<Step>("license");
-  const [form, setForm] = React.useState<CustomerAgreementForm>(() => emptyCustomerForm(agreement.customerFirstName));
+  const [form, setForm] = React.useState<CustomerAgreementForm>(() => ({
+    ...emptyCustomerForm(agreement.customerFirstName),
+    licenseFrontDataUrl: previewPhotos?.front || "",
+    licenseBackDataUrl: previewPhotos?.back || "",
+  }));
   const [fieldErrors, setFieldErrors] = React.useState<Partial<Record<CustomerDetailField, string>>>({});
   const [scanMissing, setScanMissing] = React.useState<LicenseIdentityField[]>([]);
   const [error, setError] = React.useState("");
@@ -111,6 +107,10 @@ export function PublicAgreementForm({
   };
 
   const goDetailsManual = () => {
+    if (!form.licenseFrontDataUrl || !form.licenseBackDataUrl) {
+      setError("Take photos of the front and back of your license first.");
+      return;
+    }
     setForm((current) => ({ ...current, entryMethod: "manual" }));
     setScanMissing([]);
     setFieldErrors({});
@@ -159,7 +159,7 @@ export function PublicAgreementForm({
     return (
       <div className="rounded-2xl border-2 border-emerald-300 bg-white px-5 py-8 text-center" data-testid="tda-confirmation">
         <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-700" />
-        <h2 className="mt-3 text-xl font-semibold text-slate-900">You're signed</h2>
+        <h2 className="mt-3 text-xl font-semibold text-slate-900">You&apos;re signed</h2>
         <p className="mt-2 text-base leading-relaxed text-slate-600">
           Thank you. {agreement.dealershipName} has your signed test drive agreement for {vehicle || "the vehicle"}.
         </p>
@@ -175,9 +175,18 @@ export function PublicAgreementForm({
         <div className="space-y-3" data-testid="tda-step-license">
           <p className="text-base leading-relaxed text-slate-700">
             {agreement.customerFirstName ? `Hi ${agreement.customerFirstName}. ` : ""}
-            Scan the barcode on the back of your driver's license, or type the details yourself.
+            Take a photo of the front of your license, then the back. The barcode on the back fills in your details. You can correct anything before you sign.
           </p>
-          <CustomerLicenseScanner onApply={applyScan} onManual={goDetailsManual} />
+          {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+          <CustomerLicensePhotos
+            frontDataUrl={form.licenseFrontDataUrl}
+            backDataUrl={form.licenseBackDataUrl}
+            onFront={(licenseFrontDataUrl) => update({ licenseFrontDataUrl })}
+            onBack={(licenseBackDataUrl) => update({ licenseBackDataUrl })}
+            onDecoded={applyScan}
+            onManual={goDetailsManual}
+            onContinue={() => setStep("details")}
+          />
         </div>
       )}
 
@@ -187,7 +196,7 @@ export function PublicAgreementForm({
           <p className="text-sm text-slate-700">Check every field. You can correct anything that looks wrong.</p>
           {scanMissing.length > 0 ? (
             <div role="status" className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-sm leading-snug text-slate-800">
-              Some details weren't on the barcode: {scanMissing.map((field) => MISSING_LABELS[field]).join(", ")}. Fill them in before continuing.
+              Some details weren&apos;t on the barcode: {scanMissing.map((field) => MISSING_LABELS[field]).join(", ")}. Fill them in before continuing.
             </div>
           ) : null}
           <div className="grid grid-cols-2 gap-2">

@@ -79,6 +79,8 @@ export interface TestDriveAgreementSummary {
   lastSmsError: string | null;
   lastPostSignSmsError: string | null;
   disclosureVersion: string;
+  licenseFrontUrl?: string | null;
+  licenseBackUrl?: string | null;
 }
 
 export interface TestDriveLeadState {
@@ -120,6 +122,8 @@ export interface TestDriveSignedDetail extends TestDriveAgreementSummary {
   signer: TestDriveSigner | null;
   signatureDataUrl: string | null;
   signatureSha256: string | null;
+  licenseFrontUrl: string | null;
+  licenseBackUrl: string | null;
 }
 
 export interface PublicAgreementUnsigned {
@@ -209,6 +213,8 @@ export interface CustomerAgreementForm {
   disclosureAcknowledged: boolean;
   signatureDataUrl: string;
   entryMethod: "scan" | "manual";
+  licenseFrontDataUrl: string;
+  licenseBackDataUrl: string;
 }
 
 export const emptyCustomerForm = (firstName = ""): CustomerAgreementForm => ({
@@ -227,6 +233,8 @@ export const emptyCustomerForm = (firstName = ""): CustomerAgreementForm => ({
   disclosureAcknowledged: false,
   signatureDataUrl: "",
   entryMethod: "manual",
+  licenseFrontDataUrl: "",
+  licenseBackDataUrl: "",
 });
 
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -398,6 +406,8 @@ export function normalizeSummary(raw: unknown): TestDriveAgreementSummary | null
     lastSmsError: asString(item.lastSmsError) || null,
     lastPostSignSmsError: asString(item.lastPostSignSmsError) || null,
     disclosureVersion: asString(item.disclosureVersion),
+    licenseFrontUrl: licensePhotoFrom(item, "front"),
+    licenseBackUrl: licensePhotoFrom(item, "back"),
   };
 }
 
@@ -497,6 +507,8 @@ export function unwrapSignedDetail(payload: unknown): TestDriveSignedDetail | nu
     signer,
     signatureDataUrl: asString(data.signatureDataUrl) || null,
     signatureSha256: asString(data.signatureSha256) || null,
+    licenseFrontUrl: licensePhotoFrom(data, "front"),
+    licenseBackUrl: licensePhotoFrom(data, "back"),
   };
 }
 
@@ -728,6 +740,8 @@ export function validateCustomerForm(form: CustomerAgreementForm, now = new Date
   if (details) return details;
   if (!form.disclosureAcknowledged) return "Read the agreement and check the box before signing.";
   if (!form.signatureDataUrl.startsWith("data:image/png;base64,")) return "Sign with your finger in the box.";
+  if (!form.licenseFrontDataUrl.startsWith("data:image/")) return "Take a photo of the front of your license.";
+  if (!form.licenseBackDataUrl.startsWith("data:image/")) return "Take a photo of the back of your license.";
   return null;
 }
 
@@ -780,7 +794,22 @@ export function buildSubmitPayload(form: CustomerAgreementForm, disclosureVersio
     disclosureVersion,
     signatureDataUrl: form.signatureDataUrl,
     entryMethod: form.entryMethod,
+    licenseFrontDataUrl: form.licenseFrontDataUrl,
+    licenseBackDataUrl: form.licenseBackDataUrl,
   };
+}
+
+export function licensePhotoFrom(raw: unknown, side: "front" | "back"): string | null {
+  const data = asRecord(raw);
+  const photos = asRecord(data.licensePhotos || data.licenseImages || data.photos);
+  const keys = side === "front"
+    ? [data.licenseFrontUrl, data.licenseFrontDataUrl, data.licenseFront, data.frontPhoto, photos.front, photos.licenseFront]
+    : [data.licenseBackUrl, data.licenseBackDataUrl, data.licenseBack, data.backPhoto, photos.back, photos.licenseBack];
+  for (const value of keys) {
+    const text = asString(value);
+    if (text) return text;
+  }
+  return null;
 }
 
 export function statusLabel(status: TestDriveAgreementStatus | null | undefined): string {
