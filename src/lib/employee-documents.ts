@@ -10,6 +10,7 @@ export type DocumentAssignmentStatus =
   | "assigned"
   | "in_progress"
   | "submitted"
+  | "awaiting_i9"
   | "completed"
   | "voided";
 
@@ -69,6 +70,10 @@ export interface DocumentField {
   policyId?: string;
   role?: DocumentFieldRole;
   pdfName?: string;
+  hidden?: boolean;
+  derived?: boolean;
+  helpText?: string;
+  questionnaireKey?: string;
 }
 
 export interface PolicySection {
@@ -77,6 +82,22 @@ export interface PolicySection {
   summary?: string;
   body?: string;
   page?: number;
+}
+
+export interface PacketPageLayout {
+  page: number;
+  width?: number;
+  height?: number;
+  kind?: "form" | "policy" | "signature" | string;
+  title?: string;
+}
+
+export interface PacketLayout {
+  pageCount: number;
+  pages: PacketPageLayout[];
+  policyPages: number[];
+  formPages: number[];
+  acknowledgePages: number[];
 }
 
 export interface DocumentTemplate {
@@ -93,6 +114,10 @@ export interface DocumentTemplate {
   archived?: boolean;
   builtIn?: boolean;
   createdAt?: string;
+  packetLayout?: PacketLayout;
+  readAndAcknowledge?: { policiesOnly: boolean; pages: number[] };
+  taxQuestionnaire?: unknown;
+  i9Questionnaire?: unknown;
 }
 
 export type DocumentRecipientType = "employee" | "external_new_hire";
@@ -152,12 +177,38 @@ export interface DocumentAssignment {
   smsDelivery?: SmsDelivery;
   hasPublicLink?: boolean;
   publicTokenExpiresAt?: string;
+  requiresManagerApproval?: boolean;
+  approvingManagerId?: string;
+  approvingManagerName?: string;
+  managerApprovalSms?: SmsDelivery;
+  license?: {
+    entryMethod?: string;
+    hasLicenseNumber?: boolean;
+    licenseNumberLast4?: string;
+    licenseState?: string;
+    licenseExpiration?: string;
+  } | null;
+  approvalLabel?: string;
+  onboardingChecklistId?: string;
+  workLocationId?: string;
+  workLocationName?: string;
+  i9Section2DueDate?: string;
+  managerStartDate?: string;
+  startDate?: string;
+  i9Section2Complete?: boolean;
+}
+
+export interface RemainingEmployerField {
+  name: string;
+  label: string;
+  reason?: string;
 }
 
 export interface DocumentStats {
   total: number;
   inProgress: number;
   awaitingCountersign: number;
+  awaitingI9Section2: number;
   completed: number;
   overdue: number;
 }
@@ -184,6 +235,18 @@ export interface AssignmentDetail {
   assignment: DocumentAssignment;
   template: DocumentTemplate;
   prefill: DocumentPrefill;
+  remainingEmployerFields?: RemainingEmployerField[];
+  canViewLicense?: boolean;
+  managerFields?: DocumentField[];
+  workLocations?: Array<{
+    id: string;
+    name: string;
+    streetAddress: string;
+    city: string;
+    state: string;
+    zip: string;
+    address: string;
+  }>;
 }
 
 export interface PublicAssignmentDetail extends AssignmentDetail {
@@ -254,7 +317,8 @@ export const ADMIN_STATUS_FILTERS = [
   { id: "all", label: "All" },
   { id: "assigned", label: "Assigned" },
   { id: "in_progress", label: "In Progress" },
-  { id: "submitted", label: "Awaiting Countersign" },
+  { id: "submitted", label: "Awaiting Manager Approval" },
+  { id: "awaiting_i9", label: "Awaiting I-9 Section 2" },
   { id: "completed", label: "Completed" },
   { id: "voided", label: "Voided" },
 ] as const;
@@ -352,6 +416,15 @@ export function normalizeStatus(raw: unknown): DocumentAssignmentStatus {
   ) {
     return "submitted";
   }
+  if (
+    value === "awaiting_i9" ||
+    value === "awaiting_i9_section_2" ||
+    value === "awaiting_i9_section2" ||
+    value === "i9_section_2" ||
+    value === "pending_i9"
+  ) {
+    return "awaiting_i9";
+  }
   if (value === "completed" || value === "complete" || value === "signed") return "completed";
   if (value === "voided" || value === "void" || value === "cancelled" || value === "canceled") return "voided";
   return "assigned";
@@ -360,7 +433,8 @@ export function normalizeStatus(raw: unknown): DocumentAssignmentStatus {
 export function employeeStatusLabel(status: DocumentAssignmentStatus): string {
   if (status === "assigned") return "Needs Signature";
   if (status === "in_progress") return "In Progress";
-  if (status === "submitted") return "Submitted — Awaiting HR";
+  if (status === "submitted") return "Submitted — Awaiting Manager Approval";
+  if (status === "awaiting_i9") return "Awaiting I-9 Section 2";
   if (status === "completed") return "Completed";
   return "Voided";
 }
@@ -368,7 +442,8 @@ export function employeeStatusLabel(status: DocumentAssignmentStatus): string {
 export function adminStatusLabel(status: DocumentAssignmentStatus): string {
   if (status === "assigned") return "Assigned";
   if (status === "in_progress") return "In Progress";
-  if (status === "submitted") return "Awaiting Countersign";
+  if (status === "submitted") return "Awaiting Manager Approval";
+  if (status === "awaiting_i9") return "Awaiting I-9 Section 2";
   if (status === "completed") return "Completed";
   return "Voided";
 }
@@ -498,6 +573,10 @@ export function normalizeField(raw: unknown, index = 0): DocumentField {
     policyId: asString(item.policyId) || undefined,
     role,
     pdfName,
+    hidden: asBool(item.hidden, false) || undefined,
+    derived: asBool(item.derived, false) || undefined,
+    helpText: asString(item.helpText) || undefined,
+    questionnaireKey: asString(item.questionnaireKey) || undefined,
   };
   field.sensitive = isSensitiveField({ ...field, sensitive: asBool(item.sensitive, false) });
   return field;
@@ -505,12 +584,13 @@ export function normalizeField(raw: unknown, index = 0): DocumentField {
 
 export function normalizePolicySection(raw: unknown, index = 0): PolicySection {
   const item = asRecord(raw);
+  const pages = Array.isArray(item.pages) ? item.pages.map((page) => Math.max(1, asNumber(page, 1))) : [];
   return {
     id: asString(item.id || item._id || item.key, `policy_${index + 1}`),
     title: asString(item.title || item.name, `Policy ${index + 1}`),
     summary: asString(item.summary || item.description) || undefined,
     body: asString(item.body || item.text || item.content) || undefined,
-    page: item.page != null ? Math.max(1, asNumber(item.page, 1)) : undefined,
+    page: item.page != null ? Math.max(1, asNumber(item.page, 1)) : pages[0],
   };
 }
 
@@ -534,6 +614,48 @@ export function normalizeTemplate(raw: unknown): DocumentTemplate {
     archived: asBool(item.archived, false),
     builtIn: asBool(item.builtIn || item.seeded, false),
     createdAt: asString(item.createdAt) || undefined,
+    packetLayout: normalizePacketLayout(item.packetLayout),
+    readAndAcknowledge: normalizeReadAndAcknowledge(item.readAndAcknowledge),
+    taxQuestionnaire: item.taxQuestionnaire,
+    i9Questionnaire: item.i9Questionnaire,
+  };
+}
+
+function pageNumbers(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.map((page) => Math.max(1, asNumber(page, 0))).filter((page) => page >= 1))].sort((a, b) => a - b);
+}
+
+function normalizePacketLayout(raw: unknown): PacketLayout | undefined {
+  const item = asRecord(raw);
+  if (Object.keys(item).length === 0) return undefined;
+  const pages = Array.isArray(item.pages)
+    ? item.pages.map((page) => {
+        const row = asRecord(page);
+        return {
+          page: Math.max(1, asNumber(row.page, 1)),
+          width: row.width != null ? asNumber(row.width, 0) : undefined,
+          height: row.height != null ? asNumber(row.height, 0) : undefined,
+          kind: asString(row.kind) || undefined,
+          title: asString(row.title) || undefined,
+        };
+      })
+    : [];
+  return {
+    pageCount: asNumber(item.pageCount, pages.length),
+    pages,
+    policyPages: pageNumbers(item.policyPages),
+    formPages: pageNumbers(item.formPages),
+    acknowledgePages: pageNumbers(item.acknowledgePages),
+  };
+}
+
+function normalizeReadAndAcknowledge(raw: unknown): { policiesOnly: boolean; pages: number[] } | undefined {
+  const item = asRecord(raw);
+  if (Object.keys(item).length === 0) return undefined;
+  return {
+    policiesOnly: asBool(item.policiesOnly, true),
+    pages: pageNumbers(item.pages),
   };
 }
 
@@ -593,6 +715,37 @@ export function normalizeAssignment(raw: unknown): DocumentAssignment {
     smsDelivery: normalizeSmsDelivery(item.smsDelivery),
     hasPublicLink: asBool(item.hasPublicLink, Boolean(item.publicTokenExpiresAt || item.recipientType === "external_new_hire")),
     publicTokenExpiresAt: asString(item.publicTokenExpiresAt) || undefined,
+    requiresManagerApproval: asBool(item.requiresManagerApproval, asBool(item.requiresCountersign, false)),
+    approvingManagerId: asString(item.approvingManagerId) || undefined,
+    approvingManagerName: asString(item.approvingManagerName) || undefined,
+    managerApprovalSms: normalizeSmsDelivery(item.managerApprovalSms),
+    license: normalizeLicenseSummary(item.license),
+    approvalLabel: asString(item.approvalLabel) || undefined,
+    onboardingChecklistId: asString(item.onboardingChecklistId) || undefined,
+    workLocationId: asString(item.workLocationId) || undefined,
+    workLocationName: asString(item.workLocationName || item.workLocation) || undefined,
+    i9Section2DueDate: dateText(item.i9Section2DueDate || item.i9DueDate) || undefined,
+    managerStartDate: dateText(item.managerStartDate || item.startDate) || undefined,
+    startDate: dateText(item.startDate) || undefined,
+    i9Section2Complete: item.i9Section2Complete === true,
+  };
+}
+
+function dateText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString();
+  return "";
+}
+
+function normalizeLicenseSummary(raw: unknown): DocumentAssignment["license"] {
+  const item = asRecord(raw);
+  if (Object.keys(item).length === 0) return null;
+  return {
+    entryMethod: asString(item.entryMethod) || undefined,
+    hasLicenseNumber: asBool(item.hasLicenseNumber, Boolean(item.licenseNumberLast4)),
+    licenseNumberLast4: asString(item.licenseNumberLast4) || undefined,
+    licenseState: asString(item.licenseState) || undefined,
+    licenseExpiration: asString(item.licenseExpiration) || undefined,
   };
 }
 
@@ -784,6 +937,7 @@ export function buildPublicDraftPayload(
     fieldValues: { ...values, ...asStringMap(extras) },
     canonicalValues: composed,
     step: extras.step,
+    taxAnswers: extras.taxAnswers,
   };
 }
 
@@ -794,6 +948,7 @@ export function buildPublicSubmitPayload(input: {
   signerName: string;
   consentAccepted: boolean;
   policiesAcknowledged?: boolean;
+  taxAnswers?: Record<string, unknown>;
 }) {
   return {
     fieldValues: {
@@ -804,6 +959,7 @@ export function buildPublicSubmitPayload(input: {
     signatureDataUrl: input.signatureDataUrl,
     typedSignatureName: input.signerName,
     consentAccepted: true as const,
+    taxAnswers: input.taxAnswers,
   };
 }
 
@@ -850,19 +1006,25 @@ export function unwrapAssignments(payload: unknown): DocumentAssignment[] {
 export function unwrapStats(payload: unknown, assignments: DocumentAssignment[] = []): DocumentStats {
   const data = asRecord(unwrapApiData(payload));
   const stats = asRecord(data.stats);
-  if (Object.keys(stats).length > 0) {
+  const summary = asRecord(data.summary);
+  if (Object.keys(stats).length > 0 || Object.keys(summary).length > 0) {
     return {
-      total: asNumber(stats.total ?? stats.totalAssigned, assignments.length),
-      inProgress: asNumber(stats.inProgress ?? stats.in_progress, 0),
-      awaitingCountersign: asNumber(stats.awaitingCountersign ?? stats.awaiting_countersign ?? stats.submitted, 0),
-      completed: asNumber(stats.completed, 0),
-      overdue: asNumber(stats.overdue, 0),
+      total: asNumber(stats.total ?? summary.totalAssigned ?? stats.totalAssigned, assignments.length),
+      inProgress: asNumber(stats.inProgress ?? stats.in_progress ?? summary.inProgress, 0),
+      awaitingCountersign: asNumber(stats.awaitingCountersign ?? stats.awaiting_countersign ?? summary.awaitingCountersign ?? stats.submitted, 0),
+      awaitingI9Section2: asNumber(
+        stats.awaiting_i9_section2 ?? stats.awaitingI9Section2 ?? summary.awaitingI9Section2 ?? stats.awaiting_i9_section_2,
+        0,
+      ),
+      completed: asNumber(stats.completed ?? summary.completed, 0),
+      overdue: asNumber(stats.overdue ?? summary.overdue, 0),
     };
   }
   return {
     total: assignments.length,
     inProgress: assignments.filter((item) => item.status === "in_progress").length,
     awaitingCountersign: assignments.filter((item) => item.status === "submitted").length,
+    awaitingI9Section2: assignments.filter((item) => item.status === "awaiting_i9").length,
     completed: assignments.filter((item) => item.status === "completed").length,
     overdue: assignments.filter((item) => item.overdue).length,
   };
@@ -899,10 +1061,39 @@ export function unwrapAssignmentDetail(payload: unknown): AssignmentDetail | nul
   const template = normalizeTemplate(record.template ?? assignment);
   if (!template._id) template._id = assignment.templateId;
   if (!template.title || template.title === "Untitled template") template.title = assignment.templateTitle;
+  const remaining = Array.isArray(record.remainingEmployerFields) ? record.remainingEmployerFields : [];
+  const managerFields = Array.isArray(record.managerFields)
+    ? record.managerFields.map((field, index) => normalizeField(field, index))
+    : undefined;
   return {
     assignment,
     template,
     prefill: unwrapPrefill(payload),
+    remainingEmployerFields: remaining.map((field) => {
+      const row = asRecord(field);
+      return {
+        name: asString(row.name),
+        label: asString(row.label || row.name),
+        reason: asString(row.reason) || undefined,
+      };
+    }).filter((field) => field.name),
+    canViewLicense: record.canViewLicense === true,
+    managerFields,
+    workLocations: Array.isArray(record.workLocations)
+      ? record.workLocations.map((item) => {
+          const row = asRecord(item);
+          const streetAddress = asString(row.streetAddress || row.street || row.address);
+          return {
+            id: asString(row.id),
+            name: asString(row.name),
+            streetAddress,
+            city: asString(row.city),
+            state: asString(row.state),
+            zip: asString(row.zip),
+            address: asString(row.address) || [streetAddress, asString(row.city), asString(row.state), asString(row.zip)].filter(Boolean).join(", "),
+          };
+        }).filter((item) => item.id || item.name)
+      : [],
   };
 }
 
@@ -1126,6 +1317,8 @@ export function uniqueFormFields(fields: DocumentField[], policySections: Policy
   const unique: DocumentField[] = [];
   for (const field of fields) {
     if (field.role === "manager" || isEmployerOrManagerField(field)) continue;
+    if (field.hidden || field.derived) continue;
+    if (isRemovedFromEmployeePacket(field) || isManagerFilledJobField(field)) continue;
     if (field.canonicalKey && STEP1_CANONICAL_KEYS.has(field.canonicalKey) && field.canonicalKey !== "signedDate") continue;
     if (isComposedField(field)) continue;
     if (isSignatureOrDateField(field) && (field.type === "signature" || field.canonicalKey === "signedDate")) continue;
@@ -1218,18 +1411,22 @@ export function validatePacketReviewStep(
   viewedPages: number[],
   pageCount: number,
   pdfAvailable: boolean,
+  requiredPages?: number[],
 ): { ok: boolean; missing: string[] } {
   const missing: string[] = [];
   if (pdfAvailable && pageCount > 0) {
     const viewed = new Set(viewedPages);
-    for (let page = 1; page <= pageCount; page += 1) {
+    const pages = requiredPages && requiredPages.length > 0
+      ? requiredPages
+      : Array.from({ length: pageCount }, (_, index) => index + 1);
+    for (const page of pages) {
       if (!viewed.has(page)) {
-        missing.push("Read every page of the packet");
+        missing.push(requiredPages && requiredPages.length > 0 ? "Read every policy page" : "Read every page of the packet");
         break;
       }
     }
   }
-  if (!acknowledged) missing.push("Acknowledge that you have read this packet");
+  if (!acknowledged) missing.push("Acknowledge that you have read the policies");
   return { ok: missing.length === 0, missing };
 }
 
@@ -1265,6 +1462,7 @@ export function buildSubmitPayload(input: {
   signerName: string;
   consentAccepted: boolean;
   policiesAcknowledged?: boolean;
+  taxAnswers?: Record<string, unknown>;
 }) {
   return {
     values: input.values,
@@ -1273,11 +1471,31 @@ export function buildSubmitPayload(input: {
     signerName: input.signerName,
     consentAccepted: input.consentAccepted,
     policiesAcknowledged: Boolean(input.policiesAcknowledged),
+    taxAnswers: input.taxAnswers,
   };
 }
 
 export function todayIsoDate(now = new Date()): string {
   return now.toISOString().slice(0, 10);
+}
+
+export function addBusinessDays(start: Date, days: number): Date {
+  const next = new Date(start.getTime());
+  let added = 0;
+  while (added < days) {
+    next.setDate(next.getDate() + 1);
+    const weekday = next.getDay();
+    if (weekday !== 0 && weekday !== 6) added += 1;
+  }
+  return next;
+}
+
+export function i9Section2DueDate(firstDayOfEmployment: string): string {
+  const iso = toIsoDateInput(firstDayOfEmployment);
+  if (!iso) return "";
+  const start = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(start.getTime())) return "";
+  return addBusinessDays(start, 3).toISOString().slice(0, 10);
 }
 
 export function todayUsDate(now = new Date()): string {
@@ -1288,7 +1506,7 @@ export function todayUsDate(now = new Date()): string {
 
 export function toIsoDateInput(value: string): string {
   const text = String(value || "").trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
   const us = text.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
   if (!us) return "";
   return `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}`;
@@ -1402,11 +1620,14 @@ export function cleanFieldLabel(label: string, name = "", pdfName = ""): string 
     [/exp date/i, "Work authorization expiration date"],
     [/i-?94|admission number/i, "Form I-94 admission number"],
     [/foreign passport/i, "Foreign passport number and country"],
-    [/other last names/i, "Other last names used"],
+    [/other last names/i, "Other Last Names Used (If Any)"],
     [/apt number|apartment/i, "Apartment number"],
   ];
   for (const [pattern, clean] of known) {
-    if (pattern.test(source) || pattern.test(name) || pattern.test(pdfName) || pattern.test(label)) return toTitleCaseLabel(clean);
+    if (pattern.test(source) || pattern.test(name) || pattern.test(pdfName) || pattern.test(label)) {
+      if (/other last names/i.test(clean)) return "Other Last Names Used (If Any)";
+      return toTitleCaseLabel(clean);
+    }
   }
   const human = label
     .replace(/topmostSubform.*?(f\d_\d+|c\d_\d+).*$/i, "$1")
@@ -1574,7 +1795,16 @@ export function applyExclusiveChoice(
 }
 
 export function signerFormFields(fields: DocumentField[]): DocumentField[] {
-  return fields.filter((field) => field.role !== "manager" && !isEmployerOrManagerField(field) && field.type !== "signature");
+  return fields.filter(
+    (field) =>
+      field.role !== "manager" &&
+      !isEmployerOrManagerField(field) &&
+      field.type !== "signature" &&
+      !field.hidden &&
+      !field.derived &&
+      !isRemovedFromEmployeePacket(field) &&
+      !isManagerFilledJobField(field),
+  );
 }
 
 export function managerFormFields(fields: DocumentField[]): DocumentField[] {
@@ -1699,6 +1929,48 @@ export function canManageDocuments(role: string | undefined): boolean {
   return role === "admin" || role === "manager" || role === "super_admin";
 }
 
+function isHrDepartmentName(department?: string | null): boolean {
+  const dept = String(department || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
+  if (!dept) return false;
+  return dept === "hr" || dept === "human resources" || dept === "humanresources" || dept === "hr department" || dept.includes("human resource");
+}
+
+export function canAssignApprovingManager(
+  role: string | undefined,
+  department?: string | null,
+  payrollAccess?: boolean,
+): boolean {
+  const value = (role || "").toLowerCase();
+  if (value === "admin" || value === "super_admin" || value === "owner") return true;
+  if (value === "manager" && (isHrDepartmentName(department) || payrollAccess === true)) return true;
+  return false;
+}
+
+export function canViewEmployeeFile(
+  role: string | undefined,
+  department?: string | null,
+  payrollAccess?: boolean,
+): boolean {
+  return canAssignApprovingManager(role, department, payrollAccess);
+}
+
+export function canCompleteI9Section2(input: {
+  role?: string;
+  department?: string | null;
+  payrollAccess?: boolean;
+  name?: string | null;
+  userId?: string | null;
+  coordinatorId?: string | null;
+}): boolean {
+  if (canAssignApprovingManager(input.role, input.department, input.payrollAccess)) return true;
+  if (/aloiza/i.test(String(input.name || ""))) return true;
+  return Boolean(input.userId && input.coordinatorId && input.userId === input.coordinatorId);
+}
+
 export function assignmentMatchesSearch(assignment: DocumentAssignment, search: string): boolean {
   const q = search.trim().toLowerCase();
   if (!q) return true;
@@ -1722,4 +1994,324 @@ export function formatDocDate(iso?: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+export const W4_CHILD_CREDIT = 2200;
+export const W4_OTHER_DEPENDENT_CREDIT = 500;
+export const W4_CHILDREN_COUNT_KEY = "__w4_children_count";
+export const W4_OTHER_DEPENDENTS_COUNT_KEY = "__w4_other_dependents_count";
+export const PACKET_THANK_YOU =
+  "Thank you for signing. Welcome to Action Auto! We're excited to have you on the team!";
+
+export const PLACEHOLDER_ONBOARDING_CHECKLIST: Array<{ id: string; label: string; placeholder: true }> = [
+  { id: "placeholder-review-packet", label: "Review the completed onboarding packet", placeholder: true },
+  { id: "placeholder-license-on-file", label: "Confirm the driver's license is stored in the employee file", placeholder: true },
+  { id: "placeholder-i9-employer", label: "Finish the I-9 employer review", placeholder: true },
+  { id: "placeholder-payroll-tax", label: "Set up payroll and tax withholding", placeholder: true },
+  { id: "placeholder-systems-access", label: "Grant access to dealership systems and apps", placeholder: true },
+];
+
+function fieldHaystack(field: Pick<DocumentField, "name" | "label" | "pdfName">): string {
+  return `${field.name} ${field.label} ${field.pdfName || ""}`.toLowerCase();
+}
+
+export function isRemovedFromEmployeePacket(field: DocumentField): boolean {
+  return /t-?shirt/.test(fieldHaystack(field)) || field.canonicalKey === "tshirtSize";
+}
+
+export function isManagerFilledJobField(field: DocumentField): boolean {
+  const haystack = fieldHaystack(field);
+  if (field.canonicalKey === "startDate") return true;
+  return /(department or role|emp_department|official start date|emp_start_date|approved days? off)/.test(haystack);
+}
+
+export function isW4Field(field: DocumentField): boolean {
+  const haystack = fieldHaystack(field);
+  return (
+    exclusiveChoiceGroup(field) === "w4-filing-status" ||
+    /(w-4|withhold|filing status|qualifying children|other dependents|step 3 total|other income|extra withholding|multiple jobs|exempt from withholding|f1_0[6-9]|f1_1[01]|c1_2|c1_3)/.test(
+      haystack,
+    ) ||
+    /f1_0[6-9]|f1_1[01]|c1_1\[|c1_2|c1_3/.test(field.name)
+  );
+}
+
+export function w4FieldKind(
+  field: DocumentField,
+):
+  | "filing"
+  | "childrenAmount"
+  | "otherAmount"
+  | "totalCredits"
+  | "otherIncome"
+  | "deductions"
+  | "extraWithholding"
+  | "multipleJobs"
+  | "exempt"
+  | null {
+  const haystack = fieldHaystack(field);
+  if (exclusiveChoiceGroup(field) === "w4-filing-status") return "filing";
+  if (/f1_06|qualifying children/.test(haystack)) return "childrenAmount";
+  if (/f1_07|other dependents/.test(haystack)) return "otherAmount";
+  if (/f1_08|step 3 total/.test(haystack)) return "totalCredits";
+  if (/f1_09|(?:^| )other income$/.test(haystack) || /other income/.test(haystack)) return "otherIncome";
+  if (/f1_10|(?:^| )deductions$/.test(haystack) || (/\bdeductions\b/.test(haystack) && !/payroll deduction/.test(haystack))) {
+    return "deductions";
+  }
+  if (/f1_11|extra withholding/.test(haystack)) return "extraWithholding";
+  if (/c1_2|multiple jobs/.test(haystack)) return "multipleJobs";
+  if (/c1_3|exempt from withholding/.test(haystack)) return "exempt";
+  return isW4Field(field) ? "filing" : null;
+}
+
+export function filingStatusShowsDependents(fields: DocumentField[], values: Record<string, string>): boolean {
+  return fields.some((field) => {
+    if (exclusiveChoiceGroup(field) !== "w4-filing-status" || values[field.name] !== "true") return false;
+    return /married|head of household/i.test(`${field.name} ${field.label}`);
+  });
+}
+
+export function computeW4Credits(childrenCount: number, otherDependentsCount: number): {
+  childrenAmount: string;
+  otherAmount: string;
+  totalCredits: string;
+} {
+  const children = Math.max(0, Math.floor(Number(childrenCount) || 0));
+  const others = Math.max(0, Math.floor(Number(otherDependentsCount) || 0));
+  const childrenAmount = children * W4_CHILD_CREDIT;
+  const otherAmount = others * W4_OTHER_DEPENDENT_CREDIT;
+  return {
+    childrenAmount: childrenAmount ? String(childrenAmount) : "",
+    otherAmount: otherAmount ? String(otherAmount) : "",
+    totalCredits: childrenAmount + otherAmount ? String(childrenAmount + otherAmount) : "",
+  };
+}
+
+export function applyW4ComputedValues(
+  fields: DocumentField[],
+  values: Record<string, string>,
+  childrenCount: number,
+  otherDependentsCount: number,
+): Record<string, string> {
+  const credits = computeW4Credits(childrenCount, otherDependentsCount);
+  const next: Record<string, string> = {
+    ...values,
+    [W4_CHILDREN_COUNT_KEY]: String(Math.max(0, Math.floor(Number(childrenCount) || 0))),
+    [W4_OTHER_DEPENDENTS_COUNT_KEY]: String(Math.max(0, Math.floor(Number(otherDependentsCount) || 0))),
+  };
+  for (const field of fields) {
+    const kind = w4FieldKind(field);
+    if (kind === "childrenAmount") next[field.name] = credits.childrenAmount;
+    if (kind === "otherAmount") next[field.name] = credits.otherAmount;
+    if (kind === "totalCredits") next[field.name] = credits.totalCredits;
+  }
+  return next;
+}
+
+export function readW4Counts(values: Record<string, string>, fields: DocumentField[] = []): {
+  childrenCount: number;
+  otherDependentsCount: number;
+} {
+  const storedChildren = Number(values[W4_CHILDREN_COUNT_KEY]);
+  const storedOthers = Number(values[W4_OTHER_DEPENDENTS_COUNT_KEY]);
+  if (Number.isFinite(storedChildren) || Number.isFinite(storedOthers)) {
+    return {
+      childrenCount: Number.isFinite(storedChildren) ? storedChildren : 0,
+      otherDependentsCount: Number.isFinite(storedOthers) ? storedOthers : 0,
+    };
+  }
+  const childrenAmount = fields.find((field) => w4FieldKind(field) === "childrenAmount");
+  const otherAmount = fields.find((field) => w4FieldKind(field) === "otherAmount");
+  const childrenDollars = Number(childrenAmount ? values[childrenAmount.name] : 0) || 0;
+  const otherDollars = Number(otherAmount ? values[otherAmount.name] : 0) || 0;
+  return {
+    childrenCount: childrenDollars ? Math.round(childrenDollars / W4_CHILD_CREDIT) : 0,
+    otherDependentsCount: otherDollars ? Math.round(otherDollars / W4_OTHER_DEPENDENT_CREDIT) : 0,
+  };
+}
+
+export function isFillOutPacketPage(page: number, fields: DocumentField[]): boolean {
+  return fields.some((field) => {
+    if (field.page !== page) return false;
+    if (field.canonicalKey && STEP1_CANONICAL_KEYS.has(field.canonicalKey)) return true;
+    const haystack = fieldHaystack(field);
+    return /(i-9|w-4|citizen|uscis|withhold|filing status|direct deposit|bank |routing|account number|t-?shirt|department|start date|driver.?s license|emergency contact|first name|social security)/.test(
+      haystack,
+    );
+  });
+}
+
+export function packetPolicyPages(
+  template: Pick<DocumentTemplate, "pageCount" | "fields" | "policySections" | "packetLayout" | "readAndAcknowledge">,
+): number[] {
+  const fromContract = template.readAndAcknowledge?.pages?.length
+    ? template.readAndAcknowledge.pages
+    : template.packetLayout?.acknowledgePages?.length
+      ? template.packetLayout.acknowledgePages
+      : template.packetLayout?.policyPages?.length
+        ? template.packetLayout.policyPages
+        : [];
+  if (fromContract.length > 0) return [...new Set(fromContract)].sort((a, b) => a - b);
+  const pageCount = Math.max(template.pageCount || 0, ...template.fields.map((field) => field.page), 0);
+  if (pageCount <= 0) return [];
+  const fromSections = template.policySections
+    .map((section) => section.page)
+    .filter((page): page is number => typeof page === "number" && page >= 1);
+  if (fromSections.length > 0) {
+    return [...new Set(fromSections)].filter((page) => !isFillOutPacketPage(page, template.fields)).sort((a, b) => a - b);
+  }
+  const policyPages: number[] = [];
+  for (let page = 1; page <= pageCount; page += 1) {
+    if (!isFillOutPacketPage(page, template.fields)) policyPages.push(page);
+  }
+  return policyPages.length > 0 ? policyPages : Array.from({ length: pageCount }, (_, index) => index + 1);
+}
+
+export function isLegallyRequiredEmployerTaxField(field: DocumentField): boolean {
+  const haystack = fieldHaystack(field);
+  if (/f1_1[234]/.test(haystack) || /f1_1[234]/.test(field.name) || /f1_1[234]/.test(field.pdfName || "")) return true;
+  return /(employer.?s name|employer identification|\bein\b|first date of employment|first day of employment)/.test(haystack);
+}
+
+export function isEmployeeTaxField(field: DocumentField): boolean {
+  return isW4Field(field) && !isLegallyRequiredEmployerTaxField(field);
+}
+
+export function managerApprovalFormFields(fields: DocumentField[]): DocumentField[] {
+  return managerFormFields(fields).filter((field) => {
+    if (field.type === "signature") return false;
+    if (isEmployeeTaxField(field)) return false;
+    return true;
+  });
+}
+
+export function managerJobDetailFields(fields: DocumentField[]): DocumentField[] {
+  return fields.filter((field) => isManagerFilledJobField(field) && field.type !== "signature");
+}
+
+export type LicenseScanFields = {
+  firstName?: string;
+  middleName?: string;
+  lastName?: string;
+  street?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  dateOfBirth?: string;
+  licenseNumber?: string;
+  licenseState?: string;
+  licenseExpiration?: string;
+};
+
+export function applyLicenseScanToPacket(
+  canonicalValues: Record<string, string>,
+  values: Record<string, string>,
+  fields: DocumentField[],
+  license: LicenseScanFields,
+): { canonicalValues: Record<string, string>; values: Record<string, string> } {
+  const nextCanonical = { ...canonicalValues };
+  if (license.firstName) nextCanonical.firstName = license.firstName;
+  if (license.lastName) nextCanonical.lastName = license.lastName;
+  if (license.middleName) nextCanonical.middleInitial = license.middleName.replace(/\./g, "").slice(0, 1);
+  if (license.street) {
+    nextCanonical.streetAddress = license.street;
+    nextCanonical.address = license.street;
+  }
+  if (license.city) nextCanonical.city = license.city;
+  if (license.state) nextCanonical.state = license.state;
+  if (license.postalCode) nextCanonical.zip = license.postalCode;
+  if (license.dateOfBirth) nextCanonical.dob = license.dateOfBirth;
+  const nextValues = { ...values };
+  for (const field of fields) {
+    const haystack = fieldHaystack(field);
+    if (license.licenseNumber && /(driver.?s license number|emp_dl_number|dl number)/.test(haystack)) {
+      nextValues[field.name] = license.licenseNumber;
+    }
+    if ((license.licenseState || license.state) && /(driver.?s license state|emp_dl_state|license issued)/.test(haystack)) {
+      nextValues[field.name] = license.licenseState || license.state || "";
+    }
+  }
+  return { canonicalValues: composeDerivedCanonicalValues(nextCanonical), values: nextValues };
+}
+
+export function employeePacketFieldsForStep2(fields: DocumentField[], policySections: PolicySection[] = []): DocumentField[] {
+  return uniqueFormFields(fields, policySections).filter((field) => !isW4Field(field));
+}
+
+export type TaxAnswers = {
+  filingStatus: "single" | "married" | "head_of_household" | "";
+  multipleJobs: boolean;
+  exemptFromWithholding: boolean;
+  claimDependents: boolean;
+  qualifyingChildrenCount: number;
+  otherDependentsCount: number;
+  hasOtherIncome: boolean;
+  otherIncome: string;
+  hasDeductions: boolean;
+  deductions: string;
+  wantsExtraWithholding: boolean;
+  extraWithholding: string;
+  citizenship: "citizen" | "noncitizen_national" | "permanent_resident" | "alien_authorized" | "";
+  uscisNumber: string;
+  workAuthorizationExpires: string;
+  i94Number: string;
+  foreignPassport: string;
+};
+
+export function buildTaxAnswers(
+  fields: DocumentField[],
+  values: Record<string, string>,
+): TaxAnswers {
+  const selected = (group: string, pattern: RegExp) =>
+    fields.some((field) => exclusiveChoiceGroup(field) === group && pattern.test(`${field.name} ${field.label}`) && values[field.name] === "true");
+  const filingStatus: TaxAnswers["filingStatus"] = selected("w4-filing-status", /married filing jointly/i)
+    ? "married"
+    : selected("w4-filing-status", /head of household/i)
+      ? "head_of_household"
+      : selected("w4-filing-status", /single|separately/i)
+        ? "single"
+        : "";
+  const citizenship: TaxAnswers["citizenship"] = selected("i9-citizenship", /u\.?s\.? citizen/i)
+    ? "citizen"
+    : selected("i9-citizenship", /noncitizen national/i)
+      ? "noncitizen_national"
+      : selected("i9-citizenship", /permanent resident/i)
+        ? "permanent_resident"
+        : selected("i9-citizenship", /alien authorized/i)
+          ? "alien_authorized"
+          : "";
+  const counts = readW4Counts(values, fields);
+  const fieldValueFor = (kind: ReturnType<typeof w4FieldKind>) => {
+    const field = fields.find((item) => w4FieldKind(item) === kind);
+    return field ? values[field.name] || "" : "";
+  };
+  const textFor = (pattern: RegExp) => {
+    const field = fields.find((item) => pattern.test(`${item.name} ${item.label} ${item.pdfName || ""}`));
+    return field ? values[field.name] || "" : "";
+  };
+  const multipleJobs = fields.some((field) => w4FieldKind(field) === "multipleJobs" && values[field.name] === "true");
+  const exempt = fields.some((field) => w4FieldKind(field) === "exempt" && values[field.name] === "true");
+  const otherIncome = fieldValueFor("otherIncome");
+  const deductions = fieldValueFor("deductions");
+  const extraWithholding = fieldValueFor("extraWithholding");
+  const claimDependents = !exempt && (counts.childrenCount > 0 || counts.otherDependentsCount > 0 || filingStatusShowsDependents(fields, values));
+  return {
+    filingStatus,
+    multipleJobs,
+    exemptFromWithholding: exempt,
+    claimDependents,
+    qualifyingChildrenCount: claimDependents ? counts.childrenCount : 0,
+    otherDependentsCount: claimDependents ? counts.otherDependentsCount : 0,
+    hasOtherIncome: Boolean(otherIncome),
+    otherIncome,
+    hasDeductions: Boolean(deductions),
+    deductions,
+    wantsExtraWithholding: Boolean(extraWithholding),
+    extraWithholding,
+    citizenship,
+    uscisNumber: textFor(/uscis|a-?number/i),
+    workAuthorizationExpires: textFor(/work authorization expiration|exp date/i),
+    i94Number: textFor(/i-?94|admission number/i),
+    foreignPassport: textFor(/foreign passport/i),
+  };
 }

@@ -55,6 +55,7 @@ import { getSocket, initializeSocket } from "@/lib/socket.client";
 import { useAuth } from "@/providers/AuthProvider";
 import { deptLabel } from "@/lib/departments";
 import { EmployeeIdCardModal } from "@/components/crm/EmployeeIdCardModal";
+import { EmployeeOnboardingFile } from "@/components/crm/hr-documents/EmployeeOnboardingFile";
 
 
 interface CrmUser {
@@ -69,6 +70,7 @@ interface CrmUser {
   createdAt: string;
   hireDate?: string;
   department?: string;
+  payrollAccess?: boolean;
   personalInfo?: {
     department?: string;
     jobTitle?: string;
@@ -788,6 +790,16 @@ export default function CrmProfilePage() {
                     </div>
                   </div>
                 </div>
+
+                {!isOwnProfile && viewedUser && crmToken && (
+                  <EmployeeOnboardingFile
+                    token={crmToken}
+                    employeeId={viewedUser._id}
+                    viewerRole={currentUser?.role}
+                    viewerDepartment={currentUser?.department}
+                    viewerPayrollAccess={currentUser?.payrollAccess}
+                  />
+                )}
 
                 {/* ── Compact Activity Log ─────────────────────────────────── */}
                 <ActivityLogSection

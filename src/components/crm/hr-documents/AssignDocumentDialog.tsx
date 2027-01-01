@@ -21,6 +21,7 @@ import { apiClient } from "@/lib/api-client";
 import { DEPARTMENTS, deptLabel } from "@/lib/departments";
 import { userErrorMessage } from "@/lib/user-error";
 import {
+  canAssignApprovingManager,
   documentsAuthConfig,
   formatPhoneInput,
   isValidMobilePhone,
@@ -31,6 +32,7 @@ import {
   type SmsSendResult,
 } from "@/lib/employee-documents";
 import { createDocumentAssignments } from "@/lib/api/employee-documents";
+import { listApprovingManagers, type ApprovingManagerOption } from "@/lib/api/onboarding-packet-v2";
 
 interface EmployeeOption {
   _id: string;
@@ -38,6 +40,7 @@ interface EmployeeOption {
   email: string;
   phone?: string;
   department?: string;
+  role?: string;
 }
 
 type AssignTab = "new_hire" | "employee";
@@ -48,6 +51,9 @@ export function AssignDocumentDialog({
   templates,
   templateId,
   initialTab,
+  viewerRole,
+  viewerDepartment,
+  viewerPayrollAccess,
   onTemplateIdChange,
   onOpenChange,
   onAssigned,
@@ -57,6 +63,9 @@ export function AssignDocumentDialog({
   templates: DocumentTemplate[];
   templateId: string;
   initialTab: AssignTab;
+  viewerRole?: string;
+  viewerDepartment?: string;
+  viewerPayrollAccess?: boolean;
   onTemplateIdChange: (id: string) => void;
   onOpenChange: (open: boolean) => void;
   onAssigned: () => void;
@@ -77,6 +86,9 @@ export function AssignDocumentDialog({
   const [recipientEmail, setRecipientEmail] = React.useState("");
   const [selectedTemplates, setSelectedTemplates] = React.useState<string[]>([]);
   const [requireCountersign, setRequireCountersign] = React.useState(false);
+  const [approvingManagerId, setApprovingManagerId] = React.useState("");
+  const [approvingManagers, setApprovingManagers] = React.useState<ApprovingManagerOption[]>([]);
+  const canPickManager = canAssignApprovingManager(viewerRole, viewerDepartment, viewerPayrollAccess);
   const [customSmsMessage, setCustomSmsMessage] = React.useState("");
   const [sendSms, setSendSms] = React.useState(true);
   const [sendEmail, setSendEmail] = React.useState(false);
@@ -116,7 +128,14 @@ export function AssignDocumentDialog({
         setEmployees(data?.users || []);
       })
       .catch(() => setEmployees([]));
-  }, [open, token, initialTab, templateId, templates]);
+    if (canPickManager) {
+      listApprovingManagers(token)
+        .then(setApprovingManagers)
+        .catch(() => setApprovingManagers([]));
+    } else {
+      setApprovingManagers([]);
+    }
+  }, [open, token, initialTab, templateId, templates, canPickManager]);
 
   React.useEffect(() => {
     if (open) return;
@@ -131,6 +150,7 @@ export function AssignDocumentDialog({
     setRecipientPhone("");
     setRecipientEmail("");
     setRequireCountersign(false);
+    setApprovingManagerId("");
     setCustomSmsMessage("");
     setSendSms(true);
     setSendEmail(false);
@@ -185,6 +205,10 @@ export function AssignDocumentDialog({
       toast.error("Choose at least one onboarding document");
       return;
     }
+    if (canPickManager && requireCountersign && !approvingManagerId) {
+      toast.error("Choose the manager who will approve this packet");
+      return;
+    }
     if (sendEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail.trim())) {
       toast.error("Enter a valid email address before sending");
       return;
@@ -199,6 +223,8 @@ export function AssignDocumentDialog({
         templateIds: selectedTemplates,
         dueDate: dueDate || undefined,
         requireCountersign,
+        requiresCountersign: requireCountersign,
+        approvingManagerId: canPickManager && approvingManagerId ? approvingManagerId : undefined,
         sendSms,
         sendEmail,
         customSmsMessage: customSmsMessage.trim() || undefined,
@@ -230,6 +256,10 @@ export function AssignDocumentDialog({
       toast.error("Enter a valid mobile phone number to send the text");
       return;
     }
+    if (canPickManager && requireCountersign && !approvingManagerId) {
+      toast.error("Choose the manager who will approve this packet");
+      return;
+    }
     setSaving(true);
     try {
       const created = await createDocumentAssignments(token, {
@@ -242,6 +272,9 @@ export function AssignDocumentDialog({
         sendSms: alsoTextEmployee || undefined,
         recipientPhone: alsoTextEmployee && employeePhone ? toSmsPhone(employeePhone) : undefined,
         customSmsMessage: alsoTextEmployee ? employeeSmsMessage.trim() || undefined : undefined,
+        requireCountersign,
+        requiresCountersign: requireCountersign,
+        approvingManagerId: canPickManager && approvingManagerId ? approvingManagerId : undefined,
       });
       if (alsoTextEmployee) {
         setResult({
@@ -437,9 +470,33 @@ export function AssignDocumentDialog({
                   </div>
                 </div>
                 <label className="flex items-center justify-between rounded-xl border border-border/40 px-3 py-2 text-sm">
-                  Require HR/Manager countersign
+                  Require Manager Approval
                   <Switch checked={requireCountersign} onCheckedChange={setRequireCountersign} />
                 </label>
+                {canPickManager && requireCountersign && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="approving-manager">Manager who will approve</Label>
+                    <select
+                      id="approving-manager"
+                      value={approvingManagerId}
+                      onChange={(event) => setApprovingManagerId(event.target.value)}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                    >
+                      <option value="">Choose a manager</option>
+                      {(approvingManagers.length > 0
+                        ? approvingManagers
+                        : employees
+                            .filter((employee) => !employee.role || ["admin", "manager"].includes(employee.role))
+                            .map((employee) => ({ id: employee._id, name: employee.fullName, hasPhone: Boolean(employee.phone) }))
+                      ).map((manager) => (
+                          <option key={manager.id} value={manager.id}>
+                            {manager.name}
+                            {manager.hasPhone ? "" : " (no phone on file)"}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label htmlFor="new-hire-sms">Custom SMS message (optional)</Label>
                   <Textarea
@@ -541,6 +598,34 @@ export function AssignDocumentDialog({
                     <option value="Utah">Utah</option>
                     <option value="Philippines">Philippines</option>
                   </select>
+                )}
+                <label className="flex items-center justify-between rounded-xl border border-border/40 px-3 py-2 text-sm">
+                  Require Manager Approval
+                  <Switch checked={requireCountersign} onCheckedChange={setRequireCountersign} />
+                </label>
+                {canPickManager && requireCountersign && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="assign-approving-manager">Manager who will approve</Label>
+                    <select
+                      id="assign-approving-manager"
+                      value={approvingManagerId}
+                      onChange={(event) => setApprovingManagerId(event.target.value)}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                    >
+                      <option value="">Choose a manager</option>
+                      {(approvingManagers.length > 0
+                        ? approvingManagers
+                        : employees
+                            .filter((employee) => !employee.role || ["admin", "manager"].includes(employee.role))
+                            .map((employee) => ({ id: employee._id, name: employee.fullName, hasPhone: Boolean(employee.phone) }))
+                      ).map((manager) => (
+                          <option key={manager.id} value={manager.id}>
+                            {manager.name}
+                            {manager.hasPhone ? "" : " (no phone on file)"}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
                 )}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">

@@ -25,6 +25,7 @@ import {
   CalendarOff,
 } from "lucide-react";
 import { DocumentsTab } from "@/components/crm/hr-documents/DocumentsTab";
+import { OnboardingChecklistPanel } from "@/components/crm/hr-documents/OnboardingChecklistPanel";
 import { canManageDocuments } from "@/lib/employee-documents";
 import { ShiftsScheduleTab } from "@/components/crm/hr-shifts/ShiftsScheduleTab";
 import { TimeOffQueueTab } from "@/components/crm/hr-shifts/TimeOffQueueTab";
@@ -57,6 +58,8 @@ interface CrmUserData {
   email: string;
   avatar?: string;
   role: string;
+  department?: string;
+  payrollAccess?: boolean;
 }
 
 interface MilestoneEntry {
@@ -334,6 +337,7 @@ function OnboardingTab({ token }: { token: string }) {
   const [employees, setEmployees] = React.useState<ActiveEmployee[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [search, setSearch] = React.useState("");
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!token) return;
@@ -404,31 +408,42 @@ function OnboardingTab({ token }: { token: string }) {
       ) : (
       <div className="divide-y divide-border/20">
       {filteredEmployees.map((emp) => (
-        <div key={emp._id} className="flex items-center gap-4 px-5 xl:px-8 py-4 xl:py-5">
-          <Avatar className="h-9 w-9 xl:h-11 xl:w-11 shrink-0">
-            <AvatarImage src={emp.avatar} />
-            <AvatarFallback className={`text-[10px] xl:text-xs font-bold text-white ${roleColor(emp.role)}`}>
-              {ini(emp.fullName)}
-            </AvatarFallback>
-          </Avatar>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold truncate">{emp.fullName}</p>
-            <p className="text-[11px] text-muted-foreground/60 mt-0.5 truncate">{emp.email}</p>
-          </div>
-          <div className="shrink-0 min-w-28 text-right space-y-1.5">
-            {emp.hireDate ? (
-              <p className="text-xs text-muted-foreground/70">
-                Hired {formatDate(emp.hireDate)}
-              </p>
-            ) : (
-              <p className="text-xs text-muted-foreground/50 italic">No hire date set</p>
-            )}
-            {emp.birthday && (
-              <p className="text-[11px] text-pink-500/80">
-                🎂 {formatDate(emp.birthday)}
-              </p>
-            )}
-          </div>
+        <div key={emp._id} className="px-5 xl:px-8 py-4 xl:py-5">
+          <button
+            type="button"
+            className="flex w-full items-center gap-4 text-left"
+            onClick={() => setSelectedId((current) => (current === emp._id ? null : emp._id))}
+          >
+            <Avatar className="h-9 w-9 xl:h-11 xl:w-11 shrink-0">
+              <AvatarImage src={emp.avatar} />
+              <AvatarFallback className={`text-[10px] xl:text-xs font-bold text-white ${roleColor(emp.role)}`}>
+                {ini(emp.fullName)}
+              </AvatarFallback>
+            </Avatar>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold truncate">{emp.fullName}</p>
+              <p className="text-[11px] text-muted-foreground/60 mt-0.5 truncate">{emp.email}</p>
+            </div>
+            <div className="shrink-0 min-w-28 text-right space-y-1.5">
+              {emp.hireDate ? (
+                <p className="text-xs text-muted-foreground/70">
+                  Hired {formatDate(emp.hireDate)}
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground/50 italic">No hire date set</p>
+              )}
+              {emp.birthday && (
+                <p className="text-[11px] text-pink-500/80">
+                  🎂 {formatDate(emp.birthday)}
+                </p>
+              )}
+            </div>
+          </button>
+          {selectedId === emp._id && (
+            <div className="mt-3">
+              <OnboardingChecklistPanel token={token} employeeId={emp._id} employeeName={emp.fullName} />
+            </div>
+          )}
         </div>
       ))}
       </div>
@@ -914,7 +929,16 @@ function TeamEngagementView() {
                   <MyTimeOffRequests token={token} />
                 </div>
               )}
-              {activeTab === "documents" && canManageDocs && <DocumentsTab token={token} />}
+              {activeTab === "documents" && canManageDocs && (
+                <DocumentsTab
+                  token={token}
+                  viewerRole={user?.role}
+                  viewerDepartment={user?.department}
+                  viewerPayrollAccess={user?.payrollAccess}
+                  viewerName={user?.fullName}
+                  viewerId={user?._id}
+                />
+              )}
               {activeTab === "documents" && !canManageDocs && authChecked && (
                 <div className="px-5 py-10 text-center text-xs text-muted-foreground">
                   Document management is available to managers and admins.
