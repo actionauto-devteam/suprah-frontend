@@ -16,12 +16,12 @@ import { dealDeskApi } from '@/lib/deal-desk/api';
 import { money } from '@/lib/deal-desk/format';
 import { outcomePendingNotice } from '@/lib/deal-desk/approvalAccuracy';
 import type { DealSummary } from '@/lib/deal-desk/types';
+import { getNotificationAudioContext } from '@/lib/notification-sound';
 
 function chime() {
   try {
-    const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx();
+    const ctx = getNotificationAudioContext();
+    if (!ctx || ctx.state !== 'running') return;
     [880, 1175, 1568].forEach((f, i) => {
       const o = ctx.createOscillator();
       const g = ctx.createGain();
@@ -34,7 +34,6 @@ function chime() {
       o.start(ctx.currentTime + i * 0.14);
       o.stop(ctx.currentTime + i * 0.14 + 0.4);
     });
-    setTimeout(() => ctx.close(), 1500);
   } catch {
     /* audio blocked until user gesture */
   }
