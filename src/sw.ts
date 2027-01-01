@@ -3,6 +3,7 @@ import type { PrecacheEntry, RuntimeCaching, SerwistGlobalConfig } from "serwist
 import { NetworkFirst, NetworkOnly, Serwist, setCacheNameDetails } from "serwist";
 import { isRecordingApiUrl } from './lib/recording-network';
 import { dealDeskNotificationHref } from './lib/deal-desk/mentions';
+import { isBackendNetworkRequest } from './lib/sw-backend-bypass';
 
 function isSupraSpaceEmbeddedPath(pathname: string): boolean {
   return pathname === "/crm/supra-space" || pathname.startsWith("/crm/supra-space/");
@@ -99,7 +100,10 @@ function isPrivateMediaUrl(url: URL, depth = 0): boolean {
 
 const privateDataBypass: RuntimeCaching[] = [
   {
-    matcher: ({ sameOrigin, url: { pathname } }) => sameOrigin && pathname.startsWith("/api/"),
+    // Same-origin `/api/*` AND cross-origin API hosts (api.suprah-app.com).
+    // The fetch listener below also refuses to intercept these requests so
+    // they never enter defaultCache's cross-origin NetworkFirst route.
+    matcher: ({ url }) => isBackendNetworkRequest(url, process.env.NEXT_PUBLIC_API_URL, self.location.origin),
     handler: new NetworkOnly(),
   },
   {
@@ -155,8 +159,8 @@ const serwist = new Serwist({
   navigationPreload: true,
   // Our fix is placed BEFORE defaultCache so it wins the match for real
   // navigations; defaultCache's (broken) pages route becomes unreachable
-  // dead code, harmlessly, and everything else in defaultCache (fonts,
-  // images, RSC, JS/CSS chunks, API routes, etc.) is untouched.
+  // dead code, harmlessly. Cross-origin API calls are excluded by
+  // privateDataBypass and by the fetch listener that skips interception.
   runtimeCaching: [...privateDataBypass, ...mapProviderBypass, ...navigationFix, ...defaultCache],
   fallbacks: {
     entries: [
@@ -332,6 +336,13 @@ async function handleSS4ShareTargetCacheRequest(request: Request, url: URL): Pro
 self.addEventListener("fetch", (event: any) => {
   const request = event.request as Request;
   const url = new URL(request.url);
+  // Leave API, Socket.IO, and the configured backend host to the browser.
+  // Registering this before serwist.addEventListeners() and calling
+  // stopImmediatePropagation() keeps those requests out of defaultCache.
+  if (isBackendNetworkRequest(url, process.env.NEXT_PUBLIC_API_URL, self.location.origin)) {
+    event.stopImmediatePropagation();
+    return;
+  }
   if (request.method === "POST" && SS4_SHARE_TARGET_PATHS.has(url.pathname)) {
     event.respondWith(handleSS4ShareTargetPost(request));
     return;
