@@ -181,7 +181,7 @@ export function AgreementVehicleEditor({
           data-testid="tda-add-vehicle"
         >
           <Plus className="h-4 w-4" />
-          + Add vehicle
+          Add vehicle
         </Button>
       )}
       {pickerOpen && vehicles.length < MAX_AGREEMENT_VEHICLES ? (
