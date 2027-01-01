@@ -233,8 +233,11 @@ test("public page and staff card stay isolated from lead lists and localStorage"
   assert.match(read("src/components/leads/AddLeadModal.tsx"), /probeTestDriveAgreementAvailable/);
   assert.match(read("src/components/leads/AddLeadModal.tsx"), /test drive store and vehicles/);
   assert.match(card, /tda-store-picker|StoreLocationPicker/);
-  assert.match(card, /\+ Add vehicle/);
-  assert.match(read("src/components/test-drive-agreement/AgreementVehicleEditor.tsx"), /\+ Add vehicle/);
+  assert.match(card, /<Plus className="h-3.5 w-3.5" \/>\s*Add vehicle/);
+  assert.doesNotMatch(card, /\+ Add vehicle[\s\S]*\+ Add vehicle/);
+  assert.match(card, /<DialogTitle>\+ Add vehicle<\/DialogTitle>/);
+  assert.match(read("src/components/test-drive-agreement/AgreementVehicleEditor.tsx"), /<Plus className="h-4 w-4" \/>\s*Add vehicle/);
+  assert.doesNotMatch(read("src/components/test-drive-agreement/AgreementVehicleEditor.tsx"), /\+ Add vehicle/);
   assert.match(read("src/app/(dashboard)/crm/deal-desk/[id]/page.tsx"), /DealDeskLicenseViewer/);
   assert.doesNotMatch(read("src/components/deal-desk/DealWorkspace.tsx"), /DealDeskLicenseViewer/);
   assert.match(card, /addendum/);

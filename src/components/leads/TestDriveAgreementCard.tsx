@@ -342,7 +342,7 @@ export function TestDriveAgreementCard({
               data-testid="test-drive-agreement-add-vehicle"
             >
               <Plus className="h-3.5 w-3.5" />
-              + Add vehicle
+              Add vehicle
             </button>
             <button
               type="button"
