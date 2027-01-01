@@ -23,6 +23,7 @@ import {
   Wifi,
   XCircle,
   Archive,
+  FlaskConical,
 } from "lucide-react";
 
 /**
@@ -33,6 +34,11 @@ import {
 export type LeadStatusCategory = "None" | "Active" | "MissedOpportunity" | "DeadLead" | "Sold" | "ClosedLegacy" | "NotALead";
 
 export const NOT_A_LEAD_STATUS = "Not a Lead";
+
+/** Exact stored/API/UI value. Must match backend TEST_LEAD_STATUS. */
+export const TEST_LEAD_STATUS = "Test Lead";
+
+export const NOT_A_LEAD_STATUSES: string[] = [NOT_A_LEAD_STATUS, TEST_LEAD_STATUS];
 
 export const LEAD_STATUS_CATEGORY_ORDER: LeadStatusCategory[] = [
   "None",
@@ -81,7 +87,7 @@ export const LEAD_STATUS_CATEGORIES: Record<LeadStatusCategory, string[]> = {
   DeadLead: ["Bought Elsewhere", "Bad Lead", "Do Not Contact"],
   Sold: ["Sold", "In Finance", "Online Financing"],
   ClosedLegacy: ["Closed"],
-  NotALead: [NOT_A_LEAD_STATUS],
+  NotALead: [NOT_A_LEAD_STATUS, TEST_LEAD_STATUS],
 };
 
 export const LEAD_STATUS_VALUES: string[] = LEAD_STATUS_CATEGORY_ORDER.flatMap(
@@ -92,7 +98,9 @@ export const TEST_LEAD_REASON = "Test lead";
 
 export const NOT_A_LEAD_REASONS: string[] = ["Not a customer", TEST_LEAD_REASON, "Spam", "Vendor or partner"];
 
-export const COUNTED_LEAD_STATUS_VALUES: string[] =LEAD_STATUS_VALUES.filter((status) => status !== NOT_A_LEAD_STATUS);
+export const COUNTED_LEAD_STATUS_VALUES: string[] = LEAD_STATUS_VALUES.filter(
+  (status) => !NOT_A_LEAD_STATUSES.includes(status),
+);
 
 export const MY_LEADS_CLOSED_STATUSES: string[] = [
   ...LEAD_STATUS_CATEGORIES.Sold,
@@ -109,7 +117,7 @@ export const MY_LEADS_OPEN_STATUSES: string[] = COUNTED_LEAD_STATUS_VALUES.filte
 
 export type MyLeadsBucket = "open" | "closed" | "all";
 
-export const LEAD_LIST_CATEGORY_ORDER: LeadStatusCategory[] = LEAD_STATUS_CATEGORY_ORDER.filter((category) => category !== "NotALead");
+export const LEAD_LIST_CATEGORY_ORDER: LeadStatusCategory[] = LEAD_STATUS_CATEGORY_ORDER;
 
 export type LeadStatus = string;
 
@@ -150,6 +158,7 @@ export const FINISHED_LEAD_STATUSES: string[] = [
   "Declined",
   "No Longer Interested",
   NOT_A_LEAD_STATUS,
+  TEST_LEAD_STATUS,
   ...CONTACT_RESTRICTED_STATUSES,
 ];
 
@@ -170,6 +179,14 @@ export function isTestLeadReason(reason: unknown): boolean {
 
 export function isOnlyTestLeadReason(reason: unknown): boolean {
   return typeof reason === "string" && reason.trim().toLowerCase() === TEST_LEAD_REASON.toLowerCase();
+}
+
+export function isNotALeadStatus(status: unknown): boolean {
+  return typeof status === "string" && NOT_A_LEAD_STATUSES.includes(status.trim());
+}
+
+export function isTestLeadStatus(status: unknown): boolean {
+  return typeof status === "string" && status.trim() === TEST_LEAD_STATUS;
 }
 
 export function isContactRestrictedStatus(status: unknown): boolean {
@@ -240,6 +257,12 @@ const SLATE = {
   border: "border-slate-500/25 dark:border-slate-400/25",
   dot: "bg-slate-600 dark:bg-slate-400",
 };
+const FUCHSIA = {
+  bg: "bg-fuchsia-500/12 dark:bg-fuchsia-500/16",
+  text: "text-fuchsia-800 dark:text-fuchsia-300",
+  border: "border-fuchsia-600/30 dark:border-fuchsia-400/30",
+  dot: "bg-fuchsia-600 dark:bg-fuchsia-400",
+};
 
 export const LEAD_STATUS_CONFIG: Record<string, LeadStatusStyle> = {
   New: { label: "New", category: "None", icon: Mail, ...EMERALD },
@@ -278,6 +301,7 @@ export const LEAD_STATUS_CONFIG: Record<string, LeadStatusStyle> = {
   Closed: { label: "Closed", category: "ClosedLegacy", icon: XCircle, ...SLATE },
 
   [NOT_A_LEAD_STATUS]: { label: "Not a lead", category: "NotALead", icon: Archive, ...SLATE },
+  [TEST_LEAD_STATUS]: { label: "Test Lead", category: "NotALead", icon: FlaskConical, ...FUCHSIA },
 
   // UI-only synthetic filter bucket used by LeadsTab.tsx — NOT a real Lead.status
   // value, never sent to the backend. Kept here purely for styling reuse.

@@ -28,7 +28,7 @@ import { formatSmsRecipient } from "@/lib/api/leadComposer";
 import { MDT_TZ, isTodayMDT } from "@/lib/timezone";
 import { liveCallLabel, type ActiveLeadCall } from "@/hooks/useActiveCalls";
 import { campaignKindLabel } from "@/lib/leadType";
-import { isOnlyTestLeadReason, isTestLeadReason, notALeadReason } from "@/lib/leadStatus";
+import { isOnlyTestLeadReason, isTestLeadReason, isTestLeadStatus, notALeadReason } from "@/lib/leadStatus";
 import { NO_CONTACT_HINT, NO_CONTACT_LABEL, leadHasNoContact } from "@/lib/leadContact";
 import { CustomerSourceIcon } from "@/components/customer-source/CustomerSourceIcon";
 
@@ -575,7 +575,7 @@ export const LeadsList = React.memo(
                 const activityAt = latestActivity(lead);
                 const newForYou = Boolean(currentUserId) && lead?.assignmentUnseenBy === currentUserId;
                 const notLeadWhy = notALeadReason(lead);
-                const testLead = isTestLeadReason(notLeadWhy);
+                const testLead = isTestLeadStatus(lead?.status) || isTestLeadReason(notLeadWhy);
 
                 return (
                   <li key={lead._id} className="group relative" data-lead-id={lead._id}>
@@ -689,11 +689,11 @@ export const LeadsList = React.memo(
                           {testLead && (
                             <span
                               className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-700 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-white dark:border-slate-200 dark:bg-slate-200 dark:text-slate-900"
-                              title="Marked as a test lead. It's in Others and doesn't count as a lead."
+                              title="Marked as Test Lead. It's in Others and doesn't count as a lead."
                               data-testid="lead-test-badge"
                             >
                               <FlaskConical className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              Test lead
+                              Test Lead
                             </span>
                           )}
                           {newForYou && (

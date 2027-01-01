@@ -45,9 +45,10 @@ import {
 import { isSendShortcut, usePrefersEnterToSend } from "@/lib/enterToSend";
 import {
   LEAD_STATUS_CATEGORIES,
-  NOT_A_LEAD_STATUS,
   getLeadStatusStyle,
   isContactRestrictedStatus,
+  isNotALeadStatus,
+  isTestLeadStatus,
 } from "@/lib/leadStatus";
 import { toast } from "@/lib/readable-toast";
 import { injectLeadDetailsPanelStyles, injectSS4Styles } from "@/lib/ss4-styles";
@@ -708,7 +709,9 @@ function QuickReplyArea({
     blockedReason = "Web chat replies are sent from the Lead Inbox.";
   } else if (lead.combinedInto?.leadId || conversation?.combine?.combinedInto?.leadId) {
     blockedReason = "This lead was combined into another lead, so replies go there.";
-  } else if (lead.status === NOT_A_LEAD_STATUS) {
+  } else if (isTestLeadStatus(lead.status)) {
+    blockedReason = "This lead is marked Test Lead.";
+  } else if (isNotALeadStatus(lead.status)) {
     blockedReason = "This lead is marked Not a lead.";
   } else if (isContactRestrictedStatus(lead.status)) {
     blockedReason = "This customer is marked Do Not Contact.";

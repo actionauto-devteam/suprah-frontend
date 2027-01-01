@@ -32,7 +32,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { LeadStatusSelect } from "./atomic/LeadStatusSelect";
-import { NOT_A_LEAD_REASONS, NOT_A_LEAD_STATUS, REASON_REQUIRED_STATUSES } from "@/lib/leadStatus";
+import { NOT_A_LEAD_REASONS, NOT_A_LEAD_STATUS, REASON_REQUIRED_STATUSES, TEST_LEAD_STATUS, isNotALeadStatus } from "@/lib/leadStatus";
 import { StatusReasonModal } from "./StatusReasonModal";
 import { CannedReplyPicker } from "./CannedReplyPicker";
 import { QuickTemplateButtons, TemplateSlashMenu, useTemplateSlash } from "./TemplateShortcuts";
@@ -743,7 +743,14 @@ export const ReplySection = React.memo(
     };
 
     const reasonModalProps =
-      reasonModal && typeof reasonModal === "object" && reasonModal.kind === "status" && reasonModal.status === NOT_A_LEAD_STATUS
+      reasonModal && typeof reasonModal === "object" && reasonModal.kind === "status" && reasonModal.status === TEST_LEAD_STATUS
+        ? {
+          title: "Mark as Test Lead",
+          description:
+            "This is a test lead, so it won't count in lead numbers or get automatic texts or emails. You can move it back anytime.",
+          confirmLabel: "Mark as Test Lead",
+        }
+        : reasonModal && typeof reasonModal === "object" && reasonModal.kind === "status" && reasonModal.status === NOT_A_LEAD_STATUS
         ? {
           title: "Move to Others",
           description:
@@ -1715,7 +1722,7 @@ export const ReplySection = React.memo(
 
                   <BookingLinkButton
                     leadId={leadId}
-                    disabled={isSending || selectedLeadStatus === NOT_A_LEAD_STATUS}
+                    disabled={isSending || isNotALeadStatus(selectedLeadStatus)}
                     onInsert={insertTextAtCursor}
                   />
 
