@@ -867,33 +867,6 @@ export function CreateAppointmentModal({
                 {!formData.isCustomerBooking && pickedStartPassed && (
                   <p className="text-xs text-muted-foreground" data-testid="appointment-past-note">This time already passed. You can still save it.</p>
                 )}
-                {formData.isCustomerBooking && !visitOver && (
-                  <CustomerMessagesField on={messagesOn} onChange={setMessagesOn}>
-                    {messagesOn && (
-                      <div className="flex items-start gap-3 border-t border-border pt-3" data-testid="appointment-text-customer">
-                        <Checkbox
-                          id="appointment-text-customer"
-                          checked={textCustomer && !pickedStartPassed}
-                          disabled={pickedStartPassed}
-                          onCheckedChange={(checked) => setTextCustomer(checked === true)}
-                          className="mt-0.5"
-                        />
-                        <div className="space-y-0.5">
-                          <Label htmlFor="appointment-text-customer" className="text-sm font-normal leading-snug cursor-pointer">
-                            Text the customer that they&apos;re booked
-                          </Label>
-                          <p className="text-[11px] text-muted-foreground" data-testid="appointment-text-customer-hint">
-                            {pickedStartPassed
-                              ? "This time already passed, so no booked text or reminder goes out."
-                              : textCustomer
-                                ? "Sends the booked text with the time and place."
-                                : "No booked text. Reminder texts before the visit still go out."}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-                  </CustomerMessagesField>
-                )}
               </FormSection>
 
               {formData.isCustomerBooking && (
@@ -970,10 +943,11 @@ export function CreateAppointmentModal({
                         {formData.isCustomerBooking ? (
                           <>
                             <SelectItem value="test-drive">Test Drive</SelectItem>
+                            <SelectItem value="phone">Phone Call</SelectItem>
+                            <SelectItem value="video-walkaround">Video Walkaround</SelectItem>
                             <SelectItem value="meeting">Meeting</SelectItem>
                             <SelectItem value="in-person">In-Person</SelectItem>
                             <SelectItem value="video">Video Call</SelectItem>
-                            <SelectItem value="phone">Phone Call</SelectItem>
                             <SelectItem value="other">Other</SelectItem>
                           </>
                         ) : (
@@ -1089,6 +1063,40 @@ export function CreateAppointmentModal({
                       required
                     />
                   </div>
+                )}
+
+                {formData.isCustomerBooking && !visitOver && (
+                  <CustomerMessagesField on={messagesOn} onChange={setMessagesOn}>
+                    {messagesOn && (
+                      <div className="flex items-start gap-3 border-t border-border pt-3" data-testid="appointment-text-customer">
+                        <Checkbox
+                          id="appointment-text-customer"
+                          checked={textCustomer && !pickedStartPassed}
+                          disabled={pickedStartPassed}
+                          onCheckedChange={(checked) => setTextCustomer(checked === true)}
+                          className="mt-0.5"
+                        />
+                        <div className="space-y-0.5">
+                          <Label htmlFor="appointment-text-customer" className="text-sm font-normal leading-snug cursor-pointer">
+                            Text the customer that they&apos;re booked
+                          </Label>
+                          <p className="text-[11px] text-muted-foreground" data-testid="appointment-text-customer-hint">
+                            {pickedStartPassed
+                              ? "This time already passed, so no booked text or reminder goes out."
+                              : textCustomer
+                                ? "Sends the booked text with the appointment type and time."
+                                : "No booked text. Reminder texts before the visit still go out."}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </CustomerMessagesField>
+                )}
+
+                {formData.type === "video-walkaround" && (
+                  <p className="rounded-lg border bg-muted/30 px-3 py-2 text-xs leading-5 text-muted-foreground" data-testid="appointment-walkaround-note">
+                    The customer is told their sales agent will send the video walkaround at this time. No dealership visit is implied.
+                  </p>
                 )}
 
                 {formData.type === "video" && formData.locationChoice !== MEET_ROOM && (

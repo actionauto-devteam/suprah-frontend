@@ -20,9 +20,10 @@ export function bookingFields({
   notes: string
   messagesOn: boolean
   textBooked: boolean
-}): { textCustomer: boolean; customerMessagesOff?: true; visitResult?: string; outcomeNotes?: string } {
+}): { textCustomer: boolean; notifyCustomer: boolean; customerMessagesOff?: true; visitResult?: string; outcomeNotes?: string } {
   return {
     textCustomer: messagesOn && textBooked && !time.passed,
+    notifyCustomer: messagesOn,
     ...(!messagesOn && !isVisitOver(time, result) ? { customerMessagesOff: true as const } : {}),
     ...(time.passed && result ? { visitResult: result, outcomeNotes: notes.trim() } : {}),
   }

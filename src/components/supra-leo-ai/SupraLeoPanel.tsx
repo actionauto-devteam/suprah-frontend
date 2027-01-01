@@ -1672,7 +1672,7 @@ function ActionCard({ icon, iconBg, iconBd, title, subtitle, children, defaultOp
 
 // ─── Book Appointment Card ─────────────────────────────────────────────────────
 function BookAppointmentCard({ message }: { message: SupraLeoMessage | null }) {
-  const [form, setForm] = React.useState({ title: '', date: '', time: '', notes: '', location: '' })
+  const [form, setForm] = React.useState({ title: '', date: '', time: '', notes: '', location: '', type: 'test-drive', notifyCustomer: true })
   const [loading, setLoading] = React.useState(false)
   const [done, setDone] = React.useState(false)
   const [err, setErr] = React.useState('')
@@ -1691,7 +1691,10 @@ function BookAppointmentCard({ message }: { message: SupraLeoMessage | null }) {
         notes: form.notes,
         location: form.location,
         status: 'pending',
-        type: 'appointment',
+        type: form.type,
+        notifyCustomer: form.notifyCustomer,
+        customerMessagesOff: !form.notifyCustomer,
+        entryType: 'appointment',
         ...(message?.leadId ? { leadId: message.leadId } : {}),
       }, { headers: { Authorization: `Bearer ${token}` } })
       setDone(true)
@@ -1735,6 +1738,20 @@ function BookAppointmentCard({ message }: { message: SupraLeoMessage | null }) {
           <input type="time" className="axp-field-input" value={form.time} onChange={e => set('time', e.target.value)} />
         </div>
       </div>
+      <div>
+        <div className="axp-field-lbl">Type</div>
+        <select className="axp-field-input" value={form.type} onChange={e => set('type', e.target.value)}>
+          <option value="test-drive">Test Drive</option>
+          <option value="phone">Phone Call</option>
+          <option value="video-walkaround">Video Walkaround</option>
+          <option value="in-person">In-Person</option>
+          <option value="video">Video Call</option>
+        </select>
+      </div>
+      <label className="axp-field-lbl" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', textTransform: 'none', letterSpacing: 0 }}>
+        <input type="checkbox" checked={form.notifyCustomer} onChange={e => setForm(p => ({ ...p, notifyCustomer: e.target.checked }))} />
+        <span>Notify customer</span>
+      </label>
       <div>
         <div className="axp-field-lbl">Location</div>
         <input

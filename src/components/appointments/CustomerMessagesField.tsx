@@ -23,12 +23,12 @@ export function CustomerMessagesField({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-0.5">
           <Label htmlFor={id} className="cursor-pointer text-sm font-semibold leading-snug">
-            Automatic messages to the customer
+            Notify customer
           </Label>
           <p id={`${id}-hint`} className="text-xs text-muted-foreground" data-testid="appointment-customer-messages-hint">
             {on
-              ? "On. The booked text and email, reminders, and news about changes go out on their own."
-              : "Off. Nothing goes out on its own: no booked text or email, reminders, news about changes, rebooking texts or review requests."}
+              ? "On. The booked text and email, reminders, and follow-ups go out on their own."
+              : "Off. Nothing goes to the customer: no confirmation, reminders, Anna follow-ups, or review requests."}
           </p>
         </div>
         {/* The space around the small switch can be tapped too. */}
