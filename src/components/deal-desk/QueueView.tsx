@@ -40,6 +40,7 @@ import { configuredBotReviewerIds, countUnclaimedDeals, isUnclaimedDeal } from '
 import { deskOwnerShown } from '@/lib/deal-desk/deskOwner';
 import type { DealScope, DealSummary, DealStage, LikelyDuplicateGroup } from '@/lib/deal-desk/types';
 import { canMoveToFollowUp, followUpBackLabel, followUpReturnStage, isFollowUpStage } from '@/lib/deal-desk/followUp';
+import { scopeUsesOpenQueueFilters } from '@/lib/deal-desk/queueSearch';
 
 type View = 'board' | 'list';
 
@@ -111,14 +112,15 @@ export function QueueView() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const { deals, total, loading, error, reload, flash, boot } = useDeals({ scope, q, source, stock, member, vehicleSold });
+  const openQueueFilters = scopeUsesOpenQueueFilters(scope);
+  const { deals, total, loading, error, reload, flash, boot } = useDeals({ scope, q, source, stock, member, vehicleSold: openQueueFilters && vehicleSold });
   const dcRequestedCount = deals.filter(isDcEntryRequested).length;
   const needsDcResultCount = deals.filter(isOutcomePending).length;
   const vehicleSoldCount = deals.filter(isVehicleSold).length;
   const unclaimedOpts = React.useMemo(() => ({ botReviewerIds }), [botReviewerIds]);
   const unclaimedCount = countUnclaimedDeals(deals, unclaimedOpts);
   const dcContractedCount = deals.filter(isDcContracted).length;
-  const shownDeals = deals.filter((deal) => (dcRequested ? isDcEntryRequested(deal) : true) && (needsDcResult ? isOutcomePending(deal) : true) && (vehicleSold ? isVehicleSold(deal) : true) && (unclaimed ? isUnclaimedDeal(deal, unclaimedOpts) : true) && (dcContracted ? isDcContracted(deal) : true));
+  const shownDeals = deals.filter((deal) => (!openQueueFilters || !dcRequested || isDcEntryRequested(deal)) && (!openQueueFilters || !needsDcResult || isOutcomePending(deal)) && (!openQueueFilters || !vehicleSold || isVehicleSold(deal)) && (!openQueueFilters || !unclaimed || isUnclaimedDeal(deal, unclaimedOpts)) && (!openQueueFilters || !dcContracted || isDcContracted(deal)));
   const [prefs, updatePrefs] = useBoardPrefs();
   const roles = boot?.roles;
   const sla = boot?.settings.sla;
@@ -131,6 +133,17 @@ export function QueueView() {
     defaulted.current = true;
     if (!boot.roles.isStaff) setScope('mine');
   }, [boot, params]);
+
+  const changeScope = (next: DealScope) => {
+    setScope(next);
+    if (!scopeUsesOpenQueueFilters(next)) {
+      setDcRequested(false);
+      setNeedsDcResult(false);
+      setVehicleSold(false);
+      setUnclaimed(false);
+      setDcContracted(false);
+    }
+  };
 
   const setTab = (t: Tab) => {
     const sp = new URLSearchParams(params.toString());
@@ -239,7 +252,7 @@ export function QueueView() {
                   <button
                     key={o.value}
                     type="button"
-                    onClick={() => setScope(o.value)}
+                    onClick={() => changeScope(o.value)}
                     aria-pressed={scope === o.value}
                     className={cn(
                       'relative h-9 shrink-0 rounded-xl px-3.5 text-sm font-medium transition-all',
@@ -258,7 +271,7 @@ export function QueueView() {
                     ref={searchRef}
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
-                    placeholder="Search customer, VIN or #deal"
+                    placeholder="Search customer, VIN, stock or #deal"
                     className="h-9 w-full rounded-xl border border-white/10 bg-background/50 pl-9 pr-16 text-sm outline-none transition placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-primary/20 dark:border-white/[0.08]"
                   />
                   {q ? (
@@ -320,6 +333,8 @@ export function QueueView() {
                     </button>
                   ))}
                 </div>
+                {openQueueFilters && (
+                  <>
                 <button
                   type="button"
                   onClick={() => setDcRequested((on) => !on)}
@@ -387,6 +402,8 @@ export function QueueView() {
                 >
                   DC contracted{dcContractedCount > 0 ? ` · ${dcContractedCount}` : ''}
                 </button>
+                  </>
+                )}
                 <CustomizeMenu prefs={prefs} update={updatePrefs} />
                 <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-black/[0.07] bg-background/40 p-0.5 dark:border-white/[0.08]">
                   {([
@@ -412,9 +429,9 @@ export function QueueView() {
 
           <div className="mt-4">
             {error && <ErrorBanner message={error} onRetry={() => reload()} />}
-            {!loading && total > deals.length && (
+            {!loading && !q && total > deals.length && (
               <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-                Showing the newest {deals.length} of {total} deals. Older ones are hidden — close out deals that are finished (sign, fund or cancel them), or search by name, deal # or VIN.
+                Showing the newest {deals.length} of {total} deals. Older ones are hidden — close out deals that are finished (sign, fund or cancel them), or search by name, deal #, VIN or stock number.
               </p>
             )}
 
@@ -428,10 +445,10 @@ export function QueueView() {
               <div className={glass}>
                 <EmptyState
                   icon={<Inbox className="size-5" />}
-                  title={dcContracted ? 'No deals are contracted in DealersCloud' : unclaimed ? 'No unclaimed deals' : vehicleSold ? 'No deals need a vehicle reassigned' : needsDcResult ? 'No deals need a DealersCloud result' : dcRequested ? 'No deals waiting on DealersCloud entry' : q ? `No deals match “${q}”` : scope === 'dead' ? 'No dead deals' : scope === 'follow_up' ? 'No Follow Up deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
-                  body={dcContracted ? 'This filter only lists open deals that DealersCloud already shows as Contracted or Funded. Update each deal in Suprah.' : unclaimed ? 'This filter lists deals past pickup that no desk owner or Finance Manager has claimed. Search still applies across every stage in this tab.' : vehicleSold ? 'This filter only lists deals whose stock sold on another deal or left inventory.' : needsDcResult ? 'This filter only lists deals the desk has predicted and the FM has not recorded yet.' : dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : q ? 'Try a last name, the last 6 of the VIN, or a deal number.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : scope === 'follow_up' ? 'Deals waiting on the customer sit here, apart from the deals being worked.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
+                  title={q ? `No deals match “${q}”` : openQueueFilters && dcContracted ? 'No deals are contracted in DealersCloud' : openQueueFilters && unclaimed ? 'No unclaimed deals' : openQueueFilters && vehicleSold ? 'No deals need a vehicle reassigned' : openQueueFilters && needsDcResult ? 'No deals need a DealersCloud result' : openQueueFilters && dcRequested ? 'No deals waiting on DealersCloud entry' : scope === 'dead' ? 'No dead deals' : scope === 'follow_up' ? 'No Follow Up deals' : member ? `No deals for ${people.find((p) => p.id === member)?.name || 'this person'} here` : scope === 'needs_me' ? 'Nothing needs you right now' : 'No deals here yet'}
+                  body={q ? 'Try a last name, the last 6 of the VIN, a stock number, or a deal number.' : openQueueFilters && dcContracted ? 'This filter only lists open deals that DealersCloud already shows as Contracted or Funded. Update each deal in Suprah.' : openQueueFilters && unclaimed ? 'This filter lists deals past pickup that no desk owner or Finance Manager has claimed. Search still applies across every stage in this tab.' : openQueueFilters && vehicleSold ? 'This filter only lists deals whose stock sold on another deal or left inventory.' : openQueueFilters && needsDcResult ? 'This filter only lists deals the desk has predicted and the FM has not recorded yet.' : openQueueFilters && dcRequested ? 'This tab only lists deals whose DealersCloud entry is still requested.' : scope === 'dead' ? 'Deals marked Dead from a deal’s More menu land here, and can be restored any time.' : scope === 'follow_up' ? 'Deals waiting on the customer sit here, apart from the deals being worked.' : member ? 'Pick “All members” to see everyone’s deals.' : scope === 'needs_me' ? 'New deals, offers and requests for info show up here the moment they happen.' : 'Start a deal from the Supra New Deal channel and it lands in this queue.'}
                   action={
-                    dcContracted || unclaimed || vehicleSold || needsDcResult || dcRequested ? (
+                    openQueueFilters && (dcContracted || unclaimed || vehicleSold || needsDcResult || dcRequested) ? (
                       <Button variant="outline" onClick={() => { setDcContracted(false); setUnclaimed(false); setVehicleSold(false); setNeedsDcResult(false); setDcRequested(false); }}>Show all in this tab</Button>
                     ) : (
                       <Link href="/crm/deal-desk/new">

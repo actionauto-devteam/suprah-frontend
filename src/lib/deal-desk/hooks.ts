@@ -7,6 +7,7 @@ import { OPEN_STAGES, CLOSED_STAGES } from './format';
 import { dealFitsQueueScope, isFollowUpStage } from './followUp';
 import { dealPeopleIds, deskOwnerShown } from './deskOwner';
 import { outcomePendingNotice } from './approvalAccuracy';
+import { dealMatchesQueueQuery } from './queueSearch';
 import type { Bootstrap, DealMessage, DealScope, DealSummary, FmPresence, QueueMetrics } from './types';
 
 /* ───────────────────────── socket subscription ───────────────────────── */
@@ -139,11 +140,7 @@ function matchesScope(d: DealSummary, f: DealFilters, boot: Bootstrap | null): b
   if (d.duplicateOf) return false;
   if (!dealFitsQueueScope(d.stage, f.scope)) return false;
   if (f.scope === 'follow_up') return isFollowUpStage(d.stage);
-  if (f.q) {
-    const q = f.q.toLowerCase();
-    const hay = `${d.dealNumber} ${d.customerName} ${d.vehicleLabel}`.toLowerCase();
-    if (!hay.includes(q.replace(/^#/, ''))) return false;
-  }
+  if (f.q && !dealMatchesQueueQuery(d, f.q)) return false;
   // Must mirror the server's rules in listDeals — when these were narrower, a deal
   // that changed stage live (e.g. approved for F&I) vanished from the list.
   const me = boot?.actor.id;
@@ -197,7 +194,8 @@ export function useDeals(filters: DealFilters) {
           stock: filters.stock,
           member: filters.member,
           vehicleSold: filters.vehicleSold ? 'true' : undefined,
-          limit: 500,
+          // Search must return every match, including closed deals older than the newest-500 window.
+          limit: filters.q ? undefined : 500,
         }, signal);
         const deals = res.deals.filter((deal) => matchesScope(deal, filtersRef.current, bootCache));
         setDeals(deals);

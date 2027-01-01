@@ -251,6 +251,8 @@ export interface DealSummary {
   customerName: string;
   vehicleLabel: string;
   stockNumber?: string | null;
+  /** Present on queue summaries so live search can match a VIN. */
+  vin?: string | null;
   /**
    * Queue summaries and `deal:upsert` set this when the stock number is
    * already on another deal. Absent on older payloads — no badge then.
