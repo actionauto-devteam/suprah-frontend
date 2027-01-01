@@ -9,6 +9,8 @@ import { dismissDeviceNotifications } from '@/lib/web-push-subscription';
 import { playShiftAlertSound, playPingSound } from '@/lib/notification-sound';
 import { resolveNotificationCategory } from '@/components/notifications/notification-utils';
 import { createNotificationRefreshController, rememberNotificationId } from '@/lib/notification-refresh';
+import { fetchWithLatestStoredTokenRetry } from '@/lib/notification-auth-retry';
+import { readPersistedAccessToken, readWindowAccessToken } from '@/lib/auth-session';
 
 interface FetchNotificationsOptions {
     limit?: number;
@@ -101,11 +103,15 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
                 ? `${API_URL}/api/notifications?${params.toString()}`
                 : `${API_URL}/api/notifications`;
 
-            const res = await fetch(endpoint, {
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`,
-                },
+            const res = await fetchWithLatestStoredTokenRetry({
+                initialToken: token,
+                readLatestToken: () => readWindowAccessToken() || readPersistedAccessToken(),
+                fetchOnce: (bearer) => fetch(endpoint, {
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${bearer}`,
+                    },
+                }),
             });
 
             if (seq !== fetchSeqRef.current) return;

@@ -1,16 +1,19 @@
 import axios, { AxiosInstance, AxiosResponse, AxiosRequestConfig } from "axios";
 import {
   AUTH_SYNC_STORAGE_KEY,
+  captureSessionSnapshot,
   createSingleFlight,
   extractAccessToken,
   extractRefreshToken,
   freshSiblingAccessToken,
   isCrmAccessToken,
   isJwtExpired,
-  persistRefreshToken,
+  newerSharedAccessToken,
+  persistRefreshResultIfCurrent,
   readBearerToken,
   readPersistedAccessToken,
   readPersistedRefreshToken,
+  readSessionGeneration,
   readWindowAccessToken,
   refreshWithUnauthorizedRetry,
   shouldClearSessionOnRefreshError,
@@ -563,6 +566,7 @@ class ApiClient {
 
           originalRequest._retry = true;
 
+          const sessionAtFailure = captureSessionSnapshot(requestToken);
           const latestToken = currentAccessToken();
           if (
             latestToken &&
@@ -614,13 +618,36 @@ class ApiClient {
                 originalRequest.headers.Authorization = `Bearer ${persisted}`;
                 return this.client(originalRequest);
               }
-              adoptAccessToken(null);
-              broadcastLogout();
-              console.error(
-                "[apiClient] Refresh token rejected. User needs to re-login."
-              );
+              const newerSession = newerSharedAccessToken(sessionAtFailure);
+              if (newerSession) {
+                adoptAccessToken(newerSession);
+                originalRequest.headers.Authorization = `Bearer ${newerSession}`;
+                return this.client(originalRequest);
+              }
+              // Let AuthProvider re-check shared storage before anyone wipes
+              // it. A login in another tab can land after this refresh failed.
               if (this.onAuthFailure) {
                 this.onAuthFailure();
+              } else if (!newerSharedAccessToken(sessionAtFailure)) {
+                adoptAccessToken(null);
+                broadcastLogout();
+              }
+              const adoptedAfterFailure =
+                currentAccessToken() || readPersistedAccessToken();
+              if (
+                adoptedAfterFailure &&
+                adoptedAfterFailure !== requestToken &&
+                !isCrmAccessToken(adoptedAfterFailure)
+              ) {
+                originalRequest.headers.Authorization = `Bearer ${adoptedAfterFailure}`;
+                return this.client(originalRequest);
+              }
+              if (!readPersistedAccessToken()) {
+                adoptAccessToken(null);
+                broadcastLogout();
+                console.error(
+                  "[apiClient] Refresh token rejected. User needs to re-login."
+                );
               }
             } else {
               // Network error / 429 / 5xx — NOT an auth failure.
@@ -765,6 +792,7 @@ class ApiClient {
   // SupraSpace windows cannot rotate the cookie out from under each other.
   refreshTokens(): Promise<AxiosResponse> {
     return refreshFlight.run(() => withCrossTabRefreshLock(async () => {
+      const startedGeneration = readSessionGeneration();
       const previousToken = currentAccessToken();
       const sibling = freshSiblingAccessToken(previousToken, readPersistedAccessToken());
       if (sibling) {
@@ -800,11 +828,29 @@ class ApiClient {
       }).then((response) => {
         const token = extractAccessToken(response.data);
         const nextRefresh = extractRefreshToken(response.data);
+        const applied = persistRefreshResultIfCurrent({
+          startedGeneration,
+          accessToken: token,
+          refreshToken: nextRefresh,
+        });
+        if (applied.stale) {
+          if (applied.accessToken && typeof window !== "undefined") {
+            adoptAccessToken(applied.accessToken);
+            broadcastToken(applied.accessToken);
+          }
+          return {
+            data: {
+              data: {
+                accessToken: applied.accessToken,
+                refreshToken: applied.refreshToken,
+              },
+            },
+          } as AxiosResponse;
+        }
         if (token && typeof window !== "undefined") {
           adoptAccessToken(token);
           broadcastToken(token);
         }
-        if (nextRefresh) persistRefreshToken(nextRefresh);
         return response;
       }).finally(() => {
         this.refreshRequest = null;

@@ -21,17 +21,23 @@ import { NATIVE_PUSH_RESYNC_EVENT } from "@/lib/native-push";
 import {
   AUTH_SYNC_STORAGE_KEY,
   adoptRemoteAccessToken,
+  captureSessionSnapshot,
   clearPersistedSession,
   extractAccessToken,
   extractRefreshToken,
   isJwtExpired,
-  persistRefreshToken,
+  newerSharedAccessToken,
+  persistAuthenticatedSession,
+  persistRefreshResultIfCurrent,
   readPersistedAccessToken,
+  readSessionGeneration,
   readWindowAccessToken,
   shouldClearSessionOnRefreshError,
   signInRedirectUrl,
   syncAccessTokenToIndexedDB,
+  withCrossTabRefreshLock,
   writeWindowAccessToken,
+  type SessionSnapshot,
 } from "@/lib/auth-session";
 
 // --- TYPES & INTERFACES (Action Auto Security) ---
@@ -166,6 +172,22 @@ const isDefinitiveAuthRejection = (err: any): boolean => {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function adoptNewerSharedSession(
+  snapshot: SessionSnapshot,
+  setAccessToken: (token: string | null) => void,
+): string | null {
+  const latest = newerSharedAccessToken(snapshot);
+  if (!latest) return null;
+  adoptRemoteAccessToken(latest);
+  setAccessToken(latest);
+  return latest;
+}
+
+function shouldSkipSignedOutSignInRefresh(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.location.pathname.startsWith("/sign-in");
+}
+
 /** Backoff schedule for transient bootstrap failures (429 / 5xx / network). */
 const BOOTSTRAP_RETRY_DELAYS_MS = [1500, 4000, 8000];
 
@@ -231,22 +253,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
+    const sessionAtStart = captureSessionSnapshot(currentToken);
+
     if (!currentToken) {
       // Silent refresh via the httpOnly cookie. Deduplicated globally.
       if (globalRefreshPromise) {
         currentToken = await globalRefreshPromise;
       } else {
         globalRefreshPromise = (async () => {
+          const startedGeneration = readSessionGeneration();
           try {
             const tokenRes = await apiClient.refreshTokens();
             const token = extractAccessToken(tokenRes.data);
             const nextRefresh = extractRefreshToken(tokenRes.data);
-            if (nextRefresh) persistRefreshToken(nextRefresh);
-            return token || null;
+            const applied = persistRefreshResultIfCurrent({
+              startedGeneration,
+              accessToken: token,
+              refreshToken: nextRefresh,
+            });
+            if (applied.stale) return applied.accessToken;
+            return token || applied.accessToken || null;
           } catch (err) {
             if (shouldClearSessionOnRefreshError(err) || isDefinitiveAuthRejection(err)) {
               // Genuinely no session (no cookie / expired / revoked).
-              return null;
+              return newerSharedAccessToken(sessionAtStart);
             }
             // Transient failure (429 / 5xx / network): rethrow so the
             // caller knows this is "unknown", not "signed out".
@@ -278,13 +308,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (currentToken) {
         setAccessToken(currentToken);
       } else {
-        // Definitive: no session exists. Signed out for real.
-        setUser(null);
-        setAccessToken(null);
-        clearPersistedSession();
-        setAuthIndeterminate(false);
-        setIsLoaded(true);
-        return;
+        const adopted = adoptNewerSharedSession(sessionAtStart, setAccessToken);
+        if (adopted) {
+          currentToken = adopted;
+        } else {
+          // Definitive: no session exists. Signed out for real.
+          setUser(null);
+          setAccessToken(null);
+          clearPersistedSession();
+          setAuthIndeterminate(false);
+          setIsLoaded(true);
+          return;
+        }
       }
     }
 
@@ -310,6 +345,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setAccessToken(token);
           }
         } else {
+          const adopted = adoptNewerSharedSession(
+            captureSessionSnapshot(accessTokenRef.current),
+            setAccessToken,
+          );
+          if (adopted) {
+            continue;
+          }
           // Server answered but with no user payload — treat as signed out.
           setUser(null);
           setAccessToken(null);
@@ -320,6 +362,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       } catch (error) {
         if (isDefinitiveAuthRejection(error)) {
+          const adopted = adoptNewerSharedSession(
+            captureSessionSnapshot(accessTokenRef.current),
+            setAccessToken,
+          );
+          if (adopted) {
+            continue;
+          }
           // The interceptor already attempted a token refresh for this 401
           // and it was rejected — the session is genuinely dead.
           setUser(null);
@@ -484,18 +533,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       globalRefreshPromise = (async () => {
         try {
+          const startedGeneration = readSessionGeneration();
+          const sessionAtStart = captureSessionSnapshot(accessTokenRef.current);
           const response = await apiClient.refreshTokens();
           const token = extractAccessToken(response.data);
           const nextRefresh = extractRefreshToken(response.data);
-          if (nextRefresh) persistRefreshToken(nextRefresh);
-          if (token) {
-            setAccessToken(token);
-            return token;
+          const applied = persistRefreshResultIfCurrent({
+            startedGeneration,
+            accessToken: token,
+            refreshToken: nextRefresh,
+          });
+          const nextToken = applied.stale ? applied.accessToken : token;
+          if (nextToken) {
+            setAccessToken(nextToken);
+            return nextToken;
           }
-          return null;
+          return newerSharedAccessToken(sessionAtStart);
         } catch (e) {
           if (!isMissingRefreshTokenError(e)) {
             console.warn("[AuthProvider] Token refresh request failed");
+          }
+          const adopted = newerSharedAccessToken(
+            captureSessionSnapshot(accessTokenRef.current),
+          );
+          if (adopted) {
+            setAccessToken(adopted);
+            return adopted;
           }
           if (shouldClearSessionOnRefreshError(e)) return null;
           // Transient failure: keep any still-present token for the next retry.
@@ -612,7 +675,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
       try {
-        await apiClient.post("/api/auth/logout");
+        await withCrossTabRefreshLock(async () => {
+          await apiClient.post("/api/auth/logout", undefined, {
+            _skipAuthRefresh: true,
+          } as any);
+          setUser(null);
+          setAccessToken(null);
+          clearPersistedSession();
+          setAuthIndeterminate(false);
+        });
       } catch (error) {
         setNativePushSyncPaused(false);
         if (removedNativePush && typeof window !== "undefined") {
@@ -621,10 +692,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         toast.error('Could not finish signing out. Check your connection and try again.');
         throw error;
       }
-      setUser(null);
-      setAccessToken(null);
-      clearPersistedSession();
-      setAuthIndeterminate(false);
       setNativePushSyncPaused(false);
       router.push(options?.redirectUrl || "/sign-in");
     },
@@ -672,6 +739,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // The api-client only invokes this on a DEFINITIVE 401/403 rejection of
     // the refresh token itself, so acting on it here is always correct.
     apiClient.setOnAuthFailure(() => {
+      const adopted = adoptNewerSharedSession(
+        captureSessionSnapshot(accessTokenRef.current),
+        setAccessToken,
+      );
+      if (adopted) {
+        void refreshUser();
+        return;
+      }
       setUser(null);
       setAccessToken(null);
       clearPersistedSession();
@@ -683,6 +758,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     const refreshIfNeeded = () => {
+      if (!userRef.current && shouldSkipSignedOutSignInRefresh()) {
+        return;
+      }
       const token = readWindowAccessToken();
       if (!token || isJwtExpired(token, 120_000)) {
         void refreshUser();
@@ -824,7 +902,7 @@ export function useSignUp() {
         const token = extractAccessToken(response.data);
         const nextRefresh = extractRefreshToken(response.data);
         const userObj = response.data?.data?.user || response.data?.user;
-        if (nextRefresh) persistRefreshToken(nextRefresh);
+        if (token) persistAuthenticatedSession(token, nextRefresh);
 
         if (token) {
           context?.setAccessToken(token);
@@ -885,7 +963,7 @@ export function useSignUp() {
         const token = extractAccessToken(response.data);
         const nextRefresh = extractRefreshToken(response.data);
         const userObj = response.data?.data?.user || response.data?.user;
-        if (nextRefresh) persistRefreshToken(nextRefresh);
+        if (token) persistAuthenticatedSession(token, nextRefresh);
 
         if (token) {
           context?.setAccessToken(token);
@@ -923,48 +1001,50 @@ export function useSignIn() {
 
   const signIn = {
     create: async (data: any) => {
-      try {
-        const response = await apiClient.post(
-          "/api/auth/login",
-          {
-            email: data.identifier,
-            password: data.password,
-          },
-          { _skipAuthRefresh: true } as any,
-        );
+      return withCrossTabRefreshLock(async () => {
+        try {
+          const response = await apiClient.post(
+            "/api/auth/login",
+            {
+              email: data.identifier,
+              password: data.password,
+            },
+            { _skipAuthRefresh: true } as any,
+          );
 
-        const token = extractAccessToken(response.data);
-        const nextRefresh = extractRefreshToken(response.data);
-        const userObj = response.data?.data?.user || response.data?.user;
-        if (nextRefresh) persistRefreshToken(nextRefresh);
+          const token = extractAccessToken(response.data);
+          const nextRefresh = extractRefreshToken(response.data);
+          const userObj = response.data?.data?.user || response.data?.user;
+          if (token) persistAuthenticatedSession(token, nextRefresh);
 
-        if (token) {
-          context?.setAccessToken(token);
-          context?.setUser(userObj);
+          if (token) {
+            context?.setAccessToken(token);
+            context?.setUser(userObj);
 
-          let targetUrl = "/";
-          if (userObj?.role === "customer") targetUrl = "/customer";
-          else if (userObj?.role === "driver") targetUrl = "/driver";
-          else if (userObj?.role === "super_admin")
-            targetUrl = "/admin/dashboard";
+            let targetUrl = "/";
+            if (userObj?.role === "customer") targetUrl = "/customer";
+            else if (userObj?.role === "driver") targetUrl = "/driver";
+            else if (userObj?.role === "super_admin")
+              targetUrl = "/admin/dashboard";
 
-          return {
-            status: "complete",
-            createdSessionId: "local_session",
-            targetUrl,
+            return {
+              status: "complete",
+              createdSessionId: "local_session",
+              targetUrl,
+            };
+          }
+          return { status: "needs_upgrade", factor: "password" };
+        } catch (e: any) {
+          if (e.response?.data?.message === "LEGACY_USER_UPGRADE_REQUIRED") {
+            return { status: "needs_upgrade", factor: "otp" };
+          }
+          throw {
+            errors: [
+              { longMessage: userErrorMessage(e, "sign you in") },
+            ],
           };
         }
-        return { status: "needs_upgrade", factor: "password" };
-      } catch (e: any) {
-        if (e.response?.data?.message === "LEGACY_USER_UPGRADE_REQUIRED") {
-          return { status: "needs_upgrade", factor: "otp" };
-        }
-        throw {
-          errors: [
-            { longMessage: userErrorMessage(e, "sign you in") },
-          ],
-        };
-      }
+      });
     },
   };
 

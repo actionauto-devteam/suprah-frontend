@@ -9,6 +9,7 @@
 export const ACCESS_TOKEN_STORAGE_KEY = "suprah_access_token";
 export const REFRESH_TOKEN_STORAGE_KEY = "suprah_refresh_token";
 export const AUTH_SYNC_STORAGE_KEY = "suprah_auth_sync";
+export const SESSION_GENERATION_STORAGE_KEY = "suprah_session_generation";
 export const REFRESH_LOCK_STORAGE_KEY = "suprah_refresh_lock";
 export const REFRESH_LOCK_NAME = "suprah-main-refresh";
 export const REFRESH_LOCK_TTL_MS = 15_000;
@@ -289,6 +290,126 @@ export async function refreshWithUnauthorizedRetry<T>(options: {
   }
 }
 
+export type SessionSnapshot = {
+  accessToken: string | null;
+  refreshToken: string | null;
+  generation: number;
+  updatedAt: number;
+};
+
+export function readSessionGeneration(): number {
+  if (!canUseStorage()) return 0;
+  try {
+    const raw = localStorage.getItem(SESSION_GENERATION_STORAGE_KEY);
+    const parsed = raw == null ? 0 : Number(raw);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function bumpSessionGeneration(): number {
+  const next = readSessionGeneration() + 1;
+  if (!canUseStorage()) return next;
+  try {
+    localStorage.setItem(SESSION_GENERATION_STORAGE_KEY, String(next));
+    localStorage.setItem(AUTH_SYNC_STORAGE_KEY, String(Date.now()));
+  } catch {
+    // Private mode / quota must never break sign-in.
+  }
+  return next;
+}
+
+export function readSessionUpdatedAt(): number {
+  if (!canUseStorage()) return 0;
+  try {
+    const raw = localStorage.getItem(AUTH_SYNC_STORAGE_KEY);
+    const parsed = raw == null ? 0 : Number(raw);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function captureSessionSnapshot(
+  usedAccessToken?: string | null,
+): SessionSnapshot {
+  const persistedAccess = readPersistedAccessToken();
+  const memoryAccess =
+    usedAccessToken !== undefined ? usedAccessToken : readWindowAccessToken();
+  return {
+    accessToken: memoryAccess || persistedAccess,
+    refreshToken: readPersistedRefreshToken(),
+    generation: readSessionGeneration(),
+    updatedAt: readSessionUpdatedAt(),
+  };
+}
+
+/**
+ * True when shared storage now holds a login this tab did not start with:
+ * a different access/refresh token, or a newer generation/timestamp.
+ */
+export function sharedStorageHasNewerSession(snapshot: SessionSnapshot): boolean {
+  const latestAccess = readPersistedAccessToken();
+  const latestRefresh = readPersistedRefreshToken();
+  if (readSessionGeneration() > snapshot.generation) return true;
+  if (readSessionUpdatedAt() > snapshot.updatedAt) return true;
+  if (latestAccess && latestAccess !== snapshot.accessToken) return true;
+  if (latestRefresh && latestRefresh !== snapshot.refreshToken) return true;
+  return false;
+}
+
+export function newerSharedAccessToken(
+  snapshot: SessionSnapshot,
+): string | null {
+  if (!sharedStorageHasNewerSession(snapshot)) return null;
+  const latest = readPersistedAccessToken();
+  if (!latest || isCrmAccessToken(latest)) return null;
+  return latest;
+}
+
+export function isSessionGenerationCurrent(startedGeneration: number): boolean {
+  return readSessionGeneration() === startedGeneration;
+}
+
+/**
+ * Persist a refresh result only when this refresh started under the generation
+ * that is still current. A login or logout that landed while the refresh was
+ * in flight must keep its tokens.
+ */
+export function persistRefreshResultIfCurrent(options: {
+  startedGeneration: number;
+  accessToken: string | null;
+  refreshToken: string | null;
+}): {
+  stale: boolean;
+  accessToken: string | null;
+  refreshToken: string | null;
+} {
+  if (!isSessionGenerationCurrent(options.startedGeneration)) {
+    return {
+      stale: true,
+      accessToken: readPersistedAccessToken(),
+      refreshToken: readPersistedRefreshToken(),
+    };
+  }
+  if (options.refreshToken) persistRefreshToken(options.refreshToken);
+  return {
+    stale: false,
+    accessToken: options.accessToken,
+    refreshToken: options.refreshToken || readPersistedRefreshToken(),
+  };
+}
+
+export function persistAuthenticatedSession(
+  accessToken: string,
+  refreshToken?: string | null,
+): void {
+  bumpSessionGeneration();
+  if (refreshToken) persistRefreshToken(refreshToken);
+  writeWindowAccessToken(accessToken);
+}
+
 export function persistAccessToken(token: string | null): void {
   if (!canUseStorage()) return;
   try {
@@ -334,6 +455,7 @@ export function readPersistedRefreshToken(): string | null {
 }
 
 export function clearPersistedSession(): void {
+  bumpSessionGeneration();
   persistAccessToken(null);
   persistRefreshToken(null);
 }

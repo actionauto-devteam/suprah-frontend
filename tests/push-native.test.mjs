@@ -379,7 +379,7 @@ test('the iOS project forwards APNs to Capacitor and the web app uses the same a
   const authPause = auth.indexOf('setNativePushSyncPaused(true)');
   const authUnregister = auth.indexOf('unregisterStoredNativePush({ mainSignedIn: true })');
   const authRefresh = auth.indexOf('supraspace:refresh-crm-token');
-  const authLogout = auth.indexOf('apiClient.post("/api/auth/logout")');
+  const authLogout = auth.indexOf('apiClient.post("/api/auth/logout"');
   const authUnpause = auth.lastIndexOf('setNativePushSyncPaused(false)');
   assert.ok(authPause > 0 && authPause < authUnregister);
   assert.ok(authUnregister < authRefresh && authRefresh < authLogout);
