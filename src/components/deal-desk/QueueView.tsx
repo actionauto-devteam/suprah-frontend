@@ -512,7 +512,7 @@ function AvailabilityToggle() {
         try {
           const r = await dealDeskApi.setAvailability(!available);
           setAvailable(r.available);
-          toast({ title: r.available ? 'You’re in the F&I rotation' : 'You’re off the rotation', tone: r.available ? 'success' : 'default' });
+          toast({ title: r.available ? 'You’re available for F&I' : 'You’re unavailable for F&I', tone: r.available ? 'success' : 'default' });
           loadBootstrap(true).catch(() => {});
         } catch (e: any) {
           toast({ title: 'Couldn’t change availability', body: e.message, tone: 'error' });
@@ -526,7 +526,7 @@ function AvailabilityToggle() {
       )}
     >
       {available ? <LiveDot className="text-emerald-500" /> : <Power className="size-3.5" />}
-      {available ? 'Available for F&I' : 'Off rotation'}
+      {available ? 'Available for F&I' : 'Unavailable'}
     </button>
   );
 }
@@ -605,7 +605,7 @@ function TeamStrip({ presence }: { presence: ReturnType<typeof usePresence> }) {
         {sorted.map((p) => (
           <span
             key={p.userId}
-            title={p.available ? 'In the rotation' : 'Off rotation'}
+            title={p.available ? 'Available for F&I' : 'Unavailable'}
             className={cn(
               'inline-flex shrink-0 items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-xs transition',
               p.available ? 'border-emerald-500/25 bg-emerald-500/[0.07]' : 'border-white/10 bg-foreground/[0.03] opacity-60',
@@ -846,7 +846,7 @@ const STAGE_HELP: Partial<Record<DealStage, string>> = {
   needs_info: 'Waiting on the salesperson',
   structured: 'Choose a lender, then approve',
   ready_for_fi: 'Waiting for a Finance Manager',
-  offered: '5-minute offer to a Finance Manager',
+  offered: 'Waiting for a Finance Manager',
   working: 'FM has it — collecting the deposit',
   in_fi: 'With a Finance Manager now',
 };

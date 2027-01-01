@@ -88,7 +88,7 @@ import { useYapLineActiveCount } from "@/lib/yapline-store";
 // ➕ MEET BADGE — count of the user's meetings scheduled for today (MDT).
 import { useMeetTodayCount } from "@/hooks/useMeetTodayCount";
 import { useNotifications } from "@/context/NotificationContext";
-// ➕ DEAL DESK — live "needs me" count + the global 5-minute offer popup/toasts.
+// ➕ DEAL DESK — live "needs me" count + Deal Desk toasts.
 import { useDealDeskBadge } from "@/lib/deal-desk/hooks";
 import { useMyDocumentsBadge } from "@/hooks/useMyDocumentsBadge";
 import { usePendingTimeOffBadge } from "@/hooks/usePendingTimeOffBadge";
@@ -145,7 +145,7 @@ const data = {
       url: "/crm",
       icon: Users,
     },
-    // ➕ DEAL DESK — AI Deal Builder, Supra New Deal channel, Deal Queue, F&I rotation.
+    // ➕ DEAL DESK — AI Deal Builder, Supra New Deal channel, Deal Queue.
     {
       title: "Deal Desk",
       url: "/crm/deal-desk",
@@ -527,7 +527,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       <SidebarFestiveAmbient />
 
       {/* ➕ DEAL DESK — mounted here because the sidebar is on every staff page:
-          the 5-minute F&I offer pops up wherever the Finance Manager is. */}
+          Deal Desk toasts and any in-flight Finance Manager offer still show wherever the Finance Manager is. */}
       {!isCustomer && <DealDeskLive />}
 
       <SidebarHeader className="relative z-10 flex h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] items-center justify-center px-6 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-linear-to-r after:from-transparent after:via-border after:to-transparent">

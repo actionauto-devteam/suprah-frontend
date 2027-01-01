@@ -54,7 +54,7 @@ export function SettingsView() {
         maxRateMarkup: s.maxRateMarkup,
         aiEnabled: s.aiEnabled,
         requireDocsToSubmit: s.requireDocsToSubmit,
-        assignmentMode: s.assignmentMode || 'manual',
+        assignmentMode: 'manual',
         showLiveEstimate: s.showLiveEstimate !== false,
         showDeskOwner: s.showDeskOwner === true,
         fmClockHours: {
@@ -90,7 +90,7 @@ export function SettingsView() {
         back={<Link href="/crm/deal-desk" className="mb-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" />Deal Queue</Link>}
         kicker="Deal Desk // Settings"
         title="Deal Desk settings"
-        subtitle={isAdmin ? 'Who works the queue, how the F&I rotation behaves, stage targets, the website widget and your lender matrix.' : 'View only — an admin can change these.'}
+        subtitle={isAdmin ? 'Who works the queue, stage targets, the website widget and your lender matrix.' : 'View only — an admin can change these.'}
       />
 
       <fieldset disabled={!isAdmin} className="min-w-0 space-y-4">
@@ -98,38 +98,14 @@ export function SettingsView() {
           <CardHeader icon={<Users className="size-4" />} kicker="Team" title="Who works the Deal Desk" />
           <div className="grid grid-cols-1 gap-5 p-4 sm:p-5">
             <PeoplePicker label="Online sales team (reviewers)" hint="Pick up deals, run the Deal Builder, request info and approve for F&I." people={people} value={s.reviewerIds} onChange={(v) => patch({ reviewerIds: v })} />
-            <PeoplePicker label="Finance Managers" hint="Claim deals that are ready for F&I (or get the 5-minute offers in automatic mode). They can also pick up new deals." people={people} value={s.financeManagerIds} onChange={(v) => patch({ financeManagerIds: v })} />
+            <PeoplePicker label="Finance Managers" hint="Claim deals that are ready for F&I. They can also pick up new deals." people={people} value={s.financeManagerIds} onChange={(v) => patch({ financeManagerIds: v })} />
             <PeoplePicker label="Managers" hint="See everything, get escalations and can approve with override. CRM managers and admins already count." people={people} value={s.managerIds} onChange={(v) => patch({ managerIds: v })} />
           </div>
         </Card>
 
         <Card>
           <CardHeader icon={<Timer className="size-4" />} kicker="F&I" title="Finance Manager assignment" />
-          <div className="grid grid-cols-1 gap-3 p-4 pb-0 sm:grid-cols-2 sm:p-5 sm:pb-0">
-            {([
-              { v: 'manual', title: 'Manual claim', body: 'Approved deals wait in “Ready for F&I” until a Finance Manager presses Claim. An FM who builds a deal keeps it. Managers can still assign anyone.' },
-              { v: 'auto', title: 'Automatic rotation', body: 'Approved deals are offered to available FMs one at a time, with a time limit to accept before it moves on.' },
-            ] as const).map((o) => (
-              <button
-                key={o.v}
-                type="button"
-                onClick={() => patch({ assignmentMode: o.v })}
-                aria-pressed={(s.assignmentMode || 'manual') === o.v}
-                className={cn(
-                  'rounded-xl border p-4 text-left transition',
-                  (s.assignmentMode || 'manual') === o.v ? 'border-primary bg-primary/5 ring-2 ring-primary/20' : 'border-border hover:border-primary/40',
-                )}
-              >
-                <div className="flex items-center gap-2 text-sm font-semibold">
-                  <span className={cn('grid size-4 place-items-center rounded-full border-2', (s.assignmentMode || 'manual') === o.v ? 'border-primary' : 'border-muted-foreground/40')}>
-                    {(s.assignmentMode || 'manual') === o.v && <span className="size-1.5 rounded-full bg-primary" />}
-                  </span>
-                  {o.title}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">{o.body}</p>
-              </button>
-            ))}
-          </div>
+          <p className="px-4 pt-4 text-sm text-muted-foreground sm:px-5">Approved deals wait in Ready for F&I until a Finance Manager claims them. Managers can still assign a Finance Manager directly.</p>
           <div className="grid gap-4 p-4 sm:grid-cols-3 sm:p-5">
             <Field label="FM clock opens" hint="Business hours, America/Denver by default">
               <Input value={s.fmClockHours?.start || '10:00'} onChange={(e) => patch({ fmClockHours: { timezone: s.fmClockHours?.timezone || 'America/Denver', days: s.fmClockHours?.days || [1, 2, 3, 4, 5, 6], start: e.target.value, end: s.fmClockHours?.end || '19:30' } })} />
@@ -137,22 +113,8 @@ export function SettingsView() {
             <Field label="FM clock closes">
               <Input value={s.fmClockHours?.end || '19:30'} onChange={(e) => patch({ fmClockHours: { timezone: s.fmClockHours?.timezone || 'America/Denver', days: s.fmClockHours?.days || [1, 2, 3, 4, 5, 6], start: s.fmClockHours?.start || '10:00', end: e.target.value } })} />
             </Field>
-            <Field label="Time to accept" hint={(s.assignmentMode || 'manual') === 'manual' ? 'Only used in automatic rotation' : 'Then the deal moves to the next FM'}>
-              <Select value={s.acceptWindowSeconds} onChange={(e) => patch({ acceptWindowSeconds: Number(e.target.value) })}>
-                {[120, 180, 300, 420, 600, 900].map((v) => (
-                  <option key={v} value={v}>{v / 60} minutes</option>
-                ))}
-              </Select>
-            </Field>
             <Field label="Max active deals per FM">
               <Input type="number" min={1} max={20} value={s.maxActiveDealsPerFm} onChange={(e) => patch({ maxActiveDealsPerFm: Number(e.target.value) || 1 })} />
-            </Field>
-            <Field label="Escalate after" hint="Full rotations with no taker">
-              <Select value={s.maxRoundsBeforeEscalation} onChange={(e) => patch({ maxRoundsBeforeEscalation: Number(e.target.value) })}>
-                {[1, 2, 3].map((v) => (
-                  <option key={v} value={v}>{v} round{v > 1 ? 's' : ''}</option>
-                ))}
-              </Select>
             </Field>
           </div>
         </Card>

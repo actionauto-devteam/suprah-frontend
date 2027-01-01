@@ -167,7 +167,6 @@ export function DealWorkspace({ id }: { id: string }) {
         openAssign={openAssign}
         goNumbers={() => setTab('numbers')}
         isManager={!!boot?.roles.isManager}
-        manual={(boot?.settings.assignmentMode || 'manual') === 'manual'}
       />
       <DcHandoffPanel deal={deal} onDeal={refresh} />
       <OutcomeCard deal={deal} onDeal={refresh} />
@@ -382,10 +381,10 @@ function Header({ deal, sla, perms, onDeal, leadId, onOpenCrmChat }: { deal: Dea
 type Act = { key: string; label: string; icon: React.ReactNode; variant?: 'primary' | 'success' | 'outline' | 'warn'; gate?: boolean; run?: () => Promise<{ deal: DealDetail }>; ok?: string; onClick?: () => void; href?: string };
 
 function NextStep({
-  deal, perms, meId, progress, onDeal, openModal, openAssign, goNumbers, isManager, manual,
+  deal, perms, meId, progress, onDeal, openModal, openAssign, goNumbers, isManager,
 }: {
   deal: DealDetail; perms: DealPermissions; meId?: string; progress: string | null;
-  onDeal: (d?: DealDetail) => void; openModal: (m: ModalKind) => void; openAssign: (r: AssignRole) => void; goNumbers: () => void; isManager?: boolean; manual: boolean;
+  onDeal: (d?: DealDetail) => void; openModal: (m: ModalKind) => void; openAssign: (r: AssignRole) => void; goNumbers: () => void; isManager?: boolean;
 }) {
   const { boot } = useBootstrap();
   const cash = deal.fourSquare?.purchaseType === 'cash';
@@ -526,7 +525,7 @@ function NextStep({
         main.push({
           key: 'approve', label: 'Approve for F&I', icon: <Rocket className="size-4" />, variant: deal.selectedLender || cash || contractMode ? 'success' : 'outline', gate: true,
           onClick: blocking.length ? () => openModal('approve') : undefined,
-          run: blocking.length ? undefined : () => dealDeskApi.approve(deal.id, soldOverride), ok: 'Approved — finding a Finance Manager',
+          run: blocking.length ? undefined : () => dealDeskApi.approve(deal.id, soldOverride), ok: 'Approved — ready for a Finance Manager to claim',
         });
       break;
     }
@@ -550,13 +549,11 @@ function NextStep({
     }
     case 'ready_for_fi':
       tone = 'emerald';
-      icon = manual ? <Hand className="size-5" /> : <Loader2 className="size-5 animate-spin" />;
-      title = manual ? 'Ready for F&I — waiting to be claimed' : 'Finding a Finance Manager';
-      body = manual
-        ? perms.claim
-          ? 'Claim it to take it into F&I, or assign it to whoever already has the customer.'
-          : 'A Finance Manager will claim it. If someone already has the customer, assign it to them.'
-        : 'It’s offered automatically to the next available FM. If someone already has the customer, assign it to them directly.';
+      icon = <Hand className="size-5" />;
+      title = 'Ready for F&I — waiting to be claimed';
+      body = perms.claim
+        ? 'Claim it to take it into F&I, or assign it to whoever already has the customer.'
+        : 'A Finance Manager will claim it. If someone already has the customer, assign it to them.';
       if (perms.claim) main.push({ key: 'claim', label: 'Claim deal', icon: <Hand className="size-4" />, variant: 'success', run: () => dealDeskApi.claim(deal.id), ok: 'Deal claimed — it’s in Working / Deposit' });
       if (perms.assignFm) main.push({ key: 'assign', label: 'Assign FM…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('fm') });
       break;
@@ -565,12 +562,12 @@ function NextStep({
       icon = <Repeat className="size-5" />;
       if (perms.acceptOffer) {
         title = 'This deal is offered to you';
-        body = 'Accept to take it into F&I, or pass and it goes to the next Finance Manager.';
+        body = 'Accept to take it into F&I, or pass so another Finance Manager can claim it.';
         main.push({ key: 'accept', label: 'Accept deal', icon: <Check className="size-4" />, variant: 'success', run: () => dealDeskApi.acceptOffer(deal.id), ok: 'Deal accepted — it’s in Working / Deposit' });
         main.push({ key: 'decline', label: 'Pass', icon: <X className="size-4" />, variant: 'outline', run: () => dealDeskApi.declineOffer(deal.id), ok: 'Passed to the next Finance Manager' });
       } else {
         title = `Offered to ${deal.offer?.fmId === meId ? 'you' : deal.offer?.fmName || 'a Finance Manager'}`;
-        body = `Round ${deal.offer?.round || 1}${deal.rotations ? ` · ${deal.rotations} passed so far` : ''}. Already with someone? Assign it to them.`;
+        body = 'This deal is waiting for a Finance Manager. Already with someone? Assign it to them.';
         if (perms.claim) main.push({ key: 'claim', label: 'Claim instead', icon: <Hand className="size-4" />, variant: 'outline', run: () => dealDeskApi.claim(deal.id), ok: 'Deal claimed — it’s in Working / Deposit' });
         if (perms.assignFm) main.push({ key: 'assign', label: 'Assign FM…', icon: <UserPlus className="size-4" />, variant: 'outline', onClick: () => openAssign('fm') });
       }
@@ -654,7 +651,7 @@ function NextStep({
     more.push({ label: 'Move back', icon: <StepBack />, hint: 'Pick an earlier stage. Auto-advance stays held until someone moves it forward.', onClick: () => openModal('moveBack') });
   }
   if (perms.assignFm || perms.assignReviewer || perms.assignSalesperson) more.push('divider');
-  if (perms.assignFm) more.push({ label: deal.financeManager ? 'Reassign Finance Manager' : 'Assign Finance Manager', icon: <UserPlus />, hint: 'Skip the rotation', onClick: () => openAssign('fm') });
+  if (perms.assignFm) more.push({ label: deal.financeManager ? 'Reassign Finance Manager' : 'Assign Finance Manager', icon: <UserPlus />, hint: 'Assign this deal to a Finance Manager', onClick: () => openAssign('fm') });
   if (perms.assignReviewer && deskOwnerShown(boot)) more.push({ label: deal.reviewer ? 'Hand desk work to…' : 'Assign desk owner', icon: <Users />, onClick: () => openAssign('reviewer') });
   if (perms.assignSalesperson) more.push({ label: 'Change salesperson', icon: <User />, onClick: () => openAssign('salesperson') });
   if (perms.returnToQueue || perms.release || perms.revealSsn || perms.downloadSummary) more.push('divider');
@@ -872,7 +869,7 @@ function DealModals({
       </Modal>
 
       <Modal open={modal === 'back'} onClose={close} title={`Move back to “${STAGE_NAME[perms.backTo || ''] || perms.backTo}”?`} description="Use this when something earlier was entered wrong. Everyone on the deal sees why." footer={<><Button variant="outline" onClick={close}>Cancel</Button><Button loading={busy === 'back'} disabled={note.trim().length < 3} icon={<StepBack className="size-4" />} onClick={() => run('back', () => dealDeskApi.backStep(deal.id, note.trim()), 'Moved back a step')}>Move back</Button></>}>
-        {deal.stage === 'in_fi' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The Finance Manager is taken off the deal. After it’s fixed and approved again it goes back into the rotation.</p>}
+        {deal.stage === 'in_fi' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The Finance Manager stays on the deal unless a manager reassigns it.</p>}
         {deal.stage === 'offered' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The current offer to {deal.offer?.fmName || 'the Finance Manager'} is withdrawn.</p>}
         <div className="mb-3 flex flex-wrap gap-1.5">
           {['Wrong sale price', 'Wrong trade payoff', 'Credit score changed', 'Wrong vehicle / VIN', 'Down payment changed', 'Customer changed vehicles'].map((s) => (
@@ -921,7 +918,7 @@ function DealModals({
           </>
         }
       >
-        {deal.stage === 'in_fi' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The Finance Manager is taken off the deal unless you move it back to Working / Deposit or In F&I.</p>}
+        {deal.stage === 'in_fi' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The Finance Manager stays on the deal unless a manager reassigns it.</p>}
         {deal.stage === 'offered' && <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">The current offer to {deal.offer?.fmName || 'the Finance Manager'} is withdrawn.</p>}
         <Field label="Earlier stage" required className="mb-3">
           <Select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label="Earlier stage">
@@ -1066,7 +1063,7 @@ function DealModals({
         <p className="text-sm text-muted-foreground">{deal.customer?.firstName || deal.customer?.lastName ? `${deal.customer?.firstName || ''} ${deal.customer?.lastName || ''}`.trim() : 'This customer'} won’t appear in Drafts anymore.</p>
       </Modal>
 
-      <Modal open={modal === 'release'} onClose={close} title="Release back to the F&I queue?" description="It goes back into the 5-minute rotation for the next Finance Manager." footer={<><Button variant="outline" onClick={close}>Keep it</Button><Button loading={busy === 'release'} onClick={() => run('release', () => dealDeskApi.release(deal.id, note.trim() || undefined), 'Released to the F&I queue')}>Release</Button></>}>
+      <Modal open={modal === 'release'} onClose={close} title="Release back to the F&I queue?" description="The deal goes back to Ready for F&I so a Finance Manager can claim it." footer={<><Button variant="outline" onClick={close}>Keep it</Button><Button loading={busy === 'release'} onClick={() => run('release', () => dealDeskApi.release(deal.id, note.trim() || undefined), 'Released to the F&I queue')}>Release</Button></>}>
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note for the next Finance Manager" rows={3} />
       </Modal>
 
@@ -1118,11 +1115,7 @@ function AssignModal({ open, onClose, deal, perms, role, setRole, onDeal }: { op
   const filtered = (people || []).filter((p) => !q || `${p.name} ${p.email || ''} ${p.role || ''} ${p.department || ''}`.toLowerCase().includes(q.toLowerCase())).slice(0, 60);
   const effect =
     role === 'fm'
-      ? deal.stage === 'structured'
-        ? 'Skips approval and the rotation — the deal goes straight to F&I with this person.'
-        : ['ready_for_fi', 'offered'].includes(deal.stage)
-          ? 'Skips the 5-minute rotation — the deal goes straight to F&I with this person.'
-          : 'Moves the deal to this Finance Manager.'
+      ? 'Assigns this Finance Manager. The deal stays on its current stage unless the desk moves it.'
       : role === 'reviewer'
         ? deal.stage === 'submitted'
           ? 'Picks the deal up for this person.'
