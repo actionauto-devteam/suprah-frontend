@@ -81,9 +81,10 @@ export function MeetSessionProvider({ children }: { children: React.ReactNode })
 
   // When a session ends/errors while the user is NOT on its room page (they
   // minimized it), release the slot so a new meeting can be opened cleanly.
+  const roomPath = (pathname ?? "").replace(/\/$/, "").toUpperCase();
   const onOwnRoomPage =
     !!activeCode &&
-    (pathname ?? "").replace(/\/$/, '').toUpperCase() === `/CRM/SUPRAH-MEET/ROOM/${activeCode}`;
+    (roomPath === `/CRM/SUPRAH-MEET/ROOM/${activeCode}` || roomPath === `/LIVE-MEET/${activeCode}`);
   React.useEffect(() => {
     if (!activeCode) return;
     if ((meet.phase === "ended" || meet.phase === "error") && !onOwnRoomPage) close();
@@ -106,7 +107,7 @@ export function MeetSessionProvider({ children }: { children: React.ReactNode })
     <Ctx.Provider value={value}>
       {/* Meeting audio lives here so sound continues while minimized. */}
       {/* Not display:none — a Web Audio leveler cannot tap an element the browser has skipped. */}
-      <audio ref={bindAudio} autoPlay className="pointer-events-none absolute h-px w-px opacity-0" />
+      <audio ref={bindAudio} autoPlay playsInline className="pointer-events-none absolute h-px w-px opacity-0" />
       {stableChildren}
       <MiniMeetWindow />
     </Ctx.Provider>
@@ -119,7 +120,8 @@ function MiniMeetWindow() {
   const pathname = usePathname();
   const router = useRouter();
 
-  const onAnyRoomPage = (pathname ?? "").toUpperCase().startsWith("/CRM/SUPRAH-MEET/ROOM/");
+  const pathUpper = (pathname ?? "").toUpperCase();
+  const onAnyRoomPage = pathUpper.startsWith("/CRM/SUPRAH-MEET/ROOM/") || pathUpper.startsWith("/LIVE-MEET/");
   const visible =
     !!activeCode && !onAnyRoomPage && (meet.phase === "in" || meet.phase === "joining");
 
@@ -172,7 +174,11 @@ function MiniMeetWindow() {
   const participantCount = Object.keys(meet.roster).length;
   const latestChat = meet.chatMessages.at(-1) ?? null;
 
-  const back = () => router.push(`/crm/suprah-meet/room/${activeCode}`);
+  const back = () => router.push(
+    typeof window !== "undefined" && window.location.pathname.toLowerCase().startsWith("/live-meet/")
+      ? `/live-meet/${activeCode}`
+      : `/crm/suprah-meet/room/${activeCode}`,
+  );
 
   return (
     <div ref={dragRef} style={dragStyle} {...dragHandlers}

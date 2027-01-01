@@ -5,6 +5,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
 import { meetSounds } from "@/lib/meet-sounds";
 import { useOptionalCrmNotificationContext } from "@/context/CrmNotificationContext";
+import { useMeetSession } from "@/components/suprah-meet/MeetSessionProvider";
+import { isMeetingHere, meetingsHere } from "@/lib/meet-alerts-here";
+import { openMeetRoom } from "@/lib/meet-open-room";
 
 interface AlertMeeting { _id: string; code: string; title: string; scheduledAt: string | null; }
 type AlertKind = "soon" | "live";
@@ -27,6 +30,20 @@ export function MeetAlerts() {
   const hydratedNoticeIds = React.useRef(false);
   const [alerts, setAlerts] = React.useState<OpenAlert[]>([]);
   const [index, setIndex] = React.useState(0);
+  // Meetings the person is already in: the open room page, or the one they're connected to while
+  // minimized. No card or sound for those, and a card already waiting goes once they're in it (2026-12-30).
+  const { activeCode } = useMeetSession();
+  const here = React.useRef<Set<string>>(new Set());
+  React.useEffect(() => {
+    const codes = meetingsHere(pathname, activeCode);
+    here.current = codes;
+    if (codes.size === 0) return;
+    setAlerts((queue) => {
+      const rest = queue.filter((alert) => !isMeetingHere(alert.code, codes));
+      return rest.length === queue.length ? queue : rest;
+    });
+    setIndex(0);
+  }, [pathname, activeCode]);
 
   const fire = React.useCallback((m: AlertMeeting, kind: AlertKind) => {
     if (onTvBoard) return;
@@ -34,6 +51,7 @@ export function MeetAlerts() {
     if (notified.current.has(key)) return;
     notified.current.add(key);
     try { sessionStorage.setItem("suprah-meet-alerted", JSON.stringify([...notified.current])); } catch {}
+    if (isMeetingHere(m.code, here.current)) return;
     meetSounds.alert();
     setAlerts((current) => [...current, { ...m, kind }]);
     setIndex(0);
@@ -139,7 +157,7 @@ export function MeetAlerts() {
           <button
             type="button"
             className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500"
-            onClick={() => router.push(`/crm/suprah-meet/room/${current.code}`)}
+            onClick={() => openMeetRoom(current.code, (href) => router.push(href))}
           >
             {current.kind === "live" ? "Join now" : "Open"}
           </button>

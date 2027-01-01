@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { useNotifications } from '@/context/NotificationContext';
 import { useCrmNotifications } from '@/hooks/useCrmNotifications';
 import { useCrmToken } from '@/hooks/useCrmToken';
+import { useOpenSpaceNotificationChat } from '@/hooks/useOpenSpaceNotificationChat';
 import { Notification, NotificationCategory } from '@/types/notification';
 import { NotificationItem } from './NotificationItem';
 import { NotificationDriverModal } from './NotificationDriverModal';
@@ -292,7 +293,11 @@ function NotificationPageView({
   );
   const hasAnyFilters = advancedFilterCount > 0 || filterSelection !== 'all' || search.trim().length > 0;
 
+  const openSpaceNotificationChat = useOpenSpaceNotificationChat();
+
   const handleNotificationClick = useCallback((notification: Notification) => {
+    if (openSpaceNotificationChat(notification)) return true;
+
     if (!isCrm && notification.type === 'driver_request') {
       setModalNotification(notification);
       setModalOpen(true);
@@ -328,7 +333,7 @@ function NotificationPageView({
       return true;
     }
     return false;
-  }, [markAsRead, pathname, isCrm, router]);
+  }, [markAsRead, pathname, isCrm, router, openSpaceNotificationChat]);
 
   const clearAllFilters = () => {
     setFilterSelection('all');

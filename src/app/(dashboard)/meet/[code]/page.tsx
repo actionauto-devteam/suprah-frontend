@@ -35,6 +35,7 @@ import { MeetLayoutSwitcher } from "@/components/suprah-meet/MeetLayoutSwitcher"
 import { MeetAudioMenu } from "@/components/suprah-meet/MeetAudioMenu";
 import { MeetDealBanner } from "@/components/suprah-meet/MeetDealBanner";
 import { useMeetingFullscreen } from "@/components/suprah-meet/useMeetingFullscreen";
+import { MeetBackgroundHint } from "@/components/suprah-meet/MeetBackgroundHint";
 import { themeCss } from "@/lib/meet-purpose";
 
 /** Name/email inside a guest pass (JWT payload). Display only — the server verifies the pass. */
@@ -447,7 +448,8 @@ function SuprahMeetGuestRoom({ code }: { code: string }) {
   return (
     <div ref={setShellEl} data-meet-theme={meet.theme} style={{ background: themeCss(meet.theme) }} className="meet-room-shell relative flex h-dvh flex-col overflow-hidden text-emerald-50">
       {/* Remote audio — this page owns its own element (no provider here). */}
-      <audio ref={meet.bindAudio} autoPlay className="pointer-events-none absolute h-px w-px opacity-0" />
+      <audio ref={meet.bindAudio} autoPlay playsInline className="pointer-events-none absolute h-px w-px opacity-0" />
+      <MeetBackgroundHint />
 
       <header className="flex items-center gap-2 border-b border-emerald-400/15 bg-[#0a1410]/80 px-3 py-2.5 backdrop-blur">
         <SuprahMeetLogo className="size-7 shrink-0" />

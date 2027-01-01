@@ -164,7 +164,7 @@ test('the home-screen app checks for edits, open call links and the CRM before u
   has('document.addEventListener("change", onEdit, true);');
   has('document.addEventListener("click", onEdit, true);');
   has('target?.matches?.("input[type=file]")');
-  has('if (!window.location.pathname.startsWith("/crm") || registration?.active !== navigator.serviceWorker.controller) return;');
+  has('if (!window.location.pathname.startsWith("/crm") || window.location.pathname.startsWith("/crm/suprah-meet/room/") || registration?.active !== navigator.serviceWorker.controller) return;');
   has('callIntentAt: lastCallIntentAt() || (readIncomingCallIntent(window.location.search) ? Date.now() : 0)');
   has('standaloneApp() && window.location.hostname !== "space.suprah-app.com" ? watchForAppUpdates() : null');
 });

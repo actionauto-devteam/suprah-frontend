@@ -8,6 +8,7 @@ import { toast } from '@/lib/deal-desk/hooks';
 import {
   absoluteShareUrl, createDealMeeting, listDealMeetings, revokeDealMeeting, type DealMeetingRecord,
 } from '@/lib/deal-meeting';
+import { openMeetRoom } from '@/lib/meet-open-room';
 
 /**
  * On an individual deal: create a customer meeting link for the assigned
@@ -121,7 +122,7 @@ export function DealMeetingLink({ dealId, dealNumber, customerName }: { dealId: 
                       {meeting.code} · {meeting.status || 'scheduled'}{revoked ? ' · link revoked' : ''}
                     </p>
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => router.push(meeting.roomPath)}>Open</Button>
+                  <Button size="sm" variant="outline" onClick={() => openMeetRoom(meeting.code, (href) => router.push(href))}>Open</Button>
                 </div>
                 {url && (
                   <div className="mt-2 flex items-center gap-2 rounded-lg border border-border bg-muted/40 p-1 pl-3">

@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils';
 import { useNotifications } from '@/context/NotificationContext';
 import { useOptionalCrmNotifications } from '@/hooks/useCrmNotifications';
 import { useCrmToken } from '@/hooks/useCrmToken';
+import { useOpenSpaceNotificationChat } from '@/hooks/useOpenSpaceNotificationChat';
 import { useUser } from '@/providers/AuthProvider';
 import { notificationDrawerLinks } from '@/lib/notification-drawer-links';
 import { Notification } from '@/types/notification';
@@ -424,6 +425,7 @@ function NotificationDrawerBody({
   const footerLinks = notificationDrawerLinks(user?.role, pathname);
   const general = useNotifications();
   const crm = useOptionalCrmNotifications();
+  const openSpaceNotificationChat = useOpenSpaceNotificationChat();
 
   const [selectedFilters, setSelectedFilters] = React.useState<Set<string>>(
     () => new Set<string>(ALL_LEAF_IDS),
@@ -576,6 +578,12 @@ function NotificationDrawerBody({
 
     return false;
   }, [general, pathname, onClose, router]);
+
+  const handleCrmClick = React.useCallback((notification: Notification) => {
+    if (!openSpaceNotificationChat(notification)) return false;
+    onClose();
+    return true;
+  }, [openSpaceNotificationChat, onClose]);
 
   const hasError = general.error || (crmToken && crm ? crm.error : null);
   const isLoading = general.isLoading || Boolean(crmToken && crm?.isLoading);
@@ -748,7 +756,7 @@ function NotificationDrawerBody({
                       void crm.deleteNotification(id);
                     }
                   }}
-                  onClick={source === 'general' ? handleGeneralClick : undefined}
+                  onClick={source === 'general' ? handleGeneralClick : handleCrmClick}
                   onNavigate={onClose}
                   compact
                 />
