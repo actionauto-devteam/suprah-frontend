@@ -46,6 +46,7 @@ export function isNativeApp(): boolean {
 export const NATIVE_ROUTE_PREFIXES: string[] = [
   "/crm/timeproof-clock",
   "/crm/suprah-meet",
+  "/live-meet",
   "/meet",
   "/transportation",
   "/driver-tracker",

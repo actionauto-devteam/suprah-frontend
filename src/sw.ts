@@ -107,6 +107,13 @@ const privateDataBypass: RuntimeCaching[] = [
     handler: new NetworkOnly(),
   },
   {
+    // Meeting tabs must always load the live room. A cached shell or the
+    // workspace reload fallback must not replace an in-progress call.
+    matcher: ({ request, sameOrigin, url: { pathname } }) =>
+      sameOrigin && request.mode === "navigate" && pathname.startsWith("/live-meet"),
+    handler: new NetworkOnly(),
+  },
+  {
     matcher: ({ request, sameOrigin, url: { pathname } }) => (
       sameOrigin
       && request.headers.get("RSC") === "1"

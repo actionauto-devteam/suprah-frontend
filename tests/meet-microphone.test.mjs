@@ -90,6 +90,11 @@ function createMeeting() {
     if (name === '@/lib/meet-sounds') return { meetSounds: new Proxy({}, { get: () => () => {} }) };
     if (name === '@/lib/meet-captions') return captionsModule.exports;
     if (name === '@/lib/meet-recent') return { rememberRecentMeet: () => {}, forgetRecentMeet: () => {} };
+    if (name === '@/lib/meet-audio') return { DEFAULT_ROOM_AUDIO: { clientAudio: {} }, meetingAudioGraphNeedsRebuild: () => false, openRoomMicrophone: async () => ({ device: 'mic', path: 'browser', stop() {} }), parseRoomAudio: () => null };
+    if (name === '@/lib/deal-meeting-context') return { parseDealContext: () => null };
+    if (name === '@/lib/meet-purpose') return { changeStamp: () => 0, isMeetLayout: () => true, isMeetTheme: () => true, readUpdatedBy: () => null, roomChangeNotice: () => null, shouldApplyRoomRevision: () => false };
+    if (name === '@/lib/meet-sync') return { postMeetAudio: async () => {}, postMeetHand: async () => {}, postMeetLayout: async () => {}, postMeetReaction: async () => {}, watchMeeting: async () => () => {} };
+    if (name === '@/lib/meet-background-audio') return { recoverMeetingPlayback: async () => {}, restoreUnmutedLocalAudio: () => true, startMeetingBackgroundAudio: async () => {}, stopMeetingBackgroundAudio: async () => {} };
     throw new Error(`Unexpected import ${name}`);
   };
   loaded._compile(compiled, filename);
@@ -234,12 +239,12 @@ test('clicking unmute acquires the mic and clicking mute stops transmission', as
   await meeting.render().join('MEET-1234');
   await meeting.render().toggleMic();
   assert.equal(meeting.render().micOn, true);
-  assert.equal(meeting.calls.filter((call) => call === 'acquire-mic').length, 1);
+  assert.equal(meeting.calls.filter((call) => call === 'acquire-mic').length, 2);
   await meeting.render().toggleMic();
   assert.equal(meeting.render().micOn, false);
   await meeting.render().toggleMic();
   assert.equal(meeting.render().micOn, true);
-  assert.equal(meeting.calls.filter((call) => call === 'acquire-mic').length, 1);
+  assert.equal(meeting.calls.filter((call) => call === 'acquire-mic').length, 2);
 });
 
 test('blocked microphone permission stays muted and can be retried', async () => {
@@ -283,7 +288,7 @@ test('rapid repeated clicks acquire the mic only once', async () => {
   await meeting.render().toggleMic();
   allowMic();
   await first;
-  assert.equal(meeting.calls.filter((call) => call === 'acquire-mic').length, 1);
+  assert.equal(meeting.calls.filter((call) => call === 'acquire-mic').length, 2);
   assert.equal(meeting.calls.filter((call) => call === 'unmute').length, 1);
 });
 

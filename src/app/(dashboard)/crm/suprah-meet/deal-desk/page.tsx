@@ -12,6 +12,7 @@ import { apiClient } from "@/lib/api-client";
 import { SuprahMeetLogo } from "@/components/suprah-meet/SuprahMeetLogo";
 import { DealDeskRoomForm, type DealDeskRoomValues } from "@/components/suprah-meet/DealDeskRoomForm";
 import { ROOM_STATE_META, minutesWaited, type HostDealDeskRoom } from "@/lib/meet-deal-desk";
+import { openMeetRoom } from "@/lib/meet-open-room";
 
 const POLL_MS = 3000;
 
@@ -266,7 +267,7 @@ function DealDeskManager() {
               </div>
               <div className="flex gap-2">
                 {created.roomUrl && <Button size="sm" variant="outline" className="gap-1.5" onClick={() => copy(created.roomUrl!, "Room link")}><Copy className="size-4" /> Copy link</Button>}
-                <Button size="sm" className="gap-1.5 bg-emerald-600 hover:bg-emerald-500" onClick={() => router.push(`/crm/suprah-meet/room/${created.code}`)}><Video className="size-4" /> Enter room</Button>
+                <Button size="sm" className="gap-1.5 bg-emerald-600 hover:bg-emerald-500" onClick={() => openMeetRoom(created.code, (href) => router.push(href))}><Video className="size-4" /> Enter room</Button>
                 <Button size="icon" variant="ghost" className="size-8" aria-label="Dismiss" onClick={() => router.replace("/crm/suprah-meet/deal-desk", { scroll: false })}><X className="size-4" /></Button>
               </div>
             </div>
@@ -296,7 +297,7 @@ function DealDeskManager() {
             {shown.map((room) => (
               <RoomCard key={room.code} room={room} mine={room.host.id === selfId} showHost={scope === "all"} nowMs={nowMs}
                 busy={busy} onCopy={copy}
-                onEnter={() => router.push(`/crm/suprah-meet/room/${room.code}`)}
+                onEnter={() => openMeetRoom(room.code, (href) => router.push(href))}
                 onRespond={(id, a) => void respond(room, id, a)}
                 onToggleOpen={() => void toggleOpen(room)}
                 onEdit={() => { setFormError(null); setEditTarget(room); }}

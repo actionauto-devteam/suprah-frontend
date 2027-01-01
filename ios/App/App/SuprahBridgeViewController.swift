@@ -11,6 +11,8 @@ class SuprahBridgeViewController: CAPBridgeViewController {
         configuration.userContentController.addUserScript(
             WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
         return super.webView(with: frame, configuration: configuration)
     }
 }
