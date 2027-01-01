@@ -60,7 +60,7 @@ test('the queue, cards and deal workspace render the alert and the DC contracted
   const queue = read('../src/components/deal-desk/QueueView.tsx');
   assert.equal((queue.match(/<DcContractedBadge /g) || []).length, 3);
   assert.match(queue, /DC contracted\{dcContractedCount/);
-  assert.match(queue, /dcContracted \? isDcContracted\(deal\) : true/);
+  assert.match(queue, /!dcContracted \|\| isDcContracted\(deal\)/);
   assert.match(read('../src/components/deal-desk/parts.tsx'), /<DcContractedBadge deal=\{deal\} \/>/);
   assert.match(read('../src/components/deal-desk/DealWorkspace.tsx'), /<DcContractedBanner deal=\{deal\} \/>/);
 });
