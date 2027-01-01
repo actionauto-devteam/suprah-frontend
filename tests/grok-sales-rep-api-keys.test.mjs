@@ -34,7 +34,8 @@ test('the settings card calls the key routes and shows the secret only once', ()
   const page = read('../src/app/(dashboard)/crm/settings/integrations/page.tsx');
   assert.match(page, /GrokSalesRepApiKeysCard/);
   assert.match(card, /\/api\/integrations\/external-rep\/keys/);
-  assert.match(card, /scopes: \["rep:messages"\]/);
+  assert.match(card, /scopes: allowCalls \? \["rep:messages", "rep:calls"\] : \["rep:messages"\]/);
+  assert.match(card, /useState\(false\)/);
   assert.match(card, /useState\("Anna"\)/);
   assert.match(card, /Copy this now; it won&apos;t be shown again\./);
   assert.match(card, /statusOf\(err\) === 403/);

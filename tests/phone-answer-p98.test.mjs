@@ -121,7 +121,7 @@ test('microphone failures get their own message, and the call check never throws
 test('the lead panel gives each card its own key, so switching leads never stacks old Status/Vehicle cards', () => {
   const panel = source('components/leads/LeadDetailsPanel.tsx');
   assert.match(panel, /<LeadOverview\s+key=\{`overview-\$\{String\(lead\?\._id \|\| ""\)\}`\}/);
-  assert.match(panel, /<StartDealButton key=\{`start-deal-\$\{String\(lead\._id\)\}`\}/);
+  assert.match(panel, /<StartDealButton\s+key=\{`start-deal-\$\{String\(lead\._id\)\}`\}/);
   assert.doesNotMatch(panel, /<StartDealButton key=\{String\(lead\._id\)\}/);
 });
 
@@ -132,11 +132,14 @@ test('in a narrow window the reply box stacks its header and uses the compact to
   const toolbarStart = reply.indexOf('flex select-none items-center gap-2 border-t');
   const toolbar = reply.slice(toolbarStart, reply.indexOf('Save note', toolbarStart));
   assert.ok(toolbar.length > 1000);
-  const boxRules = toolbar.match(/@min-\[32rem\]:[\w\-\[\]\.\/]+/g) || [];
+  const boxRules = toolbar.match(/@min-\[(?:32|56)rem\]:[\w\-\[\]\.\/]+/g) || [];
   assert.ok(boxRules.length >= 10);
-  assert.deepEqual([...new Set(boxRules)].sort(), ['@min-[32rem]:flex', '@min-[32rem]:flex-wrap', '@min-[32rem]:hidden', '@min-[32rem]:inline-flex', '@min-[32rem]:ml-auto', '@min-[32rem]:self-auto']);
+  assert.deepEqual([...new Set(boxRules)].sort(), ['@min-[32rem]:flex', '@min-[32rem]:flex-wrap', '@min-[32rem]:inline-flex', '@min-[32rem]:ml-auto', '@min-[32rem]:self-auto', '@min-[56rem]:flex', '@min-[56rem]:hidden']);
   assert.match(toolbar, /<div ref=\{emojiMenuRef\} className="relative hidden sm:block">/);
-  assert.match(toolbar, /sm:h-7 sm:w-7 @min-\[32rem\]:hidden"\s+title="More actions"/);
+  assert.match(toolbar, /sm:h-7 sm:w-7 @min-\[56rem\]:hidden"\s+title="More actions"/);
+  assert.match(toolbar, /Schedule[\s\S]*Assign to me|Assign to me[\s\S]*Schedule/);
+  assert.match(toolbar, /Quote shipping/);
+  assert.match(toolbar, /Close lead/);
   const chip = source('components/leads/AiAgentStatusChip.tsx');
   assert.equal((chip.match(/@min-\[36rem\]:inline/g) || []).length, 2);
   assert.match(chip, /<span className="@min-\[36rem\]:hidden">\{status\.mode === "off" \? "AI off" : "Training"\}<\/span>/);
@@ -161,7 +164,7 @@ test('the home-screen app checks for edits, open call links and the CRM before u
   has('document.addEventListener("change", onEdit, true);');
   has('document.addEventListener("click", onEdit, true);');
   has('target?.matches?.("input[type=file]")');
-  has('if (!window.location.pathname.startsWith("/crm") || registration?.active !== navigator.serviceWorker.controller) return;');
+  has('if (!window.location.pathname.startsWith("/crm") || window.location.pathname.startsWith("/crm/suprah-meet/room/") || registration?.active !== navigator.serviceWorker.controller) return;');
   has('callIntentAt: lastCallIntentAt() || (readIncomingCallIntent(window.location.search) ? Date.now() : 0)');
   has('standaloneApp() && window.location.hostname !== "space.suprah-app.com" ? watchForAppUpdates() : null');
 });

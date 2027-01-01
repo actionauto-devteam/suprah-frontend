@@ -172,9 +172,10 @@ test("Leads' AI tools say plainly when the plan doesn't include Autrix AI", () =
   const setOf = (name) => draft.slice(draft.indexOf(`const ${name} = new Set([`), draft.indexOf(']);', draft.indexOf(`const ${name} = new Set([`)));
   assert.ok(setOf('KEEP_SERVER_MESSAGE').includes('"PLAN_LOCKED",'));
   assert.ok(setOf('NOT_RETRYABLE').includes('"PLAN_LOCKED",'));
-  assert.ok(draft.includes('message: keep ? serverMessage : AI_DRAFT_FAILED_MESSAGE,'));
+  assert.ok(draft.includes('message: declined ? "" : keep ? serverMessage : AI_DRAFT_FAILED_MESSAGE,'));
   const details = read('components/leads/LeadDetailsPanel.tsx');
-  assert.ok(details.includes('toast.error(userErrorMessage(error, "make a new AI summary"));'));
+  assert.ok(details.includes('const message = userErrorMessage(error, "make a new AI summary");'));
+  assert.ok(details.includes('if (message) toast.error(message);'));
   assert.ok(details.includes('import { toast } from "@/lib/readable-toast";'));
   const leads = read('components/LeadsTab.tsx');
   assert.ok(leads.includes('const message = userErrorMessage(error, currentlyPaused ? "turn the AI back on for this lead" : "pause the AI for this lead");'));

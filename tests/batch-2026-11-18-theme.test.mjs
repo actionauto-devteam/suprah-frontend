@@ -89,5 +89,5 @@ test('support chat: the header photo or initials, and no empty band above the bo
   assert.match(support, /<AvatarFallback className="rounded-xl/);
   assert.doesNotMatch(support, /<img\s+src=\{ownAvatar\}/);
   // The scrolling area keeps hidden helpers (the chat's file picker) inside it.
-  assert.match(layout, /<main className="relative flex-1 overflow-auto p-4 lg:p-8 pb-\[calc\(7rem\+env\(safe-area-inset-bottom\)\)\] md:pb-8">/);
+  assert.match(layout, /<main data-app-scroll="" className="relative flex-1 overflow-auto p-4 lg:p-8 pb-\[calc\(7rem\+env\(safe-area-inset-bottom\)\)\] md:pb-8">/);
 });

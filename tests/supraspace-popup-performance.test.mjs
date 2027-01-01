@@ -25,9 +25,16 @@ test('Mini chat keeps deleted and system-message grouping correct with linear hi
     _id: String(index), type: index % 11 === 0 ? 'system' : 'text', isDeleted: index % 7 === 0,
   }));
   assert.ok(declarations.get('visibleMessages'));
-  const visible = new Function('messages', 'React', compile(`return ${declarations.get('visibleMessages')};`))(
-    track(rows), { useMemo: callback => callback() },
+  const blockedIds = new Set();
+  const visible = new Function('messages', 'React', 'blockedIds', compile(`return ${declarations.get('visibleMessages')};`))(
+    track(rows), { useMemo: callback => callback() }, blockedIds,
   );
+  const blocked = new Function('messages', 'React', 'blockedIds', compile(`return ${declarations.get('visibleMessages')};`))(
+    [{ _id: 'kept', sender: { _id: 'ok' }, isDeleted: false }, { _id: 'hidden', sender: { _id: 'blocked' }, isDeleted: false }],
+    { useMemo: callback => callback() },
+    new Set(['blocked']),
+  );
+  assert.deepEqual(blocked.map((message) => message._id), ['kept']);
   const neighbors = new Function('visibleMessages', 'messages', 'idx', compile(`
     const previous = ${declarations.get('prevVisible')};
     const next = ${declarations.get('nextVisible')};
