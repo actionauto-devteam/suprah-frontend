@@ -50,6 +50,10 @@ export const SplashScreen = () => {
     pathname?.startsWith("/book/") ||
     pathname?.startsWith("/sign-document/") ||
     pathname?.startsWith("/test-drive-agreement/") ||
+    pathname?.startsWith("/test-drive-agreement-copy/") ||
+    pathname?.startsWith("/test-drive-agreement-addendum/") ||
+    pathname?.startsWith("/test-drive-agreement-addendum-copy/") ||
+    pathname === "/dev/test-drive-agreement-preview" ||
     pathname === "/status" ||
     pathname?.startsWith("/status/") ||
     pathname === "/cars" ||

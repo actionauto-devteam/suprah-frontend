@@ -1,16 +1,17 @@
 "use client";
 
 import * as React from "react";
-import dynamic from "next/dynamic";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CustomerSignaturePad } from "@/components/test-drive-agreement/CustomerSignaturePad";
+import { CustomerLicensePhotos } from "@/components/test-drive-agreement/CustomerLicensePhotos";
 import type { LicenseIdentityField, LicenseIdentityFields } from "@/lib/driverLicense/aamva";
 import {
   PublicTestDriveAgreementError,
   submitPublicTestDriveAgreement,
+  uploadPublicLicensePhotos,
 } from "@/lib/api/testDriveAgreement";
 import {
   buildSubmitPayload,
@@ -18,20 +19,11 @@ import {
   emptyCustomerForm,
   validateCustomerForm,
   vehicleLabel,
+  vehiclesLabel,
   type CustomerAgreementForm,
   type CustomerDetailField,
   type PublicAgreementUnsigned,
 } from "@/lib/test-drive-agreement";
-
-const CustomerLicenseScanner = dynamic(() => import("@/components/test-drive-agreement/CustomerLicenseScanner"), {
-  ssr: false,
-  loading: () => (
-    <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-600">
-      <Loader2 className="h-5 w-5 animate-spin" />
-      Loading the license scanner…
-    </div>
-  ),
-});
 
 type Step = "license" | "details" | "sign" | "done";
 
@@ -64,18 +56,25 @@ export function PublicAgreementForm({
   token,
   agreement,
   onSigned,
+  previewPhotos,
 }: {
   token: string;
   agreement: PublicAgreementUnsigned;
   onSigned: (signedAt: string | null) => void;
+  previewPhotos?: { front: string; back: string };
 }) {
   const [step, setStep] = React.useState<Step>("license");
-  const [form, setForm] = React.useState<CustomerAgreementForm>(() => emptyCustomerForm(agreement.customerFirstName));
+  const [form, setForm] = React.useState<CustomerAgreementForm>(() => ({
+    ...emptyCustomerForm(agreement.customerFirstName),
+    licenseFrontDataUrl: previewPhotos?.front || "",
+    licenseBackDataUrl: previewPhotos?.back || "",
+  }));
   const [fieldErrors, setFieldErrors] = React.useState<Partial<Record<CustomerDetailField, string>>>({});
   const [scanMissing, setScanMissing] = React.useState<LicenseIdentityField[]>([]);
   const [error, setError] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
-  const vehicle = vehicleLabel(agreement.vehicle);
+  const vehicles = agreement.vehicles?.length ? agreement.vehicles : agreement.vehicle ? [agreement.vehicle] : [];
+  const vehicle = vehiclesLabel(vehicles) || vehicleLabel(agreement.vehicle);
 
   const update = (patch: Partial<CustomerAgreementForm>) => {
     setForm((current) => ({ ...current, ...patch }));
@@ -86,7 +85,7 @@ export function PublicAgreementForm({
     });
   };
 
-  const applyScan = (fields: LicenseIdentityFields, missing: LicenseIdentityField[]) => {
+  const applyScan = (fields: LicenseIdentityFields, missing: LicenseIdentityField[], aamvaText = "") => {
     setForm((current) => ({
       ...current,
       firstName: fields.firstName || current.firstName,
@@ -101,6 +100,7 @@ export function PublicAgreementForm({
       licenseState: fields.licenseState || fields.state,
       licenseExpiration: fields.licenseExpiration,
       entryMethod: "scan",
+      aamvaText,
     }));
     setScanMissing(missing);
     setFieldErrors({});
@@ -109,6 +109,10 @@ export function PublicAgreementForm({
   };
 
   const goDetailsManual = () => {
+    if (!form.licenseFrontDataUrl || !form.licenseBackDataUrl) {
+      setError("Take photos of the front and back of your license first.");
+      return;
+    }
     setForm((current) => ({ ...current, entryMethod: "manual" }));
     setScanMissing([]);
     setFieldErrors({});
@@ -139,6 +143,13 @@ export function PublicAgreementForm({
     setSubmitting(true);
     setError("");
     try {
+      if (token !== "preview") {
+        await uploadPublicLicensePhotos(token, {
+          frontDataUrl: form.licenseFrontDataUrl,
+          backDataUrl: form.licenseBackDataUrl,
+          aamvaText: form.aamvaText,
+        });
+      }
       const result = await submitPublicTestDriveAgreement(token, buildSubmitPayload(form, agreement.disclosure.version));
       onSigned(result.status === "signed" ? result.signedAt : null);
       setStep("done");
@@ -146,7 +157,7 @@ export function PublicAgreementForm({
       if (err instanceof PublicTestDriveAgreementError) {
         setError(err.message);
       } else {
-        setError("The agreement couldn't be sent. Check your connection and try again. Your answers are still here.");
+        setError("The license photos or agreement couldn't be sent. Check your connection and try again. Your answers are still here.");
       }
     } finally {
       setSubmitting(false);
@@ -157,7 +168,7 @@ export function PublicAgreementForm({
     return (
       <div className="rounded-2xl border-2 border-emerald-300 bg-white px-5 py-8 text-center" data-testid="tda-confirmation">
         <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-700" />
-        <h2 className="mt-3 text-xl font-semibold text-slate-900">You're signed</h2>
+        <h2 className="mt-3 text-xl font-semibold text-slate-900">You&apos;re signed</h2>
         <p className="mt-2 text-base leading-relaxed text-slate-600">
           Thank you. {agreement.dealershipName} has your signed test drive agreement for {vehicle || "the vehicle"}.
         </p>
@@ -173,9 +184,18 @@ export function PublicAgreementForm({
         <div className="space-y-3" data-testid="tda-step-license">
           <p className="text-base leading-relaxed text-slate-700">
             {agreement.customerFirstName ? `Hi ${agreement.customerFirstName}. ` : ""}
-            Scan the barcode on the back of your driver's license, or type the details yourself.
+            Take a photo of the front of your license, then the back. The barcode on the back fills in your details. You can correct anything before you sign.
           </p>
-          <CustomerLicenseScanner onApply={applyScan} onManual={goDetailsManual} />
+          {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+          <CustomerLicensePhotos
+            frontDataUrl={form.licenseFrontDataUrl}
+            backDataUrl={form.licenseBackDataUrl}
+            onFront={(licenseFrontDataUrl) => update({ licenseFrontDataUrl })}
+            onBack={(licenseBackDataUrl) => update({ licenseBackDataUrl, aamvaText: "" })}
+            onDecoded={applyScan}
+            onManual={goDetailsManual}
+            onContinue={() => setStep("details")}
+          />
         </div>
       )}
 
@@ -185,7 +205,7 @@ export function PublicAgreementForm({
           <p className="text-sm text-slate-700">Check every field. You can correct anything that looks wrong.</p>
           {scanMissing.length > 0 ? (
             <div role="status" className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-sm leading-snug text-slate-800">
-              Some details weren't on the barcode: {scanMissing.map((field) => MISSING_LABELS[field]).join(", ")}. Fill them in before continuing.
+              Some details weren&apos;t on the barcode: {scanMissing.map((field) => MISSING_LABELS[field]).join(", ")}. Fill them in before continuing.
             </div>
           ) : null}
           <div className="grid grid-cols-2 gap-2">
@@ -294,16 +314,24 @@ export function PublicAgreementForm({
             </span>
             <span>I have read this agreement, I understand it, and I agree to it.</span>
           </label>
-          {vehicle ? (
+          {vehicles.length > 0 ? (
             <div className="rounded-xl border-2 border-slate-400 bg-white p-3" data-testid="tda-sign-vehicle">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Vehicle for this test drive</p>
-              <p className="mt-1 text-base font-semibold text-slate-900">{vehicle}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                {vehicles.length > 1 ? "Vehicles for this test drive" : "Vehicle for this test drive"}
+              </p>
+              <ul className="mt-1 space-y-1">
+                {vehicles.map((item, index) => (
+                  <li key={`${vehicleLabel(item)}-${index}`} className="text-base font-semibold text-slate-900">
+                    {vehicleLabel(item)}
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : null}
           <CustomerSignaturePad value={form.signatureDataUrl} onChange={(signatureDataUrl) => update({ signatureDataUrl })} />
           {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
           <Button type="button" className="h-12 w-full text-base" disabled={submitting} onClick={() => void submit()} data-testid="tda-submit">
-            {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : "Sign and submit"}
+            {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : error ? "Retry upload and submit" : "Sign and submit"}
           </Button>
           <Button type="button" variant="ghost" className="h-12 w-full" disabled={submitting} onClick={() => setStep("details")}>
             Back

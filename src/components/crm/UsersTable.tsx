@@ -84,6 +84,7 @@ interface CrmUserRow {
   payrollLocation?: "Utah" | "Philippines" | null
   hourlyTrackingExempt?: boolean
   isAssistant?: boolean
+  assignedLocationId?: string | null
 }
 
 interface PaginationMeta {

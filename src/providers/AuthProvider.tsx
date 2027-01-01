@@ -106,6 +106,9 @@ const PUBLIC_ROUTES = [
   // Customer test-drive agreement links (/test-drive-agreement/<token>) are
   // opened from a text and must work with no account and no sign-in redirect.
   "/test-drive-agreement/",
+  "/test-drive-agreement-copy/",
+  "/test-drive-agreement-addendum/",
+  "/test-drive-agreement-addendum-copy/",
   // SuprahPay invoice links (2026-12-09): customers pay without an account.
   // This only stops the sign-in redirect; the server checks the link's secret
   // on every request, and the page shows nothing from the signed-in account.
@@ -118,6 +121,8 @@ const PUBLIC_ROUTES = [
   "/crm/appointments/tv",
   // Local visual QA for the dashboard leaderboard. The page itself 404s in production.
   "/dev/leaderboard-preview",
+  // Local visual QA for test drive agreement screens. The page itself 404s in production.
+  "/dev/test-drive-agreement-preview",
 ];
 
 const isPublicRoute = (path: string) => {
@@ -130,6 +135,9 @@ const isPublicRoute = (path: string) => {
   if (path === "/sign-document" || path.startsWith("/sign-document/")) return true;
   // Customer test-drive agreement links (/test-drive-agreement/<token>) are opened from a text.
   if (path === "/test-drive-agreement" || path.startsWith("/test-drive-agreement/")) return true;
+  if (path.startsWith("/test-drive-agreement-copy/")) return true;
+  if (path.startsWith("/test-drive-agreement-addendum/")) return true;
+  if (path.startsWith("/test-drive-agreement-addendum-copy/")) return true;
   return PUBLIC_ROUTES.some((r) => path.startsWith(r));
 };
 

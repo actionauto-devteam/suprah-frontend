@@ -1,16 +1,26 @@
 import { apiClient } from "@/lib/api-client";
 import {
+  publicAddendumCopyPath,
+  publicAddendumPath,
   publicAgreementErrorCode,
   publicAgreementPath,
+  publicCopyPath,
+  staffAgreementLocationsPath,
   staffAgreementPath,
+  unwrapLeadLocations,
   unwrapLeadState,
+  unwrapLicenseImages,
+  unwrapPublicAddendum,
   unwrapPublicAgreement,
   unwrapSendResult,
   unwrapSignedDetail,
+  type PublicAddendum,
   type PublicAgreement,
   type PublicAgreementErrorCode,
+  type SendAgreementVehicleInput,
   type TestDriveLeadState,
   type TestDriveSignedDetail,
+  type TestDriveStore,
   type TestDriveVehicle,
 } from "@/lib/test-drive-agreement";
 
@@ -82,10 +92,63 @@ export async function fetchLeadTestDriveAgreement(leadId: string): Promise<TestD
 
 export async function sendLeadTestDriveAgreement(
   leadId: string,
-  body: { vehicleId?: string; vehicle?: Partial<TestDriveVehicle>; clientRequestId?: string },
+  body: {
+    vehicleId?: string;
+    vehicle?: Partial<TestDriveVehicle>;
+    vehicleIds?: string[];
+    vehicles?: SendAgreementVehicleInput[];
+    locationId?: string;
+    clientRequestId?: string;
+  },
 ) {
   const res = await apiClient.post(staffAgreementPath(leadId, "/send"), body);
   return unwrapSendResult(res.data);
+}
+
+export async function fetchTestDriveLocations(leadId: string): Promise<{
+  stores: TestDriveStore[];
+  defaultStoreId: string | null;
+}> {
+  const res = await apiClient.get(staffAgreementLocationsPath(leadId));
+  const parsed = unwrapLeadLocations(res.data);
+  return { stores: parsed.stores, defaultStoreId: parsed.defaultStoreId };
+}
+
+export async function addUnsignedAgreementVehicle(
+  leadId: string,
+  body: { vehicleId?: string; vehicle?: Partial<TestDriveVehicle> },
+) {
+  const res = await apiClient.post(staffAgreementPath(leadId, "/vehicles"), body);
+  return unwrapSendResult(res.data);
+}
+
+export async function removeUnsignedAgreementVehicle(
+  leadId: string,
+  body: { vehicleId?: string; vin?: string; stock?: string; index?: number },
+) {
+  const res = await apiClient.post(staffAgreementPath(leadId, "/vehicles/remove"), body);
+  return unwrapSendResult(res.data);
+}
+
+export async function updateUnsignedAgreementLocation(leadId: string, locationId: string) {
+  const res = await apiClient.patch(staffAgreementPath(leadId, "/location"), { locationId });
+  return unwrapSendResult(res.data);
+}
+
+export async function addSignedAgreementVehicle(
+  leadId: string,
+  body: { vehicleId?: string; vehicle?: Partial<TestDriveVehicle>; clientRequestId?: string },
+) {
+  const res = await apiClient.post(staffAgreementPath(leadId, "/addendum"), body);
+  return unwrapSendResult(res.data);
+}
+
+export async function downloadTestDriveAddendumPdf(leadId: string, agreementId: string, addendumId: string): Promise<Blob> {
+  const res = await apiClient.get(
+    staffAgreementPath(leadId, `/${encodeURIComponent(agreementId)}/addendums/${encodeURIComponent(addendumId)}/pdf`),
+    { responseType: "blob" },
+  );
+  return res.data as Blob;
 }
 
 export async function resendLeadTestDriveAgreement(leadId: string, clientRequestId?: string) {
@@ -133,6 +196,51 @@ export async function getPublicTestDriveAgreement(token: string): Promise<Public
   return detail;
 }
 
+function dataUrlToBlob(dataUrl: string): Blob {
+  const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) throw new PublicTestDriveAgreementError("UNAVAILABLE", "Take the license photos again.", 400);
+  const bytes = Uint8Array.from(atob(match[2]), (char) => char.charCodeAt(0));
+  return new Blob([bytes], { type: match[1] });
+}
+
+export async function uploadPublicLicensePhotos(
+  token: string,
+  photos: { frontDataUrl: string; backDataUrl: string; aamvaText?: string },
+): Promise<{ stored: boolean; extracted: Record<string, string> | null; extractionSource: string }> {
+  const body = new FormData();
+  body.append("front", dataUrlToBlob(photos.frontDataUrl), "front.jpg");
+  body.append("back", dataUrlToBlob(photos.backDataUrl), "back.jpg");
+  const barcode = String(photos.aamvaText || "").trim();
+  if (barcode) {
+    body.append("aamvaText", barcode);
+    body.append("barcodeText", barcode);
+  }
+  const response = await fetch(publicAgreementPath(token, "/license-photos"), {
+    method: "POST",
+    body,
+    cache: "no-store",
+  });
+  if (!response.ok) throw await readPublicError(response);
+  const payload = await response.json().catch(() => null);
+  const data = payload && typeof payload === "object" ? ((payload as { data?: Record<string, unknown> }).data || payload) as Record<string, unknown> : {};
+  if (!data.stored) throw new PublicTestDriveAgreementError("UNAVAILABLE", "The license photos could not be saved. Try again.", response.status);
+  return {
+    stored: true,
+    extracted: data.extracted && typeof data.extracted === "object" ? data.extracted as Record<string, string> : null,
+    extractionSource: typeof data.extractionSource === "string" ? data.extractionSource : "none",
+  };
+}
+
+export async function fetchDealLicenseImages(dealId: string): Promise<{ licenseFrontUrl: string | null; licenseBackUrl: string | null }> {
+  const res = await apiClient.get(`/api/leads/license-images/deal/${encodeURIComponent(dealId)}`);
+  return unwrapLicenseImages(res.data) || { licenseFrontUrl: null, licenseBackUrl: null };
+}
+
+export async function fetchLeadLicenseImageBlob(path: string): Promise<Blob> {
+  const res = await apiClient.get(path, { responseType: "blob" });
+  return res.data as Blob;
+}
+
 export async function submitPublicTestDriveAgreement(token: string, body: Record<string, unknown>): Promise<PublicAgreement> {
   const response = await fetch(publicAgreementPath(token, "/submit"), {
     method: "POST",
@@ -145,4 +253,51 @@ export async function submitPublicTestDriveAgreement(token: string, body: Record
   const detail = unwrapPublicAgreement(payload);
   if (!detail) throw new PublicTestDriveAgreementError("UNAVAILABLE", "The signed agreement could not be confirmed.", response.status);
   return detail;
+}
+
+export async function getPublicTestDriveAddendum(token: string): Promise<PublicAddendum> {
+  const response = await fetch(publicAddendumPath(token), { cache: "no-store" });
+  if (!response.ok) throw await readPublicError(response);
+  const payload = await response.json().catch(() => null);
+  const detail = unwrapPublicAddendum(payload);
+  if (!detail) throw new PublicTestDriveAgreementError("INVALID", "This signing link is invalid.", response.status);
+  return detail;
+}
+
+export async function submitPublicTestDriveAddendum(
+  token: string,
+  body: {
+    sameTermsAcknowledged: true;
+    sameInfoAcknowledged: true;
+    insuranceAcknowledged: true;
+    signatureDataUrl: string;
+  },
+): Promise<PublicAddendum> {
+  const response = await fetch(publicAddendumPath(token, "/submit"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!response.ok) throw await readPublicError(response);
+  const payload = await response.json().catch(() => null);
+  const detail = unwrapPublicAddendum(payload);
+  if (!detail) throw new PublicTestDriveAgreementError("UNAVAILABLE", "The signed addendum could not be confirmed.", response.status);
+  return detail;
+}
+
+async function readPublicPdf(path: string): Promise<Blob> {
+  const response = await fetch(path, { cache: "no-store" });
+  if (!response.ok) throw await readPublicError(response);
+  const type = response.headers.get("content-type") || "";
+  if (type.includes("application/json")) throw await readPublicError(response);
+  return response.blob();
+}
+
+export async function downloadPublicSignedCopyPdf(token: string): Promise<Blob> {
+  return readPublicPdf(publicCopyPath(token));
+}
+
+export async function downloadPublicAddendumCopyPdf(token: string): Promise<Blob> {
+  return readPublicPdf(publicAddendumCopyPath(token));
 }

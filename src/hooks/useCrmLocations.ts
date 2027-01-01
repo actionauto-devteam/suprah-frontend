@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { apiClient } from "@/lib/api-client"
-import type { CrmLocation, CrmLocationHistoryEntry, CrmLocationList, CrmLocationSuggestion } from "@/lib/crmLocations"
+import type { CrmLocation, CrmLocationAssignmentCounts, CrmLocationHistoryEntry, CrmLocationList, CrmLocationSuggestion } from "@/lib/crmLocations"
 
 type GetToken = () => Promise<string | null>
 
@@ -65,6 +65,10 @@ export function useCrmLocationSuggestions(getToken: GetToken, enabled = true) {
 export function useCrmLocation(getToken: GetToken, id: string | null) {
   const path = id ? `/api/crm/locations/${encodeURIComponent(id)}` : null
   return useLocationResource<{ location: CrmLocation; history: CrmLocationHistoryEntry[] }>(getToken, path, "Could not load this location")
+}
+
+export function useCrmLocationAssignmentCounts(getToken: GetToken, enabled = true) {
+  return useLocationResource<CrmLocationAssignmentCounts>(getToken, enabled ? "/api/crm/locations/assignment-counts" : null, "Could not load store assignment counts")
 }
 
 export async function locationRequest<T>(getToken: GetToken, method: "post" | "patch", path: string, body: Record<string, unknown> = {}): Promise<T> {

@@ -52,7 +52,7 @@ export function IOSInstallHint() {
         // A customer paying an invoice from a link, often with no account.
         if (pathname?.startsWith("/pay/")) return;
         if (pathname?.startsWith("/sign-document/")) return;
-        if (pathname?.startsWith("/test-drive-agreement/")) return;
+        if (pathname?.startsWith("/test-drive-agreement/") || pathname?.startsWith("/test-drive-agreement-copy/") || pathname?.startsWith("/test-drive-agreement-addendum/") || pathname?.startsWith("/test-drive-agreement-addendum-copy/")) return;
         if (pathname === "/status" || pathname?.startsWith("/status/")) return;
         if (pathname === "/cars" || pathname?.startsWith("/cars/")) return;
         if (typeof window !== "undefined" && window.location.hostname === SUPRASPACE_SUBDOMAIN) return;
