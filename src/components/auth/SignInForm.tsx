@@ -28,7 +28,10 @@ import {
   loginWithPasskey,
   passkeysAvailable,
 } from "@/lib/passkey";
-import { persistRefreshToken } from "@/lib/auth-session";
+import {
+  persistAuthenticatedSession,
+  withCrossTabRefreshLock,
+} from "@/lib/auth-session";
 import { useIsNativeApp } from "@/components/mobile/useIsNativeApp";
 import { NATIVE_GOOGLE_SIGN_IN_HELP } from "@/lib/native-external-flow";
 
@@ -146,9 +149,11 @@ export function SignInForm({ onToggleMode }: { onToggleMode?: () => void }) {
     setError(null);
     try {
       const result = await loginWithPasskey(email.trim() || undefined);
-      if (result.refreshToken) persistRefreshToken(result.refreshToken);
-      auth?.setAccessToken(result.accessToken);
-      auth?.setUser(result.user as any);
+      await withCrossTabRefreshLock(async () => {
+        persistAuthenticatedSession(result.accessToken, result.refreshToken);
+        auth?.setAccessToken(result.accessToken);
+        auth?.setUser(result.user as any);
+      });
       const role = String((result.user as { role?: string })?.role || "");
       let targetUrl = "/";
       if (role === "customer") targetUrl = "/customer";
